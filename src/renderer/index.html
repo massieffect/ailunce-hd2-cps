@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>Ailunce HD2 CPS</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 20px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    .sub { opacity: .65; margin: 0 0 18px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+    select, button { font: inherit; padding: 6px 12px; border-radius: 8px; }
+    button { cursor: pointer; border: 1px solid currentColor; background: transparent; }
+    button:disabled { opacity: .4; cursor: default; }
+    .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    #status { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+    .ok { background: #16a34a; color: #fff; } .bad { background: #dc2626; color: #fff; } .idle { opacity: .6; }
+    pre { background: rgba(127,127,127,.12); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Ailunce HD2 CPS <span style="opacity:.5;font-weight:400">v0.1 · dev</span></h1>
+  <p class="sub">Open-source programmer for the Ailunce HD2 — Mac · Linux · Windows.</p>
+
+  <div class="row">
+    <select id="ports"><option>— scanning… —</option></select>
+    <button id="refresh">Refresh</button>
+    <button id="connect" class="primary">Connect</button>
+    <span id="status" class="idle">not connected</span>
+  </div>
+
+  <div class="row">
+    <button id="handshake" disabled>Handshake (talk to radio)</button>
+  </div>
+
+  <pre id="log">Ready. Plug in the radio, pick its port, Connect, then Handshake.</pre>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

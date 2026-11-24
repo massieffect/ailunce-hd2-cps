@@ -1,0 +1,33 @@
+{
+  "name": "ailunce-hd2-cps",
+  "version": "0.1.0",
+  "description": "Open-source cross-platform programming software (CPS) for the Ailunce HD2 DMR radio",
+  "license": "MIT",
+  "main": "dist/main.js",
+  "scripts": {
+    "verify": "esbuild src/protocol/verify.ts --bundle --platform=node --format=esm --outfile=dist/verify.mjs && node dist/verify.mjs",
+    "build": "node build.mjs",
+    "start": "npm run build && electron dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "dist": "npm run build && electron-builder"
+  },
+  "build": {
+    "appId": "org.clubviola.ailuncehd2cps",
+    "productName": "Ailunce HD2 CPS",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "node_modules/**/*"],
+    "mac": { "target": "dmg" },
+    "win": { "target": "nsis" },
+    "linux": { "target": "AppImage" }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  },
+  "dependencies": {
+    "serialport": "^12.0.0"
+  }
+}

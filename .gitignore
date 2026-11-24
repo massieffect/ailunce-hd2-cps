@@ -9,3 +9,7 @@ release/
 *.bin
 *.dpl
 vendor-ref/
+
+# ad-hoc dev probe
+probe.ts
+probe.cjs

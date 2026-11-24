@@ -62,5 +62,17 @@ export function buildHandshake(radioId: string, pwd: string = ''): Uint8Array {
   return buildFrame(body);
 }
 
+/**
+ * Build a codeplug read request for one `dataType`, one `pageIndex` (0-based).
+ * Body: [dataType] [dataCode=02] [00 00 01 00] [pageIndex little-endian u16].
+ */
+export function buildReadRequest(dataType: number, pageIndex: number, dataCode = 0x02): Uint8Array {
+  const body = new Uint8Array([
+    dataType & 0xff, dataCode & 0xff, 0x00, 0x00, 0x01, 0x00,
+    pageIndex & 0xff, (pageIndex >> 8) & 0xff,
+  ]);
+  return buildFrame(body);
+}
+
 export const HD2_RADIO_ID = 'HD2  ';
 export const DEFAULT_BAUD = 115200;

@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { SerialPort } from 'serialport';
 import * as path from 'node:path';
 import { buildHandshake, HD2_RADIO_ID, DEFAULT_BAUD } from '../protocol/rdtp.js';
+import { readCodeplug } from './reader.js';
+import { codeplugToJson } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -67,6 +69,32 @@ ipcMain.handle('radio:handshake', async () => {
     const resp = await sendAndCollect(frame);
     return { ok: true, sent: Buffer.from(frame).toString('hex'), received: resp.toString('hex'), bytes: resp.length };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+
+ipcMain.handle('radio:read', async () => {
+  try {
+    if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
+    const blob = await readCodeplug(port, (phase, done, total) => {
+      win?.webContents.send('read:progress', { phase, done, total });
+    });
+    const parsed = codeplugToJson(blob);
+    lastBlob = blob;
+    return { ok: true, model: parsed.model, channelCount: parsed.channelCount, channels: parsed.channels };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+
+let lastBlob: Buffer | null = null;
+
+ipcMain.handle('codeplug:save', async () => {
+  if (!lastBlob) return { ok: false, error: 'nothing read yet' };
+  const { dialog } = await import('electron');
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const res = await dialog.showSaveDialog(win!, { defaultPath: `HD2_codeplug_${ts}.bin`, filters: [{ name: 'Codeplug', extensions: ['bin'] }] });
+  if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  fs.writeFileSync(res.filePath, lastBlob);
+  fs.writeFileSync(res.filePath.replace(/\.bin$/, '.json'), JSON.stringify(codeplugToJson(lastBlob), null, 2));
+  return { ok: true, path: res.filePath };
 });
 
 app.whenReady().then(createWindow);

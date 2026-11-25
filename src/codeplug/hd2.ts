@@ -21,8 +21,8 @@ const CH_MAX = 3000;
 const asciiTrim = (b: Uint8Array) =>
   Buffer.from(b).toString('latin1').replace(/[\x00\xff].*$/s, '').replace(/\u0000+/g, '').trim();
 
-const MODE: Record<number, string> = { 1: 'Analog', 2: 'Digital' };
-const BW: Record<number, string> = { 0: '12.5 kHz', 1: '25 kHz' };
+const MODE: Record<number, string> = { 0: 'Analog', 1: 'Digital' };
+const BW: Record<number, string> = { 0: '25 kHz', 1: '20 kHz', 3: '12.5 kHz' };
 const POWER: Record<number, string> = { 0: 'Low', 1: 'Mid', 2: 'High', 3: 'Turbo' };
 
 export interface Channel {

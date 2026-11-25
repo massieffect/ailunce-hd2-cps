@@ -1,61 +1,282 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
 
-interface Channel { num: number; name: string; rxMHz: number; txMHz: number; mode: string; modeCode: number; bandwidth: string; bwCode: number; power: string; pwCode: number; }
-interface ChannelEdit { num: number; name?: string; rxMHz?: number; txMHz?: number; modeCode?: number; bwCode?: number; pwCode?: number; }
-interface Zone { name: string; channels: number[]; }
+type Tone =
+  | { type: 'off' }
+  | { type: 'ctcss'; hz: number }
+  | { type: 'dcsN'; code: number }
+  | { type: 'dcsI'; code: number };
+
+interface Channel {
+  num: number; name: string; rxMHz: number; txMHz: number;
+  modeCode: number; bwCode: number; pwCode: number;
+  admit: number; tot: number; scanList: number; autoScan: boolean;
+  freqStep: number; vox: boolean; voxLevel: number; talkaround: number;
+  rxTone: Tone; txTone: Tone; squelch: number; scramble: boolean; companding: boolean;
+  colorCode: number; slot: number; rxGroup: number; txContact: number; txContactType: number; txContactValid: boolean;
+  dmrMode: number; radioId: number; rxAllColorCode: boolean; rxAllPrivateCall: boolean;
+  encrypt: boolean; encryptType: number; encryptKey: number;
+  gpsEnable: boolean; txGps: boolean; rxGps: boolean; gpsInterval: number;
+  dtmfCallId: string; gpsContact: number; stunContact: number; wakeContact: number;
+  loneWorker: boolean; powerFixed: boolean; tailElim: number; dtmfEnable: boolean; halfPower: boolean;
+  emergencySystem: number; pttIdType: number; dtmfSystem: number; mixedMode: boolean; shiftDir: number; shiftFreq: number;
+  raw: string;
+}
+const PTTID_TYPES: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End (EOT)'], [3, 'Both']];
+const SHIFT_DIRS: [number, string][] = [[0, 'Off'], [1, '+ (up)'], [2, '− (down)']];
+const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [3, '240°']]; // HD2 TailEliminationList (0=55, not Off)
+const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
+interface Zone { name: string; channels: number[]; raw?: string }
+interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
+interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
+interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
+interface QuickText { num: number; text: string; raw?: string }
+interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; scanMode: number; raw?: string }
+interface DmrBasic { defaultRadioId: number; txPreamble: number; groupCallHang: number; privateCallHang: number }
+interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; raw?: string }
+interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; raw?: string }
+interface DtmfSetting { autoReset: number; codeDelay: number; stunMode: number; pttIdType: number; showAni: boolean; sideTone: boolean; callId: string; stunId: string; reviveId: string; bot: string; eot: string }
+interface VfoScan { specifyTxCh: number; scanConditions: number; hangTime: number; talkback: boolean; startCond: number; scanMode: number; vhfStart: number; vhfEnd: number; uhfStart: number; uhfEnd: number }
+interface FmSetting { vfoFreq: number; radioSwitch: boolean; radioDW: boolean; workMode: number; workCH: number }
+const DTMF_SIGNALING: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '2-Tone'], [3, '5-Tone']];
+const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & Voice']]; // AlarmTypeList
+const ALARM_MODES: [number, string][] = [[0, 'Alarm'], [1, 'Call'], [2, 'Alarm & Call']]; // AlarmModeList
+const ALARM_TONE: [number, string][] = [[0, 'Carrier Wave'], [1, 'CTCSS / DCS']]; // AlarmToneModeList
+interface FmPreset { num: number; name: string; freqMHz: number; raw?: string }
+interface OneTouch { num: number; enabled: boolean; callType: number; quickText: number; contact: number; contactType: number; raw?: string }
+const OT_TYPES: [number, string][] = [[0, 'Call'], [1, 'Message'], [2, 'DTMF']];
+const CALL_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call'], [2, 'All Call']];
+interface EncKey { keyType: number; index: number; enabled: boolean; alias: string; keyHex: string; length: number; id: number; typeByte: number; raw: string; dirty?: boolean; }
+const ENC_TYPE_NAMES = ['Basic', 'Enhanced', 'ARC4', 'AES128', 'AES256'];
+const SETTING_NUMS = ['squelch', 'batterySave', 'micGain', 'voxThreshold', 'voxDelay', 'backlightTime', 'brightness', 'batteryDelay', 'autoShutdown', 'keyPressTime', 'menuTimer', 'tailElimValue', 'topKeyShort', 'topKeyLong', 'side1Short', 'side1Long', 'side2Short', 'side2Long',
+  'dateFormat', 'keyboardLock', 'timeZone', 'txAliasFormat', 'loneWorkerReminder', 'loneWorkerResponse',
+  'bandSel', 'aType', 'aZone', 'aCh', 'aPwrOn', 'aDisp', 'bType', 'bZone', 'bCh', 'bPwrOn', 'bDisp'] as const;
+const SETTING_BOOLS = ['rogerBeep', 'keyBeep', 'voicePrompts', 'dmrTxBeep', 'fmTxBeep', 'nightMode', 'lowBatteryReminder', 'displayBatteryLevel', 'agc', 'smartVolume', 'screenLight', 'zoneNameDisplay', 'timeFormat12', 'batteryReport', 'autoKeyLock', 'bluetooth', 'tailElim',
+  'doublePtt', 'missCallMenu', 'stunTx', 'stunWakeUp', 'rxAliasDisp', 'txWithAlias', 'isButtonLock'] as const;
+const SETTING_STRS = ['pwdRead', 'pwdWrite', 'pwdPowerOn', 'machineId', 'machineName'] as const;
+const SCAN_MODES = ['Carrier', 'Time', 'Search'];
+const numRange = (a: number, b: number): [number, string][] => { const o: [number, string][] = []; for (let i = a; i <= b; i++) o.push([i, String(i)]); return o; };
+// Authoritative HD2 programmable-key functions (decompiled RetevisCps.Pages.HD2.KeySetting: SkList1=long, SkList2=short)
+const KEYFUNC_LONG: [number, string][] = [
+  [0, 'None'], [1, 'Power Switch'], [2, 'Scan'], [3, 'FM Radio'], [4, 'Wake Up'], [5, 'Repeater / Talkaround'],
+  [6, 'One Touch 1'], [7, 'One Touch 2'], [8, 'One Touch 3'], [9, 'One Touch 4'], [10, 'One Touch 5'], [11, 'One Touch 6'],
+  [12, 'VOX'], [13, 'Radio Kill'], [14, 'TX Digital Deviation'], [15, 'Analog Monitor'],
+  [16, '1000 Hz'], [17, '1450 Hz'], [18, '1750 Hz'], [19, '2100 Hz'],
+  [20, 'Zone +'], [21, 'Zone −'], [22, 'DMR Slot'], [23, 'Promiscuous'], [24, 'Manual Dial'], [25, 'Channel Mode'],
+  [29, 'Alarm'],
+  [34, 'NOAA Weather'], [37, 'Bluetooth'], [38, 'Half Power (0.5 W)'], [39, 'Analog Call'], [40, 'Voltage'],
+  [41, 'Key Beep'], [42, 'Encryption'], [43, 'Freq Reversal'],
+];
+const KEYFUNC_SHORT: [number, string][] = KEYFUNC_LONG.filter(([id]) => id < 14 || id >= 20); // SkList2 omits 14–19
+// real option lists from the CPS where known, sensible ranges otherwise
+const SETTING_OPTIONS: Record<string, [number, string][]> = {
+  topKeyShort: KEYFUNC_SHORT, side1Short: KEYFUNC_SHORT, side2Short: KEYFUNC_SHORT,
+  topKeyLong: KEYFUNC_LONG, side1Long: KEYFUNC_LONG, side2Long: KEYFUNC_LONG,
+  squelch: [[0, 'Always Open'], ...numRange(1, 9)],
+  batterySave: [[0, 'Off'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']], // HD2 BatteryModeList
+  scanMode: [[0, 'Carrier Wave'], [1, 'Time'], [2, 'Search']], // HD2 ScanModeList
+  tailElimValue: [[0, '55°'], [1, '120°'], [2, '180°'], [3, '240°']], // HD2 TailEliminationList
+  dateFormat: [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY'], [2, 'MM/DD/YYYY']], // DateFormatList
+  keyboardLock: [[1, 'Keyboard'], [5, 'Keyboard + CH Lock'], [7, 'Keyboard + CH + PTT']], // KeyBoardLockList
+  txAliasFormat: [[0, 'ISO 7-bit'], [1, 'ISO 8-bit'], [2, 'UTF-8'], [3, 'UTF-16']], // TxAliasFormatList
+  timeZone: Array.from({ length: 25 }, (_, j): [number, string] => [j, `UTC ${j < 12 ? '' : '+'}${j - 12}:00`]), // TimeZoneList
+  bandSel: [[0, 'Band A'], [1, 'Band B'], [2, 'A & B'], [3, 'B & A']], // BandSelectionList
+  aType: [[0, 'Channel'], [1, 'VFO / Frequency']], bType: [[0, 'Channel'], [1, 'VFO / Frequency']], // ChannelTypeList
+  aPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], bPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], // PowerOnList
+  aDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], bDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], // ChannelDisplayList
+  // HD2 BacklightTimeList: seconds, value≤20 → N s, above → 20+(N-20)*5 s
+  backlightTime: Array.from({ length: 33 }, (_, j): [number, string] => [j, `${j <= 20 ? j : 20 + (j - 20) * 5} s`]),
+  brightness: numRange(0, 16),      // BacklightBrightnessList: 0–16
+  voxThreshold: numRange(0, 15),    // Threshold_VoxList: 0–15
+  voxDelay: Array.from({ length: 16 }, (_, v): [number, string] => [v, `${(v + 1) * 0.5} s`]),   // DelayTime_VoxList: (i+1)*0.5 s
+  batteryDelay: Array.from({ length: 16 }, (_, v): [number, string] => [v, `${(v + 1) * 5} s`]), // BatteryDelayTimeList: (i+1)*5 s
+  micGain: Array.from({ length: 21 }, (_, v): [number, string] => [v, `${v - 10} dB`]),          // MICList: {j-10}db (yours 10 = 0 dB)
+  keyPressTime: numRange(0, 20),
+  menuTimer: [[0, 'Off'] as [number, string], ...Array.from({ length: 16 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5} s`])], // MenuExitDelayTimeList: Off + (i)*5 s
+  region: numRange(0, 15),
+};
+// fill a <select> with options, guaranteeing the current value is present (so no-op preserves it)
+function fillSelect(id: string, value: number, opts: [number, string][]) {
+  const el = document.getElementById(id) as HTMLSelectElement | null; if (!el) return;
+  const has = opts.some(([v]) => v === value);
+  el.innerHTML = opts.map(([v, l]) => `<option value="${v}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('') + (has ? '' : `<option value="${value}" selected>(${value})</option>`);
+}
 interface Settings {
   txRange: { vhf: [number, number]; uhf: [number, number] };
-  squelch: number; batterySave: number;
-  rogerBeep: boolean; keyBeep: boolean; voicePrompts: boolean; dmrTxBeep: boolean; fmTxBeep: boolean;
-  nightMode: boolean; lowBatteryReminder: boolean; displayBatteryLevel: boolean;
+  scanMode: number;
+  [k: string]: number | boolean | string | { vhf: [number, number]; uhf: [number, number] };
 }
-type SettingsEdit = Partial<{
-  txVhf: [number, number]; txUhf: [number, number];
-  squelch: number; batterySave: number;
-  rogerBeep: boolean; keyBeep: boolean; voicePrompts: boolean; dmrTxBeep: boolean; fmTxBeep: boolean;
-  nightMode: boolean; lowBatteryReminder: boolean; displayBatteryLevel: boolean;
-}>;
+type SettingsEdit = Partial<Record<string, number | boolean | string | [number, number]>>;
 declare global {
   interface Window {
     radio: {
       listPorts(): Promise<{ path: string; manufacturer: string; isRadio?: boolean }[]>;
       connect(path: string): Promise<{ ok: boolean; error?: string }>;
-      read(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[] }>;
+      read(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      applyEncryption(keys: EncKey[]): Promise<{ ok: boolean; error?: string; encryption?: EncKey[] }>;
+      writeRadioIds(ids: RadioIdEntry[]): Promise<{ ok: boolean; error?: string; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeZones(zones: Zone[]): Promise<{ ok: boolean; error?: string; zones?: Zone[] }>;
+      readContacts(): Promise<{ ok: boolean; error?: string; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeContacts(contacts: Contact[]): Promise<{ ok: boolean; error?: string; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      readRxGroups(): Promise<{ ok: boolean; error?: string; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeRxGroups(groups: RxGroup[]): Promise<{ ok: boolean; error?: string; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeQuickText(items: QuickText[]): Promise<{ ok: boolean; error?: string; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeScans(items: ScanList[]): Promise<{ ok: boolean; error?: string; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      writeDmrBasic(edit: DmrBasic): Promise<{ ok: boolean; error?: string; dmrBasic?: DmrBasic }>;
+      writeDtmfSetting(edit: DtmfSetting): Promise<{ ok: boolean; error?: string; dtmfSetting?: DtmfSetting }>;
+      writeVfoScan(edit: VfoScan): Promise<{ ok: boolean; error?: string; vfoScan?: VfoScan }>;
+      writeFmSetting(edit: FmSetting): Promise<{ ok: boolean; error?: string; fmSetting?: FmSetting }>;
+      readAddrBook(limit?: number): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: AddrBookEntry[] }>;
+      writeAddrBook(contacts: AddrBookEntry[]): Promise<{ ok: boolean; error?: string; written?: number }>;
+      writeAlarms(items: AlarmSys[]): Promise<{ ok: boolean; error?: string; alarms?: AlarmSys[] }>;
+      writeDtmf(items: DtmfSys[]): Promise<{ ok: boolean; error?: string; dtmf?: DtmfSys[] }>;
+      writeFm(items: FmPreset[]): Promise<{ ok: boolean; error?: string; fm?: FmPreset[] }>;
+      writeOneTouch(items: OneTouch[]): Promise<{ ok: boolean; error?: string; oneTouch?: OneTouch[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
-      writeChannels(edits: ChannelEdit[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
+      writeChannels(edits: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
+      open(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
+      fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
+      fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
+      fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
+      fwFlash(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
     };
   }
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const setCount = (id: string, val: string | number) => { const e = document.getElementById(id); if (e) e.textContent = String(val); };
 const g = (id: string) => $<HTMLInputElement>(id);
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; };
 
+// ---- enum tables (match the Retevis CPS) ----
+const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
+const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
+const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
+const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 'Channel Free'], [3, 'Receive Only']];
+const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
+const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Basic'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
+const STEPS: [number, string][] = [[0, '2.5'], [1, '5'], [2, '6.25'], [3, '10'], [4, '12.5'], [5, '20'], [6, '25'], [7, '50']];
+const CONTACT_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call']];
+const DMR_MODES: [number, string][] = [[0, 'Simplex'], [1, 'Repeater'], [2, 'Dual Slot']];
+const TALKAROUND: [number, string][] = [[0, 'Off'], [1, 'Talkaround'], [2, 'Reversal']];
+const CTCSS_HZ = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+const DCS_CODES = [23, 25, 26, 31, 32, 36, 43, 47, 51, 53, 54, 65, 71, 72, 73, 74, 114, 115, 116, 122, 125, 131, 132, 134, 143, 145, 152, 155, 156, 162, 165, 172, 174, 205, 212, 223, 225, 226, 243, 244, 245, 246, 251, 252, 255, 261, 263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332, 343, 346, 351, 356, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 446, 452, 454, 455, 462, 464, 465, 466, 503, 506, 516, 523, 526, 532, 546, 565, 606, 612, 624, 627, 631, 632, 654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754];
+
+const label = (list: [number, string][], v: number) => (list.find(([n]) => n === v)?.[1]) ?? String(v);
+const opts = (list: [number, string][], v: number) => list.map(([val, lab]) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(lab)}</option>`).join('');
+const toneValue = (t: Tone): string => t.type === 'off' ? 'off' : t.type === 'ctcss' ? 'c' + t.hz : (t.type === 'dcsN' ? 'n' : 'i') + t.code;
+const toneLabel = (t: Tone): string => t.type === 'off' ? 'Off' : t.type === 'ctcss' ? t.hz.toFixed(1) : 'D' + String(t.code).padStart(3, '0') + (t.type === 'dcsN' ? 'N' : 'I');
+function parseTone(v: string): Tone {
+  if (v === 'off' || !v) return { type: 'off' };
+  const k = v[0], n = parseFloat(v.slice(1));
+  if (k === 'c') return { type: 'ctcss', hz: n };
+  if (k === 'n') return { type: 'dcsN', code: n };
+  return { type: 'dcsI', code: n };
+}
+function toneOptions(sel: Tone): string {
+  const selV = toneValue(sel);
+  let h = `<option value="off"${selV === 'off' ? ' selected' : ''}>Off</option>`;
+  h += '<optgroup label="CTCSS">' + CTCSS_HZ.map((hz) => `<option value="c${hz}"${selV === 'c' + hz ? ' selected' : ''}>${hz.toFixed(1)}</option>`).join('') + '</optgroup>';
+  const d3 = (c: number) => 'D' + String(c).padStart(3, '0');
+  h += '<optgroup label="DCS-N">' + DCS_CODES.map((c) => `<option value="n${c}"${selV === 'n' + c ? ' selected' : ''}>${d3(c)}N</option>`).join('') + '</optgroup>';
+  h += '<optgroup label="DCS-I">' + DCS_CODES.map((c) => `<option value="i${c}"${selV === 'i' + c ? ' selected' : ''}>${d3(c)}I</option>`).join('') + '</optgroup>';
+  return h;
+}
+
+// ---- collapsible cards ----
+document.querySelectorAll<HTMLElement>('fieldset.collapsible > legend').forEach((lg) =>
+  lg.addEventListener('click', () => lg.parentElement!.classList.toggle('collapsed')));
+
 // ---- sidebar navigation ----
-document.querySelectorAll<HTMLElement>('.navitem').forEach((item) => item.addEventListener('click', () => {
+function selectView(view: string) {
   document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active'));
-  item.classList.add('active');
-  const view = item.dataset.view!;
+  const item = document.querySelector<HTMLElement>(`.navitem[data-view="${view}"]`);
+  if (item) {
+    item.classList.add('active');
+    // if the active item lives in a collapsed group, open that group
+    const sub = item.closest<HTMLElement>('.navsub');
+    if (sub) sub.classList.remove('collapsed');
+  }
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
+}
+document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
+  item.addEventListener('click', () => selectView(item.dataset.view!)));
+
+// collapsible sidebar groups (Retevis-style)
+document.querySelectorAll<HTMLElement>('.navgrp').forEach((grp) => grp.addEventListener('click', () => {
+  const sub = document.querySelector<HTMLElement>(`.navsub[data-sub="${grp.dataset.grp}"]`);
+  if (!sub) return;
+  grp.classList.toggle('collapsed');
+  sub.classList.toggle('collapsed');
 }));
 
+// default view on load
+selectView('channels');
+
 // ---- ports ----
+let refreshing = false;
 async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   const ports = $<HTMLSelectElement>('ports');
-  const list = await window.radio.listPorts();
-  list.sort((a, b) => (b.isRadio ? 1 : 0) - (a.isRadio ? 1 : 0));
-  ports.innerHTML = list.length
-    ? list.map((p) => `<option value="${p.path}">${p.isRadio ? '📻 ' : ''}${p.path}${p.isRadio ? ' (radio)' : ''}</option>`).join('')
-    : '<option value="">— no radio —</option>';
-  const radio = list.find((p) => p.isRadio);
-  if (radio) ports.value = radio.path;
+  const rb = $<HTMLButtonElement>('refresh');
+  rb.disabled = true; rb.innerHTML = '<span class="spin">↻</span> Scanning…';
+  try {
+    // never let a hung listPorts freeze the button — cap it at 4s
+    const list = await Promise.race([
+      window.radio.listPorts(),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
+    ]);
+    list.sort((a, b) => (b.isRadio ? 1 : 0) - (a.isRadio ? 1 : 0));
+    ports.innerHTML = list.length
+      ? list.map((p) => `<option value="${esc(p.path)}">${p.isRadio ? '📻 ' : ''}${esc(p.path)}${p.isRadio ? ' (radio)' : ''}</option>`).join('')
+      : '<option value="">— no radio — plug in &amp; power on —</option>';
+    const radio = list.find((p) => p.isRadio);
+    if (radio) ports.value = radio.path;
+  } catch {
+    ports.innerHTML = '<option value="">— scan failed, click Refresh —</option>';
+  } finally {
+    rb.disabled = false; rb.textContent = 'Refresh'; refreshing = false;
+  }
 }
 $('refresh').onclick = refresh;
 window.radio.onProgress((p) => { const pct = p.total ? Math.round((p.done / p.total) * 100) : 0; $('progress').textContent = `${p.phase}… ${pct}%`; });
+
+// ---- channel state ----
+let channels: Channel[] = [];
+let selIdx = -1;
+let zones: Zone[] = [];
+let radioIds: RadioIdEntry[] = [];
+let contacts: Contact[] = [];
+let rxGroups: RxGroup[] = [];
+let quickText: QuickText[] = [];
+let fm: FmPreset[] = [];
+let oneTouch: OneTouch[] = [];
+let scans: ScanList[] = [];
+let dmrBasic: DmrBasic | null = null;
+let alarms: AlarmSys[] = [];
+let dtmf: DtmfSys[] = [];
+let dtmfSetting: DtmfSetting | null = null;
+let vfoScan: VfoScan | null = null;
+let fmSetting: FmSetting | null = null;
+let fmSettingDirty = false;
+let channelsDirty = false, settingsDirty = false, encDirty = false, zonesDirty = false, radioIdsDirty = false, contactsDirty = false, rxGroupsDirty = false, quickTextDirty = false, fmDirty = false, oneTouchDirty = false, scansDirty = false, dmrBasicDirty = false, alarmsDirty = false, dtmfDirty = false, dtmfSettingDirty = false, vfoScanDirty = false;
+
+function blankChannel(): Channel {
+  return {
+    num: 0, name: '', rxMHz: 146.52, txMHz: 146.52, modeCode: 0, bwCode: 0, pwCode: 0,
+    admit: 0, tot: 0, scanList: 127, autoScan: false, freqStep: 2, vox: false, voxLevel: 2, talkaround: 0,
+    rxTone: { type: 'off' }, txTone: { type: 'off' }, squelch: 4, scramble: false, companding: false,
+    colorCode: 1, slot: 0, rxGroup: 0, txContact: 0, txContactType: 0, txContactValid: false,
+    dmrMode: 0, radioId: 1, rxAllColorCode: false, rxAllPrivateCall: false,
+    encrypt: false, encryptType: 0, encryptKey: 0, gpsEnable: false, txGps: false, rxGps: false, gpsInterval: 0,
+    dtmfCallId: '', gpsContact: 0, stunContact: 0, wakeContact: 0,
+    loneWorker: false, powerFixed: false, tailElim: 0, dtmfEnable: false, halfPower: false, emergencySystem: 0, pttIdType: 0, dtmfSystem: 0, mixedMode: false, shiftDir: 0, shiftFreq: 0, raw: '',
+  };
+}
 
 // ---- read ----
 $('read').onclick = async () => {
@@ -63,51 +284,937 @@ $('read').onclick = async () => {
   if (!path || path.startsWith('—')) { setStatus('bad', 'no radio — plug in the cable'); return; }
   const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
   setStatus('idle', 'connecting…');
-  $('rows').innerHTML = '<tr><td colspan="7" class="placeholder">Reading from radio…</td></tr>';
+  $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading from radio…</td></tr>';
   const c = await window.radio.connect(path);
   if (!c.ok) { setStatus('bad', 'connect failed'); readBtn.disabled = false; return; }
   setStatus('ok', 'reading');
   const r = await window.radio.read();
   readBtn.disabled = false;
-  if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="7" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+  if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
   setStatus('ok', 'done'); $('progress').textContent = '';
   populate(r);
   ($('save') as HTMLButtonElement).disabled = false;
 };
 
-function populate(r: { model?: string; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[] }) {
-  const ch = r.channels ?? [], zones = r.zones ?? [];
-  $('c-channels').textContent = String(ch.length);
-  $('c-zones').textContent = String(zones.length);
-  const opt = (list: [number, string][], v: number) => list.map(([val, lab]) => `<option value="${val}"${val === v ? ' selected' : ''}>${lab}</option>`).join('');
-  const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
-  const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
-  const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
-  $('rows').innerHTML = ch.map((c) => `<tr data-num="${c.num}">
-    <td class="num">${c.num}</td>
-    <td><input class="ch-name" value="${esc(c.name)}" style="width:120px"></td>
-    <td class="num"><input class="ch-rx" type="number" step="0.00001" value="${c.rxMHz || ''}" style="width:92px"></td>
-    <td class="num"><input class="ch-tx" type="number" step="0.00001" value="${c.txMHz || ''}" style="width:92px"></td>
-    <td><select class="ch-mode">${opt(MODES, c.modeCode)}</select></td>
-    <td><select class="ch-bw">${opt(BWS, c.bwCode)}</select></td>
-    <td><select class="ch-pw">${opt(PWS, c.pwCode)}</select></td></tr>`).join('') ||
-    '<tr><td colspan="7" class="placeholder">No channels.</td></tr>';
-  ($('writeChannels') as HTMLButtonElement).disabled = ch.length === 0;
-  $('zoneRows').innerHTML = zones.map((z, i) => `<tr><td class="num">${i + 1}</td><td>${esc(z.name)}</td>
-    <td class="muted">${z.channels.length} ch${z.channels.length ? ': ' + z.channels.slice(0, 20).join(', ') + (z.channels.length > 20 ? '…' : '') : ''}</td></tr>`).join('') ||
-    '<tr><td colspan="3" class="placeholder">No zones.</td></tr>';
-  $('contactsInfo').innerHTML = `Digital contacts are in the codeplug (editor coming). ${ch.length} channels, ${zones.length} zones read.`;
-  $('infoBox').innerHTML = `<div class="frow"><b>Model</b> &nbsp;${esc(r.model ?? '')}</div><div class="frow"><b>Channels</b> &nbsp;${ch.length}</div><div class="frow"><b>Zones</b> &nbsp;${zones.length}</div>`;
+interface Versions { model: string; serial: string; firmware: string; hardware: string; }
+function populate(r: { model?: string; versions?: Versions; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[]; dtmfSetting?: DtmfSetting; vfoScan?: VfoScan }) {
+  channels = r.channels ?? [];
+  encryption = r.encryption ?? [];
+  zones = r.zones ?? [];
+  radioIds = r.radioIds ?? [];
+  contacts = r.contacts ?? [];
+  rxGroups = r.rxGroups ?? [];
+  quickText = r.quickText ?? [];
+  fm = r.fm ?? [];
+  oneTouch = r.oneTouch ?? [];
+  scans = r.scans ?? [];
+  dmrBasic = r.dmrBasic ?? null;
+  alarms = r.alarms ?? [];
+  dtmf = r.dtmf ?? [];
+  dtmfSetting = r.dtmfSetting ?? null;
+  vfoScan = r.vfoScan ?? null;
+  fmSetting = (r as any).fmSetting ?? null; fmSettingDirty = false;
+  channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty = quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty = dtmfSettingDirty = vfoScanDirty = false;
+  setCount('c-channels', String(channels.length));
+  setCount('c-zones', String(zones.length));
+  setCount('c-rid', String(radioIds.length));
+  renderGrid();
+  (['tb-add', 'write', 'zn-add', 'rid-add'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = false);
+  renderZones();
+  renderRadioIds();
+  renderContacts();
+  renderRxGroups();
+  renderQuickText();
+  renderFm();
+  renderOneTouch();
+  renderScans();
+  renderDmrBasic();
+  renderAlarms();
+  renderDtmf();
+  renderDtmfSetting();
+  renderVfoScan();
+  renderFmSetting();
+  populateEnc();
+  const v = r.versions;
+  $('infoBox').innerHTML = v
+    ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(v.model)}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Serial Number</b>${esc(v.serial)}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Firmware Version</b>${esc(v.firmware)}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Hardware Version</b>${esc(v.hardware)}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
+    : `<div class="frow"><b>Model</b> &nbsp;${esc(r.model ?? '')}</div>`;
   if (r.settings) populateSettings(r.settings);
+}
+
+function renderGrid() {
+  const f5 = (n: number) => n ? n.toFixed(5) : '';
+  $('rows').innerHTML = channels.map((c, i) => {
+    const dig = c.modeCode === 1;
+    return `<tr data-i="${i}"${i === selIdx ? ' class="sel"' : ''}>
+      <td class="num">${i + 1}</td>
+      <td class="num">${f5(c.rxMHz)}</td>
+      <td class="num">${f5(c.txMHz)}</td>
+      <td>${esc(c.name) || '—'}</td>
+      <td><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
+      <td>${esc(label(BWS, c.bwCode))}</td>
+      <td>${esc(label(PWS, c.pwCode))}</td>
+      <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
+      <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
+      <td class="num">${dig ? c.colorCode : ''}</td>
+      <td>${dig ? 'TS' + (c.slot + 1) : ''}</td>
+      <td class="num">${dig ? c.txContact : ''}</td>
+      <td>${dig && c.encrypt ? esc(label(ENCTYPES, c.encryptType)) : ''}</td>
+      <td class="pencil" title="Edit">✎</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="14" class="placeholder">No channels.</td></tr>';
+
+  $('rows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10);
+    tr.addEventListener('click', () => select(i));
+    tr.addEventListener('dblclick', () => openModal(i));
+    tr.querySelector('.pencil')!.addEventListener('click', (e) => { e.stopPropagation(); openModal(i); });
+  });
+  updateToolbar();
+}
+
+function select(i: number) {
+  selIdx = i;
+  $('rows').querySelectorAll<HTMLElement>('tr[data-i]').forEach((tr) => tr.classList.toggle('sel', tr.dataset.i === String(i)));
+  updateToolbar();
+}
+function updateToolbar() {
+  const has = selIdx >= 0 && selIdx < channels.length;
+  (['tb-dup', 'tb-del', 'tb-up', 'tb-down'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = !has);
+}
+
+// ---- toolbar ops (in-memory; committed on the header ⬆ Write) ----
+const markCh = () => { channelsDirty = true; };
+$('tb-add').onclick = () => { const c = blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true); };
+$('tb-dup').onclick = () => { if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid(); };
+$('tb-del').onclick = () => { if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
+$('tb-up').onclick = () => { if (selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
+$('tb-down').onclick = () => { if (selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+
+// ---- Channel Edit modal ----
+let draft: Channel | null = null;
+let draftIdx = -1;
+let pendingNewIdx = -1; // >=0 while a just-added channel is unconfirmed (Cancel discards it)
+
+function fieldRow(lab: string, control: string) { return `<label>${lab}</label>${control}`; }
+
+// build <option>s for a select, guaranteeing the current value is present
+function optHtml(list: [number, string][], cur: number): string {
+  const has = list.some(([v]) => v === cur);
+  return list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('') + (has ? '' : `<option value="${cur}" selected>(${cur})</option>`);
+}
+const TOT_OPTS: [number, string][] = [[0, 'Infinite'], ...Array.from({ length: 63 }, (_, i) => [i + 1, `${(i + 1) * 5} s`] as [number, string])];
+const CC_OPTS = numRange(0, 15);
+const VOXLVL_OPTS = numRange(1, 9);
+const CHSQ_OPTS: [number, string][] = [[0, 'Always Open'], ...numRange(1, 9)];
+const scanListOpts = (): [number, string][] => [[127, 'None'], ...scans.map((s, i) => [i, s.name || `Scan ${i + 1}`] as [number, string])];
+
+// dropdown of named references (Radio IDs / RX Groups), 1-based; falls back to a number input.
+function idSelect(f: 'radioId' | 'rxGroup', current: number, list: { alias?: string; name?: string }[], includeNone: boolean): string {
+  if (!list.length) return `<input type="number" min="0" data-f="${f}" value="${current}">`;
+  let found = includeNone && current === 0;
+  let o = includeNone ? `<option value="0"${current === 0 ? ' selected' : ''}>None</option>` : '';
+  list.forEach((it, i) => { const v = i + 1; if (v === current) found = true; o += `<option value="${v}"${v === current ? ' selected' : ''}>${v} — ${esc(it.alias || it.name || '')}</option>`; });
+  if (!found) o = `<option value="${current}" selected>(index ${current})</option>` + o;
+  return `<select data-f="${f}">${o}</select>`;
+}
+// TX contact: 0-based index into contacts; "none" keeps the channel's contact unassigned.
+function contactSelect(c: Channel): string {
+  if (!contacts.length) return `<input type="number" min="0" data-f="txContact" value="${c.txContact}">`;
+  const cur = c.txContactValid ? c.txContact : -1;
+  let found = cur < 0;
+  let o = `<option value="-1"${cur < 0 ? ' selected' : ''}>— none —</option>`;
+  contacts.forEach((ct, i) => { if (i === cur) found = true; o += `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(ct.alias)} (${ct.dmrId})</option>`; });
+  if (!found) o = `<option value="${cur}" selected>(index ${cur})</option>` + o;
+  return `<select data-f="txContact">${o}</select>`;
+}
+
+function openModal(i: number, isNew = false) {
+  pendingNewIdx = isNew ? i : -1;
+  draftIdx = i; draft = JSON.parse(JSON.stringify(channels[i]));
+  const c = draft!;
+  $('mTitle').textContent = `Channel ${i + 1} — ${c.name || 'New'}`;
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
+  $('mBody').innerHTML = `
+    <div class="sec">Common</div>
+    <div class="form4">
+      ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
+      ${fieldRow('Channel Name', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(PWS, c.pwCode)}</select>`)}
+      ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TOT', `<select data-f="tot">${optHtml(TOT_OPTS, c.tot)}</select>`)}
+      ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('VOX Level', `<select data-f="voxLevel">${optHtml(VOXLVL_OPTS, c.voxLevel)}</select>`)}
+      ${fieldRow('VOX Switch', chk('vox', c.vox))}
+      ${fieldRow('Talkaround', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
+      ${fieldRow('Freq Step (kHz)', `<select data-f="freqStep">${opts(STEPS, c.freqStep)}</select>`)}
+      ${fieldRow('Scan List', `<select data-f="scanList">${optHtml(scanListOpts(), c.scanList)}</select>`)}
+      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
+      ${fieldRow('Repeater Shift', `<select data-f="shiftDir">${opts(SHIFT_DIRS, c.shiftDir)}</select>`)}
+      ${fieldRow('Shift Freq [MHz]', `<input type="number" step="0.00001" data-f="shiftFreq" value="${c.shiftFreq || ''}">`)}
+      ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
+      ${fieldRow('Power Fixed', chk('powerFixed', c.powerFixed))}
+    </div>
+
+    <div class="sec" data-only="1">Digital Section (DMR)</div>
+    <div class="form4" data-only="1">
+      ${fieldRow('DMR Mode', `<select data-f="dmrMode">${opts(DMR_MODES, c.dmrMode)}</select>`)}
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
+      ${fieldRow('Radio ID', idSelect('radioId', c.radioId, radioIds, false))}
+      ${fieldRow('TX Contact', contactSelect(c))}
+      ${fieldRow('Contact Type', `<select data-f="txContactType">${opts(CONTACT_TYPES, c.txContactType)}</select>`)}
+      ${fieldRow('RX Group List', idSelect('rxGroup', c.rxGroup, rxGroups, true))}
+      ${fieldRow('RX All Color Codes', chk('rxAllColorCode', c.rxAllColorCode))}
+      ${fieldRow('Encryption', chk('encrypt', c.encrypt))}
+      ${fieldRow('RX All Private Calls', chk('rxAllPrivateCall', c.rxAllPrivateCall))}
+      ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
+      ${fieldRow('Mixed Mode', chk('mixedMode', c.mixedMode))}
+      ${fieldRow('Encrypt Type', `<select data-f="encryptType">${opts(ENCTYPES, c.encryptType)}</select>`)}
+      ${fieldRow('Encrypt Key (index)', `<input type="number" min="0" max="65535" data-f="encryptKey" value="${c.encryptKey}">`)}
+    </div>
+
+    <div class="sec" data-only="0">Analog Section (FM)</div>
+    <div class="form4" data-only="0">
+      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
+      ${fieldRow('Squelch', `<select data-f="squelch">${optHtml(CHSQ_OPTS, c.squelch)}</select>`)}
+      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('Scrambler', chk('scramble', c.scramble))}
+      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('Compander', chk('companding', c.companding))}
+      ${fieldRow('Tx Permission', `<select data-f="admit">${opts(ADMITS, c.admit)}</select>`)}
+      ${fieldRow('Tail Elimination', `<select data-f="tailElim">${opts(TAILELIM, c.tailElim)}</select>`)}
+      ${fieldRow('PTT-ID Type', `<select data-f="pttIdType">${opts(PTTID_TYPES, c.pttIdType)}</select>`)}
+      ${fieldRow('DTMF Enable', chk('dtmfEnable', c.dtmfEnable))}
+      ${fieldRow('DTMF System', `<input type="number" min="0" data-f="dtmfSystem" value="${c.dtmfSystem}">`)}
+      ${fieldRow('', '<span></span>')}
+    </div>
+
+    <div class="sec">GPS</div>
+    <div class="form4">
+      ${fieldRow('DTMF Call ID', `<input type="text" maxlength="2" data-f="dtmfCallId" value="${esc(c.dtmfCallId)}">`)}
+      ${fieldRow('GPS Enable', chk('gpsEnable', c.gpsEnable))}
+      ${fieldRow('Send GPS on TX', chk('txGps', c.txGps))}
+      ${fieldRow('Receive GPS', chk('rxGps', c.rxGps))}
+      ${fieldRow('GPS TX Interval', `<select data-f="gpsInterval">${opts(GPS_INTERVAL, c.gpsInterval)}</select>`)}
+      ${fieldRow('GPS TX Contact', `<input type="number" min="0" data-f="gpsContact" value="${c.gpsContact || ''}">`)}
+      ${fieldRow('Stun-RX Contact', `<input type="number" min="0" data-f="stunContact" value="${c.stunContact || ''}">`)}
+      ${fieldRow('Wake-up Contact', `<input type="number" min="0" data-f="wakeContact" value="${c.wakeContact || ''}">`)}
+      ${fieldRow('', '<span></span>')}
+    </div>`;
+
+  $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) =>
+    el.addEventListener('input', () => onModalField(el)));
+  dimModal();
+  $('chModal').classList.add('show');
+}
+
+function dimModal() {
+  if (!draft) return;
+  $('mBody').querySelectorAll<HTMLElement>('[data-only]').forEach((el) => el.classList.toggle('off', String(draft!.modeCode) !== el.dataset.only));
+}
+
+function onModalField(el: HTMLInputElement | HTMLSelectElement) {
+  if (!draft) return;
+  const f = el.dataset.f! as keyof Channel;
+  if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
+  if ((el as HTMLInputElement).type === 'checkbox') { (draft as any)[f] = (el as HTMLInputElement).checked; return; }
+  if (f === 'name') { draft.name = el.value; return; }
+  if (f === 'dtmfCallId') { draft.dtmfCallId = el.value; return; }
+  if ((el as HTMLInputElement).type === 'number') { (draft as any)[f] = parseFloat(el.value) || 0; if (f === 'txContact') draft.txContactValid = true; return; }
+  const val = parseInt(el.value, 10); // selects (enum codes / reference indexes)
+  if (f === 'txContact') { if (val < 0) { draft.txContactValid = false; } else { draft.txContact = val; draft.txContactValid = true; } return; }
+  (draft as any)[f] = val;
+  if (f === 'modeCode') dimModal();
+}
+
+const closeModal = () => {
+  // Cancel on a just-added channel discards it (no channel is created).
+  if (pendingNewIdx >= 0) {
+    channels.splice(pendingNewIdx, 1);
+    selIdx = Math.min(pendingNewIdx, channels.length - 1);
+    pendingNewIdx = -1; renderGrid();
+  }
+  $('chModal').classList.remove('show'); draft = null;
+};
+$('mClose').onclick = closeModal;
+$('mCancel').onclick = closeModal;
+$('chModal').addEventListener('click', (e) => { if (e.target === $('chModal')) closeModal(); });
+$('mOk').onclick = () => {
+  if (draft && draftIdx >= 0) { channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; select(draftIdx); renderGrid(); }
+  $('chModal').classList.remove('show'); draft = null;
+};
+
+// ---- single Write: writes only the sections that changed ----
+$('write').onclick = async () => {
+  const btn = $<HTMLButtonElement>('write');
+  btn.disabled = true;
+  const jobs: string[] = [];
+  if (settingsDirty) jobs.push('settings');
+  if (channelsDirty) jobs.push('channels');
+  if (zonesDirty) jobs.push('zones');
+  if (radioIdsDirty) jobs.push('radio IDs');
+  if (contactsDirty) jobs.push('contacts');
+  if (rxGroupsDirty) jobs.push('RX groups');
+  if (quickTextDirty) jobs.push('quick text');
+  if (scansDirty) jobs.push('scan lists');
+  if (dmrBasicDirty) jobs.push('DMR basic');
+  if (alarmsDirty) jobs.push('alarm');
+  if (dtmfDirty) jobs.push('DTMF');
+  if (dtmfSettingDirty) jobs.push('DTMF settings');
+  if (vfoScanDirty) jobs.push('VFO scan');
+  if (fmSettingDirty) jobs.push('FM settings');
+  if (fmDirty) jobs.push('FM');
+  if (oneTouchDirty) jobs.push('one touch');
+  if (encDirty) jobs.push('keys');
+  if (!jobs.length) { setStatus('ok', 'nothing changed'); btn.disabled = false; return; }
+  setStatus('idle', 'writing ' + jobs.join(' + ') + '…');
+  try {
+    if (settingsDirty) { const r = await window.radio.applySettings(buildSettingsEdit()); if (!r.ok) throw new Error('settings: ' + r.error); settingsDirty = false; }
+    if (channelsDirty) { const r = await window.radio.writeChannels(channels); if (!r.ok) throw new Error('channels: ' + r.error); if (r.channels) channels = r.channels; channelsDirty = false; renderGrid(); }
+    if (zonesDirty) { const r = await window.radio.writeZones(zones); if (!r.ok) throw new Error('zones: ' + r.error); if (r.zones) zones = r.zones; zonesDirty = false; renderZones(); }
+    if (radioIdsDirty) { const r = await window.radio.writeRadioIds(radioIds); if (!r.ok) throw new Error('radio IDs: ' + r.error); if (r.radioIds) radioIds = r.radioIds; radioIdsDirty = false; renderRadioIds(); }
+    if (contactsDirty) { const r = await window.radio.writeContacts(contacts); if (!r.ok) throw new Error('contacts: ' + r.error); if (r.contacts) contacts = r.contacts; contactsDirty = false; renderContacts(); }
+    if (rxGroupsDirty) { const r = await window.radio.writeRxGroups(rxGroups); if (!r.ok) throw new Error('RX groups: ' + r.error); if (r.rxGroups) rxGroups = r.rxGroups; rxGroupsDirty = false; renderRxGroups(); }
+    if (quickTextDirty) { const r = await window.radio.writeQuickText(quickText); if (!r.ok) throw new Error('quick text: ' + r.error); if (r.quickText) quickText = r.quickText; quickTextDirty = false; renderQuickText(); }
+    if (scansDirty) { const r = await window.radio.writeScans(scans); if (!r.ok) throw new Error('scan lists: ' + r.error); if (r.scans) scans = r.scans; scansDirty = false; renderScans(); }
+    if (dmrBasicDirty) { const r = await window.radio.writeDmrBasic(buildDmrBasic()); if (!r.ok) throw new Error('DMR basic: ' + r.error); if (r.dmrBasic) dmrBasic = r.dmrBasic; dmrBasicDirty = false; renderDmrBasic(); }
+    if (alarmsDirty) { const r = await window.radio.writeAlarms(alarms); if (!r.ok) throw new Error('alarm: ' + r.error); if (r.alarms) alarms = r.alarms; alarmsDirty = false; renderAlarms(); }
+    if (dtmfDirty) { const r = await window.radio.writeDtmf(dtmf); if (!r.ok) throw new Error('DTMF: ' + r.error); if (r.dtmf) dtmf = r.dtmf; dtmfDirty = false; renderDtmf(); }
+    if (dtmfSettingDirty && dtmfSetting) { const r = await window.radio.writeDtmfSetting(buildDtmfSetting()); if (!r.ok) throw new Error('DTMF settings: ' + r.error); if (r.dtmfSetting) dtmfSetting = r.dtmfSetting; dtmfSettingDirty = false; renderDtmfSetting(); }
+    if (vfoScanDirty && vfoScan) { const r = await window.radio.writeVfoScan(buildVfoScan()); if (!r.ok) throw new Error('VFO scan: ' + r.error); if (r.vfoScan) vfoScan = r.vfoScan; vfoScanDirty = false; renderVfoScan(); }
+    if (fmSettingDirty && fmSetting) { const r = await window.radio.writeFmSetting(buildFmSetting()); if (!r.ok) throw new Error('FM settings: ' + r.error); if (r.fmSetting) fmSetting = r.fmSetting; fmSettingDirty = false; renderFmSetting(); }
+    if (fmDirty) { const r = await window.radio.writeFm(fm); if (!r.ok) throw new Error('FM: ' + r.error); if (r.fm) fm = r.fm; fmDirty = false; renderFm(); }
+    if (oneTouchDirty) { const r = await window.radio.writeOneTouch(oneTouch); if (!r.ok) throw new Error('one touch: ' + r.error); if (r.oneTouch) oneTouch = r.oneTouch; oneTouchDirty = false; renderOneTouch(); }
+    if (encDirty) { const r = await window.radio.applyEncryption(encryption); if (!r.ok) throw new Error('keys: ' + r.error); if (r.encryption) encryption = r.encryption; encDirty = false; renderEnc(); }
+    setStatus('ok', 'written ✓ — power-cycle the radio'); $('progress').textContent = '';
+  } catch (e: any) { setStatus('bad', String(e?.message ?? e)); }
+  btn.disabled = false;
+};
+
+// ---- encryption keys ----
+let encryption: EncKey[] = [];
+let encType = 0;
+// fill the key-type dropdown once at startup (independent of reading the radio)
+(() => {
+  const sel = $<HTMLSelectElement>('encType');
+  sel.innerHTML = ENC_TYPE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  sel.onchange = () => { encType = parseInt(sel.value, 10); renderEnc(); };
+})();
+function populateEnc() {
+  $<HTMLSelectElement>('encType').value = String(encType);
+  setCount('c-enc', String(encryption.filter((k) => k.enabled).length));
+  renderEnc();
+}
+function renderEnc() {
+  const rows = encryption.filter((k) => k.keyType === encType);
+  $('encRows').innerHTML = rows.map((k) => `<tr data-ki="${k.index}">
+    <td class="num">${k.index + 1}</td>
+    <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td>
+    <td><input type="text" class="e-key" value="${esc(k.keyHex)}" placeholder="paste key as hex" style="width:360px;font-family:ui-monospace,monospace"></td>
+    <td class="num e-len">${k.length}</td></tr>`).join('') ||
+    '<tr><td colspan="4" class="placeholder">No slots.</td></tr>';
+  $('encRows').querySelectorAll<HTMLTableRowElement>('tr[data-ki]').forEach((tr) => {
+    const k = encryption.find((x) => x.keyType === encType && x.index === parseInt(tr.dataset.ki!, 10))!;
+    tr.querySelector<HTMLInputElement>('.e-alias')!.addEventListener('input', (e) => { k.alias = (e.target as HTMLInputElement).value; k.dirty = true; encDirty = true; });
+    tr.querySelector<HTMLInputElement>('.e-key')!.addEventListener('input', (e) => {
+      const hex = (e.target as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '');
+      k.keyHex = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true;
+      k.enabled = hex.length > 0;
+      tr.querySelector('.e-len')!.textContent = String(k.length);
+    });
+  });
+}
+
+// ---- zones (master list + two-column move-over editor) ----
+const ZONE_MAX_CH = 16;
+let znSel = -1;
+const chName = (num: number) => { const c = channels[num - 1]; return c ? `${num}  ${c.name || '—'}` : String(num); };
+const selectedVals = (id: string) => Array.from(($<HTMLSelectElement>(id)).selectedOptions).map((o) => parseInt(o.value, 10));
+
+function renderZones() {
+  setCount('c-zones', String(zones.length));
+  $('znlist').innerHTML = zones.map((z, i) => `<div class="row${i === znSel ? ' sel' : ''}" data-i="${i}">
+    <span>${esc(z.name) || '—'}</span><span class="c">${z.channels.length}</span></div>`).join('') ||
+    '<div class="placeholder">No zones.</div>';
+  $('znlist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
+    row.addEventListener('click', () => { znSel = parseInt(row.dataset.i!, 10); renderZones(); }));
+  ($<HTMLButtonElement>('zn-del')).disabled = znSel < 0;
+  renderZoneDetail();
+}
+
+function renderZoneDetail() {
+  const d = $('zndetail');
+  if (znSel < 0 || !zones[znSel]) { d.className = 'detail empty'; d.textContent = 'Select a zone to edit its channels.'; return; }
+  const z = zones[znSel]; d.className = 'detail';
+  const inSet = new Set(z.channels);
+  const avail = channels.map((_, i) => i + 1).filter((n) => !inSet.has(n));
+  d.innerHTML = `
+    <div class="frow"><label class="name">Zone name</label>
+      <input id="zn-name-input" type="text" maxlength="14" value="${esc(z.name)}" style="width:220px"></div>
+    <div class="dual">
+      <div class="dualcol"><div class="dualhdr">Available channels (${avail.length})</div>
+        <select id="zn-avail" multiple>${avail.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
+      <div class="dualbtns">
+        <button id="zn-mv-add">Add →</button>
+        <button id="zn-mv-rem">← Remove</button>
+        <button id="zn-mv-up">↑ Up</button>
+        <button id="zn-mv-dn">↓ Down</button></div>
+      <div class="dualcol"><div class="dualhdr">In this zone (${z.channels.length}/${ZONE_MAX_CH})</div>
+        <select id="zn-inzone" multiple>${z.channels.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
+    </div>`;
+  $('zn-name-input').addEventListener('input', (e) => {
+    z.name = (e.target as HTMLInputElement).value; zonesDirty = true;
+    const lab = $('znlist').querySelector<HTMLElement>(`.row[data-i="${znSel}"] span`); if (lab) lab.textContent = z.name || '—';
+  });
+  const moveSel = (dir: number) => {
+    const s = selectedVals('zn-inzone'); if (!s.length) return;
+    const idxs = s.map((n) => z.channels.indexOf(n)).sort((a, b) => dir < 0 ? a - b : b - a);
+    for (const i of idxs) { const j = i + dir; if (j < 0 || j >= z.channels.length) continue; [z.channels[i], z.channels[j]] = [z.channels[j], z.channels[i]]; }
+    zonesDirty = true; renderZoneDetail();
+    const keep = new Set(s); Array.from(($<HTMLSelectElement>('zn-inzone')).options).forEach((o) => { if (keep.has(parseInt(o.value, 10))) o.selected = true; });
+  };
+  $('zn-mv-add').onclick = () => { for (const n of selectedVals('zn-avail')) { if (z.channels.length >= ZONE_MAX_CH) break; if (!z.channels.includes(n)) z.channels.push(n); } zonesDirty = true; renderZoneDetail(); };
+  $('zn-mv-rem').onclick = () => { const rem = new Set(selectedVals('zn-inzone')); z.channels = z.channels.filter((n) => !rem.has(n)); zonesDirty = true; renderZoneDetail(); };
+  $('zn-mv-up').onclick = () => moveSel(-1);
+  $('zn-mv-dn').onclick = () => moveSel(1);
+  // double-click to move a single channel across
+  $('zn-avail').addEventListener('dblclick', () => { if (z.channels.length >= ZONE_MAX_CH) return; const n = selectedVals('zn-avail')[0]; if (n && !z.channels.includes(n)) { z.channels.push(n); zonesDirty = true; renderZoneDetail(); } });
+  $('zn-inzone').addEventListener('dblclick', () => { const n = selectedVals('zn-inzone')[0]; if (n) { z.channels = z.channels.filter((x) => x !== n); zonesDirty = true; renderZoneDetail(); } });
+}
+$('zn-add').onclick = () => { zones.push({ name: 'Zone ' + (zones.length + 1), channels: [] }); znSel = zones.length - 1; zonesDirty = true; renderZones(); };
+$('zn-del').onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones(); };
+
+// ---- radio IDs ----
+let ridSel = -1;
+function renderRadioIds() {
+  setCount('c-rid', String(radioIds.length));
+  $('ridRows').innerHTML = radioIds.map((d, i) => `<tr data-i="${i}"${i === ridSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="rid-alias" maxlength="16" value="${esc(d.alias)}" style="width:180px"></td>
+    <td><input type="number" class="rid-id" min="0" max="16776415" value="${d.id >= 0xffffffff ? '' : d.id}" style="width:160px"></td></tr>`).join('') ||
+    '<tr><td colspan="3" class="placeholder">No radio IDs.</td></tr>';
+  $('ridRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const d = radioIds[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', () => { ridSel = parseInt(tr.dataset.i!, 10); $('ridRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('rid-del')).disabled = false; });
+    tr.querySelector<HTMLInputElement>('.rid-alias')!.addEventListener('input', (e) => { d.alias = (e.target as HTMLInputElement).value; radioIdsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.rid-id')!.addEventListener('input', (e) => { d.id = parseInt((e.target as HTMLInputElement).value, 10) || 0; radioIdsDirty = true; });
+  });
+}
+$('rid-add').onclick = () => { radioIds.push({ num: radioIds.length + 1, alias: 'ID ' + (radioIds.length + 1), id: 0 }); radioIdsDirty = true; renderRadioIds(); };
+$('rid-del').onclick = () => { if (ridSel < 0) return; radioIds.splice(ridSel, 1); ridSel = -1; ($<HTMLButtonElement>('rid-del')).disabled = true; radioIdsDirty = true; renderRadioIds(); };
+
+// ---- contacts (lazy-loaded; the big block is skipped by the fast read) ----
+let ctSel = -1;
+function renderContacts() {
+  setCount('c-contacts', contacts.length ? String(contacts.length) : '');
+  const loaded = contacts.length > 0;
+  (['ct-add', 'ct-del'] as const).forEach((id) => { if (id === 'ct-del') ($<HTMLButtonElement>(id)).disabled = ctSel < 0; else ($<HTMLButtonElement>(id)).disabled = false; });
+  $('ctRows').innerHTML = loaded ? contacts.map((c, i) => `<tr data-i="${i}"${i === ctSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="ct-alias" maxlength="16" value="${esc(c.alias)}" style="width:150px"></td>
+    <td><select class="ct-type">${CALL_TYPES.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><input type="number" class="ct-id" min="0" max="16776415" value="${c.dmrId}" style="width:120px"></td>
+    <td><input type="text" class="ct-city" maxlength="16" value="${esc(c.city ?? '')}" style="width:110px"></td>
+    <td><input type="text" class="ct-state" maxlength="16" value="${esc(c.state ?? '')}" style="width:110px"></td>
+    <td><input type="text" class="ct-country" maxlength="16" value="${esc(c.country ?? '')}" style="width:90px"></td></tr>`).join('') :
+    '<tr><td colspan="7" class="placeholder">Click “⬇ Load contacts” (or Open a saved .bin), then edit.</td></tr>';
+  $('ctRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const c = contacts[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).tagName !== 'INPUT' && (ev.target as HTMLElement).tagName !== 'SELECT') { ctSel = parseInt(tr.dataset.i!, 10); $('ctRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('ct-del')).disabled = false; } });
+    tr.querySelector<HTMLInputElement>('.ct-alias')!.addEventListener('input', (e) => { c.alias = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ct-type')!.addEventListener('input', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-id')!.addEventListener('input', (e) => { c.dmrId = parseInt((e.target as HTMLInputElement).value, 10) || 0; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-city')!.addEventListener('input', (e) => { c.city = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-state')!.addEventListener('input', (e) => { c.state = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-country')!.addEventListener('input', (e) => { c.country = (e.target as HTMLInputElement).value; contactsDirty = true; });
+  });
+}
+$('ct-load').onclick = async () => {
+  const btn = $<HTMLButtonElement>('ct-load'); btn.disabled = true;
+  $('ctStatus').textContent = 'reading contacts from radio…';
+  const r = await window.radio.readContacts();
+  btn.disabled = false; $('progress').textContent = '';
+  if (r.ok) { contacts = r.contacts ?? []; $('ctStatus').textContent = `${contacts.length} contacts`; renderContacts(); }
+  else $('ctStatus').textContent = 'failed: ' + (r.error ?? '');
+};
+$('ct-add').onclick = () => { contacts.push({ num: contacts.length + 1, alias: 'Contact ' + (contacts.length + 1), callType: 0, dmrId: 0, city: '', state: '', country: '' }); contactsDirty = true; renderContacts(); };
+$('ct-export').onclick = () => {
+  const head = ['Alias', 'CallType', 'DMR ID', 'City', 'State', 'Country'];
+  const lines = [head.join(',')].concat(contacts.map((c) => [csvField(c.alias), String(c.callType), String(c.dmrId), csvField(c.city ?? ''), csvField(c.state ?? ''), csvField(c.country ?? '')].join(',')));
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'priority-contacts.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('ct-import').onclick = () => ($<HTMLInputElement>('ct-file')).click();
+$('ct-file').addEventListener('change', async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+  const rows = parseCsv(await f.text()); if (!rows.length) return;
+  const start = /alias/i.test(rows[0][0] ?? '') ? 1 : 0;
+  contacts = rows.slice(start).filter((r) => r.some((c) => c.trim() !== '')).map((r, i) => ({
+    num: i + 1, alias: (r[0] ?? '').slice(0, 16), callType: parseInt(r[1] ?? '0', 10) || 0, dmrId: parseInt(r[2] ?? '0', 10) || 0,
+    city: (r[3] ?? '').slice(0, 16), state: (r[4] ?? '').slice(0, 16), country: (r[5] ?? '').slice(0, 16),
+  }));
+  ctSel = -1; contactsDirty = true; renderContacts(); $('ctStatus').textContent = `${contacts.length} contacts (imported)`;
+  ($<HTMLInputElement>('ct-file')).value = '';
+});
+$('ct-del').onclick = () => { if (ctSel < 0) return; contacts.splice(ctSel, 1); ctSel = -1; ($<HTMLButtonElement>('ct-del')).disabled = true; contactsDirty = true; renderContacts(); };
+
+// ---- RX groups (master list + two-column move-over of contacts) ----
+let rgSel = -1;
+const ctName = (idx: number) => { const c = contacts[idx]; return c ? `${idx + 1}  ${c.alias || '—'}` : `contact ${idx + 1}`; };
+function renderRxGroups() {
+  setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
+  $('rglist').innerHTML = rxGroups.length ? rxGroups.map((grp, i) => `<div class="row${i === rgSel ? ' sel' : ''}" data-i="${i}">
+    <span>${esc(grp.name) || '—'}</span><span class="c">${grp.members.length}</span></div>`).join('') :
+    '<div class="placeholder">Click “⬇ Load” (or Open a saved .bin).</div>';
+  $('rglist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
+    row.addEventListener('click', () => { rgSel = parseInt(row.dataset.i!, 10); renderRxGroups(); }));
+  (['rg-add', 'rg-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'rg-del' ? rgSel < 0 : rxGroups.length === 0 && !contacts.length);
+  ($<HTMLButtonElement>('rg-add')).disabled = false;
+  renderRgDetail();
+}
+function renderRgDetail() {
+  const d = $('rgdetail');
+  if (rgSel < 0 || !rxGroups[rgSel]) { d.className = 'detail empty'; d.textContent = 'Select a group to add contacts.'; return; }
+  const grp = rxGroups[rgSel]; d.className = 'detail';
+  const note = contacts.length ? '' : '<div class="frow muted" style="font-size:12px">Load Contacts first to see names.</div>';
+  const inSet = new Set(grp.members);
+  const avail = contacts.map((_, i) => i).filter((i) => !inSet.has(i));
+  d.innerHTML = `${note}
+    <div class="frow"><label class="name">Group name</label>
+      <input id="rg-name-input" type="text" maxlength="16" value="${esc(grp.name)}" style="width:220px"></div>
+    <div class="dual">
+      <div class="dualcol"><div class="dualhdr">Available contacts (${avail.length})</div>
+        <select id="rg-avail" multiple>${avail.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
+      <div class="dualbtns">
+        <button id="rg-mv-add">Add →</button>
+        <button id="rg-mv-rem">← Remove</button></div>
+      <div class="dualcol"><div class="dualhdr">In this group (${grp.members.length}/64)</div>
+        <select id="rg-inzone" multiple>${grp.members.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
+    </div>`;
+  $('rg-name-input').addEventListener('input', (e) => {
+    grp.name = (e.target as HTMLInputElement).value; rxGroupsDirty = true;
+    const lab = $('rglist').querySelector<HTMLElement>(`.row[data-i="${rgSel}"] span`); if (lab) lab.textContent = grp.name || '—';
+  });
+  $('rg-mv-add').onclick = () => { for (const i of selectedVals('rg-avail')) { if (grp.members.length >= 64) break; if (!grp.members.includes(i)) grp.members.push(i); } rxGroupsDirty = true; renderRgDetail(); };
+  $('rg-mv-rem').onclick = () => { const rem = new Set(selectedVals('rg-inzone')); grp.members = grp.members.filter((i) => !rem.has(i)); rxGroupsDirty = true; renderRgDetail(); };
+  $('rg-avail').addEventListener('dblclick', () => { if (grp.members.length >= 64) return; const i = selectedVals('rg-avail')[0]; if (i >= 0 && !grp.members.includes(i)) { grp.members.push(i); rxGroupsDirty = true; renderRgDetail(); } });
+  $('rg-inzone').addEventListener('dblclick', () => { const i = selectedVals('rg-inzone')[0]; if (i >= 0) { grp.members = grp.members.filter((x) => x !== i); rxGroupsDirty = true; renderRgDetail(); } });
+}
+$('rg-load').onclick = async () => {
+  const btn = $<HTMLButtonElement>('rg-load'); btn.disabled = true; $('rgStatus').textContent = 'reading…';
+  if (!contacts.length) { const rc = await window.radio.readContacts(); if (rc.ok) contacts = rc.contacts ?? []; }
+  const r = await window.radio.readRxGroups();
+  btn.disabled = false; $('progress').textContent = '';
+  if (r.ok) { rxGroups = r.rxGroups ?? []; $('rgStatus').textContent = `${rxGroups.length} groups`; renderContacts(); renderRxGroups(); }
+  else $('rgStatus').textContent = 'failed: ' + (r.error ?? '');
+};
+$('rg-add').onclick = () => { rxGroups.push({ num: rxGroups.length + 1, name: 'RxGrp ' + (rxGroups.length + 1), members: [] }); rgSel = rxGroups.length - 1; rxGroupsDirty = true; renderRxGroups(); };
+$('rg-del').onclick = () => { if (rgSel < 0) return; rxGroups.splice(rgSel, 1); rgSel = Math.min(rgSel, rxGroups.length - 1); rxGroupsDirty = true; renderRxGroups(); };
+
+// ---- quick text ----
+let qtSel = -1;
+function renderQuickText() {
+  setCount('c-qt', quickText.length ? String(quickText.length) : '');
+  (['qt-add', 'qt-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'qt-del' ? qtSel < 0 : false);
+  $('qtRows').innerHTML = quickText.map((q, i) => `<tr data-i="${i}"${i === qtSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="qt-text" maxlength="128" value="${esc(q.text)}" style="width:100%;min-width:420px"></td></tr>`).join('') ||
+    '<tr><td colspan="2" class="placeholder">No quick-text messages.</td></tr>';
+  $('qtRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const q = quickText[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', () => { qtSel = parseInt(tr.dataset.i!, 10); $('qtRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('qt-del')).disabled = false; });
+    tr.querySelector<HTMLInputElement>('.qt-text')!.addEventListener('input', (e) => { q.text = (e.target as HTMLInputElement).value; quickTextDirty = true; });
+  });
+}
+$('qt-add').onclick = () => { quickText.push({ num: quickText.length + 1, text: '' }); quickTextDirty = true; renderQuickText(); };
+$('qt-del').onclick = () => { if (qtSel < 0) return; quickText.splice(qtSel, 1); qtSel = -1; ($<HTMLButtonElement>('qt-del')).disabled = true; quickTextDirty = true; renderQuickText(); };
+
+// ---- DMR Basic (single struct) ----
+function renderDmrBasic() {
+  if (!dmrBasic) return;
+  // CPS shows these in ms: preamble = stored×60, hang times = stored×10
+  g('dmr-radioId').value = String(dmrBasic.defaultRadioId);
+  g('dmr-preamble').value = String(dmrBasic.txPreamble * 60);
+  g('dmr-groupHang').value = String(dmrBasic.groupCallHang * 10);
+  g('dmr-privHang').value = String(dmrBasic.privateCallHang * 10);
+}
+$('view-dmrbasic').addEventListener('input', () => { dmrBasicDirty = true; });
+function buildDmrBasic(): DmrBasic {
+  return {
+    defaultRadioId: parseInt(g('dmr-radioId').value, 10) || 0,
+    txPreamble: Math.round((parseInt(g('dmr-preamble').value, 10) || 0) / 60),
+    groupCallHang: Math.round((parseInt(g('dmr-groupHang').value, 10) || 0) / 10),
+    privateCallHang: Math.round((parseInt(g('dmr-privHang').value, 10) || 0) / 10),
+  };
+}
+
+// ---- DTMF Settings / ANI (single struct) ----
+const DTMF_AUTORESET: [number, string][] = [[0, 'Off'], ...numRange(1, 15)]; // HD2 AutoResetTimeList
+const DTMF_CODEDELAY: [number, string][] = [[0, '300 ms'], [1, '550 ms'], [2, '800 ms'], [3, '1050 ms']]; // HD2 DigitDelayList
+const DTMF_STUNMODE: [number, string][] = [[0, 'Off'], [1, 'Stun TX'], [2, 'Stun RX']]; // HD2 StunModeList
+const DTMF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']]; // HD2 PTTIDTypeList
+function renderDtmfSetting() {
+  const d = dtmfSetting ?? { autoReset: 0, codeDelay: 0, stunMode: 0, pttIdType: 0, showAni: false, sideTone: false, callId: '', stunId: '', reviveId: '', bot: '', eot: '' };
+  fillSelect('dtmfAutoReset', d.autoReset, DTMF_AUTORESET);
+  fillSelect('dtmfCodeDelay', d.codeDelay, DTMF_CODEDELAY);
+  fillSelect('dtmfStunMode', d.stunMode, DTMF_STUNMODE);
+  fillSelect('dtmfPttIdType', d.pttIdType, DTMF_PTTID);
+  if (!dtmfSetting) return;
+  g('dtmfShowAni').checked = dtmfSetting.showAni;
+  g('dtmfSideTone').checked = dtmfSetting.sideTone;
+  g('dtmfCallId').value = dtmfSetting.callId;
+  g('dtmfStunId').value = dtmfSetting.stunId;
+  g('dtmfReviveId').value = dtmfSetting.reviveId;
+  g('dtmfBot').value = dtmfSetting.bot;
+  g('dtmfEot').value = dtmfSetting.eot;
+}
+$('view-dtmfsettings').addEventListener('input', () => { dtmfSettingDirty = true; });
+function buildDtmfSetting(): DtmfSetting {
+  return {
+    autoReset: parseInt(g('dtmfAutoReset').value, 10) || 0,
+    codeDelay: parseInt(g('dtmfCodeDelay').value, 10) || 0,
+    stunMode: parseInt(g('dtmfStunMode').value, 10) || 0,
+    pttIdType: parseInt(g('dtmfPttIdType').value, 10) || 0,
+    showAni: g('dtmfShowAni').checked, sideTone: g('dtmfSideTone').checked,
+    callId: g('dtmfCallId').value.trim(), stunId: g('dtmfStunId').value.trim(),
+    reviveId: g('dtmfReviveId').value.trim(), bot: g('dtmfBot').value.trim(), eot: g('dtmfEot').value.trim(),
+  };
+}
+
+// ---- VFO SCAN (single struct) ----
+// HD2 VFO SCAN option lists (decompiled)
+const VFO_SPECIFYTX: [number, string][] = [[0, 'Selected channel'], [1, 'Last active channel'], [2, 'Designated channel']];
+const VFO_SCANCOND: [number, string][] = [[0, 'Carrier'], [1, 'CTC / CDC']];
+const VFO_SCANMODE: [number, string][] = [[0, 'Carrier Wave'], [1, 'Time'], [2, 'Search']];
+const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
+function renderVfoScan() {
+  const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
+  fillSelect('vfoSpecifyTx', v.specifyTxCh, VFO_SPECIFYTX);
+  fillSelect('vfoScanCond', v.scanConditions, VFO_SCANCOND);
+  fillSelect('vfoScanMode', v.scanMode, VFO_SCANMODE);
+  fillSelect('vfoStartCond', v.startCond, VFO_STARTCOND);
+  if (!vfoScan) return;
+  g('vfoHangTime').value = String(vfoScan.hangTime);
+  g('vfoTalkback').checked = vfoScan.talkback;
+  g('vfoVhfLo').value = vfoScan.vhfStart.toFixed(5);
+  g('vfoVhfHi').value = vfoScan.vhfEnd.toFixed(5);
+  g('vfoUhfLo').value = vfoScan.uhfStart.toFixed(5);
+  g('vfoUhfHi').value = vfoScan.uhfEnd.toFixed(5);
+}
+$('view-vfoscan').addEventListener('input', () => { vfoScanDirty = true; });
+function buildVfoScan(): VfoScan {
+  return {
+    specifyTxCh: parseInt(g('vfoSpecifyTx').value, 10) || 0,
+    scanConditions: parseInt(g('vfoScanCond').value, 10) || 0,
+    hangTime: parseInt(g('vfoHangTime').value, 10) || 0,
+    scanMode: parseInt(g('vfoScanMode').value, 10) || 0,
+    startCond: parseInt(g('vfoStartCond').value, 10) || 0,
+    talkback: g('vfoTalkback').checked,
+    vhfStart: parseFloat(g('vfoVhfLo').value) || 0, vhfEnd: parseFloat(g('vfoVhfHi').value) || 0,
+    uhfStart: parseFloat(g('vfoUhfLo').value) || 0, uhfEnd: parseFloat(g('vfoUhfHi').value) || 0,
+  };
+}
+
+// ---- FM Radio settings (single struct) ----
+const FM_WORKMODE: [number, string][] = [[0, 'Channel'], [1, 'VFO / Frequency']];
+function renderFmSetting() {
+  const d = fmSetting ?? { vfoFreq: 88, radioSwitch: false, radioDW: false, workMode: 0, workCH: 0 };
+  g('fmVfoFreq').value = d.vfoFreq.toFixed(1);
+  fillSelect('fmWorkMode', d.workMode, FM_WORKMODE);
+  g('fmWorkCH').value = String(d.workCH);
+  g('fmRadioSwitch').checked = d.radioSwitch;
+  g('fmRadioDW').checked = d.radioDW;
+}
+$('view-fmsetting').addEventListener('input', () => { fmSettingDirty = true; });
+function buildFmSetting(): FmSetting {
+  return { vfoFreq: parseFloat(g('fmVfoFreq').value) || 0, radioSwitch: g('fmRadioSwitch').checked, radioDW: g('fmRadioDW').checked, workMode: parseInt(g('fmWorkMode').value, 10) || 0, workCH: parseInt(g('fmWorkCH').value, 10) || 0 };
+}
+
+// ---- Address Book (bulk DMR contact DB; CSV-managed, separate from codeplug) ----
+interface AddrBookEntry { alias: string; callType: number; dmrId: number; city: string; state: string; country: string }
+let addrBook: AddrBookEntry[] = [];
+let abSel = -1;
+function renderAddrBook() {
+  setCount('ab-count', addrBook.length ? `${addrBook.length.toLocaleString()} contacts` : 'empty — import a CSV or read from radio');
+  ($<HTMLButtonElement>('ab-del')).disabled = abSel < 0;
+  const wb = document.getElementById('ab-write') as HTMLButtonElement | null; if (wb) wb.disabled = addrBook.length === 0;
+  const rows = addrBook.slice(0, 2000); // cap render for responsiveness
+  $('abRows').innerHTML = rows.map((e, i) => `<tr data-i="${i}"${i === abSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input class="ab-alias" maxlength="16" value="${esc(e.alias)}" style="width:150px"></td>
+    <td><input class="ab-ctype" type="number" min="0" max="255" value="${e.callType}" style="width:64px"></td>
+    <td class="num"><input class="ab-id" type="number" min="0" value="${e.dmrId}" style="width:110px"></td>
+    <td><input class="ab-city" maxlength="16" value="${esc(e.city)}" style="width:120px"></td>
+    <td><input class="ab-state" maxlength="16" value="${esc(e.state)}" style="width:120px"></td>
+    <td><input class="ab-country" maxlength="16" value="${esc(e.country)}" style="width:120px"></td></tr>`).join('')
+    + (addrBook.length > rows.length ? `<tr><td class="num"></td><td colspan="6" class="muted" style="font-size:12px">…and ${addrBook.length - rows.length} more (edit via CSV export/import)</td></tr>` : '');
+  $('abRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10);
+    tr.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).tagName !== 'INPUT') { abSel = i; $('abRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('ab-del')).disabled = false; } });
+    const u = (sel: string, set: (v: string) => void) => tr.querySelector<HTMLInputElement>(sel)!.addEventListener('input', (e) => set((e.target as HTMLInputElement).value));
+    u('.ab-alias', (v) => addrBook[i].alias = v);
+    u('.ab-ctype', (v) => addrBook[i].callType = parseInt(v, 10) || 0);
+    u('.ab-id', (v) => addrBook[i].dmrId = parseInt(v, 10) || 0);
+    u('.ab-city', (v) => addrBook[i].city = v);
+    u('.ab-state', (v) => addrBook[i].state = v);
+    u('.ab-country', (v) => addrBook[i].country = v);
+  });
+}
+function csvField(s: string): string { return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur.length || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+$('ab-read').onclick = async () => {
+  const btn = $<HTMLButtonElement>('ab-read'); const old = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Reading…';
+  setStatus('idle', 'reading address book from radio…');
+  try {
+    const r = await window.radio.readAddrBook(0); // 0 = full database (like Retevis)
+    if (!r.ok) { setStatus('bad', 'address book: ' + (r.error ?? '')); }
+    else {
+      addrBook = (r.addrBook ?? []) as AddrBookEntry[]; abSel = -1; renderAddrBook();
+      const tot = r.total ?? addrBook.length;
+      setStatus('ok', tot ? `read ${addrBook.length.toLocaleString()} of ${tot.toLocaleString()} address-book contacts` : 'address book empty');
+    }
+  } catch (e: any) { setStatus('bad', String(e?.message ?? e)); }
+  btn.disabled = false; btn.textContent = old; $('progress').textContent = '';
+};
+$('ab-write').onclick = async () => {
+  if (!addrBook.length) return;
+  if (!confirm(`Write ${addrBook.length.toLocaleString()} contact(s) to the radio?\n\nThis REPLACES the radio's entire address book (any existing contacts, including a radioid.net database, are removed).`)) return;
+  const btn = $<HTMLButtonElement>('ab-write'); const old = btn.textContent; btn.disabled = true; btn.textContent = 'Writing…';
+  setStatus('idle', `writing ${addrBook.length} contacts to radio…`);
+  try {
+    const r = await window.radio.writeAddrBook(addrBook);
+    setStatus(r.ok ? 'ok' : 'bad', r.ok ? `wrote ${(r.written ?? 0).toLocaleString()} contacts ✓ — power-cycle the radio` : 'address book write: ' + (r.error ?? ''));
+  } catch (e: any) { setStatus('bad', String(e?.message ?? e)); }
+  btn.disabled = false; btn.textContent = old; $('progress').textContent = '';
+};
+$('ab-add').onclick = () => { addrBook.push({ alias: '', callType: 0, dmrId: 0, city: '', state: '', country: '' }); renderAddrBook(); };
+$('ab-del').onclick = () => { if (abSel < 0) return; addrBook.splice(abSel, 1); abSel = -1; renderAddrBook(); };
+$('ab-export').onclick = () => {
+  const head = ['Alias', 'CallType', 'DMR ID', 'City', 'State', 'Country'];
+  const lines = [head.join(',')].concat(addrBook.map((e) => [csvField(e.alias), String(e.callType), String(e.dmrId), csvField(e.city), csvField(e.state), csvField(e.country)].join(',')));
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'address-book.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('ab-import').onclick = () => ($<HTMLInputElement>('ab-file')).click();
+$('ab-file').addEventListener('change', async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+  const rows = parseCsv(await f.text()); if (!rows.length) return;
+  const start = /alias/i.test(rows[0][0] ?? '') ? 1 : 0; // skip header if present
+  addrBook = rows.slice(start).filter((r) => r.some((c) => c.trim() !== '')).map((r) => ({
+    alias: (r[0] ?? '').slice(0, 16), callType: parseInt(r[1] ?? '0', 10) || 0, dmrId: parseInt(r[2] ?? '0', 10) || 0,
+    city: (r[3] ?? '').slice(0, 16), state: (r[4] ?? '').slice(0, 16), country: (r[5] ?? '').slice(0, 16),
+  }));
+  abSel = -1; renderAddrBook();
+  ($<HTMLInputElement>('ab-file')).value = '';
+});
+renderAddrBook();
+
+// ---- DTMF systems ----
+let dtSel = -1;
+function renderDtmf() {
+  (['dt-add', 'dt-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'dt-del' ? dtSel < 0 : false);
+  $('dtRows').innerHTML = dtmf.map((t, i) => `<tr data-i="${i}"${i === dtSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="dt-name" maxlength="14" value="${esc(t.name)}" style="width:150px"></td>
+    <td><select class="dt-sig">${DTMF_SIGNALING.map(([v, l]) => `<option value="${v}"${v === t.signaling ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td class="num"><select class="dt-len">${optHtml(numRange(0, 15), t.codeLength)}</select></td></tr>`).join('') ||
+    '<tr><td colspan="4" class="placeholder">No DTMF systems.</td></tr>';
+  $('dtRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const t = dtmf[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', () => { dtSel = parseInt(tr.dataset.i!, 10); $('dtRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('dt-del')).disabled = false; });
+    tr.querySelector<HTMLInputElement>('.dt-name')!.addEventListener('input', (e) => { t.name = (e.target as HTMLInputElement).value; dtmfDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.dt-sig')!.addEventListener('input', (e) => { t.signaling = parseInt((e.target as HTMLSelectElement).value, 10); dtmfDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.dt-len')!.addEventListener('input', (e) => { t.codeLength = parseInt((e.target as HTMLSelectElement).value, 10) || 0; dtmfDirty = true; });
+  });
+}
+$('dt-add').onclick = () => { dtmf.push({ num: dtmf.length + 1, name: 'DTMF ' + (dtmf.length + 1), codeLength: 0, signaling: 0 }); dtmfDirty = true; renderDtmf(); };
+$('dt-del').onclick = () => { if (dtSel < 0) return; dtmf.splice(dtSel, 1); dtSel = -1; ($<HTMLButtonElement>('dt-del')).disabled = true; dtmfDirty = true; renderDtmf(); };
+
+// ---- Alarm / Emergency systems ----
+let alSel = -1;
+function renderAlarms() {
+  $('c-alarm')?.remove?.(); // no count badge
+  (['al-add', 'al-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'al-del' ? alSel < 0 : false);
+  $('alRows').innerHTML = alarms.map((a, i) => `<tr data-i="${i}"${i === alSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="al-name" maxlength="14" value="${esc(a.name)}" style="width:150px"></td>
+    <td><select class="al-type">${ALARM_TYPES.map(([v, l]) => `<option value="${v}"${v === a.alarmType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="al-mode">${ALARM_MODES.map(([v, l]) => `<option value="${v}"${v === a.alarmMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td class="num"><input type="number" class="al-revert" min="0" max="65535" value="${a.revertCh}" style="width:80px"></td>
+    <td><select class="al-tone">${ALARM_TONE.map(([v, l]) => `<option value="${v}"${v === a.toneMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td style="text-align:center"><input type="checkbox" class="al-local"${a.localAlarm ? ' checked' : ''}></td>
+    <td style="text-align:center"><input type="checkbox" class="al-bgtx"${a.backgroundTx ? ' checked' : ''}></td>
+    <td class="num"><input type="number" class="al-dur" min="0" max="15" value="${a.duration}" style="width:56px"></td>
+    <td class="num"><input type="number" class="al-cyc" min="0" max="15" value="${a.cycle}" style="width:56px"></td>
+    <td class="num"><input type="number" class="al-mic" min="0" max="15" value="${a.micTime}" style="width:56px"></td></tr>`).join('') ||
+    '<tr><td colspan="11" class="placeholder">No alarm systems.</td></tr>';
+  $('alRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const a = alarms[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', () => { alSel = parseInt(tr.dataset.i!, 10); $('alRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('al-del')).disabled = false; });
+    tr.querySelector<HTMLInputElement>('.al-name')!.addEventListener('input', (e) => { a.name = (e.target as HTMLInputElement).value; alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-type')!.addEventListener('input', (e) => { a.alarmType = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-mode')!.addEventListener('input', (e) => { a.alarmMode = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-revert')!.addEventListener('input', (e) => { a.revertCh = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-tone')!.addEventListener('input', (e) => { a.toneMode = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-local')!.addEventListener('input', (e) => { a.localAlarm = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-bgtx')!.addEventListener('input', (e) => { a.backgroundTx = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-dur')!.addEventListener('input', (e) => { a.duration = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-cyc')!.addEventListener('input', (e) => { a.cycle = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.al-mic')!.addEventListener('input', (e) => { a.micTime = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+  });
+}
+$('al-add').onclick = () => { alarms.push({ num: alarms.length + 1, name: 'Alarm ' + (alarms.length + 1), alarmType: 1, alarmMode: 0, revertCh: 65535, toneMode: 0, localAlarm: false, backgroundTx: false, duration: 0, cycle: 0, micTime: 5 }); alarmsDirty = true; renderAlarms(); };
+$('al-del').onclick = () => { if (alSel < 0) return; alarms.splice(alSel, 1); alSel = -1; ($<HTMLButtonElement>('al-del')).disabled = true; alarmsDirty = true; renderAlarms(); };
+
+// ---- scan lists (master list + dual-list of channels, up to 100) ----
+const SCAN_MAX_CH = 100;
+let scSel = -1;
+function renderScans() {
+  setCount('c-sc', scans.length ? String(scans.length) : '');
+  $('sclist').innerHTML = scans.map((s, i) => `<div class="row${i === scSel ? ' sel' : ''}" data-i="${i}">
+    <span>${esc(s.name) || '—'}</span><span class="c">${s.channels.length}</span></div>`).join('') ||
+    '<div class="placeholder">No scan lists.</div>';
+  $('sclist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
+    row.addEventListener('click', () => { scSel = parseInt(row.dataset.i!, 10); renderScans(); }));
+  ($<HTMLButtonElement>('sc-add')).disabled = false;
+  ($<HTMLButtonElement>('sc-del')).disabled = scSel < 0;
+  renderScanDetail();
+}
+function renderScanDetail() {
+  const d = $('scdetail');
+  if (scSel < 0 || !scans[scSel]) { d.className = 'detail empty'; d.textContent = 'Select a scan list to add channels.'; return; }
+  const s = scans[scSel]; d.className = 'detail';
+  const inSet = new Set(s.channels);
+  const avail = channels.map((_, i) => i + 1).filter((n) => !inSet.has(n));
+  const chRefOpts = (sel: number) => `<option value="0"${sel === 0 ? ' selected' : ''}>None</option>` + channels.map((c) => `<option value="${c.num}"${c.num === sel ? ' selected' : ''}>${c.num} — ${esc(c.name)}</option>`).join('');
+  d.innerHTML = `
+    <div class="frow"><label class="name">Scan list name</label>
+      <input id="sc-name-input" type="text" maxlength="14" value="${esc(s.name)}" style="width:220px"></div>
+    <div class="form4" style="margin:4px 0 10px">
+      <label>Scan mode</label><select id="sc-mode">${opts(VFO_SCANMODE, s.scanMode)}</select>
+      <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
+      <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>
+      <label>Hang time</label><input id="sc-hang" type="number" min="0" max="15" value="${s.hangTime}">
+      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
+      <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>
+      <label>Priority ch 1</label><select id="sc-pri1">${chRefOpts(s.priCh1)}</select>
+      <label>Priority ch 2</label><select id="sc-pri2">${chRefOpts(s.priCh2)}</select>
+    </div>
+    <div class="dual">
+      <div class="dualcol"><div class="dualhdr">Available channels (${avail.length})</div>
+        <select id="sc-avail" multiple>${avail.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
+      <div class="dualbtns"><button id="sc-mv-add">Add →</button><button id="sc-mv-rem">← Remove</button></div>
+      <div class="dualcol"><div class="dualhdr">In this scan list (${s.channels.length}/${SCAN_MAX_CH})</div>
+        <select id="sc-inzone" multiple>${s.channels.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
+    </div>`;
+  $('sc-name-input').addEventListener('input', (e) => {
+    s.name = (e.target as HTMLInputElement).value; scansDirty = true;
+    const lab = $('sclist').querySelector<HTMLElement>(`.row[data-i="${scSel}"] span`); if (lab) lab.textContent = s.name || '—';
+  });
+  const sh = (id: string, set: (v: string) => void) => $(id).addEventListener('input', (e) => { set((e.target as HTMLInputElement).value); scansDirty = true; });
+  sh('sc-mode', (v) => s.scanMode = parseInt(v, 10) || 0);
+  sh('sc-cond', (v) => s.scanCond = parseInt(v, 10) || 0);
+  sh('sc-txmode', (v) => s.txMode = parseInt(v, 10) || 0);
+  sh('sc-hang', (v) => s.hangTime = parseInt(v, 10) || 0);
+  sh('sc-txch', (v) => s.txChannel = parseInt(v, 10) || 0);
+  sh('sc-pri1', (v) => s.priCh1 = parseInt(v, 10) || 0);
+  sh('sc-pri2', (v) => s.priCh2 = parseInt(v, 10) || 0);
+  $('sc-talk').addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
+  $('sc-mv-add').onclick = () => { for (const n of selectedVals('sc-avail')) { if (s.channels.length >= SCAN_MAX_CH) break; if (!s.channels.includes(n)) s.channels.push(n); } scansDirty = true; renderScanDetail(); };
+  $('sc-mv-rem').onclick = () => { const rem = new Set(selectedVals('sc-inzone')); s.channels = s.channels.filter((n) => !rem.has(n)); scansDirty = true; renderScanDetail(); };
+  $('sc-avail').addEventListener('dblclick', () => { if (s.channels.length >= SCAN_MAX_CH) return; const n = selectedVals('sc-avail')[0]; if (n && !s.channels.includes(n)) { s.channels.push(n); scansDirty = true; renderScanDetail(); } });
+  $('sc-inzone').addEventListener('dblclick', () => { const n = selectedVals('sc-inzone')[0]; if (n) { s.channels = s.channels.filter((x) => x !== n); scansDirty = true; renderScanDetail(); } });
+}
+$('sc-add').onclick = () => { scans.push({ num: scans.length + 1, name: 'Scan ' + (scans.length + 1), channels: [], txMode: 0, scanCond: 0, hangTime: 0, talkback: false, txChannel: 0, priCh1: 0, priCh2: 0, scanMode: 0 }); scSel = scans.length - 1; scansDirty = true; renderScans(); };
+$('sc-del').onclick = () => { if (scSel < 0) return; scans.splice(scSel, 1); scSel = Math.min(scSel, scans.length - 1); scansDirty = true; renderScans(); };
+
+// ---- FM presets ----
+let fmSel = -1;
+function renderFm() {
+  setCount('c-fm', fm.length ? String(fm.length) : '');
+  (['fm-add', 'fm-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'fm-del' ? fmSel < 0 : false);
+  $('fmRows').innerHTML = fm.map((p, i) => `<tr data-i="${i}"${i === fmSel ? ' class="sel"' : ''}>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" class="fm-name" maxlength="14" value="${esc(p.name)}" style="width:180px"></td>
+    <td class="num"><input type="number" class="fm-freq" step="0.1" min="64" max="108" value="${p.freqMHz || ''}" style="width:120px"></td></tr>`).join('') ||
+    '<tr><td colspan="3" class="placeholder">No FM presets.</td></tr>';
+  $('fmRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const p = fm[parseInt(tr.dataset.i!, 10)];
+    tr.addEventListener('click', () => { fmSel = parseInt(tr.dataset.i!, 10); $('fmRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('fm-del')).disabled = false; });
+    tr.querySelector<HTMLInputElement>('.fm-name')!.addEventListener('input', (e) => { p.name = (e.target as HTMLInputElement).value; fmDirty = true; });
+    tr.querySelector<HTMLInputElement>('.fm-freq')!.addEventListener('input', (e) => { p.freqMHz = parseFloat((e.target as HTMLInputElement).value) || 0; fmDirty = true; });
+  });
+}
+$('fm-add').onclick = () => { fm.push({ num: fm.length + 1, name: '', freqMHz: 100.0 }); fmDirty = true; renderFm(); };
+$('fm-del').onclick = () => { if (fmSel < 0) return; fm.splice(fmSel, 1); fmSel = -1; ($<HTMLButtonElement>('fm-del')).disabled = true; fmDirty = true; renderFm(); };
+
+// ---- one touch calls (6 fixed slots) ----
+function renderOneTouch() {
+  setCount('c-ot', oneTouch.length ? String(oneTouch.filter((o) => o.enabled).length) : '');
+  $('otRows').innerHTML = oneTouch.map((o, i) => `<tr data-i="${i}">
+    <td class="num">${i + 1}</td>
+    <td style="text-align:center"><input type="checkbox" class="ot-on"${o.enabled ? ' checked' : ''}></td>
+    <td><select class="ot-type">${OT_TYPES.map(([v, l]) => `<option value="${v}"${v === o.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><input type="number" class="ot-contact" min="0" value="${o.contact}" style="width:120px"></td>
+    <td><input type="number" class="ot-qt" min="0" max="50" value="${o.quickText}" style="width:90px"></td></tr>`).join('') ||
+    '<tr><td colspan="5" class="placeholder">No one-touch slots.</td></tr>';
+  $('otRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const o = oneTouch[parseInt(tr.dataset.i!, 10)];
+    tr.querySelector<HTMLInputElement>('.ot-on')!.addEventListener('input', (e) => { o.enabled = (e.target as HTMLInputElement).checked; oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-type')!.addEventListener('input', (e) => { o.callType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; o.enabled = true; });
+    tr.querySelector<HTMLInputElement>('.ot-contact')!.addEventListener('input', (e) => { o.contact = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; o.enabled = true; });
+    tr.querySelector<HTMLInputElement>('.ot-qt')!.addEventListener('input', (e) => { o.quickText = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; });
+  });
 }
 
 // ---- settings ----
 function populateSettings(s: Settings) {
   g('txVhfLo').value = String(s.txRange.vhf[0]); g('txVhfHi').value = String(s.txRange.vhf[1]);
   g('txUhfLo').value = String(s.txRange.uhf[0]); g('txUhfHi').value = String(s.txRange.uhf[1]);
-  g('squelch').value = String(s.squelch); g('batterySave').value = String(s.batterySave);
-  for (const k of ['rogerBeep', 'keyBeep', 'voicePrompts', 'dmrTxBeep', 'fmTxBeep', 'nightMode', 'lowBatteryReminder', 'displayBatteryLevel'] as const)
-    g(k).checked = s[k];
+  for (const k of SETTING_NUMS) {
+    const el = document.getElementById(k) as HTMLElement | null; if (!el) continue;
+    if (el.tagName === 'SELECT') fillSelect(k, Number(s[k] ?? 0), SETTING_OPTIONS[k] ?? numRange(0, 15));
+    else (el as HTMLInputElement).value = String(s[k] ?? 0);
+  }
+  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.checked = !!s[k]; }
+  for (const k of SETTING_STRS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.value = String(s[k] ?? ''); }
+  const sm = $<HTMLSelectElement>('scanMode');
+  sm.innerHTML = SCAN_MODES.map((n, i) => `<option value="${i}"${i === s.scanMode ? ' selected' : ''}>${n}</option>`).join('');
+  // Dual-band zone/channel = NAME dropdowns (value is the stored index), not raw numbers
+  const zoneOpts = zones.map((z, i): [number, string] => [i, `${i + 1} — ${z.name}`]);
+  const chOpts = channels.map((c): [number, string] => [c.num - 1, `${c.num} — ${c.name}`]);
+  fillSelect('aZone', Number(s.aZone ?? 0), zoneOpts); fillSelect('bZone', Number(s.bZone ?? 0), zoneOpts);
+  fillSelect('aCh', Number(s.aCh ?? 0), chOpts); fillSelect('bCh', Number(s.bCh ?? 0), chOpts);
+}
+function buildSettingsEdit(): SettingsEdit {
+  const e: SettingsEdit = {
+    txVhf: [parseFloat(g('txVhfLo').value), parseFloat(g('txVhfHi').value)],
+    txUhf: [parseFloat(g('txUhfLo').value), parseFloat(g('txUhfHi').value)],
+    scanMode: parseInt($<HTMLSelectElement>('scanMode').value, 10) || 0,
+  };
+  for (const k of SETTING_NUMS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = parseInt(el.value, 10) || 0; }
+  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.checked; }
+  for (const k of SETTING_STRS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.value; }
+  return e;
 }
 const PRESETS: Record<string, { vhf: [number, number]; uhf: [number, number] }> = {
   iaru1: { vhf: [144, 146], uhf: [430, 440] }, iaru2: { vhf: [144, 148], uhf: [420, 450] },
@@ -117,39 +1224,126 @@ document.querySelectorAll<HTMLElement>('[data-p]').forEach((btn) => btn.addEvent
   const p = PRESETS[btn.dataset.p!]; if (!p) return;
   g('txVhfLo').value = String(p.vhf[0]); g('txVhfHi').value = String(p.vhf[1]);
   g('txUhfLo').value = String(p.uhf[0]); g('txUhfHi').value = String(p.uhf[1]);
+  settingsDirty = true;
 }));
-$('applySettings').onclick = async () => {
-  const st = $('applyStatus');
-  const edit: SettingsEdit = {
-    txVhf: [parseFloat(g('txVhfLo').value), parseFloat(g('txVhfHi').value)],
-    txUhf: [parseFloat(g('txUhfLo').value), parseFloat(g('txUhfHi').value)],
-    squelch: parseInt(g('squelch').value, 10), batterySave: parseInt(g('batterySave').value, 10),
-    rogerBeep: g('rogerBeep').checked, keyBeep: g('keyBeep').checked, voicePrompts: g('voicePrompts').checked,
-    dmrTxBeep: g('dmrTxBeep').checked, fmTxBeep: g('fmTxBeep').checked, nightMode: g('nightMode').checked,
-    lowBatteryReminder: g('lowBatteryReminder').checked, displayBatteryLevel: g('displayBatteryLevel').checked,
+// any settings input flags the settings block dirty
+$('view-settings').addEventListener('input', () => { settingsDirty = true; });
+
+$('open').onclick = async () => {
+  setStatus('idle', 'opening…');
+  const r = await window.radio.open();
+  if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
+  setStatus('ok', 'loaded file — click Write to flash it to the radio'); populate(r); ($('save') as HTMLButtonElement).disabled = false;
+  // Opened codeplugs are a full replacement: mark every section pending so one Write flashes the whole thing.
+  channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty =
+    quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty =
+    dtmfSettingDirty = vfoScanDirty = true;
+};
+$('save').onclick = async () => { const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓ (.json + .bin)' : (r.error === 'canceled' ? '' : 'save failed'); };
+
+// ---- firmware: boot image + power-on tone ----
+let fwBaseLoaded = false;
+let fwImageRgb565: string | null = null; // base64 of 40960-byte RGB565, or null = keep stock logo
+const fwCanvas = () => $<HTMLCanvasElement>('fw-canvas');
+function fwUpdateButtons() {
+  ($<HTMLButtonElement>('fw-save')).disabled = !fwBaseLoaded;
+  ($<HTMLButtonElement>('fw-moto')).disabled = !fwBaseLoaded;
+}
+$('fw-base').onclick = async () => {
+  const r = await window.radio.fwPickBase();
+  if (!r.ok) { if (r.error !== 'canceled') $('fw-baseName').textContent = 'error: ' + (r.error ?? ''); return; }
+  fwBaseLoaded = true;
+  $('fw-baseName').textContent = `${r.name} ✓`;
+  (r.powerOnTone ? $<HTMLInputElement>('fw-tone-on') : $<HTMLInputElement>('fw-tone-off')).checked = true;
+  fwUpdateButtons();
+};
+// draw a File/Blob image fitted (cover) into the 160×128 canvas
+function drawImageToCanvas(src: string) {
+  const img = new Image();
+  img.onload = () => {
+    const c = fwCanvas(), ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 160, 128);
+    const scale = Math.max(160 / img.width, 128 / img.height);
+    const w = img.width * scale, h = img.height * scale;
+    ctx.drawImage(img, (160 - w) / 2, (128 - h) / 2, w, h);
+    fwImageRgb565 = canvasToRgb565Base64(c);
+    ($<HTMLButtonElement>('fw-img-clear')).disabled = false;
   };
-  st.textContent = 'writing to radio…';
-  const r = await window.radio.applySettings(edit);
-  st.textContent = r.ok ? 'applied ✓ — power-cycle the radio to see changes' : 'failed: ' + (r.error ?? '');
+  img.src = src;
+}
+function canvasToRgb565Base64(c: HTMLCanvasElement): string {
+  const d = c.getContext('2d')!.getImageData(0, 0, 160, 128).data;
+  const out = new Uint8Array(160 * 128 * 2);
+  let j = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = ((d[i] & 0xf8) << 8) | ((d[i + 1] & 0xfc) << 3) | (d[i + 2] >> 3);
+    out[j++] = v & 0xff; out[j++] = (v >> 8) & 0xff; // little-endian RGB565
+  }
+  let s = ''; for (let i = 0; i < out.length; i++) s += String.fromCharCode(out[i]);
+  return btoa(s);
+}
+$('fw-img').onclick = () => {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => {
+    const f = inp.files?.[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => drawImageToCanvas(rd.result as string);
+    rd.readAsDataURL(f);
+  };
+  inp.click();
 };
-
-$('writeChannels').onclick = async () => {
-  const btn = $<HTMLButtonElement>('writeChannels'), st = $('chStatus');
-  const edits: ChannelEdit[] = [];
-  document.querySelectorAll<HTMLTableRowElement>('#rows tr[data-num]').forEach((tr) => {
-    const v = (cls: string) => (tr.querySelector(cls) as HTMLInputElement | HTMLSelectElement).value;
-    const rx = parseFloat(v('.ch-rx')), tx = parseFloat(v('.ch-tx'));
-    edits.push({
-      num: parseInt(tr.dataset.num!, 10), name: v('.ch-name'),
-      rxMHz: isNaN(rx) ? undefined : rx, txMHz: isNaN(tx) ? undefined : tx,
-      modeCode: parseInt(v('.ch-mode'), 10), bwCode: parseInt(v('.ch-bw'), 10), pwCode: parseInt(v('.ch-pw'), 10),
-    });
-  });
-  btn.disabled = true; st.textContent = 'writing channels… (≈1 min)';
-  const r = await window.radio.writeChannels(edits);
+$('fw-img-clear').onclick = () => {
+  fwImageRgb565 = null;
+  const c = fwCanvas(), ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 160, 128);
+  ctx.fillStyle = '#555'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText('(stock logo kept)', 80, 66);
+  ($<HTMLButtonElement>('fw-img-clear')).disabled = true;
+};
+$('fw-moto').onclick = () => { $<HTMLInputElement>('fw-tone-off').checked = true; $('fwStatus').textContent = 'Motorola preset: chime off (custom tone pitches coming once mapped).'; };
+$('fw-save').onclick = async () => {
+  const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
+  $('fwStatus').textContent = 'saving patched firmware…';
+  const r = await window.radio.fwSavePatched({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn });
+  $('fwStatus').textContent = r.ok ? 'saved ✓ — ' + r.path : (r.error === 'canceled' ? '' : 'failed: ' + (r.error ?? ''));
+};
+$('fw-flash').onclick = async () => {
+  const path = $<HTMLSelectElement>('ports').value;
+  if (!path || path.startsWith('—')) { $('fwProbeStatus').textContent = 'pick the port up top (click Refresh)'; return; }
+  if (!confirm('Flash firmware to the radio?\n\nThe radio must be in DFU mode (power off, hold PTT+PF1, power on).\nHave your stock recovery .bin ready — a failed flash is fixed by re-entering DFU and flashing again.\n\nDo not unplug the cable during the flash.')) return;
+  const btn = $<HTMLButtonElement>('fw-flash'); btn.disabled = true;
+  ($<HTMLButtonElement>('fw-probe')).disabled = true;
+  $('fwProbeStatus').textContent = 'opening port…'; $('fwProbeOut').textContent = '';
+  const c = await window.radio.connect(path);
+  if (!c.ok) { $('fwProbeStatus').textContent = 'could not open port: ' + (c.error ?? ''); btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; return; }
+  $('fwProbeStatus').textContent = 'flashing… do not unplug';
+  const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
+  const r = await window.radio.fwFlash({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn });
+  btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; $('progress').textContent = '';
+  $('fwProbeStatus').textContent = r.ok ? 'flashed ✓ — radio will reboot' : 'flash stopped: ' + (r.error ?? '');
+  if (r.log) $('fwProbeOut').textContent = r.log.join('\n');
+};
+$('fw-probe').onclick = async () => {
+  const btn = $<HTMLButtonElement>('fw-probe'); btn.disabled = true;
+  const path = $<HTMLSelectElement>('ports').value;
+  if (!path || path.startsWith('—')) { $('fwProbeStatus').textContent = 'pick the port up top (click Refresh)'; btn.disabled = false; return; }
+  $('fwProbeStatus').textContent = 'opening port…'; $('fwProbeOut').textContent = '';
+  const c = await window.radio.connect(path);
+  if (!c.ok) { $('fwProbeStatus').textContent = 'could not open port: ' + (c.error ?? ''); btn.disabled = false; return; }
+  $('fwProbeStatus').textContent = 'knocking the bootloader…';
+  const r = await window.radio.fwDfuProbe();
   btn.disabled = false; $('progress').textContent = '';
-  st.textContent = r.ok ? 'channels written ✓ — power-cycle the radio' : 'failed: ' + (r.error ?? '');
+  if (!r.ok) { $('fwProbeStatus').textContent = 'error'; $('fwProbeOut').textContent = r.error ?? ''; return; }
+  if (!r.responded) {
+    $('fwProbeStatus').textContent = 'no response — radio not in DFU?';
+    $('fwProbeOut').textContent = 'The radio did not answer. Make sure it is in DFU (power off, hold PTT+PF1, power on — screen dark), then Refresh the port and try again.';
+    return;
+  }
+  const plain = /HD2|IAP|AHD|V\d|PCB|Ailunce|NR40|Menu/i.test((r.menu ?? '') + (r.infoAscii ?? ''));
+  $('fwProbeStatus').textContent = plain ? 'DFU link OK ✓ — IAP bootloader (plaintext)' : 'DFU link OK ✓ — response received';
+  $('fwProbeOut').textContent =
+    '— bootloader menu —\n' + (r.menu || '(none)') + '\n\n' +
+    'Copy the menu above to Claude so the flash uses the right option.';
 };
-
-$('save').onclick = async () => { const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓' : (r.error === 'canceled' ? '' : 'save failed'); };
 refresh();

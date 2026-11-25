@@ -14,7 +14,48 @@ contextBridge.exposeInMainWorld('radio', {
     ipcRenderer.invoke('radio:applySettings', edit),
   writeChannels: (edits: any[]): Promise<{ ok: boolean; error?: string; channels?: any[] }> =>
     ipcRenderer.invoke('radio:writeChannels', edits),
+  applyEncryption: (keys: any[]): Promise<{ ok: boolean; error?: string; encryption?: any[] }> =>
+    ipcRenderer.invoke('radio:applyEncryption', keys),
+  writeRadioIds: (ids: any[]): Promise<{ ok: boolean; error?: string; radioIds?: any[] }> =>
+    ipcRenderer.invoke('radio:writeRadioIds', ids),
+  writeZones: (zones: any[]): Promise<{ ok: boolean; error?: string; zones?: any[] }> =>
+    ipcRenderer.invoke('radio:writeZones', zones),
+  writeQuickText: (items: any[]): Promise<{ ok: boolean; error?: string; quickText?: any[] }> =>
+    ipcRenderer.invoke('radio:writeQuickText', items),
+  writeScans: (items: any[]): Promise<{ ok: boolean; error?: string; scans?: any[] }> =>
+    ipcRenderer.invoke('radio:writeScans', items),
+  writeDmrBasic: (edit: any): Promise<{ ok: boolean; error?: string; dmrBasic?: any }> =>
+    ipcRenderer.invoke('radio:writeDmrBasic', edit),
+  writeAlarms: (items: any[]): Promise<{ ok: boolean; error?: string; alarms?: any[] }> =>
+    ipcRenderer.invoke('radio:writeAlarms', items),
+  writeDtmf: (items: any[]): Promise<{ ok: boolean; error?: string; dtmf?: any[] }> =>
+    ipcRenderer.invoke('radio:writeDtmf', items),
+  writeDtmfSetting: (edit: any): Promise<{ ok: boolean; error?: string; dtmfSetting?: any }> =>
+    ipcRenderer.invoke('radio:writeDtmfSetting', edit),
+  writeVfoScan: (edit: any): Promise<{ ok: boolean; error?: string; vfoScan?: any }> =>
+    ipcRenderer.invoke('radio:writeVfoScan', edit),
+  writeFm: (items: any[]): Promise<{ ok: boolean; error?: string; fm?: any[] }> =>
+    ipcRenderer.invoke('radio:writeFm', items),
+  writeFmSetting: (edit: any): Promise<{ ok: boolean; error?: string; fmSetting?: any }> =>
+    ipcRenderer.invoke('radio:writeFmSetting', edit),
+  writeOneTouch: (items: any[]): Promise<{ ok: boolean; error?: string; oneTouch?: any[] }> =>
+    ipcRenderer.invoke('radio:writeOneTouch', items),
+  readContacts: (): Promise<{ ok: boolean; error?: string; contacts?: any[] }> =>
+    ipcRenderer.invoke('radio:readContacts'),
+  writeContacts: (contacts: any[]): Promise<{ ok: boolean; error?: string; contacts?: any[] }> =>
+    ipcRenderer.invoke('radio:writeContacts', contacts),
+  readRxGroups: (): Promise<{ ok: boolean; error?: string; rxGroups?: any[] }> =>
+    ipcRenderer.invoke('radio:readRxGroups'),
+  writeRxGroups: (groups: any[]): Promise<{ ok: boolean; error?: string; rxGroups?: any[] }> =>
+    ipcRenderer.invoke('radio:writeRxGroups', groups),
+  readAddrBook: (limit?: number): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: any[] }> => ipcRenderer.invoke('radio:readAddrBook', limit),
+  writeAddrBook: (contacts: any[]): Promise<{ ok: boolean; error?: string; written?: number }> => ipcRenderer.invoke('radio:writeAddrBook', contacts),
+  open: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:open'),
   save: (): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:save'),
+  fwPickBase: (): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }> => ipcRenderer.invoke('firmware:pickBase'),
+  fwSavePatched: (patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('firmware:savePatched', patch),
+  fwDfuProbe: (): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }> => ipcRenderer.invoke('firmware:dfuProbe'),
+  fwFlash: (patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }> => ipcRenderer.invoke('firmware:flash', patch),
   onProgress: (cb: (p: { phase: string; done: number; total: number }) => void) =>
     ipcRenderer.on('read:progress', (_e, p) => cb(p)),
 });

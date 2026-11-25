@@ -13,7 +13,7 @@
   },
   "build": {
     "appId": "org.clubviola.ailuncehd2cps",
-    "productName": "Ailunce HD2 CPS",
+    "productName": "Massi CPS",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "node_modules/**/*"],
     "mac": { "target": "dmg" },

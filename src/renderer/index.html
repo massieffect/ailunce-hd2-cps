@@ -2,52 +2,134 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
-  <title>Ailunce HD2 CPS</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" />
+  <title>Massi CPS</title>
   <style>
-    :root { color-scheme: light dark; --line: rgba(127,127,127,.2); --accent: #2563eb; }
+    :root {
+      color-scheme: light dark;
+      --line: rgba(127,127,127,.18); --accent: #2563eb; --accent-weak: rgba(37,99,235,.1);
+      --head: #f1f5fb; --surface: #fbfcfe; --surface-2: #f4f6fa; --fg: #1a1d22;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --head: #1a2230; --surface: #171b21; --surface-2: #1d222b; --fg: #e8eaed; --line: rgba(255,255,255,.1); }
+    }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
-    body { font: 13px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; }
-    header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    header h1 { font-size: 15px; margin: 0; }
+    body { font: 13px/1.55 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column; color: var(--fg); }
+    header { padding: 9px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); }
+    header h1 { font-size: 14px; font-weight: 650; margin: 0; }
     .muted { opacity: .55; } .grow { flex: 1; }
-    select, button, input { font: inherit; border-radius: 7px; }
-    button { padding: 6px 12px; cursor: pointer; border: 1px solid rgba(127,127,127,.5); background: transparent; }
-    button:disabled { opacity: .45; cursor: default; }
-    .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
-    input[type=number], input[type=text] { padding: 4px 6px; border: 1px solid var(--line); background: transparent; }
-    #status { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+    select, button, input { font: inherit; border-radius: 8px; }
+    button { padding: 6px 13px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); transition: background .12s, border-color .12s; }
+    button:hover:not(:disabled) { background: var(--surface-2); border-color: rgba(127,127,127,.4); }
+    button:disabled { opacity: .4; cursor: default; }
+    .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(37,99,235,.3); }
+    .primary:hover:not(:disabled) { background: #1d55d6; border-color: #1d55d6; }
+    input[type=number], input[type=text], select { padding: 5px 8px; border: 1px solid var(--line); background: Field; color: FieldText; min-height: 30px; }
+    input[type=number]:focus, input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+    input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+    #status { padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; }
     .ok { background: #16a34a; color: #fff; } .bad { background: #dc2626; color: #fff; } .idle { opacity: .55; }
 
     .body { flex: 1; display: flex; min-height: 0; }
-    nav.sidebar { width: 180px; border-right: 1px solid var(--line); padding: 8px; overflow: auto; }
-    .navhdr { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .5; margin: 10px 8px 4px; }
-    .navitem { padding: 7px 10px; border-radius: 7px; cursor: pointer; display: flex; justify-content: space-between; }
-    .navitem:hover { background: rgba(127,127,127,.12); }
-    .navitem.active { background: var(--accent); color: #fff; }
-    .navitem .count { opacity: .6; font-size: 11px; }
-    .navitem.active .count { opacity: .85; }
+    nav.sidebar { width: 184px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 8px; overflow: auto; background: var(--surface); }
+    .navhdr { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; opacity: .45; margin: 12px 8px 5px; font-weight: 600; }
+    .navitem { padding: 8px 11px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 500; }
+    .navitem:hover { background: rgba(127,127,127,.1); }
+    .navitem.active { background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(37,99,235,.35); }
+    .navitem .count { opacity: .6; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .navitem.active .count { opacity: .9; }
+    .navgrp { padding: 8px 11px; border-radius: 8px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 8px; user-select: none; }
+    .navgrp:hover { background: rgba(127,127,127,.12); }
+    .navgrp::before { content: '►'; font-size: 11px; width: 12px; display: inline-block; opacity: .75; color: var(--accent); transform: rotate(90deg); transition: transform .12s; }
+    .navgrp.collapsed::before { transform: rotate(0deg); }
+    .navsub { border-left: 2px solid var(--line); margin: 2px 0 2px 16px; }
+    .navsub .navitem { padding-left: 14px; font-weight: 500; }
+    .navsub.collapsed { display: none; }
 
-    main.content { flex: 1; overflow: auto; padding: 16px; min-width: 0; }
+    main.content { flex: 1; overflow: auto; padding: 20px 22px; min-width: 0; }
     section[hidden] { display: none; }
-    h2 { font-size: 15px; margin: 0 0 10px; }
+    h2 { font-size: 16px; font-weight: 650; margin: 0 0 12px; }
     table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-    th { position: sticky; top: 0; background: Canvas; }
-    tbody tr:hover { background: rgba(37,99,235,.08); }
+    th, td { text-align: left; padding: 6px 11px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    th { position: sticky; top: 0; background: var(--head); z-index: 1; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+    tbody tr:hover { background: rgba(37,99,235,.06); }
+    tbody tr.sel { background: rgba(37,99,235,.14); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 14px; padding: 12px 14px; }
-    legend { font-weight: 600; padding: 0 6px; }
-    .frow { display: flex; gap: 10px; align-items: center; margin: 7px 0; flex-wrap: wrap; }
-    .frow label.name { width: 150px; opacity: .8; }
-    .placeholder { opacity: .5; padding: 30px; text-align: center; }
+    fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 16px; padding: 6px 16px 14px; background: var(--surface); }
+    legend { font-weight: 650; padding: 2px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+    .frow { display: flex; gap: 10px; align-items: center; margin: 9px 0; flex-wrap: wrap; }
+    .frow label.name { width: 150px; opacity: .75; }
+    .frow label:not(.name) { display: inline-flex; align-items: center; gap: 5px; }
+    .placeholder { opacity: .5; padding: 36px; text-align: center; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { display: inline-block; animation: spin .7s linear infinite; }
+
+    /* channel grid */
+    .toolbar { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+    .toolbar button { padding: 5px 12px; }
+    .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; max-height: calc(100vh - 185px); }
+    table.grid td { white-space: nowrap; }
+    table.grid td.pencil { text-align: center; cursor: pointer; font-size: 15px; }
+    table.grid td.pencil:hover { color: var(--accent); }
+    .badge { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); }
+    .badge.dmr { color: #2563eb; border-color: #2563eb; } .badge.fm { opacity: .6; }
+
+    /* modal */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 10; }
+    .overlay.show { display: flex; }
+    .modal { background: Canvas; width: min(900px, 94vw); max-height: 90vh; border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 12px 48px rgba(0,0,0,.3); }
+    .modal header { justify-content: space-between; }
+    .modal .x { border: none; font-size: 18px; padding: 2px 8px; }
+    .modal .mbody { overflow: auto; padding: 8px 20px 16px; }
+    .modal footer { padding: 10px 20px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+    .sec { font-weight: 600; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+    .sec.off, .form4.off { opacity: .4; }
+    .form4 { display: grid; grid-template-columns: max-content minmax(0,1fr) max-content minmax(0,1fr); gap: 10px 14px; align-items: center; }
+    .form4 label { opacity: .8; text-align: right; }
+    .form4 input[type=text], .form4 input[type=number], .form4 select { width: 100%; }
+    .form4 .wide { grid-column: 2 / 5; }
+    .form4 .rangecell { display: flex; align-items: center; gap: 8px; }
+    .form4 .rangecell input { width: 96px; flex: 0 0 auto; }
+    .form4 .checks { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    .form4 .checks label { display: inline-flex; align-items: center; gap: 6px; }
+    fieldset .form4 { margin-top: 6px; }
+    #squelch, #batterySave { max-width: 110px; }
+    fieldset.collapsible > legend {
+      cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 14px; margin-left: -6px; border-radius: 9px; font-size: 13px;
+      border: 1px solid transparent; transition: background .12s, border-color .12s;
+    }
+    fieldset.collapsible > legend:hover { background: var(--surface-2); border-color: var(--line); }
+    fieldset.collapsible > legend::before { content: '▾'; font-size: 13px; opacity: .7; width: 14px; text-align: center; }
+    fieldset.collapsible.collapsed > legend::before { content: '▸'; }
+    fieldset.collapsible.collapsed > :not(legend) { display: none; }
+    fieldset.collapsible.collapsed { padding-bottom: 10px; }
+
+    /* master/detail + dual-list (zones) */
+    .split { display: flex; gap: 14px; height: calc(100vh - 200px); }
+    .sidelist { width: 220px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+    .sidelist .row { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; gap: 8px; justify-content: space-between; }
+    .sidelist .row:hover { background: rgba(37,99,235,.08); }
+    .sidelist .row.sel { background: var(--accent); color: #fff; }
+    .sidelist .row .c { opacity: .6; font-size: 11px; }
+    .detail { flex: 1; overflow: auto; }
+    .detail.empty { display: flex; align-items: center; justify-content: center; opacity: .5; }
+    .dual { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin-top: 10px; }
+    .dualcol { display: flex; flex-direction: column; }
+    .dualhdr { font-size: 12px; opacity: .7; margin-bottom: 4px; }
+    .dual select { height: 420px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; }
+    .dual select option { padding: 3px 8px; }
+    .dualbtns { display: flex; flex-direction: column; gap: 8px; }
+    .dualbtns button { white-space: nowrap; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Ailunce HD2 CPS <span class="muted" style="font-weight:400">v0.1</span></h1>
-    <button id="read" class="primary">📻 Read Radio</button>
+    <h1>Massi CPS <span class="muted" style="font-weight:400">v0.1</span></h1>
+    <button id="read" class="primary">📻 Read</button>
+    <button id="write" class="primary" disabled>⬆ Write</button>
+    <button id="open">Open…</button>
     <button id="save" disabled>Save…</button>
     <span id="status" class="idle">ready</span>
     <span id="progress" class="muted" style="font-size:12px"></span>
@@ -59,69 +141,501 @@
 
   <div class="body">
     <nav class="sidebar">
-      <div class="navhdr">Codeplug</div>
-      <div class="navitem active" data-view="channels">Channels <span class="count" id="c-channels"></span></div>
-      <div class="navitem" data-view="zones">Zones <span class="count" id="c-zones"></span></div>
-      <div class="navitem" data-view="contacts">Contacts <span class="count" id="c-contacts"></span></div>
+      <div class="navitem" data-view="info">Model Information</div>
+      <div class="navitem" data-view="freqset">FreqSet</div>
+
+      <div class="navgrp collapsed" data-grp="basic">Basic Settings</div>
+      <div class="navsub collapsed" data-sub="basic">
+        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navitem" data-view="keysetting">Key Setting</div>
+        <div class="navitem" data-view="onetouch">One Touch Call</div>
+        <div class="navitem" data-view="quicktext">Quick Text</div>
+        <div class="navitem" data-view="radioids">Radio ID List</div>
+      </div>
+
+      <div class="navitem" data-view="channels">Channel List</div>
+      <div class="navitem" data-view="zones">Zone List</div>
+
+      <div class="navgrp collapsed" data-grp="scan">Scan</div>
+      <div class="navsub collapsed" data-sub="scan">
+        <div class="navitem" data-view="scans">Scan Channel List</div>
+        <div class="navitem" data-view="vfoscan">VFO SCAN</div>
+      </div>
+
+      <div class="navgrp collapsed" data-grp="dtmf">DTMF List</div>
+      <div class="navsub collapsed" data-sub="dtmf">
+        <div class="navitem" data-view="dtmfsettings">DTMF Settings</div>
+        <div class="navitem" data-view="dtmf">DTMF List</div>
+      </div>
+
+      <div class="navitem" data-view="fm">FM List</div>
+
+      <div class="navgrp collapsed" data-grp="contacts">Contacts</div>
+      <div class="navsub collapsed" data-sub="contacts">
+        <div class="navitem" data-view="contacts">Priority Contacts</div>
+        <div class="navitem" data-view="addrbook">Address Book Contacts</div>
+      </div>
+
+      <div class="navitem" data-view="alarm">Alarm Settings</div>
+      <div class="navitem" data-view="rxgroups">Rx Group List</div>
+      <div class="navitem" data-view="encryption">Encryption</div>
+
       <div class="navhdr">Radio</div>
-      <div class="navitem" data-view="settings">Settings</div>
-      <div class="navitem" data-view="info">Radio Info</div>
+      <div class="navitem" data-view="firmware">Firmware</div>
     </nav>
 
     <main class="content">
       <section id="view-channels">
-        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Channels</h2><span class="grow"></span>
-          <button id="writeChannels" class="primary" disabled>Write channels to radio</button>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Channel List</h2>
           <span id="chStatus" class="muted" style="font-size:12px"></span></div>
-        <table>
-          <thead><tr><th class="num">#</th><th>Name</th><th class="num">RX (MHz)</th><th class="num">TX (MHz)</th><th>Mode</th><th>Bandwidth</th><th>Power</th></tr></thead>
-          <tbody id="rows"><tr><td colspan="7" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
-        </table>
+        <div class="toolbar">
+          <button id="tb-add" disabled>+ Add</button>
+          <button id="tb-dup" disabled>Duplicate</button>
+          <button id="tb-del" disabled>Delete</button>
+          <button id="tb-up" disabled>↑ Up</button>
+          <button id="tb-down" disabled>↓ Down</button>
+          <span class="muted" style="font-size:12px">— double-click a row (or ✎) to edit every field</span>
+        </div>
+        <div class="gridwrap">
+          <table class="grid">
+            <thead><tr>
+              <th class="num">#</th><th>RX (MHz)</th><th>TX (MHz)</th><th>Name</th><th>Type</th>
+              <th>Bandwidth</th><th>Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th>
+              <th>CC</th><th>Slot</th><th>Contact</th><th>Enc</th><th></th>
+            </tr></thead>
+            <tbody id="rows"><tr><td colspan="14" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="view-zones" hidden>
-        <h2>Zones</h2>
-        <table><thead><tr><th class="num">#</th><th>Name</th><th>Channels</th></tr></thead><tbody id="zoneRows"><tr><td colspan="3" class="placeholder">Read the radio to list zones.</td></tr></tbody></table>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Zones</h2>
+          <button id="zn-add" disabled>+ Add Zone</button>
+          <button id="zn-del" disabled>Delete Zone</button>
+          <span id="zoneStatus" class="muted" style="font-size:12px">max 16 channels per zone</span></div>
+        <div class="split">
+          <div id="znlist" class="sidelist"><div class="placeholder">Read the radio to list zones.</div></div>
+          <div id="zndetail" class="detail empty">Select a zone to edit its channels.</div>
+        </div>
+      </section>
+
+      <section id="view-rxgroups" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">RX Group Lists</h2>
+          <button id="rg-load">⬇ Load</button>
+          <button id="rg-add" disabled>+ Add Group</button>
+          <button id="rg-del" disabled>Delete Group</button>
+          <span id="rgStatus" class="muted" style="font-size:12px"></span></div>
+        <div class="split">
+          <div id="rglist" class="sidelist"><div class="placeholder">Click “⬇ Load” (or Open a saved .bin).</div></div>
+          <div id="rgdetail" class="detail empty">Select a group to add contacts.</div>
+        </div>
+      </section>
+
+      <section id="view-radioids" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Radio IDs</h2>
+          <span id="ridStatus" class="muted" style="font-size:12px"></span></div>
+        <div class="toolbar">
+          <button id="rid-add" disabled>+ Add</button>
+          <button id="rid-del" disabled>Delete</button>
+          <span class="muted" style="font-size:12px">— your DMR IDs (up to 32). Channels reference these by position.</span>
+        </div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Alias</th><th>DMR ID</th></tr></thead>
+            <tbody id="ridRows"><tr><td colspan="3" class="placeholder">Read the radio to list radio IDs.</td></tr></tbody></table>
+        </div>
       </section>
 
       <section id="view-contacts" hidden>
-        <h2>Contacts</h2>
-        <div id="contactsInfo" class="placeholder">Read the radio to list contacts.</div>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Contacts</h2>
+          <button id="ct-load">⬇ Load contacts</button>
+          <button id="ct-import">Import CSV…</button>
+          <button id="ct-export">Export CSV</button>
+          <button id="ct-add" disabled>+ Add</button>
+          <button id="ct-del" disabled>Delete</button>
+          <span id="ctStatus" class="muted" style="font-size:12px"></span>
+          <input id="ct-file" type="file" accept=".csv,text/csv" hidden></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Alias</th><th>Call Type</th><th>DMR ID / TG</th><th>City</th><th>State / Prov</th><th>Country</th></tr></thead>
+            <tbody id="ctRows"><tr><td colspan="7" class="placeholder">Click “Load contacts” (or Open a saved .bin), then edit.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-quicktext" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Quick Text</h2>
+          <button id="qt-add" disabled>+ Add</button>
+          <button id="qt-del" disabled>Delete</button>
+          <span id="qtStatus" class="muted" style="font-size:12px">preset messages (up to 50, 128 chars each)</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Message</th></tr></thead>
+            <tbody id="qtRows"><tr><td colspan="2" class="placeholder">Read the radio to list quick-text messages.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-scans" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Scan Lists</h2>
+          <button id="sc-add" disabled>+ Add List</button>
+          <button id="sc-del" disabled>Delete List</button>
+          <span id="scStatus" class="muted" style="font-size:12px">up to 100 channels per scan list</span></div>
+        <div class="split">
+          <div id="sclist" class="sidelist"><div class="placeholder">Read the radio to list scan lists.</div></div>
+          <div id="scdetail" class="detail empty">Select a scan list to add channels.</div>
+        </div>
+      </section>
+
+      <section id="view-onetouch" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">One Touch Calls</h2>
+          <span class="muted" style="font-size:12px">6 key-assignable quick calls / messages</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>On</th><th>Type</th><th>Contact ID / TG</th><th>Quick Text #</th></tr></thead>
+            <tbody id="otRows"><tr><td colspan="5" class="placeholder">Read the radio to list one-touch slots.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-fm" hidden>
+        <h2>FM Radio</h2>
+        <fieldset id="view-fmsetting">
+          <legend>FM Radio Settings</legend>
+          <div class="form4">
+            <label>VFO frequency (MHz)</label><input id="fmVfoFreq" type="number" step="0.1" min="0">
+            <label>Work mode</label><select id="fmWorkMode"></select>
+            <label>Work channel</label><input id="fmWorkCH" type="number" min="0" max="31">
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="fmRadioSwitch"> Radio on</label>
+              <label><input type="checkbox" id="fmRadioDW"> Dual watch</label></div>
+          </div>
+        </fieldset>
+        <div class="frow" style="margin-bottom:8px"><h3 style="margin:0">FM Radio Presets</h3>
+          <button id="fm-add" disabled>+ Add</button>
+          <button id="fm-del" disabled>Delete</button>
+          <span id="fmlStatus" class="muted" style="font-size:12px">broadcast FM stations (up to 33)</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th class="num">Frequency (MHz)</th></tr></thead>
+            <tbody id="fmRows"><tr><td colspan="3" class="placeholder">Read the radio to list FM presets.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-encryption" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption Keys</h2>
+          <span id="encStatus" class="muted" style="font-size:12px"></span></div>
+        <div class="frow"><label class="name">Key type</label>
+          <select id="encType" style="width:160px"></select>
+          <span class="muted" style="font-size:12px">32 key slots per type. Edit the alias and paste the key as hex. The channel editor’s Encrypt Type + Key index point at these slots.</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 240px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Alias</th><th>Key (hex)</th><th class="num">Bytes</th></tr></thead>
+            <tbody id="encRows"><tr><td colspan="4" class="placeholder">Read the radio to see key slots.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-freqset" hidden>
+        <h2>FreqSet</h2>
+        <fieldset>
+          <legend>Frequency / TX Range</legend>
+          <div class="form4">
+            <label>VHF TX range</label>
+            <div class="rangecell"><input id="txVhfLo" type="number" step="0.001">–<input id="txVhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
+            <label>UHF TX range</label>
+            <div class="rangecell"><input id="txUhfLo" type="number" step="0.001">–<input id="txUhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
+            <label>Presets</label>
+            <div class="wide checks">
+              <button data-p="iaru1">IARU1</button><button data-p="iaru2">IARU2</button><button data-p="iaru3">IARU3</button>
+              <button data-p="full" class="primary">Full Range (unlock)</button></div>
+          </div>
+        </fieldset>
+        <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
       </section>
 
       <section id="view-settings" hidden>
-        <h2>Settings</h2>
+        <h2>Basic Settings</h2>
         <fieldset>
-          <legend>Frequency / TX Range</legend>
-          <div class="frow"><label class="name">VHF TX range</label>
-            <input id="txVhfLo" type="number" step="0.001" style="width:88px">–<input id="txVhfHi" type="number" step="0.001" style="width:88px"><span class="muted">MHz</span></div>
-          <div class="frow"><label class="name">UHF TX range</label>
-            <input id="txUhfLo" type="number" step="0.001" style="width:88px">–<input id="txUhfHi" type="number" step="0.001" style="width:88px"><span class="muted">MHz</span></div>
-          <div class="frow"><label class="name">Presets</label>
-            <button data-p="iaru1">IARU1</button><button data-p="iaru2">IARU2</button><button data-p="iaru3">IARU3</button>
-            <button data-p="full" class="primary">Full Range (unlock)</button></div>
+          <legend>Audio, Mic &amp; VOX</legend>
+          <div class="form4">
+            <label>Squelch level</label><select id="squelch"></select>
+            <label>Mic gain</label><select id="micGain"></select>
+            <label>VOX threshold</label><input id="voxThreshold" type="number" min="0">
+            <label>VOX delay</label><select id="voxDelay"></select>
+            <label>Beeps</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="rogerBeep"> Roger</label>
+              <label><input type="checkbox" id="keyBeep"> Key</label>
+              <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
+              <label><input type="checkbox" id="dmrTxBeep"> DMR TX</label>
+              <label><input type="checkbox" id="fmTxBeep"> TX end tone</label></div>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="agc"> AGC</label>
+              <label><input type="checkbox" id="smartVolume"> Smart volume</label></div>
+          </div>
         </fieldset>
         <fieldset>
-          <legend>Audio &amp; Tones</legend>
-          <div class="frow"><label class="name">Squelch level</label><input id="squelch" type="number" min="0" max="9" style="width:60px"></div>
-          <div class="frow"><label class="name">Beeps</label>
-            <label><input type="checkbox" id="rogerBeep"> Roger</label>
-            <label><input type="checkbox" id="keyBeep"> Key</label>
-            <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
-            <label><input type="checkbox" id="dmrTxBeep"> DMR TX</label>
-            <label><input type="checkbox" id="fmTxBeep"> FM TX tone</label></div>
+          <legend>Display</legend>
+          <div class="form4">
+            <label>Backlight time (s)</label><select id="backlightTime"></select>
+            <label>Brightness</label><input id="brightness" type="number" min="0">
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="screenLight"> Screen light</label>
+              <label><input type="checkbox" id="nightMode"> Night mode</label>
+              <label><input type="checkbox" id="zoneNameDisplay"> Zone name</label>
+              <label><input type="checkbox" id="displayBatteryLevel"> Battery %</label>
+              <label><input type="checkbox" id="timeFormat12"> 12-hour clock</label></div>
+          </div>
         </fieldset>
         <fieldset>
-          <legend>Display &amp; Power</legend>
-          <div class="frow"><label class="name">Battery save</label><input id="batterySave" type="number" min="0" max="3" style="width:60px"></div>
-          <div class="frow"><label class="name">Options</label>
-            <label><input type="checkbox" id="nightMode"> Night mode</label>
-            <label><input type="checkbox" id="lowBatteryReminder"> Low-battery reminder</label>
-            <label><input type="checkbox" id="displayBatteryLevel"> Show battery %</label></div>
+          <legend>Power</legend>
+          <div class="form4">
+            <label>Battery save</label><select id="batterySave"></select>
+            <label>Battery delay</label><select id="batteryDelay"></select>
+            <label>Auto shutdown (min)</label><input id="autoShutdown" type="number" min="0">
+            <label>&nbsp;</label><span></span>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="lowBatteryReminder"> Low-battery reminder</label>
+              <label><input type="checkbox" id="batteryReport"> Battery level report</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Keys &amp; Radio</legend>
+          <div class="form4">
+            <label>Long-press time</label><input id="keyPressTime" type="number" min="0">
+            <label>Menu timer</label><select id="menuTimer"></select>
+            <label>Scan mode</label><select id="scanMode"></select>
+            <label>Tail elim. phase</label><select id="tailElimValue"></select>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="autoKeyLock"> Auto key lock</label>
+              <label><input type="checkbox" id="bluetooth"> Bluetooth</label>
+              <label><input type="checkbox" id="tailElim"> Tail elimination</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Advanced</legend>
+          <div class="form4">
+            <label>Date format</label><select id="dateFormat"></select>
+            <label>Keyboard lock</label><select id="keyboardLock"></select>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="doublePtt"> Double PTT</label>
+              <label><input type="checkbox" id="missCallMenu"> Missed-call menu</label>
+              <label><input type="checkbox" id="stunTx"> Stun TX</label>
+              <label><input type="checkbox" id="stunWakeUp"> Stun wake-up</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Talker Alias &amp; Lone Worker</legend>
+          <div class="form4">
+            <label>Time zone</label><select id="timeZone"></select>
+            <label>TX alias format</label><select id="txAliasFormat"></select>
+            <label>Lone-worker reminder (s)</label><input id="loneWorkerReminder" type="number" min="0" max="255">
+            <label>Lone-worker response (s)</label><input id="loneWorkerResponse" type="number" min="0" max="255">
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="txWithAlias"> TX with alias</label>
+              <label><input type="checkbox" id="rxAliasDisp"> RX alias display</label>
+              <label><input type="checkbox" id="isButtonLock"> Button lock</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Dual-Band VFO</legend>
+          <div class="form4">
+            <label>Active bands</label><select id="bandSel"></select>
+            <label>&nbsp;</label><span></span>
+            <label>Band A — type</label><select id="aType"></select>
+            <label>Band B — type</label><select id="bType"></select>
+            <label>Band A — power-on</label><select id="aPwrOn"></select>
+            <label>Band B — power-on</label><select id="bPwrOn"></select>
+            <label>Band A — display</label><select id="aDisp"></select>
+            <label>Band B — display</label><select id="bDisp"></select>
+            <label>Band A — zone</label><select id="aZone"></select>
+            <label>Band B — zone</label><select id="bZone"></select>
+            <label>Band A — channel</label><select id="aCh"></select>
+            <label>Band B — channel</label><select id="bCh"></select>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Security &amp; Device</legend>
+          <div class="form4">
+            <label>Device ID</label><input id="machineId" maxlength="10" autocomplete="off">
+            <label>Device name</label><input id="machineName" maxlength="16" autocomplete="off">
+            <label>Read password</label><input id="pwdRead" maxlength="8" autocomplete="off">
+            <label>Write password</label><input id="pwdWrite" maxlength="8" autocomplete="off">
+            <label>Power-on password</label><input id="pwdPowerOn" maxlength="8" autocomplete="off">
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:8px;max-width:640px">Passwords are stored on the radio as plain text (8 chars max), matching the Retevis CPS. Leave blank for none.</div>
+        </fieldset>
+        <div class="frow"><span id="applyStatus" class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
+      </section>
+
+      <section id="view-keysetting" hidden>
+        <h2>Key Setting</h2>
+        <fieldset>
+          <legend>Programmable Keys</legend>
+          <div class="form4">
+            <label>Top key — short</label><select id="topKeyShort"></select>
+            <label>Top key — long</label><select id="topKeyLong"></select>
+            <label>Side 1 — short</label><select id="side1Short"></select>
+            <label>Side 1 — long</label><select id="side1Long"></select>
+            <label>Side 2 — short</label><select id="side2Short"></select>
+            <label>Side 2 — long</label><select id="side2Long"></select>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:8px;max-width:640px">Named functions from the Retevis HD2 CPS (short-press keys omit the tone-burst / deviation functions, matching the radio).</div>
+        </fieldset>
+        <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
+      </section>
+
+      <section id="view-dtmfsettings" hidden>
+        <h2>DTMF Settings</h2>
+        <fieldset>
+          <legend>DTMF / ANI</legend>
+          <div class="form4">
+            <label>Auto reset time</label><select id="dtmfAutoReset"></select>
+            <label>Code delay time</label><select id="dtmfCodeDelay"></select>
+            <label>Stun mode</label><select id="dtmfStunMode"></select>
+            <label>PTT ID type</label><select id="dtmfPttIdType"></select>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="dtmfShowAni"> Show ANI</label>
+              <label><input type="checkbox" id="dtmfSideTone"> Side tone</label></div>
+            <label>Call ID</label><input id="dtmfCallId" maxlength="10" placeholder="DTMF digits">
+            <label>Stun ID</label><input id="dtmfStunId" maxlength="10" placeholder="DTMF digits">
+            <label>Revive ID</label><input id="dtmfReviveId" maxlength="10" placeholder="DTMF digits">
+            <label>BOT (begin of TX)</label><input id="dtmfBot" maxlength="16" placeholder="DTMF digits">
+            <label>EOT (end of TX)</label><input id="dtmfEot" maxlength="16" placeholder="DTMF digits">
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:8px;max-width:640px">IDs are DTMF digit strings (0–9, A–D, *, #). Option names match the Retevis HD2 CPS.</div>
+        </fieldset>
+        <div class="frow"><span id="dtmfSetStatus" class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
+      </section>
+
+      <section id="view-vfoscan" hidden>
+        <h2>VFO SCAN</h2>
+        <fieldset>
+          <legend>VFO Scan</legend>
+          <div class="form4">
+            <label>Specify TX channel</label><select id="vfoSpecifyTx"></select>
+            <label>Scan conditions</label><select id="vfoScanCond"></select>
+            <label>Hang time</label><input id="vfoHangTime" type="number" min="0" max="15">
+            <label>Scan mode</label><select id="vfoScanMode"></select>
+            <label>Start condition</label><select id="vfoStartCond"></select>
+            <label>Options</label>
+            <div class="wide checks"><label><input type="checkbox" id="vfoTalkback"> Talkback</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Scan frequency ranges</legend>
+          <div class="form4">
+            <label>VHF range</label>
+            <div class="rangecell"><input id="vfoVhfLo" type="number" step="0.001">–<input id="vfoVhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
+            <label>UHF range</label>
+            <div class="rangecell"><input id="vfoUhfLo" type="number" step="0.001">–<input id="vfoUhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:8px;max-width:640px">Option names match the Retevis HD2 CPS. Hang time is a raw value (its list is firmware-generated).</div>
+        </fieldset>
+        <div class="frow"><span id="vfoScanStatus" class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
+      </section>
+
+      <section id="view-addrbook" hidden>
+        <h2>Address Book Contacts</h2>
+        <div class="frow" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button id="ab-read" class="primary">📻 Read from radio</button>
+          <button id="ab-write" class="primary" disabled>⬆ Write to radio</button>
+          <button id="ab-import">Import CSV…</button>
+          <button id="ab-export">Export CSV</button>
+          <button id="ab-add">Add</button>
+          <button id="ab-del" disabled>Delete</button>
+          <span id="ab-count" class="muted" style="font-size:12px"></span>
+          <input id="ab-file" type="file" accept=".csv,text/csv" hidden>
+        </div>
+        <table class="grid"><thead><tr>
+          <th class="num">#</th><th>Alias</th><th>Call type</th><th class="num">DMR ID</th><th>City</th><th>State / Prov</th><th>Country</th>
+        </tr></thead><tbody id="abRows"></tbody></table>
+        <div class="muted" style="font-size:11px;margin-top:10px;max-width:720px">The Address Book is the radio's bulk DMR contact database (separate from Priority Contacts). It is <b>not</b> part of the codeplug Read/Write — it transfers over its own channel. Workflow: <b>Import CSV</b> or <b>Add</b> your own contacts, then <b>Write to radio</b> — this <b>replaces</b> the radio's whole address book with your list (so you can put a small curated set on instead of the full radioid.net database). CSV format: Alias, CallType, DMR ID, City, State, Country. <b>Read from radio</b> pulls the current database (large databases take several minutes over the cable).</div>
+      </section>
+
+      <section id="view-firmware" hidden>
+        <h2>Firmware — Boot Image &amp; Power-on Tone</h2>
+        <fieldset>
+          <legend>Base firmware</legend>
+          <div class="form4">
+            <label>Firmware file</label>
+            <div class="wide checks"><button id="fw-base">Choose firmware .bin…</button>
+              <span id="fw-baseName" class="muted" style="font-size:12px">Pick your stock dump (e.g. RECOVERY_stock_original.bin). 908,048 bytes.</span></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Boot image (160 × 128)</legend>
+          <div class="frow" style="align-items:flex-start;gap:18px">
+            <canvas id="fw-canvas" width="160" height="128" style="border:1px solid var(--line);border-radius:8px;width:160px;height:128px;image-rendering:pixelated;background:#000"></canvas>
+            <div>
+              <button id="fw-img">Choose image (PNG/JPG)…</button>
+              <button id="fw-img-clear" disabled>Keep stock logo</button>
+              <div class="muted" style="font-size:12px;margin-top:8px;max-width:340px">Any image — auto-fit to the 160×128 screen and converted to RGB565. The preview is exactly what the radio will show.</div>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Power-on tone</legend>
+          <div class="form4">
+            <label>Startup chime</label>
+            <div class="wide checks">
+              <label><input type="radio" name="fwtone" id="fw-tone-on" value="on" checked> On</label>
+              <label><input type="radio" name="fwtone" id="fw-tone-off" value="off"> Off (silent)</label>
+            </div>
+          </div>
         </fieldset>
         <div class="frow">
-          <button id="applySettings" class="primary">Apply settings to radio</button>
-          <span id="applyStatus" class="muted" style="font-size:12px"></span>
+          <button id="fw-save" class="primary" disabled>⬇ Save patched firmware…</button>
+          <button id="fw-moto" disabled>🎵 Motorola preset</button>
+          <span id="fwStatus" class="muted" style="font-size:12px"></span>
+        </div>
+        <fieldset style="border-color:rgba(220,38,38,.5)">
+          <legend style="color:#dc2626">⚡ Flash over the cable</legend>
+          <div class="muted" style="font-size:12px;max-width:640px;margin-bottom:10px">
+            <b>Step 1 — DFU:</b> power the radio OFF, hold <b>PTT + PF1</b> together, then power ON (screen stays dark = DFU mode). Click <b>Refresh</b> up top and pick the port.<br>
+            <b>Step 2 — Probe:</b> the button below is <b>read-only</b> — it knocks the bootloader and reads the radio type. It sends <b>no firmware</b>, so it can't harm the radio. This proves the link before we ever write.
+          </div>
+          <div class="frow">
+            <button id="fw-probe">🔌 Probe DFU (safe, read-only)</button>
+            <button id="fw-flash" class="primary" style="background:#dc2626;border-color:#dc2626">⚡ Flash to radio</button>
+            <span id="fwProbeStatus" class="muted" style="font-size:12px"></span>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:6px">⚠ Flashing rewrites firmware. Have the stock recovery .bin ready. A failed flash is fixed by re-entering DFU and flashing again.</div>
+          <pre id="fwProbeOut" class="muted" style="font-size:11px;font-family:ui-monospace,monospace;white-space:pre-wrap;margin:8px 0 0"></pre>
+        </fieldset>
+      </section>
+
+      <section id="view-dmrbasic" hidden>
+        <h2>DMR Basic</h2>
+        <fieldset><legend>DMR Common Settings</legend>
+          <div class="form4">
+            <label>Default Radio ID</label><input id="dmr-radioId" type="number" min="0" max="16776415">
+            <label>TX preamble (ms)</label><input id="dmr-preamble" type="number" min="0" max="8640" step="60">
+            <label>Group call hang (ms)</label><input id="dmr-groupHang" type="number" min="0" max="10000" step="10">
+            <label>Private call hang (ms)</label><input id="dmr-privHang" type="number" min="0" max="10000" step="10">
+          </div>
+        </fieldset>
+        <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
+      </section>
+
+      <section id="view-dtmf" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF Systems</h2>
+          <button id="dt-add" disabled>+ Add</button>
+          <button id="dt-del" disabled>Delete</button>
+          <span class="muted" style="font-size:12px">up to 4 DTMF encode systems</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Signaling</th><th class="num">Code length</th></tr></thead>
+            <tbody id="dtRows"><tr><td colspan="4" class="placeholder">Read the radio to list DTMF systems.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-alarm" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Alarm / Emergency</h2>
+          <button id="al-add" disabled>+ Add</button>
+          <button id="al-del" disabled>Delete</button>
+          <span class="muted" style="font-size:12px">up to 8 emergency systems</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Type</th><th>Mode</th><th class="num">Revert Ch</th><th>Tone Mode</th><th>Local</th><th>BG TX</th><th class="num">Dur</th><th class="num">Cycle</th><th class="num">MIC</th></tr></thead>
+            <tbody id="alRows"><tr><td colspan="11" class="placeholder">Read the radio to list alarm systems.</td></tr></tbody></table>
         </div>
       </section>
 
@@ -130,6 +644,15 @@
         <div id="infoBox" class="muted">Read the radio to see model / codeplug info.</div>
       </section>
     </main>
+  </div>
+
+  <!-- Channel Edit modal -->
+  <div class="overlay" id="chModal">
+    <div class="modal">
+      <header><b id="mTitle">Channel Edit</b><button class="x" id="mClose">✕</button></header>
+      <div class="mbody" id="mBody"></div>
+      <footer><button id="mCancel">Cancel</button><button id="mOk" class="primary">OK</button></footer>
+    </div>
   </div>
 
   <script src="renderer.js"></script>

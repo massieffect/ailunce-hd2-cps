@@ -42,6 +42,10 @@ const DTMF_SIGNALING: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '2-Ton
 const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & Voice']]; // AlarmTypeList
 const ALARM_MODES: [number, string][] = [[0, 'Alarm'], [1, 'Call'], [2, 'Alarm & Call']]; // AlarmModeList
 const ALARM_TONE: [number, string][] = [[0, 'Carrier Wave'], [1, 'CTCSS / DCS']]; // AlarmToneModeList
+const ALARM_DURATION: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]); // AlarmDurationList: (i+1)*5
+const ALARM_MIC: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]);       // AlarmMICTimeList
+const ALARM_CYCLE: [number, string][] = [[0, 'Infinite'] as [number, string], ...Array.from({ length: 13 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5} s`])]; // AlarmCycleList
+const SCAN_HANG: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, `${i + 1}`]); // ScanHangTimeList: (i+1)
 interface FmPreset { num: number; name: string; freqMHz: number; raw?: string }
 interface OneTouch { num: number; enabled: boolean; callType: number; quickText: number; contact: number; contactType: number; raw?: string }
 const OT_TYPES: [number, string][] = [[0, 'Call'], [1, 'Message'], [2, 'DTMF']];
@@ -395,6 +399,61 @@ $('tb-dup').onclick = () => { if (selIdx < 0) return; const c = JSON.parse(JSON.
 $('tb-del').onclick = () => { if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
 $('tb-up').onclick = () => { if (selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
 $('tb-down').onclick = () => { if (selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+
+// ---- Channel CSV (import/export; labels match the grid, reversible on import) ----
+const rlabel = (list: [number, string][], s: string): number => { const t = s.trim().toLowerCase(); const h = list.find(([, l]) => l.toLowerCase() === t); return h ? h[0] : (parseInt(s, 10) || 0); };
+function toneFromLabel(s: string): Tone {
+  s = (s || '').trim();
+  if (!s || /^(off|none)$/i.test(s)) return { type: 'off' };
+  const m = s.match(/^D?(\d+)\s*([NI])$/i);
+  if (m) return { type: m[2].toUpperCase() === 'N' ? 'dcsN' : 'dcsI', code: parseInt(m[1], 10) };
+  const hz = parseFloat(s); return isNaN(hz) ? { type: 'off' } : { type: 'ctcss', hz };
+}
+const CH_CSV_HEAD = ['No', 'Name', 'Type', 'RX Freq', 'TX Freq', 'Power', 'Bandwidth', 'RX Tone', 'TX Tone', 'Color Code', 'Time Slot', 'Admit', 'TOT', 'Contact Type', 'Contact', 'RX Group', 'Scan List'];
+$('tb-export').onclick = () => {
+  const rows = channels.map((c) => [String(c.num), csvField(c.name), label(MODES, c.modeCode), c.rxMHz.toFixed(5), c.txMHz.toFixed(5), label(PWS, c.pwCode), label(BWS, c.bwCode), toneLabel(c.rxTone), toneLabel(c.txTone), String(c.colorCode), label(SLOTS, c.slot), label(ADMITS, c.admit), String(c.tot), label(CONTACT_TYPES, c.txContactType), String(c.txContact), String(c.rxGroup), String(c.scanList)].join(','));
+  const blob = new Blob([[CH_CSV_HEAD.join(',')].concat(rows).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'channels.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('tb-import').onclick = () => ($<HTMLInputElement>('tb-file')).click();
+$('tb-file').addEventListener('change', async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+  const rows = parseCsv(await f.text()); if (!rows.length) { ($<HTMLInputElement>('tb-file')).value = ''; return; }
+  const start = /name/i.test(rows[0][1] ?? '') || /no/i.test(rows[0][0] ?? '') ? 1 : 0;
+  channels = rows.slice(start).filter((r) => (r[1] ?? '').trim() !== '' || (r[3] ?? '').trim() !== '').map((r, i) => {
+    const c = blankChannel(); c.num = i + 1;
+    c.name = (r[1] ?? '').slice(0, 14); c.modeCode = rlabel(MODES, r[2] ?? ''); c.rxMHz = parseFloat(r[3]) || 0; c.txMHz = parseFloat(r[4]) || 0;
+    c.pwCode = rlabel(PWS, r[5] ?? ''); c.bwCode = rlabel(BWS, r[6] ?? ''); c.rxTone = toneFromLabel(r[7] ?? ''); c.txTone = toneFromLabel(r[8] ?? '');
+    c.colorCode = parseInt(r[9], 10) || 0; c.slot = rlabel(SLOTS, r[10] ?? ''); c.admit = rlabel(ADMITS, r[11] ?? ''); c.tot = parseInt(r[12], 10) || 0;
+    c.txContactType = rlabel(CONTACT_TYPES, r[13] ?? ''); c.txContact = parseInt(r[14], 10) || 0; c.txContactValid = c.txContact > 0; c.rxGroup = parseInt(r[15], 10) || 0; c.scanList = parseInt(r[16], 10) || 0;
+    return c;
+  });
+  selIdx = channels.length ? 0 : -1; markCh(); renderGrid(); $('chStatus').textContent = `${channels.length} channels (imported)`;
+  ($<HTMLInputElement>('tb-file')).value = '';
+});
+
+// ---- CSV for the member-list pages (Zones / Scan Lists / RX Groups) ----
+function csvDownload(fname: string, head: string[], rows: string[][]) {
+  const blob = new Blob([[head.join(',')].concat(rows.map((r) => r.join(','))).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; a.click(); URL.revokeObjectURL(a.href);
+}
+function onCsvFile(id: string, cb: (rows: string[][]) => void) {
+  $(id).addEventListener('change', async (e) => { const el = e.target as HTMLInputElement; const f = el.files?.[0]; if (!f) return; const rows = parseCsv(await f.text()); el.value = ''; if (rows.length) cb(rows); });
+}
+const numList = (s: string) => (s || '').split(/[;| ]+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n) && n > 0);
+const skipHdr = (rows: string[][]) => (/name/i.test(rows[0][0] ?? '') ? 1 : 0);
+
+$('zn-export').onclick = () => csvDownload('zones.csv', ['Name', 'Channels'], zones.map((z) => [csvField(z.name), z.channels.join(';')]));
+$('zn-import').onclick = () => ($<HTMLInputElement>('zn-file')).click();
+onCsvFile('zn-file', (rows) => { zones = rows.slice(skipHdr(rows)).filter((r) => (r[0] ?? '').trim()).map((r) => ({ name: (r[0] ?? '').slice(0, 14), channels: numList(r[1] ?? '') })); zonesDirty = true; znSel = -1; renderZones(); });
+
+$('rg-export').onclick = () => csvDownload('rx-groups.csv', ['Name', 'Contacts'], rxGroups.map((g) => [csvField(g.name), g.members.join(';')]));
+$('rg-import').onclick = () => ($<HTMLInputElement>('rg-file')).click();
+onCsvFile('rg-file', (rows) => { rxGroups = rows.slice(skipHdr(rows)).filter((r) => (r[0] ?? '').trim()).map((r, i) => ({ num: i + 1, name: (r[0] ?? '').slice(0, 16), members: (r[1] ?? '').split(/[;| ]+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n)) })); rxGroupsDirty = true; rgSel = -1; renderRxGroups(); });
+
+$('sc-export').onclick = () => csvDownload('scan-lists.csv', ['Name', 'Scan Mode', 'Condition', 'TX Mode', 'Hang', 'TX Ch', 'Priority 1', 'Priority 2', 'Talkback', 'Channels'], scans.map((s) => [csvField(s.name), label(VFO_SCANMODE, s.scanMode), label(VFO_SCANCOND, s.scanCond), label(VFO_SPECIFYTX, s.txMode), String(s.hangTime), String(s.txChannel), String(s.priCh1), String(s.priCh2), s.talkback ? 'Yes' : 'No', s.channels.join(';')]));
+$('sc-import').onclick = () => ($<HTMLInputElement>('sc-file')).click();
+onCsvFile('sc-file', (rows) => { scans = rows.slice(skipHdr(rows)).filter((r) => (r[0] ?? '').trim()).map((r, i) => ({ num: i + 1, name: (r[0] ?? '').slice(0, 14), scanMode: rlabel(VFO_SCANMODE, r[1] ?? ''), scanCond: rlabel(VFO_SCANCOND, r[2] ?? ''), txMode: rlabel(VFO_SPECIFYTX, r[3] ?? ''), hangTime: parseInt(r[4], 10) || 0, txChannel: parseInt(r[5], 10) || 0, priCh1: parseInt(r[6], 10) || 0, priCh2: parseInt(r[7], 10) || 0, talkback: /^(yes|true|1)$/i.test((r[8] ?? '').trim()), channels: numList(r[9] ?? '') })); scansDirty = true; scSel = -1; renderScans(); });
 
 // ---- Channel Edit modal ----
 let draft: Channel | null = null;
@@ -899,8 +958,8 @@ function renderVfoScan() {
   fillSelect('vfoScanCond', v.scanConditions, VFO_SCANCOND);
   fillSelect('vfoScanMode', v.scanMode, VFO_SCANMODE);
   fillSelect('vfoStartCond', v.startCond, VFO_STARTCOND);
+  fillSelect('vfoHangTime', vfoScan?.hangTime ?? 0, SCAN_HANG);
   if (!vfoScan) return;
-  g('vfoHangTime').value = String(vfoScan.hangTime);
   g('vfoTalkback').checked = vfoScan.talkback;
   g('vfoVhfLo').value = vfoScan.vhfStart.toFixed(5);
   g('vfoVhfHi').value = vfoScan.vhfEnd.toFixed(5);
@@ -1063,9 +1122,9 @@ function renderAlarms() {
     <td><select class="al-tone">${ALARM_TONE.map(([v, l]) => `<option value="${v}"${v === a.toneMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td style="text-align:center"><input type="checkbox" class="al-local"${a.localAlarm ? ' checked' : ''}></td>
     <td style="text-align:center"><input type="checkbox" class="al-bgtx"${a.backgroundTx ? ' checked' : ''}></td>
-    <td class="num"><input type="number" class="al-dur" min="0" max="15" value="${a.duration}" style="width:56px"></td>
-    <td class="num"><input type="number" class="al-cyc" min="0" max="15" value="${a.cycle}" style="width:56px"></td>
-    <td class="num"><input type="number" class="al-mic" min="0" max="15" value="${a.micTime}" style="width:56px"></td></tr>`).join('') ||
+    <td><select class="al-dur">${ALARM_DURATION.map(([v, l]) => `<option value="${v}"${v === a.duration ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="al-cyc">${ALARM_CYCLE.map(([v, l]) => `<option value="${v}"${v === a.cycle ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="al-mic">${ALARM_MIC.map(([v, l]) => `<option value="${v}"${v === a.micTime ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') ||
     '<tr><td colspan="11" class="placeholder">No alarm systems.</td></tr>';
   $('alRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const a = alarms[parseInt(tr.dataset.i!, 10)];
@@ -1113,7 +1172,7 @@ function renderScanDetail() {
       <label>Scan mode</label><select id="sc-mode">${opts(VFO_SCANMODE, s.scanMode)}</select>
       <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
       <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>
-      <label>Hang time</label><input id="sc-hang" type="number" min="0" max="15" value="${s.hangTime}">
+      <label>Hang time</label><select id="sc-hang">${opts(SCAN_HANG, s.hangTime)}</select>
       <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
       <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>
       <label>Priority ch 1</label><select id="sc-pri1">${chRefOpts(s.priCh1)}</select>

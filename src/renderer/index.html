@@ -194,6 +194,9 @@
           <button id="tb-del" disabled>Delete</button>
           <button id="tb-up" disabled>↑ Up</button>
           <button id="tb-down" disabled>↓ Down</button>
+          <button id="tb-import">Import CSV…</button>
+          <button id="tb-export">Export CSV</button>
+          <input id="tb-file" type="file" accept=".csv,text/csv" hidden>
           <span class="muted" style="font-size:12px">— double-click a row (or ✎) to edit every field</span>
         </div>
         <div class="gridwrap">
@@ -211,6 +214,7 @@
       <section id="view-zones" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Zones</h2>
           <button id="zn-add" disabled>+ Add Zone</button>
+          <button id="zn-import">Import CSV…</button><button id="zn-export">Export CSV</button><input id="zn-file" type="file" accept=".csv,text/csv" hidden>
           <button id="zn-del" disabled>Delete Zone</button>
           <span id="zoneStatus" class="muted" style="font-size:12px">max 16 channels per zone</span></div>
         <div class="split">
@@ -223,6 +227,7 @@
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">RX Group Lists</h2>
           <button id="rg-load">⬇ Load</button>
           <button id="rg-add" disabled>+ Add Group</button>
+          <button id="rg-import">Import CSV…</button><button id="rg-export">Export CSV</button><input id="rg-file" type="file" accept=".csv,text/csv" hidden>
           <button id="rg-del" disabled>Delete Group</button>
           <span id="rgStatus" class="muted" style="font-size:12px"></span></div>
         <div class="split">
@@ -274,6 +279,7 @@
       <section id="view-scans" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Scan Lists</h2>
           <button id="sc-add" disabled>+ Add List</button>
+          <button id="sc-import">Import CSV…</button><button id="sc-export">Export CSV</button><input id="sc-file" type="file" accept=".csv,text/csv" hidden>
           <button id="sc-del" disabled>Delete List</button>
           <span id="scStatus" class="muted" style="font-size:12px">up to 100 channels per scan list</span></div>
         <div class="split">
@@ -514,7 +520,7 @@
           <div class="form4">
             <label>Specify TX channel</label><select id="vfoSpecifyTx"></select>
             <label>Scan conditions</label><select id="vfoScanCond"></select>
-            <label>Hang time</label><input id="vfoHangTime" type="number" min="0" max="15">
+            <label>Hang time</label><select id="vfoHangTime"></select>
             <label>Scan mode</label><select id="vfoScanMode"></select>
             <label>Start condition</label><select id="vfoStartCond"></select>
             <label>Options</label>

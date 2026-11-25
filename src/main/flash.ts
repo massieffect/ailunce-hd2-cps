@@ -43,14 +43,17 @@ const nullHeaderBlock = () => frameBlock(0, Buffer.alloc(128, 0));
 /** Find which menu number downloads firmware to flash. Returns the digit as a string, or null. */
 export function parseDownloadOption(menu: string): string | null {
   const text = menu.replace(/[^\x20-\x7e\r\n]/g, ' ');
-  // lines like "1 - Download image to the internal flash" / "1: Download" / "1) Flash update"
-  const re = /(\d)\s*[-.:)\]]\s*([^\r\n]*)/g;
-  let m: RegExpExecArray | null;
+  const isDownload = (s: string) => /(download|internal flash|flash the|to the mcu|mcu chip flash|update|write)/.test(s.toLowerCase());
   const opts: { n: string; label: string }[] = [];
-  while ((m = re.exec(text))) opts.push({ n: m[1], label: m[2].toLowerCase() });
-  const hit = opts.find((o) => /(download|internal flash|flash the|update|write)/.test(o.label));
-  if (hit) return hit.n;
-  return null;
+  // Format A: "1 - Download image…" / "1: Flash" / "1) …"  (number first)
+  const reA = /(\d)\s*[-.:)\]]\s*([^\r\n]*)/g;
+  let m: RegExpExecArray | null;
+  while ((m = reA.exec(text))) opts.push({ n: m[1], label: m[2] });
+  // Format B (HD2 IAP v1.0.03): "Through UART Download Image To the MCU CHIP Flash --------- 1"  (number last, after a dash/dot run)
+  const reB = /([A-Za-z][A-Za-z0-9 _/]*?)[ .\-]{3,}(\d+)/g;
+  while ((m = reB.exec(text))) opts.push({ n: m[2], label: m[1] });
+  const hit = opts.find((o) => isDownload(o.label));
+  return hit ? hit.n : null;
 }
 
 /** Collector that lets us await specific reply bytes. */

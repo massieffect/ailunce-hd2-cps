@@ -1,7 +1,8 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
 
-interface Channel { num: number; name: string; rxMHz: number; txMHz: number; mode: string; bandwidth: string; power: string; }
+interface Channel { num: number; name: string; rxMHz: number; txMHz: number; mode: string; modeCode: number; bandwidth: string; bwCode: number; power: string; pwCode: number; }
+interface ChannelEdit { num: number; name?: string; rxMHz?: number; txMHz?: number; modeCode?: number; bwCode?: number; pwCode?: number; }
 interface Zone { name: string; channels: number[]; }
 interface Settings {
   txRange: { vhf: [number, number]; uhf: [number, number] };
@@ -22,6 +23,7 @@ declare global {
       connect(path: string): Promise<{ ok: boolean; error?: string }>;
       read(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
+      writeChannels(edits: ChannelEdit[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
     };
@@ -77,10 +79,20 @@ function populate(r: { model?: string; channelCount?: number; settings?: Setting
   const ch = r.channels ?? [], zones = r.zones ?? [];
   $('c-channels').textContent = String(ch.length);
   $('c-zones').textContent = String(zones.length);
-  $('rows').innerHTML = ch.map((c) => `<tr><td class="num">${c.num}</td><td>${esc(c.name)}</td>
-    <td class="num">${c.rxMHz ? c.rxMHz.toFixed(4) : '—'}</td><td class="num">${c.txMHz ? c.txMHz.toFixed(4) : '—'}</td>
-    <td>${c.mode}</td><td>${c.bandwidth}</td><td>${c.power}</td></tr>`).join('') ||
+  const opt = (list: [number, string][], v: number) => list.map(([val, lab]) => `<option value="${val}"${val === v ? ' selected' : ''}>${lab}</option>`).join('');
+  const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
+  const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
+  const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
+  $('rows').innerHTML = ch.map((c) => `<tr data-num="${c.num}">
+    <td class="num">${c.num}</td>
+    <td><input class="ch-name" value="${esc(c.name)}" style="width:120px"></td>
+    <td class="num"><input class="ch-rx" type="number" step="0.00001" value="${c.rxMHz || ''}" style="width:92px"></td>
+    <td class="num"><input class="ch-tx" type="number" step="0.00001" value="${c.txMHz || ''}" style="width:92px"></td>
+    <td><select class="ch-mode">${opt(MODES, c.modeCode)}</select></td>
+    <td><select class="ch-bw">${opt(BWS, c.bwCode)}</select></td>
+    <td><select class="ch-pw">${opt(PWS, c.pwCode)}</select></td></tr>`).join('') ||
     '<tr><td colspan="7" class="placeholder">No channels.</td></tr>';
+  ($('writeChannels') as HTMLButtonElement).disabled = ch.length === 0;
   $('zoneRows').innerHTML = zones.map((z, i) => `<tr><td class="num">${i + 1}</td><td>${esc(z.name)}</td>
     <td class="muted">${z.channels.length} ch${z.channels.length ? ': ' + z.channels.slice(0, 20).join(', ') + (z.channels.length > 20 ? '…' : '') : ''}</td></tr>`).join('') ||
     '<tr><td colspan="3" class="placeholder">No zones.</td></tr>';
@@ -119,6 +131,24 @@ $('applySettings').onclick = async () => {
   st.textContent = 'writing to radio…';
   const r = await window.radio.applySettings(edit);
   st.textContent = r.ok ? 'applied ✓ — power-cycle the radio to see changes' : 'failed: ' + (r.error ?? '');
+};
+
+$('writeChannels').onclick = async () => {
+  const btn = $<HTMLButtonElement>('writeChannels'), st = $('chStatus');
+  const edits: ChannelEdit[] = [];
+  document.querySelectorAll<HTMLTableRowElement>('#rows tr[data-num]').forEach((tr) => {
+    const v = (cls: string) => (tr.querySelector(cls) as HTMLInputElement | HTMLSelectElement).value;
+    const rx = parseFloat(v('.ch-rx')), tx = parseFloat(v('.ch-tx'));
+    edits.push({
+      num: parseInt(tr.dataset.num!, 10), name: v('.ch-name'),
+      rxMHz: isNaN(rx) ? undefined : rx, txMHz: isNaN(tx) ? undefined : tx,
+      modeCode: parseInt(v('.ch-mode'), 10), bwCode: parseInt(v('.ch-bw'), 10), pwCode: parseInt(v('.ch-pw'), 10),
+    });
+  });
+  btn.disabled = true; st.textContent = 'writing channels… (≈1 min)';
+  const r = await window.radio.writeChannels(edits);
+  btn.disabled = false; $('progress').textContent = '';
+  st.textContent = r.ok ? 'channels written ✓ — power-cycle the radio' : 'failed: ' + (r.error ?? '');
 };
 
 $('save').onclick = async () => { const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓' : (r.error === 'canceled' ? '' : 'save failed'); };

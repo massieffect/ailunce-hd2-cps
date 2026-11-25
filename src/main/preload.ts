@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('radio', {
     ipcRenderer.invoke('radio:read'),
   applySettings: (edit: any): Promise<{ ok: boolean; error?: string; settings?: any }> =>
     ipcRenderer.invoke('radio:applySettings', edit),
+  writeChannels: (edits: any[]): Promise<{ ok: boolean; error?: string; channels?: any[] }> =>
+    ipcRenderer.invoke('radio:writeChannels', edits),
   save: (): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:save'),
   onProgress: (cb: (p: { phase: string; done: number; total: number }) => void) =>
     ipcRenderer.on('read:progress', (_e, p) => cb(p)),

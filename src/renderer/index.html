@@ -70,7 +70,9 @@
 
     <main class="content">
       <section id="view-channels">
-        <h2>Channels</h2>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Channels</h2><span class="grow"></span>
+          <button id="writeChannels" class="primary" disabled>Write channels to radio</button>
+          <span id="chStatus" class="muted" style="font-size:12px"></span></div>
         <table>
           <thead><tr><th class="num">#</th><th>Name</th><th class="num">RX (MHz)</th><th class="num">TX (MHz)</th><th>Mode</th><th>Bandwidth</th><th>Power</th></tr></thead>
           <tbody id="rows"><tr><td colspan="7" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>

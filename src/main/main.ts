@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { buildHandshake, HD2_RADIO_ID, DEFAULT_BAUD } from '../protocol/rdtp.js';
 import { readCodeplug, type BlockLengths } from './reader.js';
 import { writeBlock } from './writer.js';
-import { codeplugToJson, applySettings, parseSettings, SETTINGDATA_TYPE, OFF, type SettingsEdit } from '../codeplug/hd2.js';
+import { codeplugToJson, applySettings, parseSettings, applyChannel, SETTINGDATA_TYPE, CHDATA_TYPE, OFF, type SettingsEdit, type ChannelEdit } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -120,6 +120,20 @@ ipcMain.handle('codeplug:save', async () => {
   fs.writeFileSync(res.filePath, lastBlob);
   fs.writeFileSync(res.filePath.replace(/\.bin$/, '.json'), JSON.stringify(codeplugToJson(lastBlob), null, 2));
   return { ok: true, path: res.filePath };
+});
+
+ipcMain.handle('radio:writeChannels', async (_e, edits: ChannelEdit[]) => {
+  try {
+    if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
+    if (!lastBlob) return { ok: false, error: 'read the radio first' };
+    for (const e of edits) applyChannel(lastBlob, e);
+    const len = lastLengths[CHDATA_TYPE] ?? 198002;
+    const data = lastBlob.subarray(OFF.chData, OFF.chData + len);
+    await writeBlock(port, CHDATA_TYPE, Buffer.from(data), (phase, done, total) => {
+      win?.webContents.send('read:progress', { phase, done, total });
+    });
+    return { ok: true, channels: codeplugToJson(lastBlob).channels };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
 app.whenReady().then(createWindow);

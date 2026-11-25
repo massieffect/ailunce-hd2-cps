@@ -33,10 +33,26 @@ export interface Channel {
   mode: string;
   modeCode: number;
   bandwidth: string;
+  bwCode: number;
   power: string;
+  pwCode: number;
   rxToneRaw: number;
   txToneRaw: number;
   squelch: number;
+}
+
+export const CHDATA_TYPE = 8;
+export interface ChannelEdit { num: number; name?: string; rxMHz?: number; txMHz?: number; modeCode?: number; bwCode?: number; pwCode?: number; }
+
+/** Apply a channel edit in-place to the chData records of a codeplug blob. */
+export function applyChannel(blob: Buffer, e: ChannelEdit): void {
+  const rec = CH_REC0 + (e.num - 1) * CH_REC;
+  if (e.name !== undefined) { const nb = Buffer.alloc(14, 0); Buffer.from(e.name.slice(0, 14), 'latin1').copy(nb); nb.copy(blob, rec); }
+  if (e.rxMHz !== undefined) blob.writeUInt32LE(Math.round(e.rxMHz * 1e6), rec + 16);
+  if (e.txMHz !== undefined) blob.writeUInt32LE(Math.round(e.txMHz * 1e6), rec + 20);
+  if (e.modeCode !== undefined) blob[rec + 14] = (blob[rec + 14] & 0x0f) | ((e.modeCode & 0x0f) << 4);
+  if (e.bwCode !== undefined) blob[rec + 15] = (blob[rec + 15] & ~0x03) | (e.bwCode & 0x03);
+  if (e.pwCode !== undefined) blob[rec + 15] = (blob[rec + 15] & ~0x0c) | ((e.pwCode & 0x03) << 2);
 }
 
 export function parseChannels(blob: Buffer): Channel[] {
@@ -59,7 +75,9 @@ export function parseChannels(blob: Buffer): Channel[] {
       mode: MODE[modeCode] ?? `mode${modeCode}`,
       modeCode,
       bandwidth: BW[bwCode] ?? `bw${bwCode}`,
+      bwCode,
       power: POWER[pwCode] ?? `pw${pwCode}`,
+      pwCode,
       rxToneRaw: r.readUInt16LE(24),
       txToneRaw: r.readUInt16LE(27),
       squelch: r[26],

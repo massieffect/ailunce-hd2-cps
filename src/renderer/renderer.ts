@@ -277,7 +277,7 @@ function blankChannel(): Channel {
     colorCode: 1, slot: 0, rxGroup: 0, txContact: 0, txContactType: 0, txContactValid: false,
     dmrMode: 0, radioId: 1, rxAllColorCode: false, rxAllPrivateCall: false,
     encrypt: false, encryptType: 0, encryptKey: 0, gpsEnable: false, txGps: false, rxGps: false, gpsInterval: 0,
-    dtmfCallId: '', gpsContact: 0, stunContact: 0, wakeContact: 0,
+    dtmfCallId: '', gpsContact: -1, stunContact: -1, wakeContact: -1,
     loneWorker: false, powerFixed: false, tailElim: 0, dtmfEnable: false, halfPower: false, emergencySystem: 0, pttIdType: 0, dtmfSystem: 0, mixedMode: false, shiftDir: 0, shiftFreq: 0, raw: '',
   };
 }
@@ -492,6 +492,15 @@ function contactSelect(c: Channel): string {
   if (!found) o = `<option value="${cur}" selected>(index ${cur})</option>` + o;
   return `<select data-f="txContact">${o}</select>`;
 }
+// contact picker for a GPS/stun/wake contact-index field (-1 = none)
+function contactRefSelect(field: string, val: number): string {
+  if (!contacts.length) return `<input type="number" min="-1" data-f="${field}" value="${val}">`;
+  let found = val < 0;
+  let o = `<option value="-1"${val < 0 ? ' selected' : ''}>— none —</option>`;
+  contacts.forEach((ct, i) => { if (i === val) found = true; o += `<option value="${i}"${i === val ? ' selected' : ''}>${esc(ct.alias)} (${ct.dmrId})</option>`; });
+  if (!found) o = `<option value="${val}" selected>(index ${val})</option>` + o;
+  return `<select data-f="${field}">${o}</select>`;
+}
 
 function openModal(i: number, isNew = false) {
   pendingNewIdx = isNew ? i : -1;
@@ -561,9 +570,9 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Send GPS on TX', chk('txGps', c.txGps))}
       ${fieldRow('Receive GPS', chk('rxGps', c.rxGps))}
       ${fieldRow('GPS TX Interval', `<select data-f="gpsInterval">${opts(GPS_INTERVAL, c.gpsInterval)}</select>`)}
-      ${fieldRow('GPS TX Contact', `<input type="number" min="0" data-f="gpsContact" value="${c.gpsContact || ''}">`)}
-      ${fieldRow('Stun-RX Contact', `<input type="number" min="0" data-f="stunContact" value="${c.stunContact || ''}">`)}
-      ${fieldRow('Wake-up Contact', `<input type="number" min="0" data-f="wakeContact" value="${c.wakeContact || ''}">`)}
+      ${fieldRow('GPS TX Contact', contactRefSelect('gpsContact', c.gpsContact))}
+      ${fieldRow('Stun-RX Contact', contactRefSelect('stunContact', c.stunContact))}
+      ${fieldRow('Wake-up Contact', contactRefSelect('wakeContact', c.wakeContact))}
       ${fieldRow('', '<span></span>')}
     </div>`;
 
@@ -1360,7 +1369,7 @@ $('fw-img-clear').onclick = () => {
   ctx.fillText('(stock logo kept)', 80, 66);
   ($<HTMLButtonElement>('fw-img-clear')).disabled = true;
 };
-$('fw-moto').onclick = () => { $<HTMLInputElement>('fw-tone-off').checked = true; $('fwStatus').textContent = 'Motorola preset: chime off (custom tone pitches coming once mapped).'; };
+$('fw-moto').onclick = () => { $('fwStatus').textContent = 'The real MotoTRBO chirp is 4 tones (1570/1050/1570/1317 Hz, 40 ms each). The HD2 firmware plays a single hardcoded sine, so reproducing the sequence needs a custom tone generator injected into the firmware — not a byte patch.'; };
 $('fw-save').onclick = async () => {
   const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
   $('fwStatus').textContent = 'saving patched firmware…';

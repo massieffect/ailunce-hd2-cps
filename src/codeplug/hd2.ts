@@ -114,7 +114,7 @@ export function toneLabel(t: Tone): string {
 
 // ---- bit helpers (read-modify-write so untouched fields in shared bytes are preserved) ----
 const gb = (b: Uint8Array, o: number, start: number, len: number) => (b[o] >> start) & ((1 << len) - 1);
-const c19none = (raw: number) => { const v = raw & 0x7ffff; return v === 0x7ffff ? 0 : v; };
+const c19none = (raw: number) => { const v = raw & 0x7ffff; return v === 0x7ffff ? -1 : v; }; // -1 = none (so contact index 0 stays distinct)
 const sb = (b: Buffer, o: number, start: number, len: number, v: number) => {
   const mask = ((1 << len) - 1) << start;
   b[o] = (b[o] & ~mask) & 0xff | ((v << start) & mask);
@@ -292,7 +292,7 @@ export function applyChannel(blob: Buffer, e: ChannelEdit): void {
   if (e.powerFixed !== undefined) sb(blob, o + 15, 7, 1, e.powerFixed ? 1 : 0);
   if (e.gpsInterval !== undefined) blob[o + 55] = e.gpsInterval & 0xff;
   if (e.dtmfCallId !== undefined) { const nb = Buffer.alloc(2, 0); Buffer.from(e.dtmfCallId.slice(0, 2), 'latin1').copy(nb); nb.copy(blob, o + 35); }
-  const setC19 = (off: number, v: number) => { const id = v === 0 ? 0x7ffff : (v & 0x7ffff); const c = blob[off] | (blob[off + 1] << 8) | (blob[off + 2] << 16); const nc = (c & ~0x7ffff) | id; blob[off] = nc & 0xff; blob[off + 1] = (nc >> 8) & 0xff; blob[off + 2] = (nc >> 16) & 0xff; };
+  const setC19 = (off: number, v: number) => { const id = v < 0 ? 0x7ffff : (v & 0x7ffff); const c = blob[off] | (blob[off + 1] << 8) | (blob[off + 2] << 16); const nc = (c & ~0x7ffff) | id; blob[off] = nc & 0xff; blob[off + 1] = (nc >> 8) & 0xff; blob[off + 2] = (nc >> 16) & 0xff; };
   if (e.gpsContact !== undefined) setC19(o + 52, e.gpsContact);
   if (e.stunContact !== undefined) setC19(o + 56, e.stunContact);
   if (e.wakeContact !== undefined) setC19(o + 59, e.wakeContact);

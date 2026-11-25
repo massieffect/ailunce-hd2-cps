@@ -10,20 +10,20 @@
     h1 { font-size: 18px; margin: 0 0 2px; }
     .sub { opacity: .6; margin: 0 0 16px; font-size: 13px; }
     .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-    select, button { font: inherit; padding: 6px 12px; border-radius: 8px; }
+    select, button { font: inherit; padding: 7px 14px; border-radius: 8px; }
     button { cursor: pointer; border: 1px solid rgba(127,127,127,.5); background: transparent; }
-    button:disabled { opacity: .4; cursor: default; }
-    .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    button:disabled { opacity: .45; cursor: default; }
+    .primary { background: #2563eb; color: #fff; border-color: #2563eb; font-weight: 600; }
     #status { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
     .ok { background: #16a34a; color: #fff; } .bad { background: #dc2626; color: #fff; } .idle { opacity: .55; }
-    #progress { font-size: 12px; opacity: .7; min-height: 16px; }
     table { border-collapse: collapse; width: 100%; font-size: 13px; }
     th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid rgba(127,127,127,.18); white-space: nowrap; }
     th { position: sticky; top: 0; background: Canvas; font-weight: 600; }
     tbody tr:hover { background: rgba(37,99,235,.08); }
-    .wrap { max-height: 60vh; overflow: auto; border: 1px solid rgba(127,127,127,.2); border-radius: 10px; }
+    .wrap { max-height: 62vh; overflow: auto; border: 1px solid rgba(127,127,127,.2); border-radius: 10px; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .muted { opacity: .55; }
+    details { margin-bottom: 12px; } summary { cursor: pointer; opacity: .6; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -31,23 +31,24 @@
   <p class="sub">Open-source programmer for the Ailunce HD2 — Mac · Linux · Windows.</p>
 
   <div class="row">
-    <select id="ports"><option>— scanning… —</option></select>
-    <button id="refresh">Refresh</button>
-    <button id="connect" class="primary">Connect</button>
-    <span id="status" class="idle">not connected</span>
+    <button id="read" class="primary">📻 Read Radio</button>
+    <button id="save" disabled>Save codeplug…</button>
+    <span id="status" class="idle">ready</span>
+    <span id="progress" class="muted" style="font-size:12px"></span>
   </div>
 
   <div class="row">
-    <button id="read" disabled>Read from radio</button>
-    <button id="save" disabled>Save codeplug…</button>
-    <span id="progress"></span>
+    <label class="muted" style="font-size:12px" for="ports">Radio port:</label>
+    <select id="ports"><option>— scanning… —</option></select>
+    <button id="refresh">Refresh</button>
+    <span class="muted" style="font-size:12px">auto-selected; change if you have more than one cable</span>
   </div>
 
   <div id="info" class="sub"></div>
   <div class="wrap">
     <table>
       <thead><tr><th class="num">#</th><th>Name</th><th class="num">RX (MHz)</th><th class="num">TX (MHz)</th><th>Mode</th><th>Bandwidth</th><th>Power</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="7" class="muted" style="padding:16px">Connect the radio and click “Read from radio”.</td></tr></tbody>
+      <tbody id="rows"><tr><td colspan="7" class="muted" style="padding:16px">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
     </table>
   </div>
 

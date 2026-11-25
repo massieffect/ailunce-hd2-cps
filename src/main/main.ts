@@ -44,9 +44,17 @@ function sendAndCollect(frame: Uint8Array, quietMs = 300, maxMs = 2500): Promise
 }
 
 // --- IPC ---
+const RADIO_VIDS = ['1a86', '10c4', '0403', '067b']; // CH34x, CP210x, FTDI, Prolific
 ipcMain.handle('ports:list', async () => {
   const list = await SerialPort.list();
-  return list.map((p) => ({ path: p.path, manufacturer: p.manufacturer ?? '', vendorId: p.vendorId, productId: p.productId }));
+  return list
+    .map((p) => {
+      const vid = (p.vendorId ?? '').toLowerCase();
+      const isRadio = RADIO_VIDS.includes(vid) || /usbserial|wchusb|SLAB|usbmodem\d/i.test(p.path);
+      return { path: p.path, manufacturer: p.manufacturer ?? '', vendorId: p.vendorId, productId: p.productId, isRadio };
+    })
+    // hide obvious non-radio system/bluetooth ports to reduce confusion
+    .filter((p) => p.isRadio || !/debug-console|Bluetooth|Beats|AirPods|-Incoming-|CricutAIR/i.test(p.path));
 });
 
 ipcMain.handle('radio:connect', async (_e, pathName: string) => {

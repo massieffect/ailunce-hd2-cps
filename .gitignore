@@ -13,3 +13,8 @@ vendor-ref/
 # ad-hoc dev probe
 probe.ts
 probe.cjs
+readcp.ts
+readcp.cjs
+bin2json.ts
+bin2json.cjs
+parse.ts

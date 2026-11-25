@@ -44,6 +44,36 @@
     <span class="muted" style="font-size:12px">auto-selected; change if you have more than one cable</span>
   </div>
 
+  <div id="settings" style="display:none; margin:6px 0 14px; padding:12px 14px; border:1px solid rgba(127,127,127,.25); border-radius:10px;">
+    <strong style="font-size:13px">Radio settings</strong>
+    <div class="row" style="margin-top:10px; font-size:13px">
+      <span style="width:80px">TX range</span>
+      <span>VHF</span>
+      <input id="txVhfLo" type="number" step="0.001" style="width:84px">–<input id="txVhfHi" type="number" step="0.001" style="width:84px">
+      <span style="margin-left:12px">UHF</span>
+      <input id="txUhfLo" type="number" step="0.001" style="width:84px">–<input id="txUhfHi" type="number" step="0.001" style="width:84px">
+      <span class="muted">MHz</span>
+    </div>
+    <div class="row" style="font-size:12px">
+      <span class="muted" style="width:80px">Presets</span>
+      <button data-p="iaru1">IARU1</button>
+      <button data-p="iaru2">IARU2</button>
+      <button data-p="iaru3">IARU3</button>
+      <button data-p="full" class="primary">Full Range (unlock)</button>
+    </div>
+    <div class="row" style="font-size:13px">
+      <span class="muted" style="width:80px">Tones</span>
+      <label><input type="checkbox" id="rogerBeep"> Roger beep</label>
+      <label><input type="checkbox" id="keyBeep"> Key beep</label>
+      <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
+      <label><input type="checkbox" id="dmrTxBeep"> DMR TX beep</label>
+    </div>
+    <div class="row">
+      <button id="applySettings" class="primary">Apply settings to radio</button>
+      <span id="applyStatus" class="muted" style="font-size:12px"></span>
+    </div>
+  </div>
+
   <div id="info" class="sub"></div>
   <div class="wrap">
     <table>

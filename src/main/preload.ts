@@ -8,8 +8,10 @@ contextBridge.exposeInMainWorld('radio', {
   disconnect: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('radio:disconnect'),
   handshake: (): Promise<{ ok: boolean; error?: string; sent?: string; received?: string; bytes?: number }> =>
     ipcRenderer.invoke('radio:handshake'),
-  read: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[] }> =>
+  read: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; settings?: any; channels?: any[] }> =>
     ipcRenderer.invoke('radio:read'),
+  applySettings: (edit: any): Promise<{ ok: boolean; error?: string; settings?: any }> =>
+    ipcRenderer.invoke('radio:applySettings', edit),
   save: (): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:save'),
   onProgress: (cb: (p: { phase: string; done: number; total: number }) => void) =>
     ipcRenderer.on('read:progress', (_e, p) => cb(p)),

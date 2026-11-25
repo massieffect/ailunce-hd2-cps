@@ -72,14 +72,70 @@ export function radioModel(blob: Buffer): string {
   return asciiTrim(blob.subarray(OFF.radioInfo, OFF.radioInfo + 60));
 }
 
+export interface Settings {
+  txRange: { vhf: [number, number]; uhf: [number, number] };
+  rxRange: { vhf: [number, number]; uhf: [number, number] };
+  rogerBeep: boolean;
+  keyBeep: boolean;
+  voicePrompts: boolean;
+  dmrTxBeep: boolean;
+  lowBatteryReminder: boolean;
+  callToneIndex: number;
+}
+
+export function parseSettings(blob: Buffer): Settings {
+  const S = OFF.settingData; // 92
+  const f = (o: number) => blob.readUInt32LE(S + o) / 1e6;
+  const b34 = blob[S + 34], b35 = blob[S + 35];
+  return {
+    rxRange: { vhf: [f(97), f(101)], uhf: [f(113), f(117)] },
+    txRange: { vhf: [f(105), f(109)], uhf: [f(121), f(125)] },
+    rogerBeep: !!(b35 & 0x04),
+    keyBeep: !!(b35 & 0x40),
+    voicePrompts: !!(b35 & 0x80),
+    dmrTxBeep: !!(b34 & 0x80),
+    lowBatteryReminder: !!(b34 & 0x04),
+    callToneIndex: blob[S + 87],
+  };
+}
+
+export interface SettingsEdit {
+  txVhf?: [number, number];
+  txUhf?: [number, number];
+  rxVhf?: [number, number];
+  rxUhf?: [number, number];
+  rogerBeep?: boolean;
+  keyBeep?: boolean;
+  voicePrompts?: boolean;
+  dmrTxBeep?: boolean;
+}
+
+/** Apply setting edits in-place to the settingData block of a codeplug blob. */
+export function applySettings(blob: Buffer, e: SettingsEdit): void {
+  const S = OFF.settingData;
+  const wf = (o: number, mhz: number) => blob.writeUInt32LE(Math.round(mhz * 1e6), S + o);
+  if (e.rxVhf) { wf(97, e.rxVhf[0]); wf(101, e.rxVhf[1]); }
+  if (e.rxUhf) { wf(113, e.rxUhf[0]); wf(117, e.rxUhf[1]); }
+  if (e.txVhf) { wf(105, e.txVhf[0]); wf(109, e.txVhf[1]); }
+  if (e.txUhf) { wf(121, e.txUhf[0]); wf(125, e.txUhf[1]); }
+  const bit = (o: number, mask: number, on: boolean) => { const i = S + o; blob[i] = on ? blob[i] | mask : blob[i] & ~mask; };
+  if (e.rogerBeep !== undefined) bit(35, 0x04, e.rogerBeep);
+  if (e.keyBeep !== undefined) bit(35, 0x40, e.keyBeep);
+  if (e.voicePrompts !== undefined) bit(35, 0x80, e.voicePrompts);
+  if (e.dmrTxBeep !== undefined) bit(34, 0x80, e.dmrTxBeep);
+}
+
+export const SETTINGDATA_TYPE = 6;
+
 export interface CodeplugJson {
   radio: string;
   model: string;
   channelCount: number;
+  settings: Settings;
   channels: Channel[];
 }
 
 export function codeplugToJson(blob: Buffer): CodeplugJson {
   const channels = parseChannels(blob);
-  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, channels };
+  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, settings: parseSettings(blob), channels };
 }

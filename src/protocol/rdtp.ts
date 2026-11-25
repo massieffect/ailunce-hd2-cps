@@ -74,5 +74,17 @@ export function buildReadRequest(dataType: number, pageIndex: number, dataCode =
   return buildFrame(body);
 }
 
+/**
+ * Build a codeplug write request: one page of one data type.
+ * Body: [dataType] [00] [pageIndex LE u16] [pageCount LE u16] [data].
+ */
+export function buildWriteRequest(dataType: number, pageIndex: number, pageCount: number, data: Uint8Array): Uint8Array {
+  const head = new Uint8Array([dataType & 0xff, 0x00, pageIndex & 0xff, (pageIndex >> 8) & 0xff, pageCount & 0xff, (pageCount >> 8) & 0xff]);
+  const body = new Uint8Array(head.length + data.length);
+  body.set(head, 0);
+  body.set(data, head.length);
+  return buildFrame(body);
+}
+
 export const HD2_RADIO_ID = 'HD2  ';
 export const DEFAULT_BAUD = 115200;

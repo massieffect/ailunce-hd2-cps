@@ -32,11 +32,17 @@ function payloadOf(fr: Buffer): { total: number; payload: Buffer } {
 
 export type Progress = (phase: string, done: number, total: number) => void;
 
-export async function readCodeplug(port: SerialPort, progress?: Progress): Promise<Buffer> {
+/** Per-block byte length that the radio actually returned (needed to write it back). */
+export type BlockLengths = Record<number, number>;
+
+export interface ReadResult { blob: Buffer; lengths: BlockLengths; }
+
+export async function readCodeplug(port: SerialPort, progress?: Progress): Promise<ReadResult> {
   const hs = await exchange(port, buildHandshake(HD2_RADIO_ID), 1800);
   if (!hs || hs.subarray(0, 4).toString('latin1') !== 'RDTP') throw new Error('handshake failed — is the radio on and cabled?');
 
   const blob = Buffer.alloc(BLOB_SIZE, 0xff);
+  const lengths: BlockLengths = {};
   const totalBlocks = BLOCKS.length;
   for (let bi = 0; bi < totalBlocks; bi++) {
     const { type, name, offset } = BLOCKS[bi];
@@ -51,8 +57,10 @@ export async function readCodeplug(port: SerialPort, progress?: Progress): Promi
       if (!f) break;
       acc = Buffer.concat([acc, Buffer.from(payloadOf(f).payload)]);
     }
-    blob.set(acc.subarray(0, Math.min(acc.length, BLOB_SIZE - offset)), offset);
+    const len = Math.min(acc.length, BLOB_SIZE - offset);
+    blob.set(acc.subarray(0, len), offset);
+    lengths[type] = len;
   }
   progress?.('Done', totalBlocks, totalBlocks);
-  return blob;
+  return { blob, lengths };
 }

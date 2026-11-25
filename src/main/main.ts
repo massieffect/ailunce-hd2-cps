@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { SerialPort } from 'serialport';
 import * as path from 'node:path';
 import { buildHandshake, HD2_RADIO_ID, DEFAULT_BAUD } from '../protocol/rdtp.js';
-import { readCodeplug } from './reader.js';
-import { codeplugToJson } from '../codeplug/hd2.js';
+import { readCodeplug, type BlockLengths } from './reader.js';
+import { writeBlock } from './writer.js';
+import { codeplugToJson, applySettings, parseSettings, SETTINGDATA_TYPE, OFF, type SettingsEdit } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -79,19 +80,35 @@ ipcMain.handle('radio:handshake', async () => {
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
+let lastBlob: Buffer | null = null;
+let lastLengths: BlockLengths = {};
+
 ipcMain.handle('radio:read', async () => {
   try {
     if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
-    const blob = await readCodeplug(port, (phase, done, total) => {
+    const { blob, lengths } = await readCodeplug(port, (phase, done, total) => {
       win?.webContents.send('read:progress', { phase, done, total });
     });
     const parsed = codeplugToJson(blob);
-    lastBlob = blob;
-    return { ok: true, model: parsed.model, channelCount: parsed.channelCount, channels: parsed.channels };
+    lastBlob = blob; lastLengths = lengths;
+    return { ok: true, model: parsed.model, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
-let lastBlob: Buffer | null = null;
+// Apply setting edits and write ONLY the settings block back to the radio, then verify.
+ipcMain.handle('radio:applySettings', async (_e, edit: SettingsEdit) => {
+  try {
+    if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
+    if (!lastBlob) return { ok: false, error: 'read the radio first' };
+    applySettings(lastBlob, edit);
+    const len = lastLengths[SETTINGDATA_TYPE] ?? 148;
+    const data = lastBlob.subarray(OFF.settingData, OFF.settingData + len);
+    await writeBlock(port, SETTINGDATA_TYPE, Buffer.from(data), (phase, done, total) => {
+      win?.webContents.send('read:progress', { phase, done, total });
+    });
+    return { ok: true, settings: parseSettings(lastBlob) };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
 
 ipcMain.handle('codeplug:save', async () => {
   if (!lastBlob) return { ok: false, error: 'nothing read yet' };

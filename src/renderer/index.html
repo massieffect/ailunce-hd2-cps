@@ -5,81 +5,129 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>Ailunce HD2 CPS</title>
   <style>
-    :root { color-scheme: light dark; }
-    body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 18px; }
-    h1 { font-size: 18px; margin: 0 0 2px; }
-    .sub { opacity: .6; margin: 0 0 16px; font-size: 13px; }
-    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-    select, button { font: inherit; padding: 7px 14px; border-radius: 8px; }
-    button { cursor: pointer; border: 1px solid rgba(127,127,127,.5); background: transparent; }
+    :root { color-scheme: light dark; --line: rgba(127,127,127,.2); --accent: #2563eb; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font: 13px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; }
+    header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    header h1 { font-size: 15px; margin: 0; }
+    .muted { opacity: .55; } .grow { flex: 1; }
+    select, button, input { font: inherit; border-radius: 7px; }
+    button { padding: 6px 12px; cursor: pointer; border: 1px solid rgba(127,127,127,.5); background: transparent; }
     button:disabled { opacity: .45; cursor: default; }
-    .primary { background: #2563eb; color: #fff; border-color: #2563eb; font-weight: 600; }
+    .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    input[type=number], input[type=text] { padding: 4px 6px; border: 1px solid var(--line); background: transparent; }
     #status { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
     .ok { background: #16a34a; color: #fff; } .bad { background: #dc2626; color: #fff; } .idle { opacity: .55; }
-    table { border-collapse: collapse; width: 100%; font-size: 13px; }
-    th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid rgba(127,127,127,.18); white-space: nowrap; }
-    th { position: sticky; top: 0; background: Canvas; font-weight: 600; }
+
+    .body { flex: 1; display: flex; min-height: 0; }
+    nav.sidebar { width: 180px; border-right: 1px solid var(--line); padding: 8px; overflow: auto; }
+    .navhdr { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .5; margin: 10px 8px 4px; }
+    .navitem { padding: 7px 10px; border-radius: 7px; cursor: pointer; display: flex; justify-content: space-between; }
+    .navitem:hover { background: rgba(127,127,127,.12); }
+    .navitem.active { background: var(--accent); color: #fff; }
+    .navitem .count { opacity: .6; font-size: 11px; }
+    .navitem.active .count { opacity: .85; }
+
+    main.content { flex: 1; overflow: auto; padding: 16px; min-width: 0; }
+    section[hidden] { display: none; }
+    h2 { font-size: 15px; margin: 0 0 10px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    th { position: sticky; top: 0; background: Canvas; }
     tbody tr:hover { background: rgba(37,99,235,.08); }
-    .wrap { max-height: 62vh; overflow: auto; border: 1px solid rgba(127,127,127,.2); border-radius: 10px; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    .muted { opacity: .55; }
-    details { margin-bottom: 12px; } summary { cursor: pointer; opacity: .6; font-size: 12px; }
+    fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 14px; padding: 12px 14px; }
+    legend { font-weight: 600; padding: 0 6px; }
+    .frow { display: flex; gap: 10px; align-items: center; margin: 7px 0; flex-wrap: wrap; }
+    .frow label.name { width: 150px; opacity: .8; }
+    .placeholder { opacity: .5; padding: 30px; text-align: center; }
   </style>
 </head>
 <body>
-  <h1>Ailunce HD2 CPS <span class="muted" style="font-weight:400">v0.1 · dev</span></h1>
-  <p class="sub">Open-source programmer for the Ailunce HD2 — Mac · Linux · Windows.</p>
-
-  <div class="row">
+  <header>
+    <h1>Ailunce HD2 CPS <span class="muted" style="font-weight:400">v0.1</span></h1>
     <button id="read" class="primary">📻 Read Radio</button>
-    <button id="save" disabled>Save codeplug…</button>
+    <button id="save" disabled>Save…</button>
     <span id="status" class="idle">ready</span>
     <span id="progress" class="muted" style="font-size:12px"></span>
-  </div>
-
-  <div class="row">
-    <label class="muted" style="font-size:12px" for="ports">Radio port:</label>
-    <select id="ports"><option>— scanning… —</option></select>
+    <span class="grow"></span>
+    <label class="muted" for="ports" style="font-size:12px">Port</label>
+    <select id="ports"><option>— scan —</option></select>
     <button id="refresh">Refresh</button>
-    <span class="muted" style="font-size:12px">auto-selected; change if you have more than one cable</span>
-  </div>
+  </header>
 
-  <div id="settings" style="display:none; margin:6px 0 14px; padding:12px 14px; border:1px solid rgba(127,127,127,.25); border-radius:10px;">
-    <strong style="font-size:13px">Radio settings</strong>
-    <div class="row" style="margin-top:10px; font-size:13px">
-      <span style="width:80px">TX range</span>
-      <span>VHF</span>
-      <input id="txVhfLo" type="number" step="0.001" style="width:84px">–<input id="txVhfHi" type="number" step="0.001" style="width:84px">
-      <span style="margin-left:12px">UHF</span>
-      <input id="txUhfLo" type="number" step="0.001" style="width:84px">–<input id="txUhfHi" type="number" step="0.001" style="width:84px">
-      <span class="muted">MHz</span>
-    </div>
-    <div class="row" style="font-size:12px">
-      <span class="muted" style="width:80px">Presets</span>
-      <button data-p="iaru1">IARU1</button>
-      <button data-p="iaru2">IARU2</button>
-      <button data-p="iaru3">IARU3</button>
-      <button data-p="full" class="primary">Full Range (unlock)</button>
-    </div>
-    <div class="row" style="font-size:13px">
-      <span class="muted" style="width:80px">Tones</span>
-      <label><input type="checkbox" id="rogerBeep"> Roger beep</label>
-      <label><input type="checkbox" id="keyBeep"> Key beep</label>
-      <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
-      <label><input type="checkbox" id="dmrTxBeep"> DMR TX beep</label>
-    </div>
-    <div class="row">
-      <button id="applySettings" class="primary">Apply settings to radio</button>
-      <span id="applyStatus" class="muted" style="font-size:12px"></span>
-    </div>
-  </div>
+  <div class="body">
+    <nav class="sidebar">
+      <div class="navhdr">Codeplug</div>
+      <div class="navitem active" data-view="channels">Channels <span class="count" id="c-channels"></span></div>
+      <div class="navitem" data-view="zones">Zones <span class="count" id="c-zones"></span></div>
+      <div class="navitem" data-view="contacts">Contacts <span class="count" id="c-contacts"></span></div>
+      <div class="navhdr">Radio</div>
+      <div class="navitem" data-view="settings">Settings</div>
+      <div class="navitem" data-view="info">Radio Info</div>
+    </nav>
 
-  <div id="info" class="sub"></div>
-  <div class="wrap">
-    <table>
-      <thead><tr><th class="num">#</th><th>Name</th><th class="num">RX (MHz)</th><th class="num">TX (MHz)</th><th>Mode</th><th>Bandwidth</th><th>Power</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="7" class="muted" style="padding:16px">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
-    </table>
+    <main class="content">
+      <section id="view-channels">
+        <h2>Channels</h2>
+        <table>
+          <thead><tr><th class="num">#</th><th>Name</th><th class="num">RX (MHz)</th><th class="num">TX (MHz)</th><th>Mode</th><th>Bandwidth</th><th>Power</th></tr></thead>
+          <tbody id="rows"><tr><td colspan="7" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
+        </table>
+      </section>
+
+      <section id="view-zones" hidden>
+        <h2>Zones</h2>
+        <table><thead><tr><th class="num">#</th><th>Name</th><th>Channels</th></tr></thead><tbody id="zoneRows"><tr><td colspan="3" class="placeholder">Read the radio to list zones.</td></tr></tbody></table>
+      </section>
+
+      <section id="view-contacts" hidden>
+        <h2>Contacts</h2>
+        <div id="contactsInfo" class="placeholder">Read the radio to list contacts.</div>
+      </section>
+
+      <section id="view-settings" hidden>
+        <h2>Settings</h2>
+        <fieldset>
+          <legend>Frequency / TX Range</legend>
+          <div class="frow"><label class="name">VHF TX range</label>
+            <input id="txVhfLo" type="number" step="0.001" style="width:88px">–<input id="txVhfHi" type="number" step="0.001" style="width:88px"><span class="muted">MHz</span></div>
+          <div class="frow"><label class="name">UHF TX range</label>
+            <input id="txUhfLo" type="number" step="0.001" style="width:88px">–<input id="txUhfHi" type="number" step="0.001" style="width:88px"><span class="muted">MHz</span></div>
+          <div class="frow"><label class="name">Presets</label>
+            <button data-p="iaru1">IARU1</button><button data-p="iaru2">IARU2</button><button data-p="iaru3">IARU3</button>
+            <button data-p="full" class="primary">Full Range (unlock)</button></div>
+        </fieldset>
+        <fieldset>
+          <legend>Audio &amp; Tones</legend>
+          <div class="frow"><label class="name">Squelch level</label><input id="squelch" type="number" min="0" max="9" style="width:60px"></div>
+          <div class="frow"><label class="name">Beeps</label>
+            <label><input type="checkbox" id="rogerBeep"> Roger</label>
+            <label><input type="checkbox" id="keyBeep"> Key</label>
+            <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
+            <label><input type="checkbox" id="dmrTxBeep"> DMR TX</label>
+            <label><input type="checkbox" id="fmTxBeep"> FM TX tone</label></div>
+        </fieldset>
+        <fieldset>
+          <legend>Display &amp; Power</legend>
+          <div class="frow"><label class="name">Battery save</label><input id="batterySave" type="number" min="0" max="3" style="width:60px"></div>
+          <div class="frow"><label class="name">Options</label>
+            <label><input type="checkbox" id="nightMode"> Night mode</label>
+            <label><input type="checkbox" id="lowBatteryReminder"> Low-battery reminder</label>
+            <label><input type="checkbox" id="displayBatteryLevel"> Show battery %</label></div>
+        </fieldset>
+        <div class="frow">
+          <button id="applySettings" class="primary">Apply settings to radio</button>
+          <span id="applyStatus" class="muted" style="font-size:12px"></span>
+        </div>
+      </section>
+
+      <section id="view-info" hidden>
+        <h2>Radio Info</h2>
+        <div id="infoBox" class="muted">Read the radio to see model / codeplug info.</div>
+      </section>
+    </main>
   </div>
 
   <script src="renderer.js"></script>

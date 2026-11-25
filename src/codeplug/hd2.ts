@@ -75,12 +75,16 @@ export function radioModel(blob: Buffer): string {
 export interface Settings {
   txRange: { vhf: [number, number]; uhf: [number, number] };
   rxRange: { vhf: [number, number]; uhf: [number, number] };
+  squelch: number;        // 0-9
+  batterySave: number;    // 0-3
   rogerBeep: boolean;
   keyBeep: boolean;
   voicePrompts: boolean;
   dmrTxBeep: boolean;
+  fmTxBeep: boolean;
+  nightMode: boolean;
   lowBatteryReminder: boolean;
-  callToneIndex: number;
+  displayBatteryLevel: boolean;
 }
 
 export function parseSettings(blob: Buffer): Settings {
@@ -90,13 +94,39 @@ export function parseSettings(blob: Buffer): Settings {
   return {
     rxRange: { vhf: [f(97), f(101)], uhf: [f(113), f(117)] },
     txRange: { vhf: [f(105), f(109)], uhf: [f(121), f(125)] },
+    squelch: blob[S + 24] & 0x0f,
+    batterySave: blob[S + 25] & 0x0f,
     rogerBeep: !!(b35 & 0x04),
     keyBeep: !!(b35 & 0x40),
     voicePrompts: !!(b35 & 0x80),
     dmrTxBeep: !!(b34 & 0x80),
+    fmTxBeep: !!(b35 & 0x20),
+    nightMode: !!(b35 & 0x01),
     lowBatteryReminder: !!(b34 & 0x04),
-    callToneIndex: blob[S + 87],
+    displayBatteryLevel: !!(b34 & 0x10),
   };
+}
+
+export interface Zone { name: string; channels: number[]; }
+export function parseZones(blob: Buffer): Zone[] {
+  // zoneData block: [u16 count][48-byte records: name(14 ASCII) + up to 16 u16 channel indices]
+  const Z = OFF.zoneData;
+  const count = blob.readUInt16LE(Z);
+  const REC = 48, base = Z + 2;
+  const out: Zone[] = [];
+  for (let i = 0; i < Math.min(count, 250); i++) {
+    const r = blob.subarray(base + i * REC, base + (i + 1) * REC);
+    const name = asciiTrim(r.subarray(0, 14));
+    if (!name) continue;
+    const chans: number[] = [];
+    for (let k = 14; k + 1 < REC; k += 2) {
+      const v = r.readUInt16LE(k);
+      if (v === 0 || v === 0xffff) break;
+      chans.push(v);
+    }
+    out.push({ name, channels: chans });
+  }
+  return out;
 }
 
 export interface SettingsEdit {
@@ -104,10 +134,16 @@ export interface SettingsEdit {
   txUhf?: [number, number];
   rxVhf?: [number, number];
   rxUhf?: [number, number];
+  squelch?: number;
+  batterySave?: number;
   rogerBeep?: boolean;
   keyBeep?: boolean;
   voicePrompts?: boolean;
   dmrTxBeep?: boolean;
+  fmTxBeep?: boolean;
+  nightMode?: boolean;
+  lowBatteryReminder?: boolean;
+  displayBatteryLevel?: boolean;
 }
 
 /** Apply setting edits in-place to the settingData block of a codeplug blob. */
@@ -118,11 +154,18 @@ export function applySettings(blob: Buffer, e: SettingsEdit): void {
   if (e.rxUhf) { wf(113, e.rxUhf[0]); wf(117, e.rxUhf[1]); }
   if (e.txVhf) { wf(105, e.txVhf[0]); wf(109, e.txVhf[1]); }
   if (e.txUhf) { wf(121, e.txUhf[0]); wf(125, e.txUhf[1]); }
+  const nib = (o: number, v: number) => { const i = S + o; blob[i] = (blob[i] & 0xf0) | (v & 0x0f); };
+  if (e.squelch !== undefined) nib(24, e.squelch);
+  if (e.batterySave !== undefined) nib(25, e.batterySave);
   const bit = (o: number, mask: number, on: boolean) => { const i = S + o; blob[i] = on ? blob[i] | mask : blob[i] & ~mask; };
   if (e.rogerBeep !== undefined) bit(35, 0x04, e.rogerBeep);
   if (e.keyBeep !== undefined) bit(35, 0x40, e.keyBeep);
   if (e.voicePrompts !== undefined) bit(35, 0x80, e.voicePrompts);
   if (e.dmrTxBeep !== undefined) bit(34, 0x80, e.dmrTxBeep);
+  if (e.fmTxBeep !== undefined) bit(35, 0x20, e.fmTxBeep);
+  if (e.nightMode !== undefined) bit(35, 0x01, e.nightMode);
+  if (e.lowBatteryReminder !== undefined) bit(34, 0x04, e.lowBatteryReminder);
+  if (e.displayBatteryLevel !== undefined) bit(34, 0x10, e.displayBatteryLevel);
 }
 
 export const SETTINGDATA_TYPE = 6;
@@ -133,9 +176,10 @@ export interface CodeplugJson {
   channelCount: number;
   settings: Settings;
   channels: Channel[];
+  zones: Zone[];
 }
 
 export function codeplugToJson(blob: Buffer): CodeplugJson {
   const channels = parseChannels(blob);
-  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, settings: parseSettings(blob), channels };
+  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, settings: parseSettings(blob), channels, zones: parseZones(blob) };
 }

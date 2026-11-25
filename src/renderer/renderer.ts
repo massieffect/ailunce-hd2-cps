@@ -2,15 +2,25 @@
 export {};
 
 interface Channel { num: number; name: string; rxMHz: number; txMHz: number; mode: string; bandwidth: string; power: string; }
-interface Settings { txRange: { vhf: [number, number]; uhf: [number, number] }; rogerBeep: boolean; keyBeep: boolean; voicePrompts: boolean; dmrTxBeep: boolean; }
-interface SettingsEdit { txVhf?: [number, number]; txUhf?: [number, number]; rogerBeep?: boolean; keyBeep?: boolean; voicePrompts?: boolean; dmrTxBeep?: boolean; }
+interface Zone { name: string; channels: number[]; }
+interface Settings {
+  txRange: { vhf: [number, number]; uhf: [number, number] };
+  squelch: number; batterySave: number;
+  rogerBeep: boolean; keyBeep: boolean; voicePrompts: boolean; dmrTxBeep: boolean; fmTxBeep: boolean;
+  nightMode: boolean; lowBatteryReminder: boolean; displayBatteryLevel: boolean;
+}
+type SettingsEdit = Partial<{
+  txVhf: [number, number]; txUhf: [number, number];
+  squelch: number; batterySave: number;
+  rogerBeep: boolean; keyBeep: boolean; voicePrompts: boolean; dmrTxBeep: boolean; fmTxBeep: boolean;
+  nightMode: boolean; lowBatteryReminder: boolean; displayBatteryLevel: boolean;
+}>;
 declare global {
   interface Window {
     radio: {
       listPorts(): Promise<{ path: string; manufacturer: string; isRadio?: boolean }[]>;
       connect(path: string): Promise<{ ok: boolean; error?: string }>;
-      disconnect(): Promise<{ ok: boolean }>;
-      read(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; settings?: Settings; channels?: Channel[] }>;
+      read(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
@@ -19,80 +29,80 @@ declare global {
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const ports = $<HTMLSelectElement>('ports');
-const statusEl = $<HTMLSpanElement>('status');
-const readBtn = $<HTMLButtonElement>('read');
-const saveBtn = $<HTMLButtonElement>('save');
-const progress = $<HTMLSpanElement>('progress');
-const info = $<HTMLDivElement>('info');
-const rows = $<HTMLTableSectionElement>('rows');
+const g = (id: string) => $<HTMLInputElement>(id);
+const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; };
 
-const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { statusEl.className = k; statusEl.textContent = t; };
+// ---- sidebar navigation ----
+document.querySelectorAll<HTMLElement>('.navitem').forEach((item) => item.addEventListener('click', () => {
+  document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active'));
+  item.classList.add('active');
+  const view = item.dataset.view!;
+  document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
+}));
 
+// ---- ports ----
 async function refresh() {
+  const ports = $<HTMLSelectElement>('ports');
   const list = await window.radio.listPorts();
   list.sort((a, b) => (b.isRadio ? 1 : 0) - (a.isRadio ? 1 : 0));
   ports.innerHTML = list.length
-    ? list.map((p) => `<option value="${p.path}">${p.isRadio ? '📻 ' : ''}${p.path}${p.isRadio ? '  (radio)' : (p.manufacturer ? ' — ' + p.manufacturer : '')}</option>`).join('')
-    : '<option value="">— no radio found — plug in the cable, Refresh —</option>';
+    ? list.map((p) => `<option value="${p.path}">${p.isRadio ? '📻 ' : ''}${p.path}${p.isRadio ? ' (radio)' : ''}</option>`).join('')
+    : '<option value="">— no radio —</option>';
   const radio = list.find((p) => p.isRadio);
   if (radio) ports.value = radio.path;
 }
+$('refresh').onclick = refresh;
+window.radio.onProgress((p) => { const pct = p.total ? Math.round((p.done / p.total) * 100) : 0; $('progress').textContent = `${p.phase}… ${pct}%`; });
 
-window.radio.onProgress((p) => {
-  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-  progress.textContent = `${p.phase}… ${pct}%`;
-});
-
-// One button: auto-pick radio, connect, read, show.
-readBtn.onclick = async () => {
-  const path = ports.value;
+// ---- read ----
+$('read').onclick = async () => {
+  const path = $<HTMLSelectElement>('ports').value;
   if (!path || path.startsWith('—')) { setStatus('bad', 'no radio — plug in the cable'); return; }
-  readBtn.disabled = true; saveBtn.disabled = true; info.textContent = '';
+  const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
   setStatus('idle', 'connecting…');
-  rows.innerHTML = '<tr><td colspan="7" class="muted" style="padding:16px">Reading from radio…</td></tr>';
-
+  $('rows').innerHTML = '<tr><td colspan="7" class="placeholder">Reading from radio…</td></tr>';
   const c = await window.radio.connect(path);
-  if (!c.ok) { setStatus('bad', 'connect failed'); info.textContent = c.error ?? ''; readBtn.disabled = false; return; }
+  if (!c.ok) { setStatus('bad', 'connect failed'); readBtn.disabled = false; return; }
   setStatus('ok', 'reading');
-
   const r = await window.radio.read();
   readBtn.disabled = false;
-  if (!r.ok) {
-    setStatus('bad', 'read failed');
-    info.textContent = r.error ?? '';
-    rows.innerHTML = '<tr><td colspan="7" class="muted" style="padding:16px">Read failed. Make sure the radio is on and fully plugged in, then try again.</td></tr>';
-    return;
-  }
-  setStatus('ok', 'done'); progress.textContent = '';
-  info.textContent = `${r.model ?? ''}  ·  ${r.channelCount} channels`;
-  const ch = r.channels ?? [];
-  rows.innerHTML = ch.map((c2) => `<tr>
-    <td class="num">${c2.num}</td><td>${esc(c2.name)}</td>
-    <td class="num">${c2.rxMHz ? c2.rxMHz.toFixed(4) : '—'}</td>
-    <td class="num">${c2.txMHz ? c2.txMHz.toFixed(4) : '—'}</td>
-    <td>${c2.mode}</td><td>${c2.bandwidth}</td><td>${c2.power}</td></tr>`).join('');
-  saveBtn.disabled = false;
-  if (r.settings) populateSettings(r.settings);
+  if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="7" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+  setStatus('ok', 'done'); $('progress').textContent = '';
+  populate(r);
+  ($('save') as HTMLButtonElement).disabled = false;
 };
 
-// --- settings panel ---
-const g = (id: string) => $<HTMLInputElement>(id);
+function populate(r: { model?: string; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[] }) {
+  const ch = r.channels ?? [], zones = r.zones ?? [];
+  $('c-channels').textContent = String(ch.length);
+  $('c-zones').textContent = String(zones.length);
+  $('rows').innerHTML = ch.map((c) => `<tr><td class="num">${c.num}</td><td>${esc(c.name)}</td>
+    <td class="num">${c.rxMHz ? c.rxMHz.toFixed(4) : '—'}</td><td class="num">${c.txMHz ? c.txMHz.toFixed(4) : '—'}</td>
+    <td>${c.mode}</td><td>${c.bandwidth}</td><td>${c.power}</td></tr>`).join('') ||
+    '<tr><td colspan="7" class="placeholder">No channels.</td></tr>';
+  $('zoneRows').innerHTML = zones.map((z, i) => `<tr><td class="num">${i + 1}</td><td>${esc(z.name)}</td>
+    <td class="muted">${z.channels.length} ch${z.channels.length ? ': ' + z.channels.slice(0, 20).join(', ') + (z.channels.length > 20 ? '…' : '') : ''}</td></tr>`).join('') ||
+    '<tr><td colspan="3" class="placeholder">No zones.</td></tr>';
+  $('contactsInfo').innerHTML = `Digital contacts are in the codeplug (editor coming). ${ch.length} channels, ${zones.length} zones read.`;
+  $('infoBox').innerHTML = `<div class="frow"><b>Model</b> &nbsp;${esc(r.model ?? '')}</div><div class="frow"><b>Channels</b> &nbsp;${ch.length}</div><div class="frow"><b>Zones</b> &nbsp;${zones.length}</div>`;
+  if (r.settings) populateSettings(r.settings);
+}
+
+// ---- settings ----
 function populateSettings(s: Settings) {
   g('txVhfLo').value = String(s.txRange.vhf[0]); g('txVhfHi').value = String(s.txRange.vhf[1]);
   g('txUhfLo').value = String(s.txRange.uhf[0]); g('txUhfHi').value = String(s.txRange.uhf[1]);
-  g('rogerBeep').checked = s.rogerBeep; g('keyBeep').checked = s.keyBeep;
-  g('voicePrompts').checked = s.voicePrompts; g('dmrTxBeep').checked = s.dmrTxBeep;
-  $('settings').style.display = 'block';
+  g('squelch').value = String(s.squelch); g('batterySave').value = String(s.batterySave);
+  for (const k of ['rogerBeep', 'keyBeep', 'voicePrompts', 'dmrTxBeep', 'fmTxBeep', 'nightMode', 'lowBatteryReminder', 'displayBatteryLevel'] as const)
+    g(k).checked = s[k];
 }
 const PRESETS: Record<string, { vhf: [number, number]; uhf: [number, number] }> = {
-  iaru1: { vhf: [144, 146], uhf: [430, 440] },
-  iaru2: { vhf: [144, 148], uhf: [420, 450] },
-  iaru3: { vhf: [144, 148], uhf: [430, 440] },
-  full: { vhf: [136, 174], uhf: [400, 520] },
+  iaru1: { vhf: [144, 146], uhf: [430, 440] }, iaru2: { vhf: [144, 148], uhf: [420, 450] },
+  iaru3: { vhf: [144, 148], uhf: [430, 440] }, full: { vhf: [136, 174], uhf: [400, 520] },
 };
-document.querySelectorAll('[data-p]').forEach((btn) => btn.addEventListener('click', () => {
-  const p = PRESETS[(btn as HTMLElement).dataset.p!]; if (!p) return;
+document.querySelectorAll<HTMLElement>('[data-p]').forEach((btn) => btn.addEventListener('click', () => {
+  const p = PRESETS[btn.dataset.p!]; if (!p) return;
   g('txVhfLo').value = String(p.vhf[0]); g('txVhfHi').value = String(p.vhf[1]);
   g('txUhfLo').value = String(p.uhf[0]); g('txUhfHi').value = String(p.uhf[1]);
 }));
@@ -101,19 +111,15 @@ $('applySettings').onclick = async () => {
   const edit: SettingsEdit = {
     txVhf: [parseFloat(g('txVhfLo').value), parseFloat(g('txVhfHi').value)],
     txUhf: [parseFloat(g('txUhfLo').value), parseFloat(g('txUhfHi').value)],
-    rogerBeep: g('rogerBeep').checked, keyBeep: g('keyBeep').checked,
-    voicePrompts: g('voicePrompts').checked, dmrTxBeep: g('dmrTxBeep').checked,
+    squelch: parseInt(g('squelch').value, 10), batterySave: parseInt(g('batterySave').value, 10),
+    rogerBeep: g('rogerBeep').checked, keyBeep: g('keyBeep').checked, voicePrompts: g('voicePrompts').checked,
+    dmrTxBeep: g('dmrTxBeep').checked, fmTxBeep: g('fmTxBeep').checked, nightMode: g('nightMode').checked,
+    lowBatteryReminder: g('lowBatteryReminder').checked, displayBatteryLevel: g('displayBatteryLevel').checked,
   };
   st.textContent = 'writing to radio…';
   const r = await window.radio.applySettings(edit);
-  st.textContent = r.ok ? 'applied to radio ✓ — power-cycle to see changes' : 'failed: ' + r.error;
+  st.textContent = r.ok ? 'applied ✓ — power-cycle the radio to see changes' : 'failed: ' + (r.error ?? '');
 };
 
-saveBtn.onclick = async () => {
-  const r = await window.radio.save();
-  progress.textContent = r.ok ? 'saved ✓' : (r.error === 'canceled' ? '' : 'save failed: ' + r.error);
-};
-
-$('refresh').onclick = refresh;
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+$('save').onclick = async () => { const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓' : (r.error === 'canceled' ? '' : 'save failed'); };
 refresh();

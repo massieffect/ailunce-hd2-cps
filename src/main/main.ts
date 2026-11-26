@@ -22,6 +22,7 @@ import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
   encodeAnytoneChannel, encodeAnytoneContact, encodeAnytoneRadioId,
   encodeAnytoneZoneName, encodeAnytoneZoneList, encodeAnytoneGroupList, encodeAnytoneScanList,
+  parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
@@ -463,6 +464,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       ok: true, model: cp.model, channelCount: cp.channels.length,
       channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
+      settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
@@ -472,6 +474,7 @@ ipcMain.handle('radio:readAnytone', async () => {
 ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
+  settings?: Record<string, number | boolean | string>;
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -492,12 +495,14 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawSl.get(e.index)));
   const cts = (payload.contacts ?? []).map((c) => ({ rec: encodeAnytoneContact(lp.rawCt.get(c.index) ?? Buffer.alloc(100, 0x00), c), addr: CONTACT_BASE + c.index * CONTACT_STRIDE, index: c.index }))
     .filter((e) => changed(e.rec, lp.rawCt.get(e.index)));
+  const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts },
+    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
+    if (settingsRegion) lp.settings = settingsRegion;
     // refresh baselines so a second write diffs against what's now on the radio
     for (const e of chan) lp.rawCh.set(e.index, e.rec);
     for (const e of rids) lp.rawRid.set(e.index, e.rec);

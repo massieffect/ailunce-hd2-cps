@@ -250,10 +250,12 @@ export class AnytoneSession {
       groupLists?: Array<{ rec: Buffer; addr: number }>;
       scanLists?: Array<{ rec: Buffer; addr: number }>;
       contacts?: Array<{ rec: Buffer; addr: number }>;   // 100B — alignment-safe write
+      settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
     },
     progress?: (label: string, done: number, total: number) => void,
   ): Promise<void> {
     await this.ident();
+    if (edits.settingsRegion) { const r = edits.settingsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(SETTINGS_ADDR + o, r.subarray(o, o + 16)); progress?.('Settings', o + 16, r.length); } }
     const aligned: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
       ['Channels', edits.channels ?? []], ['Radio IDs', edits.radioIds ?? []],
       ['Zone names', edits.zoneNames ?? []], ['Zone lists', edits.zoneLists ?? []],

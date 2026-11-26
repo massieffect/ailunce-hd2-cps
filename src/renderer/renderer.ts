@@ -148,8 +148,8 @@ declare global {
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
-      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
+      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
@@ -243,7 +243,7 @@ const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch
 const BFF8HP_VIEWS = new Set(['info', 'channels', 'settings']);
 const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'scans', 'radioids']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
@@ -345,6 +345,8 @@ function renderV1Settings() {
     if (!f.editable) {
       const disp = asBool ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v));
       control = `<span style="font-weight:600">${esc(disp)}</span>`;
+    } else if (f.kind === 'ascii') {
+      control = `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}" style="width:180px">`;
     } else if (asBool) {
       control = `<select data-skey="${f.key}"><option value="1"${v ? ' selected' : ''}>On</option><option value="0"${!v ? ' selected' : ''}>Off</option></select>`;
     } else if (f.options) {
@@ -364,7 +366,7 @@ function renderV1Settings() {
       const f = v1SettingsSchema.find((x) => x.key === key);
       if (!f) return;
       const raw = (el as HTMLInputElement | HTMLSelectElement).value;
-      let val: number | boolean = f.kind === 'bool' ? raw === '1' : Number(raw);
+      let val: number | boolean | string = f.kind === 'ascii' ? raw : (f.kind === 'bool' ? raw === '1' : Number(raw));
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;
         if (f.max != null && val > f.max) val = f.max;
@@ -605,7 +607,9 @@ $('read').onclick = async () => {
     rxGroups = anyGroupLists.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
     scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; rxGroupsDirty = false; scansDirty = false; anytoneMode = true;
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    settingsRadioLabel = rn; settingsRadioHint = 'Edit a value, then click ⬆ Write. (Settings field map is from qdmr — verify on your radio after the first write.)';
+    channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; rxGroupsDirty = false; scansDirty = false; settingsDirty = false; anytoneMode = true;
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">(reported by radio)</span></div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
@@ -613,7 +617,7 @@ $('read').onclick = async () => {
        <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${anyScanLists.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
-    renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans();
+    renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans(); renderV1Settings();
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read the full ${rn} codeplug: ${channels.length} ch · ${contacts.length} contacts · ${anyGroupLists.length} TG lists · ${anyScanLists.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
@@ -1120,11 +1124,12 @@ $('write').onclick = async () => {
   }
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[] } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string> } = {};
+    if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
       payload.channels = channels.map((c, i) => ({
@@ -1146,7 +1151,7 @@ $('write').onclick = async () => {
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }

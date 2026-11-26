@@ -282,3 +282,59 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
   for (let i = 0; i < 50; i++) rec.writeUInt16LE(i < s.members.length ? (s.members[i] & 0xffff) : 0xffff, 32 + i * 2);
   return rec;
 }
+
+// ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
+// Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
+// NOTE: ported from qdmr, NOT yet validated against the user's data (his .rdt is a different layout) —
+// first hardware read is the real check. ascii intro lines are from dmrconfig (region +0x600/+0x610).
+const BL_DUR: [number, string][] = [[0, 'Always On'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min'], [12, '15 min'], [13, '30 min'], [14, '45 min'], [15, '1 h']];
+const NAME_COLOR: [number, string][] = [[0, 'Orange'], [1, 'Red'], [2, 'Yellow'], [3, 'Green'], [4, 'Turquoise'], [5, 'Blue'], [6, 'White']];
+export const ANYTONE_SETTINGS_SCHEMA = [
+  { key: 'keyTone', label: 'Key Tone', off: 0x0000, kind: 'bool', editable: true },
+  { key: 'tot', label: 'Transmit Timeout', off: 0x0004, kind: 'byte', min: 0, max: 39, editable: true, unit: '×30 s (0 = off)' },
+  { key: 'powerSave', label: 'Power Save', off: 0x000b, kind: 'byte', min: 0, max: 2, editable: true },
+  { key: 'vox', label: 'VOX Level', off: 0x000c, kind: 'byte', min: 0, max: 3, editable: true },
+  { key: 'micGain', label: 'DMR Mic Gain', off: 0x000f, kind: 'byte', min: 0, max: 4, editable: true },
+  { key: 'brightness', label: 'Display Brightness', off: 0x0026, kind: 'byte', min: 0, max: 10, editable: true },
+  { key: 'backlight', label: 'Backlight Duration', off: 0x0027, kind: 'byte', options: BL_DUR, editable: true },
+  { key: 'gps', label: 'GPS', off: 0x0028, kind: 'bool', editable: true },
+  { key: 'talkPermit', label: 'Talk Permit', off: 0x0031, kind: 'byte', min: 0, max: 3, editable: true },
+  { key: 'menuExitTime', label: 'Menu Exit Time', off: 0x0037, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
+  { key: 'startupTone', label: 'Startup Tone', off: 0x0039, kind: 'bool', editable: true },
+  { key: 'maxVolume', label: 'Max Speaker Volume', off: 0x003b, kind: 'byte', min: 0, max: 8, editable: true },
+  { key: 'showChNumber', label: 'Display Channel Number', off: 0x00b8, kind: 'bool', editable: true },
+  { key: 'showContact', label: 'Show Current Contact', off: 0x00b9, kind: 'bool', editable: true },
+  { key: 'keyToneLevel', label: 'Key Tone Level', off: 0x00bb, kind: 'byte', min: 0, max: 15, editable: true, unit: '0 = adjustable' },
+  { key: 'callColor', label: 'Call Display Color', off: 0x00bc, kind: 'byte', options: NAME_COLOR, editable: true },
+  { key: 'gpsImperial', label: 'GPS Units Imperial', off: 0x00bd, kind: 'bool', editable: true },
+  { key: 'knobLock', label: 'Knob Lock', off: 0x00be, kind: 'bits', bit: 0, editable: true },
+  { key: 'keypadLock', label: 'Keypad Lock', off: 0x00be, kind: 'bits', bit: 1, editable: true },
+  { key: 'sidekeyLock', label: 'Side-key Lock', off: 0x00be, kind: 'bits', bit: 3, editable: true },
+  { key: 'bootReset', label: 'Boot Reset', off: 0x00ec, kind: 'bool', editable: true },
+  { key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
+  { key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },
+] as const;
+type AnyVal = number | boolean | string;
+export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
+  const out: Record<string, AnyVal> = {};
+  for (const f of ANYTONE_SETTINGS_SCHEMA) {
+    if (f.off >= region.length) continue;
+    if (f.kind === 'bool') out[f.key] = region[f.off] !== 0;
+    else if (f.kind === 'bits') out[f.key] = (region[f.off] >> (f as any).bit) & 1;
+    else if (f.kind === 'ascii') out[f.key] = asciiAt(region, f.off, (f as any).len);
+    else out[f.key] = region[f.off];
+  }
+  return out;
+}
+export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVal>): Buffer {
+  const out = Buffer.from(region);
+  for (const f of ANYTONE_SETTINGS_SCHEMA) {
+    if (!(f.key in vals) || f.off >= out.length) continue;
+    const v = vals[f.key];
+    if (f.kind === 'bool') out[f.off] = v ? 1 : 0;
+    else if (f.kind === 'bits') out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
+    else if (f.kind === 'ascii') writeAscii(out, f.off, (f as any).len, String(v));
+    else out[f.off] = Number(v) & 0xff;
+  }
+  return out;
+}

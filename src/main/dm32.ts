@@ -264,6 +264,7 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     const pg = working.get(sc.block)!;
     const nameOff = sc.fields.find((f) => f.kind === 'ascii')?.off ?? 0;
     recs.forEach((r, i) => { const off = sc.start + i * sc.recordLen; if (off + sc.recordLen <= sc.endOff) encodeDM32Record(pg.subarray(off, off + sc.recordLen), sc.fields, r as any).copy(pg, off, 0, sc.recordLen); });
+    if (sc.countOff != null) pg[sc.countOff] = recs.length;   // update the list's count header
     const endOff = sc.start + recs.length * sc.recordLen;   // terminate the list (empty name) if it shrank
     if (endOff + sc.recordLen <= sc.endOff && (pg[endOff + nameOff] !== 0x00 && pg[endOff + nameOff] !== 0xff)) pg[endOff + nameOff] = 0x00;
   }

@@ -28,7 +28,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -339,27 +339,22 @@ let settingsRadioLabel = 'Ailunce HD2 V1';
 let settingsRadioHint = 'Edit a value, then click ⬆ Write. Writing commits the full config partition and the radio reboots to apply it.';
 
 // Render the V1 radio's settings into the Basic Settings view (its own schema; V1 encodings differ from V3).
-function renderV1Settings() {
-  const host = document.getElementById('view-settings');
-  if (!host) return;
-  // Editable: changes are written via the full config-partition commit (68 0f 05 gate +
-  // all 111 pages + END), exactly like the stock CPS. Non-editable fields stay read-only.
-  // Group fields into CPS-style categories (fieldsets), like the HD2 V3 settings page.
-  const isBool = (f: V1SettingField) => f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options);
-  const control = (f: V1SettingField): string => {
-    const v = v1Settings[f.key];
-    if (!f.editable) { const d = isBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
-    if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
-    if (isBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
-    if (f.options) return `<select data-skey="${f.key}">${f.options.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
-    return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}">`;
-  };
-  const groups: string[] = [];
-  const byGroup = new Map<string, V1SettingField[]>();
-  for (const f of v1SettingsSchema) { const g = f.group ?? 'Settings'; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
-  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${control(f)}`).join('')}</div></fieldset>`).join('');
-  host.innerHTML = `<h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
-    ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
+// Shared settings control + wiring (used by the Option Feature page and the per-screen renderers
+// like DM-32 Key Function). Editable changes commit via the radio's full config-partition write.
+function settingIsBool(f: V1SettingField) { return f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options); }
+function settingControl(f: V1SettingField): string {
+  const v = v1Settings[f.key];
+  if (!f.editable) { const d = settingIsBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
+  if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
+  if (settingIsBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
+  if (f.options) {
+    // Show the live value even if its code isn't labelled yet (e.g. an un-mapped key-function code).
+    const opts = f.options.some((o) => o[0] === v) ? f.options : [...f.options, [Number(v), `(code ${Number(v)})`] as [number, string]];
+    return `<select data-skey="${f.key}">${opts.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+  }
+  return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}">`;
+}
+function wireSettingInputs(host: HTMLElement) {
   host.querySelectorAll<HTMLElement>('[data-skey]').forEach((el) => {
     el.addEventListener('change', () => {
       const key = el.getAttribute('data-skey')!;
@@ -379,6 +374,29 @@ function renderV1Settings() {
       settingsDirty = true;
     });
   });
+}
+function renderV1Settings() {
+  const host = document.getElementById('view-settings');
+  if (!host) return;
+  // Group fields into CPS-style categories (fieldsets), like the HD2 V3 settings page.
+  // Fields with a `screen` belong to their own CPS tree screen (e.g. Key Function) — skip them here.
+  const fields = v1SettingsSchema.filter((f) => !f.screen);
+  const groups: string[] = [];
+  const byGroup = new Map<string, V1SettingField[]>();
+  for (const f of fields) { const g = f.group ?? 'Settings'; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
+  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
+  host.innerHTML = `<h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
+    ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
+  wireSettingInputs(host);
+}
+// DM-32 Key Function screen (its own CPS tree node). Renders the schema fields tagged screen:'keyfunc'.
+function renderDM32KeyFunc() {
+  const host = document.getElementById('dmKeyFunc');
+  if (!host) return;
+  const fields = v1SettingsSchema.filter((f) => f.screen === 'keyfunc');
+  if (!fields.length) { host.innerHTML = '<p class="muted">Load a DM-32 codeplug to edit Key Function.</p>'; return; }
+  host.innerHTML = `<fieldset><legend>Key Function</legend><div class="form4">${fields.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`;
+  wireSettingInputs(host);
 }
 window.radio.onProgress((p) => {
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
@@ -562,7 +580,7 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   set('dmAnalogContacts', list(extras.analogContacts ?? [], 'analog contacts'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
-  ['dmVfoA', 'dmVfoB', 'dmKeyFunc', 'dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+  ['dmVfoA', 'dmVfoB', 'dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
 }
 
 // ---- read ----
@@ -654,7 +672,7 @@ $('read').onclick = async () => {
        <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
     dm32EmergNames = (r.extras?.emergency ?? []).filter((n) => /emer/i.test(n));
     dm32EncryptNames = (r.extras?.encrypt ?? []).filter((n) => /encrypt/i.test(n));
-    renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32Extras(r.extras ?? {});
+    renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read ${channels.length} channels`);

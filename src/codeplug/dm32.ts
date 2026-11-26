@@ -315,6 +315,15 @@ const DM_RECMODE: [number, string][] = [[0, 'Receive'], [1, 'Transmit'], [2, 'Bo
 const DM_MIC: [number, string][] = [[0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5']];
 const DM_VOX: [number, string][] = [[0, '1'], [1, '2'], [2, '3']];
 const DM_LANG: [number, string][] = [[0, 'Chinese'], [1, 'English']];
+// Key Function screen (settings page 0x04). Capture-confirmed offsets (kb vs k diff):
+//   0x85 SK1 Short, 0x86 SK1 Long, 0x87 Lock Key, 0x88 Auto Keypad Lock Delay, 0x93 Long Press Time.
+// DM_KEYFUNC: only codes confirmed by capture so far (7=Power Select, 5=Alarm). Full ordered list
+// to be filled from the CPS dropdown — NEVER guess named values (CLAUDE.md). Unknown codes still
+// round-trip: the renderer shows the raw code until its label is added here.
+const DM_KEYFUNC: [number, string][] = [[0, 'None'], [5, 'Alarm'], [7, 'Power Select']];
+const DM_LOCKKEY: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
+// Long Press Time: byte = seconds − 1 (capture: 3 s → 2, 5 s → 4).
+const DM_LONGPRESS: [number, string][] = [[0, '1 s'], [1, '2 s'], [2, '3 s'], [3, '4 s'], [4, '5 s'], [5, '6 s'], [6, '7 s'], [7, '8 s'], [8, '9 s'], [9, '10 s']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
 // Organized into the stock CPS "Option Feature" tabs (group = tab name), matching the CPS 1:1.
 export const DM32_SETTINGS_SCHEMA = [
@@ -372,6 +381,12 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Other', key: 'tbst', label: 'TBST', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
   { group: 'Other', key: 'analogMic', label: 'Analog MIC Level', off: 0xa6, kind: 'byte', options: DM_MIC, editable: true },
   { group: 'Other', key: 'digitalMic', label: 'Digital MIC Level', off: 0xa7, kind: 'byte', options: DM_MIC, editable: true },
+  // --- Key Function (own CPS tree screen, not Option Feature). screen:'keyfunc' keeps it off the Option Feature page. ---
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short Press', off: 0x85, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long Press', off: 0x86, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x87, kind: 'byte', options: DM_LOCKKEY, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'autoKeypadLockDelay', label: 'Auto Keypad Lock Delay', off: 0x88, kind: 'byte', min: 0, max: 255, editable: true, note: '10 s = 8; dropdown labels pending from CPS' },
+  { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
 ] as const;
 type DMVal = string | number | boolean;
 export function parseDM32Settings(page: Buffer): Record<string, DMVal> {

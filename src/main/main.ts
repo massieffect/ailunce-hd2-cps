@@ -13,7 +13,7 @@ import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, parseBFF8HPSettings, encodeBFF8HPSettings, BFF8HP_SETTINGS_SCHEMA, type BFChannel } from '../codeplug/bff8hp.js';
 import { RT97Session } from './rt97.js';
 import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
-import { DM32Session, type DM32Codeplug } from './dm32.js';
+import { DM32Session, parseDM32Buffer, type DM32Codeplug } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
   encodeDM32QuickText, encodeDM32RxGroup,
@@ -467,6 +467,28 @@ ipcMain.handle('radio:readDM32', async () => {
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// Open a saved DM-32 .data codeplug offline (no radio). Populates every screen just like a read.
+let lastDM32File: string | null = null;
+ipcMain.handle('codeplug:openDM32', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open DM-32 codeplug', filters: [{ name: 'DM-32 codeplug', extensions: ['data', 'bin', 'dat'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  try {
+    const fs = await import('node:fs');
+    const buf = fs.readFileSync(res.filePaths[0]);
+    const cp = parseDM32Buffer(buf);
+    lastDM32 = cp; lastDM32File = res.filePaths[0];
+    return {
+      ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path: res.filePaths[0],
+      channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
+      quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
+      extras: dm32Extras(cp.pages),
+    };
+  } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
   }
 });

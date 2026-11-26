@@ -213,6 +213,33 @@ export interface DM32Encoders {
   rxGroup: (orig: Buffer, g: DM32RxGroup) => Buffer;
 }
 
+/**
+ * Parse a saved DM-32 `.data` codeplug file (offline, no radio) into the same DM32Codeplug the radio
+ * read produces. The file is a linear flash image; each 4 KB page carries its logical block id at +0xFFF
+ * (the CPS "Save" writes these), so we index pages exactly like download() and reuse every assembler.
+ */
+export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
+  const pages = new Map<number, { addr: number; data: Buffer }>();
+  const npages = Math.floor(buf.length / DM32_PAGE);
+  for (let i = 0; i < npages; i++) {
+    const off = i * DM32_PAGE;
+    const data = Buffer.from(buf.subarray(off, off + DM32_PAGE));
+    const lid = data[0xfff];
+    if (lid !== 0x00 && lid !== 0xff && !pages.has(lid)) pages.set(lid, { addr: DM32_CFG_START + i * DM32_PAGE, data });
+  }
+  return {
+    model: 'Baofeng DM-32UV', firmware: '(file)', pages,
+    channels: assembleChannels(pages),
+    zones: assembleZones(pages),
+    scanLists: assembleScanLists(pages),
+    radioIds: assembleRadioIds(pages),
+    contacts: assembleContacts(pages),
+    quickText: assembleQuickText(pages),
+    rxGroups: assembleRxGroups(pages),
+    settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
+  };
+}
+
 /** Channel N (1-based) -> its logical block id + byte offset within that 4 KB page. */
 export function channelLoc(n: number): { block: number; off: number } {
   if (n <= 84) return { block: DM32_CH_FIRST_BLOCK, off: DM32_CH_BLOCK0_HEADER + (n - 1) * DM32_CH_LEN };

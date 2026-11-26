@@ -147,6 +147,7 @@ declare global {
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; extras?: Record<string, string[]> }>;
+      openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; extras?: Record<string, string[]> }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
@@ -470,7 +471,7 @@ const clickBtn = (id: string) => document.getElementById(id)?.dispatchEvent(new 
 function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
-    case 'open': clickBtn('open'); break;
+    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else { clickBtn('open'); } break;
     case 'save': clickBtn('save'); break;
     case 'read': clickBtn('read'); break;
     case 'write': clickBtn('write'); break;
@@ -583,6 +584,69 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   ['dmVfoA', 'dmVfoB', 'dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
 }
 
+// Populate every DM-32 screen from a read/open result. Shared by the radio read and the offline
+// .data file open, so the whole tree is viewable/editable without a radio connected (like the CPS).
+function populateDM32(r: any, verb: string) {
+  dm32Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+  dm32Zones = (r.zones ?? []) as Array<Record<string, unknown>>;
+  dm32ScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
+  dm32RadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
+  dm32Contacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
+  dm32QuickText = (r.quickText ?? []) as Array<Record<string, unknown>>;
+  dm32RxGroups = (r.rxGroups ?? []) as Array<Record<string, unknown>>;
+  channels = dm32Base.map((c: any) => ({
+    num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+    modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
+    rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0,
+    txContact: (c.txContact ?? 0) > 0 ? c.txContact - 1 : 0, txContactValid: (c.txContact ?? 0) > 0,   // DM-32 contactId is 1-based (0=none); modal is 0-based
+    encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
+    // full CPS channel fields (edited in the DM-32 channel modal; written back from here)
+    dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
+    dmAprsMode: c.aprsMode, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
+    dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
+    dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
+    dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
+    dmMode: c.mode, dmTxAdmit: c.txAdmit,
+  })) as unknown as Channel[];
+  // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
+  contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
+  zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
+  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: s.priCh1 ?? 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
+  radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
+  quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
+  rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: [] })) as unknown as typeof rxGroups;
+  selIdx = channels.length ? 0 : -1;
+  v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+  settingsRadioLabel = 'Baofeng DM-32UV'; settingsRadioHint = 'Edit a value, then ⬆ Write to send it to the radio.';
+  channelsDirty = false; contactsDirty = false; zonesDirty = false; scansDirty = false; radioIdsDirty = false; quickTextDirty = false; rxGroupsDirty = false; settingsDirty = false; dm32Mode = true;
+  $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng DM-32UV')}</div>
+     <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware ?? '')}</div>
+     ${r.path ? `<div class="frow"><b style="display:inline-block;width:150px">File</b>${esc(String(r.path).split('/').pop() ?? '')}</div>` : ''}
+     <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
+     <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
+     <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${scans.length}</div>
+     <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
+     <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
+  dm32EmergNames = (r.extras?.emergency ?? []).filter((n: string) => /emer/i.test(n));
+  dm32EncryptNames = (r.extras?.encrypt ?? []).filter((n: string) => /encrypt/i.test(n));
+  renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
+  setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
+  selectView('channels');
+  setStatus('ok', `${verb} ${channels.length} channels`);
+  $('progress').textContent = '';
+  ($('save') as HTMLButtonElement).disabled = true;
+  ($('write') as HTMLButtonElement).disabled = false;
+  (['tb-add', 'zn-add', 'sc-add', 'rid-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+}
+
+// Open a saved DM-32 .data codeplug from disk and show every screen — no radio needed (like the CPS).
+async function openDM32File() {
+  setStatus('idle', 'opening DM-32 codeplug…');
+  const r = await window.radio.openDM32();
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'open failed: ' + r.error); else setStatus('idle', ''); return; }
+  populateDM32(r, 'Opened');
+}
+
 // ---- read ----
 // RT97S settings schema (schema-driven settings page, shared renderer).
 const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
@@ -631,55 +695,7 @@ $('read').onclick = async () => {
     const r = await window.radio.readDM32();
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    dm32Base = (r.channels ?? []) as Array<Record<string, unknown>>;
-    dm32Zones = (r.zones ?? []) as Array<Record<string, unknown>>;
-    dm32ScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
-    dm32RadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
-    dm32Contacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
-    dm32QuickText = (r.quickText ?? []) as Array<Record<string, unknown>>;
-    dm32RxGroups = (r.rxGroups ?? []) as Array<Record<string, unknown>>;
-    channels = dm32Base.map((c: any) => ({
-      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0,
-      txContact: (c.txContact ?? 0) > 0 ? c.txContact - 1 : 0, txContactValid: (c.txContact ?? 0) > 0,   // DM-32 contactId is 1-based (0=none); modal is 0-based
-      encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
-      // full CPS channel fields (edited in the DM-32 channel modal; written back from here)
-      dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
-      dmAprsMode: c.aprsMode, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
-      dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
-      dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
-      dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
-      dmMode: c.mode, dmTxAdmit: c.txAdmit,
-    })) as unknown as Channel[];
-    // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
-    contacts = dm32Contacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
-    zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
-    scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: s.priCh1 ?? 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
-    radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
-    quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
-    rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: [] })) as unknown as typeof rxGroups;
-    selIdx = channels.length ? 0 : -1;
-    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
-    settingsRadioLabel = 'Baofeng DM-32UV'; settingsRadioHint = 'Edit a value, then ⬆ Write to send it to the radio.';
-    channelsDirty = false; contactsDirty = false; zonesDirty = false; scansDirty = false; radioIdsDirty = false; quickTextDirty = false; rxGroupsDirty = false; settingsDirty = false; dm32Mode = true;
-    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng DM-32UV')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware ?? '')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${scans.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
-    dm32EmergNames = (r.extras?.emergency ?? []).filter((n) => /emer/i.test(n));
-    dm32EncryptNames = (r.extras?.encrypt ?? []).filter((n) => /encrypt/i.test(n));
-    renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
-    setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
-    selectView('channels');
-    setStatus('ok', `Read ${channels.length} channels`);
-    $('progress').textContent = '';
-    ($('save') as HTMLButtonElement).disabled = true;
-    ($('write') as HTMLButtonElement).disabled = false;
-    (['tb-add', 'zn-add', 'sc-add', 'rid-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    populateDM32(r, 'Read');
     return;
   }
   // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.

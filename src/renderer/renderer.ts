@@ -146,9 +146,9 @@ declare global {
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
-      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
-      openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
-      dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
+      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; blank?: boolean; extras?: Record<string, string[]> }>;
+      openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; blank?: boolean; extras?: Record<string, string[]> }>;
+      dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; blank?: boolean; extras?: Record<string, string[]> }>;
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
@@ -388,7 +388,7 @@ function renderV1Settings() {
   const byGroup = new Map<string, V1SettingField[]>();
   for (const f of fields) { const g = f.group ?? 'Settings'; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
   const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
-  host.innerHTML = `<h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
+  host.innerHTML = `<h2 style="margin-top:0">${dm32Mode ? 'Optional Features' : 'Basic Settings'} <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
     ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
   wireSettingInputs(host);
 }
@@ -582,13 +582,44 @@ function renderDM32Extras(extras: Record<string, string[]>) {
     : `<p class="muted">No ${esc(label)} entries in this codeplug. The block is read and preserved on Write.</p>`;
   const set = (id: string, html: string) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('dmRoamZone', list(extras.roamZone ?? [], 'roaming zones'));
-  set('dmRoamChan', list(extras.roamChan ?? [], 'roaming channels'));
   set('dmEmergency', list(extras.emergency ?? [], 'emergency systems'));
   set('dmEncrypt', list(extras.encrypt ?? [], 'encrypt systems'));
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   set('dmAnalogContacts', list(extras.analogContacts ?? [], 'analog contacts'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
   ['dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+}
+
+// ---- Roaming Channel: editable grid (block 0x66, mini-channel records) ----
+let dm32RoamChannels: any[] = [];
+let roamChannelsDirty = false;
+function renderDM32RoamChan() {
+  const host = document.getElementById('dmRoamChan');
+  if (!host) return;
+  const rows = dm32RoamChannels.map((c, i) => `<tr>
+    <td class="num">${i + 1}</td>
+    <td><input type="text" maxlength="16" data-ri="${i}" data-rf="name" value="${esc(c.name)}" style="width:120px"></td>
+    <td><input type="number" step="0.00001" data-ri="${i}" data-rf="rxMHz" value="${c.rxMHz || ''}" style="width:100px"></td>
+    <td><input type="number" step="0.00001" data-ri="${i}" data-rf="txMHz" value="${c.txMHz || ''}" style="width:100px"></td>
+    <td><input type="number" min="0" max="15" data-ri="${i}" data-rf="colorCode" value="${c.colorCode}" style="width:55px"></td>
+    <td><select data-ri="${i}" data-rf="slot2"><option value="0"${c.slot2 ? '' : ' selected'}>Slot 1</option><option value="1"${c.slot2 ? ' selected' : ''}>Slot 2</option></select></td>
+    <td><button class="mini" data-del="${i}">✕</button></td></tr>`).join('');
+  host.innerHTML = `<table class="grid"><thead><tr><th>No.</th><th>Name</th><th>RX Frequency</th><th>TX Frequency</th><th>Color Code</th><th>Time Slot</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" class="placeholder">No roaming channels. Click + Add.</td></tr>'}</tbody></table>
+    <button id="roamch-add" class="mini" style="margin-top:8px">+ Add</button>`;
+  host.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => el.addEventListener('change', () => {
+    const i = Number(el.getAttribute('data-ri')), f = el.getAttribute('data-rf')!; const inp = el as HTMLInputElement;
+    if (f === 'name') dm32RoamChannels[i].name = inp.value;
+    else if (f === 'rxMHz' || f === 'txMHz') dm32RoamChannels[i][f] = parseFloat(inp.value) || 0;
+    else if (f === 'slot2') dm32RoamChannels[i].slot2 = inp.value === '1';
+    else dm32RoamChannels[i][f] = Number(inp.value) || 0;
+    roamChannelsDirty = true;
+  }));
+  host.querySelectorAll<HTMLElement>('[data-del]').forEach((el) => el.addEventListener('click', () => {
+    dm32RoamChannels.splice(Number(el.getAttribute('data-del')), 1); dm32RoamChannels.forEach((c, i) => c.index = i); roamChannelsDirty = true; renderDM32RoamChan();
+  }));
+  const add = document.getElementById('roamch-add');
+  if (add) add.addEventListener('click', () => { dm32RoamChannels.push({ index: dm32RoamChannels.length, name: `Roam CH ${dm32RoamChannels.length + 1}`, rxMHz: 400, txMHz: 400, colorCode: 0, slot2: false }); roamChannelsDirty = true; renderDM32RoamChan(); });
 }
 
 // Populate every DM-32 screen from a read/open result. Shared by the radio read and the offline
@@ -639,8 +670,10 @@ function populateDM32(r: any, verb: string) {
   dm32VfoDraftA = r.vfoA ? vfoToDraft(r.vfoA) : null;
   dm32VfoDraftB = r.vfoB ? vfoToDraft(r.vfoB) : null;
   vfoDirty = false;
+  dm32RoamChannels = ((r.roamChannels ?? []) as any[]).map((c) => ({ ...c }));
+  roamChannelsDirty = false;
   renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
-  renderDM32Vfo('A'); renderDM32Vfo('B');
+  renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan();
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
   setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);
@@ -659,8 +692,9 @@ async function openDM32File() {
 }
 // Build the write/save payload from the current (dirty) DM-32 edits.
 function buildDM32Payload() {
-  const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any } = {};
+  const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any; roamChannels?: any[] } = {};
   if (vfoDirty) { if (dm32VfoDraftA) payload.vfoA = draftToVfo(dm32VfoDraftA, 1); if (dm32VfoDraftB) payload.vfoB = draftToVfo(dm32VfoDraftB, 2); }
+  if (roamChannelsDirty) payload.roamChannels = dm32RoamChannels.map((c, i) => ({ ...c, index: i }));
   if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
   if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[i] ?? {}), text: q.text }));
   if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name }));
@@ -687,7 +721,7 @@ async function saveDM32File() {
   setStatus('idle', 'saving DM-32 codeplug…');
   const r = await window.radio.saveDM32(buildDM32Payload());
   if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'save failed: ' + r.error); else setStatus('idle', ''); return; }
-  channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = false;
+  channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false;
   setStatus('ok', `saved ${r.changed ?? 0} page(s) → ${(r.path ?? '').split('/').pop()} ✓`);
 }
 
@@ -1479,14 +1513,14 @@ $('write').onclick = async () => {
   }
   // DM-32: write edited records back over the DM-32 page protocol (raw-baseline per 4 KB page; dirty-gated).
   if (dm32Mode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty && !quickTextDirty && !rxGroupsDirty && !settingsDirty && !vfoDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty && !quickTextDirty && !rxGroupsDirty && !settingsDirty && !vfoDirty && !roamChannelsDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the DM-32?\n\nThis overwrites the matching pages on the radio. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
     btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' };
     const payload = buildDM32Payload();
     const r = await window.radio.writeDM32(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
     return;
   }

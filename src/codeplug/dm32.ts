@@ -174,6 +174,23 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   return rec;
 }
 
+// ================= ROAMING CHANNEL (logical block 0x66, 26-byte records) =================
+// Capture-confirmed (5->6): name(16)@+0, RX BCD-LE @+0x10, TX BCD-LE @+0x14, Color Code @+0x18,
+// Time Slot @+0x19 (0=Slot1/1=Slot2). No count header — records run from 0x00 until an empty name.
+export const DM32_ROAMCH_BLOCK = 0x66;
+export const DM32_ROAMCH_LEN = 26;
+export interface DM32RoamChannel { index: number; name: string; rxMHz: number; txMHz: number; colorCode: number; slot2: boolean; }
+export function parseDM32RoamChannel(rec: Buffer, index: number): DM32RoamChannel {
+  return { index, name: readName(rec, 0, 16), rxMHz: bcdLeToMHz(rec, 0x10), txMHz: bcdLeToMHz(rec, 0x14), colorCode: rec[0x18] & 0x0f, slot2: rec[0x19] !== 0 };
+}
+export function encodeDM32RoamChannel(orig: Buffer, c: DM32RoamChannel): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_ROAMCH_LEN));
+  writeName(rec, 0, 16, c.name);
+  mhzToBcdLe(c.rxMHz).copy(rec, 0x10); mhzToBcdLe(c.txMHz).copy(rec, 0x14);
+  rec[0x18] = c.colorCode & 0x0f; rec[0x19] = c.slot2 ? 1 : 0;
+  return rec;
+}
+
 // ================= VFO A / VFO B =================
 // The two VFO channels are standard 48-byte channel records stored in the tail of the last channel
 // page (logical block 0x41): VFO A @ 0xf9f, VFO B @ 0xfcf. The VFO screen is the Channel Information

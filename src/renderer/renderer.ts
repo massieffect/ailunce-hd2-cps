@@ -1158,6 +1158,7 @@ const DM32_SHIFTDIR: [number, string][] = [[0, 'None'], [1, '+'], [2, '-']];
 let dm32VfoDraftA: any = null;
 let dm32VfoDraftB: any = null;
 let vfoDirty = false;
+let vfoModalWhich: 'A' | 'B' | null = null;
 function vfoToDraft(v: any) {
   return {
     name: '', rxMHz: v.rxMHz, txMHz: v.txMHz, dmMode: v.mode, pwCode: v.power, bwCode: v.wide ? 1 : 0,
@@ -1247,26 +1248,43 @@ function draftToVfo(d: any, num: number) {
     encryptionId: d.dmEncId ?? 0, dmrId: d.dmDmrId ?? 0, stepFreq: d.vfoStep ?? 0, freqOffsetMHz: d.vfoOffset ?? 0,
   };
 }
+// The VFO screen shows a single row (like the CPS); double-click opens the editor as a modal dialog.
 function renderDM32Vfo(which: 'A' | 'B') {
   const host = document.getElementById(which === 'A' ? 'dmVfoA' : 'dmVfoB');
   if (!host) return;
-  const draft = which === 'A' ? dm32VfoDraftA : dm32VfoDraftB;
-  if (!draft) { host.innerHTML = '<p class="muted">Select the DM-32 or open a codeplug to edit the VFO.</p>'; return; }
-  host.innerHTML = dm32VfoBody(draft);
-  applyVfoMode(host, draft.dmMode);
-  host.querySelectorAll<HTMLElement>('[data-f]').forEach((el) => {
-    el.addEventListener('change', () => {
+  const d = which === 'A' ? dm32VfoDraftA : dm32VfoDraftB;
+  if (!d) { host.innerHTML = '<p class="muted">Select the DM-32 or open a codeplug to edit the VFO.</p>'; return; }
+  host.innerHTML = `<table class="grid"><thead><tr><th>No.</th><th>RX Frequency</th><th>TX Frequency</th><th>Channel Type</th><th>TX Power</th><th>Band Width</th></tr></thead>
+    <tbody><tr class="vforow" title="Double-click to edit"><td class="num">VFO ${which}</td><td>${(d.rxMHz || 0).toFixed(5)}</td><td>${(d.txMHz || 0).toFixed(5)}</td><td>${esc(label(DM32_CH_MODES, d.dmMode))}</td><td>${esc(label(DM32_PWS, d.pwCode))}</td><td>${esc(label(DM32_BWS, d.bwCode))}</td></tr></tbody></table>
+    <p class="muted" style="font-size:12px;margin-top:6px">Double-click the row to edit VFO ${which}.</p>`;
+  host.querySelector('.vforow')!.addEventListener('dblclick', () => openVfoModal(which));
+}
+// Open the VFO editor in the shared channel modal (same dialog pattern as the CPS).
+function openVfoModal(which: 'A' | 'B') {
+  const src = which === 'A' ? dm32VfoDraftA : dm32VfoDraftB;
+  if (!src) return;
+  vfoModalWhich = which;
+  draft = JSON.parse(JSON.stringify(src));
+  $('mTitle').textContent = `VFO ${which}`;
+  $('mBody').innerHTML = dm32VfoBody(draft);
+  const body = $('mBody');
+  applyVfoMode(body, (draft as any).dmMode);
+  body.querySelectorAll<HTMLElement>('[data-f]').forEach((el) => {
+    el.addEventListener('input', () => {
       const f = el.getAttribute('data-f')!;
       const input = el as HTMLInputElement;
       let val: any;
       if (input.type === 'checkbox') val = input.checked;
+      else if (f === 'rxTone' || f === 'txTone') val = parseTone(input.value);
       else if (f === 'rxMHz' || f === 'txMHz' || f === 'vfoOffset') val = parseFloat(input.value) || 0;
       else val = Number(input.value);
-      draft[f] = val;
-      vfoDirty = true;
-      if (f === 'dmMode') applyVfoMode(host, draft.dmMode);
+      (draft as any)[f] = val;
+      if (f === 'dmMode') applyVfoMode(body, (draft as any).dmMode);
     });
   });
+  $<HTMLButtonElement>('mPrev').disabled = true;
+  $<HTMLButtonElement>('mNext').disabled = true;
+  $('chModal').classList.add('show');
 }
 
 function openModal(i: number, isNew = false) {
@@ -1372,6 +1390,7 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
 }
 
 const closeModal = () => {
+  if (vfoModalWhich) { vfoModalWhich = null; $('chModal').classList.remove('show'); draft = null; return; }
   // Cancel on a just-added channel discards it (no channel is created).
   if (pendingNewIdx >= 0) {
     channels.splice(pendingNewIdx, 1);
@@ -1384,6 +1403,12 @@ $('mClose').onclick = closeModal;
 $('mCancel').onclick = closeModal;
 $('chModal').addEventListener('click', (e) => { if (e.target === $('chModal')) closeModal(); });
 $('mOk').onclick = () => {
+  if (vfoModalWhich) {
+    if (vfoModalWhich === 'A') dm32VfoDraftA = draft; else dm32VfoDraftB = draft;
+    vfoDirty = true; const w = vfoModalWhich; vfoModalWhich = null;
+    $('chModal').classList.remove('show'); draft = null; renderDM32Vfo(w);
+    return;
+  }
   if (draft && draftIdx >= 0) { channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; select(draftIdx); renderGrid(); }
   $('chModal').classList.remove('show'); draft = null;
 };

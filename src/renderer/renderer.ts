@@ -28,7 +28,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -338,40 +338,36 @@ function renderV1Settings() {
   if (!host) return;
   // Editable: changes are written via the full config-partition commit (68 0f 05 gate +
   // all 111 pages + END), exactly like the stock CPS. Non-editable fields stay read-only.
-  const rows = v1SettingsSchema.map((f) => {
+  // Group fields into CPS-style categories (fieldsets), like the HD2 V3 settings page.
+  const isBool = (f: V1SettingField) => f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options);
+  const control = (f: V1SettingField): string => {
     const v = v1Settings[f.key];
-    const unit = esc(f.unit ?? f.note ?? '');
-    const asBool = f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options);
-    let control: string;
-    if (!f.editable) {
-      const disp = asBool ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v));
-      control = `<span style="font-weight:600">${esc(disp)}</span>`;
-    } else if (f.kind === 'ascii') {
-      control = `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}" style="width:180px">`;
-    } else if (asBool) {
-      control = `<select data-skey="${f.key}"><option value="1"${v ? ' selected' : ''}>On</option><option value="0"${!v ? ' selected' : ''}>Off</option></select>`;
-    } else if (f.options) {
-      control = `<select data-skey="${f.key}">${f.options.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
-    } else {
-      const min = f.min ?? 0, max = f.max ?? 255;
-      control = `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${min}" max="${max}" style="width:84px">`;
-    }
-    return `<tr><td style="padding:4px 14px 4px 0;white-space:nowrap">${esc(f.label)}</td><td style="padding:4px 0">${control}</td><td class="muted" style="padding:4px 0 4px 10px;font-size:12px">${unit}</td></tr>`;
-  }).join('');
-  host.innerHTML = `<div class="card"><h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
-    <table style="border-collapse:collapse">${rows}</table>
-    <p class="muted" style="font-size:12px;margin-top:10px">${esc(settingsRadioHint)}</p></div>`;
+    if (!f.editable) { const d = isBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
+    if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
+    if (isBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
+    if (f.options) return `<select data-skey="${f.key}">${f.options.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+    return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}">`;
+  };
+  const groups: string[] = [];
+  const byGroup = new Map<string, V1SettingField[]>();
+  for (const f of v1SettingsSchema) { const g = f.group ?? 'Settings'; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
+  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${control(f)}`).join('')}</div></fieldset>`).join('');
+  host.innerHTML = `<h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
+    ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
   host.querySelectorAll<HTMLElement>('[data-skey]').forEach((el) => {
     el.addEventListener('change', () => {
       const key = el.getAttribute('data-skey')!;
       const f = v1SettingsSchema.find((x) => x.key === key);
       if (!f) return;
-      const raw = (el as HTMLInputElement | HTMLSelectElement).value;
-      let val: number | boolean | string = f.kind === 'ascii' ? raw : (f.kind === 'bool' ? raw === '1' : Number(raw));
+      const input = el as HTMLInputElement;
+      let val: number | boolean | string;
+      if (input.type === 'checkbox') val = input.checked;
+      else if (f.kind === 'ascii') val = input.value;
+      else val = Number(input.value);
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;
         if (f.max != null && val > f.max) val = f.max;
-        (el as HTMLInputElement).value = String(val);
+        input.value = String(val);
       }
       v1Settings[key] = val;
       settingsDirty = true;
@@ -522,11 +518,11 @@ function blankChannel(): Channel {
 // ---- read ----
 // RT97S settings schema (schema-driven settings page, shared renderer).
 const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
-  { key: 'transit', label: 'Transit (Repeat) Function', off: 0, kind: 'bool', editable: true, note: 'Off disables repeating' },
-  { key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
-  { key: 'keylock', label: 'Key Lock', off: 0, kind: 'bool', editable: true },
-  { key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
-  { key: 'relayDelay', label: 'Relay Delay', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
+  { group: 'Repeater', key: 'transit', label: 'Transit (Repeat) Function', off: 0, kind: 'bool', editable: true, note: 'Off disables repeating' },
+  { group: 'Repeater', key: 'relayDelay', label: 'Relay Delay', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
+  { group: 'Repeater', key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
+  { group: 'Options', key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
+  { group: 'Options', key: 'keylock', label: 'Key Lock', off: 0, kind: 'bool', editable: true },
 ];
 $('read').onclick = async () => {
   // Retevis RT97S GMRS repeater: 16 channel presets + settings.

@@ -12,7 +12,10 @@ import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
 import { DM32Session, type DM32Codeplug } from './dm32.js';
-import { encodeDM32Channel, type DM32Channel } from '../codeplug/dm32.js';
+import {
+  encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact,
+  type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact,
+} from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
   encodeAnytoneChannel, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -368,13 +371,19 @@ ipcMain.handle('radio:readDM32', async () => {
     const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `DM-32 ${label}`, done, total }));
     await s.disconnect(); s = null;
     lastDM32 = cp;
-    return { ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, channels: cp.channels };
+    return {
+      ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
+      channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
+    };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-ipcMain.handle('radio:writeDM32', async (_e, channels: DM32Channel[]) => {
+const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: encodeDM32ScanList, radioId: encodeDM32RadioId, contact: encodeDM32Contact };
+ipcMain.handle('radio:writeDM32', async (_e, payload: {
+  channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+}) => {
   const cp = lastDM32;
   if (!cp) return { ok: false, error: 'read the DM-32 first (need the baseline pages to write back)' };
   const hit = findRadioPort(await SerialPort.list());
@@ -383,9 +392,13 @@ ipcMain.handle('radio:writeDM32', async (_e, channels: DM32Channel[]) => {
   try {
     s = await DM32Session.open(toCu(hit.path));
     await s.connect();
-    const wrote = await s.upload(channels, cp.pages, encodeDM32Channel, (done, total) => win?.webContents.send('read:progress', { phase: 'writing DM-32', done, total }));
+    const wrote = await s.upload(payload, cp.pages, DM32_ENCODERS, (done, total) => win?.webContents.send('read:progress', { phase: 'writing DM-32', done, total }));
     await s.disconnect(); s = null;
-    cp.channels = channels;
+    if (payload.channels) cp.channels = payload.channels;
+    if (payload.zones) cp.zones = payload.zones;
+    if (payload.scanLists) cp.scanLists = payload.scanLists;
+    if (payload.radioIds) cp.radioIds = payload.radioIds;
+    if (payload.contacts) cp.contacts = payload.contacts;
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

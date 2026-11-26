@@ -120,3 +120,99 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   const [tlo, thi] = encodeDm32Tone(c.txTone); rec[0x23] = tlo; rec[0x24] = thi;
   return rec;
 }
+
+// ---- shared name helpers (raw-baseline: write chars + 0x00 terminator, preserve trailing bytes) ----
+function readName(rec: Buffer, o: number, n: number): string {
+  let s = ''; for (let i = 0; i < n; i++) { const c = rec[o + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
+  return s;
+}
+function writeName(rec: Buffer, o: number, n: number, name: string): void {
+  const nm = Buffer.from((name || '').replace(/[^\x20-\x7e]/g, '').slice(0, n), 'ascii');
+  nm.copy(rec, o);
+  if (nm.length < n) rec[o + nm.length] = 0x00;   // one terminator; leave the rest (stale bytes) as-is
+}
+
+// ================= ZONES (logical blocks 0x5C..0x64, 145-byte records) =================
+// Validated vs KE7JTF.data: name @+0x00 (16B, 0xff-padded after \0), channel count u8 @+0x10,
+// channel-number list u16 LE @+0x11 (1-based), 0xff after. 28 records/4KB page after a 16B header.
+export const DM32_ZONE_LEN = 145;
+export const DM32_ZONE_FIRST_BLOCK = 0x5c;
+export const DM32_ZONE_LAST_BLOCK = 0x64;
+export const DM32_ZONE_HEADER = 0x10;              // records start here in block 0x5c
+export const DM32_ZONE_PER_PAGE = 28;              // (0x1000 - header) / 145
+export const DM32_ZONE_MAX_CH = 64;
+export interface DM32Zone { index: number; name: string; members: number[]; }  // members = 1-based channel numbers
+export function parseDM32Zone(rec: Buffer, index: number): DM32Zone {
+  const count = rec[0x10];
+  const members: number[] = [];
+  for (let i = 0; i < count && i < DM32_ZONE_MAX_CH; i++) { const v = rec.readUInt16LE(0x11 + i * 2); if (v === 0xffff || v === 0) break; members.push(v); }
+  return { index, name: readName(rec, 0, 16), members };
+}
+export function encodeDM32Zone(orig: Buffer, z: DM32Zone): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_ZONE_LEN));
+  writeName(rec, 0, 16, z.name);
+  const n = Math.min(z.members.length, DM32_ZONE_MAX_CH);
+  rec[0x10] = n;
+  for (let i = 0; i < n; i++) rec.writeUInt16LE(z.members[i] & 0xffff, 0x11 + i * 2);
+  // Do NOT clear bytes past the list: the radio reads only `count` entries, and the CPS leaves stale
+  // bytes there, so preserving the baseline round-trips 0-diff (and a shortened list stays harmless).
+  return rec;
+}
+
+// ================= SCAN LISTS (logical block 0x11, 57-byte records) =================
+// Validated: count u8 @ block +0x00; record 0 @ +0x001. name @+0x00 (11B, stale trailing kept),
+// priority ch1 u16 @+0x0F, channel-number list u16 LE @+0x1A (15 max, 0x0000-terminated).
+export const DM32_SCAN_LEN = 57;
+export const DM32_SCAN_BLOCK = 0x11;
+export const DM32_SCAN_FIRST = 0x001;
+export const DM32_SCAN_MAX_CH = 15;
+export interface DM32ScanList { index: number; name: string; members: number[]; priCh1: number; }
+export function parseDM32ScanList(rec: Buffer, index: number): DM32ScanList {
+  const members: number[] = [];
+  for (let i = 0; i < DM32_SCAN_MAX_CH; i++) { const v = rec.readUInt16LE(0x1a + i * 2); if (v === 0x0000 || v === 0xffff) break; members.push(v); }
+  return { index, name: readName(rec, 0, 11), members, priCh1: rec.readUInt16LE(0x0f) };
+}
+export function encodeDM32ScanList(orig: Buffer, s: DM32ScanList): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_SCAN_LEN));
+  writeName(rec, 0, 11, s.name);
+  rec.writeUInt16LE(s.priCh1 & 0xffff, 0x0f);
+  const n = Math.min(s.members.length, DM32_SCAN_MAX_CH);
+  for (let i = 0; i < n; i++) rec.writeUInt16LE(s.members[i] & 0xffff, 0x1a + i * 2);
+  for (let i = n; i < DM32_SCAN_MAX_CH; i++) rec.writeUInt16LE(0x0000, 0x1a + i * 2);
+  return rec;
+}
+
+// ================= RADIO IDs (logical block 0x67, 16-byte records) =================
+// Validated: count @ block +0x00; records @ +0x010. id u24 LE @+0x00, name @+0x03 (13B).
+export const DM32_RID_LEN = 16;
+export const DM32_RID_BLOCK = 0x67;
+export const DM32_RID_HEADER = 0x10;
+export interface DM32RadioId { index: number; id: number; name: string; }
+export function parseDM32RadioId(rec: Buffer, index: number): DM32RadioId {
+  return { index, id: rec[0] | (rec[1] << 8) | (rec[2] << 16), name: readName(rec, 3, 13) };
+}
+export function encodeDM32RadioId(orig: Buffer, r: DM32RadioId): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_RID_LEN));
+  rec[0] = r.id & 0xff; rec[1] = (r.id >> 8) & 0xff; rec[2] = (r.id >> 16) & 0xff;
+  writeName(rec, 3, 13, r.name);
+  return rec;
+}
+
+// ================= CONTACTS / TALK GROUPS (logical blocks 0x44..0x48, 24-byte records) =================
+// Validated: record 0 (name) @ block +0x002. name @+0x00 (16B), id u24 LE @+0x11 ("Arizona - 10 Min" = 3104).
+export const DM32_TG_LEN = 24;
+export const DM32_TG_FIRST_BLOCK = 0x44;
+export const DM32_TG_LAST_BLOCK = 0x48;
+export const DM32_TG_FIRST = 0x002;
+export const DM32_TG_PER_PAGE = 170;               // (0x1000 - 2) / 24
+export interface DM32Contact { index: number; name: string; id: number; callType: number; }  // callType @+0x10
+export function parseDM32Contact(rec: Buffer, index: number): DM32Contact {
+  return { index, name: readName(rec, 0, 16), id: rec[0x11] | (rec[0x12] << 8) | (rec[0x13] << 16), callType: rec[0x10] };
+}
+export function encodeDM32Contact(orig: Buffer, c: DM32Contact): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_TG_LEN));
+  writeName(rec, 0, 16, c.name);
+  rec[0x10] = c.callType & 0xff;
+  rec[0x11] = c.id & 0xff; rec[0x12] = (c.id >> 8) & 0xff; rec[0x13] = (c.id >> 16) & 0xff;
+  return rec;
+}

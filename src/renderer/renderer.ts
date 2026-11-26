@@ -144,8 +144,8 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
-      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
-      writeDM32(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }>;
+      writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
@@ -236,7 +236,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
-const DM32_VIEWS = new Set(['info', 'channels']);     // channels + info for now (other record types: next)
+const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'scans', 'radioids']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
@@ -301,6 +301,10 @@ let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save 
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
 let dm32Mode = false;       // true when the Baofeng DM-32UV is the active radio
 let dm32Base: Array<Record<string, unknown>> = []; // last-read DM32Channel[] — preserves per-field data for write-back
+let dm32Zones: Array<Record<string, unknown>> = [];     // as-read DM32 records (carry slot `index`) for write-back
+let dm32ScanLists: Array<Record<string, unknown>> = [];
+let dm32RadioIds: Array<Record<string, unknown>> = [];
+let dm32Contacts: Array<Record<string, unknown>> = [];
 let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
 let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
 // Full as-read Anytone record arrays (carry `index` + every field) — the source of truth for safe write-back.
@@ -480,24 +484,38 @@ $('read').onclick = async () => {
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
     dm32Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+    dm32Zones = (r.zones ?? []) as Array<Record<string, unknown>>;
+    dm32ScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
+    dm32RadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
+    dm32Contacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
     channels = dm32Base.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: 0,
       encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
     })) as unknown as Channel[];
+    // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
+    contacts = dm32Contacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
+    zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
+    scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: s.priCh1 ?? 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
+    radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; dm32Mode = true;
+    channelsDirty = false; contactsDirty = false; zonesDirty = false; scansDirty = false; radioIdsDirty = false; dm32Mode = true;
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng DM-32UV')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware ?? '')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
-    renderGrid(); setCount('c-channels', String(channels.length));
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${scans.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
+    renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds();
+    setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
-    setStatus('ok', `Read ${channels.length} channels from the DM-32 — edit, then ⬆ Write`);
+    setStatus('ok', `Read the full DM-32 codeplug: ${channels.length} ch · ${contacts.length} contacts · ${scans.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;
-    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    (['tb-add', 'zn-add', 'sc-add', 'rid-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
     return;
   }
   // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.
@@ -1005,22 +1023,26 @@ $('mNext').onclick = () => navModal(1);
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
-  // DM-32: write edited channels back over the DM-32 page protocol (raw-baseline per 4 KB page).
+  // DM-32: write edited records back over the DM-32 page protocol (raw-baseline per 4 KB page; dirty-gated).
   if (dm32Mode) {
-    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
-    if (!confirm('Write your channels to the DM-32?\n\nThis overwrites the radio\'s channel pages. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your edits to the DM-32?\n\nThis overwrites the matching pages on the radio. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
     btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' };
-    // merge grid edits onto the preserved base (keeps per-field data: rxOnly, txNone, rxGroupId, squelch…)
-    const payload = channels.map((c, i) => ({
+    const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[] } = {};
+    if (channelsDirty) payload.channels = channels.map((c, i) => ({
       ...(dm32Base[i] ?? {}),
       name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
       power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
       colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!(c as any).scanAdd,
     }));
+    if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 'Group' ? 1 : 0 }));
+    if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
+    if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1 }));
+    if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
     const r = await window.radio.writeDM32(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
     return;
   }

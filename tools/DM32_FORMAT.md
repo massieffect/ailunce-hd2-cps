@@ -74,7 +74,14 @@ contactId = ((byte0>>4)<<8)|byte1; bit0 of byte0 = digital flag. Index → block
 - **Scan lists** (0x11, 57 B): entry N @ (57*N)-56. name@+0x00 (11); priority ch1 @+0x0F (u16); designated-TX @+0x11 & priority ch2 @+0x13 (stored actual-2); 15 uint16 LE channel list @+0x1A; terminate on 0x0000/0xFFFF.
 - **Radio IDs** (0x67, 16 B). **Settings** (0x04): line1 @0x001(14), line2 @0x00F, auto-power-off @0x01E, backlight @0x030(0-5), lat @0x306, lon @0x310 — ~98% unmapped.
 
-## PORT PLAN (Massi driver)
-1. `src/main/dm32.ts` = DM32Session: handshake + PROGRAM + 0x52 read / 0x57 whole-4KB-page write + logical-ID→physical page map (probe +0xFFF). Guard: refuse to write page whose logical ID == 0x02 (calibration).
-2. `src/codeplug/dm32.ts` = codec: channel (48 B) parse/encode (BCD-LE freq, tones, mode/power/bw/CC/slot), + TX-contact index, zones, scanlists, talkgroups, radio IDs, contacts. Round-trip 0-diff like the others.
-3. Wire IPC + renderer card (dm32 → Ready) + reuse channel/zone/scan/contact editors.
+## BUILT 2026-11-26 — FULL codeplug, validated vs KE7JTF.data (0-diff end-to-end)
+VALIDATED record layouts (all round-trip 0-diff against his real codeplug; some CORRECTED from the spec above):
+- **Channels** (0x12-0x41, 48 B): as documented. 256 channels parse + round-trip 0-diff. ⚠ name NOT zero-padded past terminator; `txNone` (TX field FFFFFFFF) is SEPARATE from `rxOnly` (forbid-TX bit).
+- **Zones** (0x5C-0x64, 145 B, 28/page after 16 B header, records @ page+0x10): name @+0x00 (16 B), channel **count u8 @+0x10**, channel-number list **u16 LE @+0x11** (1-based; max 64). Do NOT clear past the list (CPS leaves stale bytes). 21 zones 0-diff.
+- **Scan lists** (0x11, 57 B, count u8 @ block+0, records @ block+0x001): name @+0x00 (11 B, stale trailing kept), priority ch1 u16 @+0x0F, channel-number list u16 LE @+0x1A (15 max, 0x0000-terminated). 5 lists 0-diff.
+- **Radio IDs** (0x67, 16 B, count @ block+0, records @ block+0x010): DMR id **u24 LE @+0x00**, name @+0x03 (13 B). KE7JTF=3221581. 2 IDs 0-diff.
+- **Contacts / talk groups** (0x44-0x48, 24 B, records @ block+0x002, 170/page): name @+0x00 (16 B), call-type @+0x10, DMR id **u24 LE @+0x11** ("Arizona - 10 Min"=3104, Parrot=9990). 20 contacts 0-diff.
+- Settings (0x04) + RX groups (0x0F) + roaming (0x65/66): preserved losslessly (whole-page raw-baseline), not yet parsed/edited.
+
+DRIVER (`src/codeplug/dm32.ts` + `src/main/dm32.ts`): DM32Session handshake + PROGRAM + 0x52 read / 0x57 whole-4KB-page write + logical-ID→physical map (probe +0xFFF). writePage REFUSES logical id 0x02 (calibration). upload() = whole-page raw-baseline: re-encode edited records into their pages, write only pages that changed. download() assembles all record types. Wired: IPC/preload/renderer, dm32 card Ready, navDM32 (channels/contacts/scans/zones/radioids), reuses the shared editors. END-TO-END his whole codeplug reads→assembles→re-encodes→0 changed pages.
+TODO: settings editors + RX-group/roaming parse (preserved, not surfaced); hardware write test.

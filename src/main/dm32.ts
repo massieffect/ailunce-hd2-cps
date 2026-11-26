@@ -7,7 +7,13 @@
 // address. SAFETY: we refuse to write the calibration page (logical id 0x02).
 
 import { SerialPort } from 'serialport';
-import { parseDM32Channel, type DM32Channel, DM32_CH_LEN, DM32_CH_FIRST_BLOCK, DM32_CH_LAST_BLOCK, DM32_CH_BLOCK0_HEADER } from '../codeplug/dm32.js';
+import {
+  parseDM32Channel, type DM32Channel, DM32_CH_LEN, DM32_CH_FIRST_BLOCK, DM32_CH_LAST_BLOCK, DM32_CH_BLOCK0_HEADER,
+  parseDM32Zone, type DM32Zone, DM32_ZONE_LEN, DM32_ZONE_FIRST_BLOCK, DM32_ZONE_HEADER, DM32_ZONE_PER_PAGE,
+  parseDM32ScanList, type DM32ScanList, DM32_SCAN_LEN, DM32_SCAN_BLOCK, DM32_SCAN_FIRST,
+  parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
+  parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
+} from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const DM32_BAUD = 115200;
@@ -20,6 +26,10 @@ export interface DM32Codeplug {
   model: string;
   firmware: string;
   channels: DM32Channel[];
+  zones: DM32Zone[];
+  scanLists: DM32ScanList[];
+  radioIds: DM32RadioId[];
+  contacts: DM32Contact[];
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
 }
 
@@ -113,7 +123,7 @@ export class DM32Session {
 
   async disconnect(): Promise<void> { await new Promise<void>((r) => this.port.close(() => r())); }
 
-  /** Read the whole main-config region, index pages by logical id, assemble channels. */
+  /** Read the whole main-config region, index pages by logical id, assemble every record type. */
   async download(progress?: (label: string, done: number, total: number) => void): Promise<DM32Codeplug> {
     const { model, firmware } = await this.connect();
     const pages = new Map<number, { addr: number; data: Buffer }>();
@@ -124,34 +134,57 @@ export class DM32Session {
       if (lid !== 0x00 && lid !== 0xff && !pages.has(lid)) pages.set(lid, { addr, data });
       progress?.('Reading', i + 1, DM32_CFG_PAGES);
     }
-    const channels = assembleChannels(pages);
-    return { model, firmware, channels, pages };
+    return {
+      model, firmware, pages,
+      channels: assembleChannels(pages),
+      zones: assembleZones(pages),
+      scanLists: assembleScanLists(pages),
+      radioIds: assembleRadioIds(pages),
+      contacts: assembleContacts(pages),
+    };
   }
 
-  /** Write edited channels: rebuild each affected 4 KB channel page from its baseline + edits, write it back. */
-  async upload(edited: DM32Channel[], pages: Map<number, { addr: number; data: Buffer }>, encode: (orig: Buffer, c: DM32Channel) => Buffer, progress?: (done: number, total: number) => void): Promise<number> {
-    // group edits by their channel page (logical block) so each 4 KB page is written once
-    const dirtyPages = new Set<number>();
-    const byNum = new Map(edited.map((c) => [c.num, c]));
+  /**
+   * Write edited records back. Each edited record is re-encoded into its 4 KB page (raw-baseline),
+   * then every touched page is written once. Only pages that actually changed are sent.
+   */
+  async upload(edits: {
+    channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+  }, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
     const working = new Map<number, Buffer>();   // logical id -> mutable page copy
-    for (const [lid, pg] of pages) if (lid >= DM32_CH_FIRST_BLOCK && lid <= DM32_CH_LAST_BLOCK) working.set(lid, Buffer.from(pg.data));
-    for (const c of edited) {
-      const loc = channelLoc(c.num);
-      const pg = working.get(loc.block);
-      if (!pg) continue;
-      encode(pg.subarray(loc.off, loc.off + DM32_CH_LEN), byNum.get(c.num)!).copy(pg, loc.off);
-      dirtyPages.add(loc.block);
-    }
-    let wrote = 0;
-    const list = [...dirtyPages];
-    for (let i = 0; i < list.length; i++) {
-      const lid = list[i]; const pg = pages.get(lid)!; const data = working.get(lid)!;
+    // Re-encode one record into its page (raw-baseline: encode reads the current page bytes at that slot).
+    const put = <T>(list: T[] | undefined, loc: (r: T) => { block: number; off: number }, len: number, encode: (orig: Buffer, r: T) => Buffer) => {
+      for (const r of list ?? []) {
+        const { block, off } = loc(r);
+        if (!pages.has(block)) continue;
+        if (!working.has(block)) working.set(block, Buffer.from(pages.get(block)!.data));
+        const pg = working.get(block)!;
+        encode(pg.subarray(off, off + len), r).copy(pg, off, 0, len);
+      }
+    };
+    put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
+    put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
+    put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
+    put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
+    put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
+    // write only pages whose bytes actually changed
+    const changed = [...working].filter(([lid, data]) => Buffer.compare(data, pages.get(lid)!.data) !== 0);
+    for (let i = 0; i < changed.length; i++) {
+      const [lid, data] = changed[i]; const pg = pages.get(lid)!;
       await this.writePage(pg.addr, data);
       pages.set(lid, { addr: pg.addr, data: Buffer.from(data) });   // refresh baseline
-      wrote++; progress?.(i + 1, list.length);
+      progress?.(i + 1, changed.length);
     }
-    return wrote;
+    return changed.length;
   }
+}
+
+export interface DM32Encoders {
+  channel: (orig: Buffer, c: DM32Channel) => Buffer;
+  zone: (orig: Buffer, z: DM32Zone) => Buffer;
+  scan: (orig: Buffer, s: DM32ScanList) => Buffer;
+  radioId: (orig: Buffer, r: DM32RadioId) => Buffer;
+  contact: (orig: Buffer, c: DM32Contact) => Buffer;
 }
 
 /** Channel N (1-based) -> its logical block id + byte offset within that 4 KB page. */
@@ -174,6 +207,46 @@ export function assembleChannels(pages: Map<number, { addr: number; data: Buffer
     const rec = pg.data.subarray(loc.off, loc.off + DM32_CH_LEN);
     if (rec.length < DM32_CH_LEN) break;
     out.push(parseDM32Channel(rec, n));
+  }
+  return out;
+}
+
+// ---- location helpers (slot index -> logical block + byte offset within its 4 KB page) ----
+export function zoneLoc(s: number): { block: number; off: number } { return { block: DM32_ZONE_FIRST_BLOCK + Math.floor(s / DM32_ZONE_PER_PAGE), off: DM32_ZONE_HEADER + (s % DM32_ZONE_PER_PAGE) * DM32_ZONE_LEN }; }
+export function scanlistLoc(s: number): { block: number; off: number } { return { block: DM32_SCAN_BLOCK, off: DM32_SCAN_FIRST + s * DM32_SCAN_LEN }; }
+export function radioIdLoc(s: number): { block: number; off: number } { return { block: DM32_RID_BLOCK, off: DM32_RID_HEADER + s * DM32_RID_LEN }; }
+export function contactLoc(s: number): { block: number; off: number } { return { block: DM32_TG_FIRST_BLOCK + Math.floor(s / DM32_TG_PER_PAGE), off: DM32_TG_FIRST + (s % DM32_TG_PER_PAGE) * DM32_TG_LEN }; }
+
+const nameEmpty = (b: Buffer, o: number) => b[o] === 0x00 || b[o] === 0xff;
+
+export function assembleZones(pages: Map<number, { addr: number; data: Buffer }>): DM32Zone[] {
+  const out: DM32Zone[] = [];
+  for (let s = 0; s < DM32_ZONE_PER_PAGE * 9; s++) {
+    const { block, off } = zoneLoc(s); const pg = pages.get(block); if (!pg) break;
+    if (off + DM32_ZONE_LEN > 0x1000 || nameEmpty(pg.data, off)) { if (s % DM32_ZONE_PER_PAGE === 0) continue; break; }
+    out.push(parseDM32Zone(pg.data.subarray(off, off + DM32_ZONE_LEN), s));
+  }
+  return out;
+}
+export function assembleScanLists(pages: Map<number, { addr: number; data: Buffer }>): DM32ScanList[] {
+  const pg = pages.get(DM32_SCAN_BLOCK); if (!pg) return [];
+  const count = pg.data[0]; const out: DM32ScanList[] = [];
+  for (let s = 0; s < count && s < 50; s++) { const { off } = scanlistLoc(s); out.push(parseDM32ScanList(pg.data.subarray(off, off + DM32_SCAN_LEN), s)); }
+  return out;
+}
+export function assembleRadioIds(pages: Map<number, { addr: number; data: Buffer }>): DM32RadioId[] {
+  const pg = pages.get(DM32_RID_BLOCK); if (!pg) return [];
+  const count = pg.data[0]; const out: DM32RadioId[] = [];
+  for (let s = 0; s < count && s < 64; s++) { const { off } = radioIdLoc(s); out.push(parseDM32RadioId(pg.data.subarray(off, off + DM32_RID_LEN), s)); }
+  return out;
+}
+export function assembleContacts(pages: Map<number, { addr: number; data: Buffer }>): DM32Contact[] {
+  const out: DM32Contact[] = [];
+  for (let s = 0; s < DM32_TG_PER_PAGE * 5; s++) {
+    const { block, off } = contactLoc(s); const pg = pages.get(block); if (!pg) break;
+    if (off + DM32_TG_LEN > 0x1000) { continue; }
+    if (nameEmpty(pg.data, off)) continue;      // skip empty slots (collect all real contacts)
+    out.push(parseDM32Contact(pg.data.subarray(off, off + DM32_TG_LEN), s));
   }
   return out;
 }

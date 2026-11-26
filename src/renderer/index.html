@@ -161,6 +161,7 @@
       <option value="bff8hp">Baofeng BF-F8HP</option>
       <option value="d878">Anytone D878UVII+</option>
       <option value="gdat10g">Radioddity GD-AT10G</option>
+      <option value="dm32">Baofeng DM-32UV</option>
     </select>
     <button id="openRadios" title="Back to the radio list"><span class="dot">⇄</span> Radios</button>
     <span id="curRadio" class="muted" style="font-size:12px; font-weight:600"></span>
@@ -193,11 +194,11 @@
           <div class="rc-sub">Retevis · V1 (.tw)</div>
           <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag ok">Ready</span></div>
         </button>
-        <button class="radio-card soon" data-model="dm32" disabled>
+        <button class="radio-card ready" data-model="dm32">
           <div class="rc-icon">📻</div>
-          <div class="rc-name">Baofeng DM32</div>
-          <div class="rc-sub">Baofeng</div>
-          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag soon">Coming soon</span></div>
+          <div class="rc-name">Baofeng DM-32UV</div>
+          <div class="rc-sub">Baofeng · DP570UV</div>
+          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag ok">Ready</span></div>
         </button>
         <button class="radio-card ready" data-model="d878">
           <div class="rc-icon">📻</div>
@@ -305,6 +306,13 @@
       <!-- Baofeng BF-F8HP (analog) navigation -->
       <div id="navBF" hidden>
         <div class="navhdr">BF-F8HP</div>
+        <div class="navitem" data-view="info">Model Information</div>
+        <div class="navitem" data-view="channels">Channel List</div>
+      </div>
+
+      <!-- Baofeng DM-32UV navigation -->
+      <div id="navDM32" hidden>
+        <div class="navhdr">DM-32UV</div>
         <div class="navitem" data-view="info">Model Information</div>
         <div class="navitem" data-view="channels">Channel List</div>
       </div>

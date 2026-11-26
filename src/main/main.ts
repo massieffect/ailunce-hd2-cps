@@ -11,6 +11,8 @@ import { parseTw, serializeTw } from '../codeplug/hd2v1.js';
 import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
+import { DM32Session, type DM32Codeplug } from './dm32.js';
+import { encodeDM32Channel, type DM32Channel } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
   encodeAnytoneChannel, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -350,6 +352,43 @@ ipcMain.handle('radio:writeBFF8HP', async (_e, channels: BFChannel[]) => {
     return { ok: true };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// ---- Baofeng DM-32UV (DP570UV) ----
+let lastDM32: DM32Codeplug | null = null;
+ipcMain.handle('radio:readDM32', async () => {
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found — plug in the DM-32 cable and power the radio on' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: DM32Session | null = null;
+  try {
+    s = await DM32Session.open(toCu(hit.path));
+    const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `DM-32 ${label}`, done, total }));
+    await s.disconnect(); s = null;
+    lastDM32 = cp;
+    return { ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, channels: cp.channels };
+  } catch (e: any) {
+    try { await s?.disconnect(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.handle('radio:writeDM32', async (_e, channels: DM32Channel[]) => {
+  const cp = lastDM32;
+  if (!cp) return { ok: false, error: 'read the DM-32 first (need the baseline pages to write back)' };
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found' };
+  let s: DM32Session | null = null;
+  try {
+    s = await DM32Session.open(toCu(hit.path));
+    await s.connect();
+    const wrote = await s.upload(channels, cp.pages, encodeDM32Channel, (done, total) => win?.webContents.send('read:progress', { phase: 'writing DM-32', done, total }));
+    await s.disconnect(); s = null;
+    cp.channels = channels;
+    return { ok: true, wrote };
+  } catch (e: any) {
+    try { await s?.disconnect(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });

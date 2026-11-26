@@ -144,6 +144,8 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
+      writeDM32(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
@@ -172,6 +174,9 @@ const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3
 // BF-F8HP (UV-5R) tri-power + simple analog bandwidth.
 const BF_PWS: [number, string][] = [[0, 'High'], [1, 'Mid'], [2, 'Low']];
 const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
+// Baofeng DM-32UV: power 0 Low/1 Mid/2 High; bandwidth narrow/wide.
+const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High']];
+const DM32_BWS: [number, string][] = [[0, 'Narrow (12.5k)'], [1, 'Wide (25k)']];
 // Anytone D878/GD-AT10G: power 0 Low/1 Mid/2 High/3 Turbo; bandwidth 0=12.5k/1=25k.
 const ANY_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
 const ANY_BWS: [number, string][] = [[0, '12.5 kHz'], [1, '25 kHz']];
@@ -231,20 +236,23 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
+const DM32_VIEWS = new Set(['info', 'channels']);     // channels + info for now (other record types: next)
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model);
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32';
   const nv1 = document.getElementById('navV1');
   const nv3 = document.getElementById('navV3');
   const nbf = document.getElementById('navBF');
   const nany = document.getElementById('navAny');
+  const ndm = document.getElementById('navDM32');
   if (nv1) nv1.hidden = !v1;
   if (nbf) nbf.hidden = !bf;
   if (nany) nany.hidden = !any;
-  if (nv3) nv3.hidden = v1 || bf || any;
-  const views = bf ? BFF8HP_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
+  if (ndm) ndm.hidden = !dm;
+  if (nv3) nv3.hidden = v1 || bf || any || dm;
+  const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
 }
@@ -291,6 +299,8 @@ let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // 
 let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
 let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
+let dm32Mode = false;       // true when the Baofeng DM-32UV is the active radio
+let dm32Base: Array<Record<string, unknown>> = []; // last-read DM32Channel[] — preserves per-field data for write-back
 let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
 let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
 // Full as-read Anytone record arrays (carry `index` + every field) — the source of truth for safe write-back.
@@ -362,17 +372,19 @@ function markAllDirty() {
 function currentRadioModel(): string { return $<HTMLSelectElement>('radioModel').value; }
 const RADIO_NAMES: Record<string, string> = {
   v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP',
-  d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G',
+  d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G', dm32: 'Baofeng DM-32UV',
 };
 function applyRadioModel() {
   const model = currentRadioModel();
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model);
-  v1Mode = v1; bffMode = bf; anytoneMode = any;
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32';
+  v1Mode = v1; bffMode = bf; anytoneMode = any; dm32Mode = dm;
   applyPageVisibility(model);                                        // show only this radio's pages
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
-  $<HTMLButtonElement>('write').disabled = (v1 || bf || any) ? true : !codeplugLoaded;  // enabled after a read
-  setStatus('idle', bf
+  $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm) ? true : !codeplugLoaded;  // enabled after a read
+  setStatus('idle', dm
+    ? 'Baofeng DM-32UV: 📻 Read pulls the channels over the DM-32 protocol — power the radio on, edit, then ⬆ Write sends them back.'
+    : bf
     ? 'Baofeng BF-F8HP: 📻 Read pulls the 128 channels over the UV-5R protocol — edit, then ⬆ Write sends them back.'
     : any
     ? `${RADIO_NAMES[model] ?? 'Anytone'}: 📻 Read pulls channels (and contacts/zones) over the Anytone protocol — set the radio to PROGRAM mode first, edit, then ⬆ Write.`
@@ -459,6 +471,35 @@ function blankChannel(): Channel {
 
 // ---- read ----
 $('read').onclick = async () => {
+  // Baofeng DM-32UV: read channels over the DM-32 page protocol.
+  if (currentRadioModel() === 'dm32') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading DM-32…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the DM-32 — power the radio on…</td></tr>';
+    const r = await window.radio.readDM32();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    dm32Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+    channels = dm32Base.map((c: any) => ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: 0,
+      encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
+    })) as unknown as Channel[];
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; dm32Mode = true;
+    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng DM-32UV')}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware ?? '')}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
+    renderGrid(); setCount('c-channels', String(channels.length));
+    selectView('channels');
+    setStatus('ok', `Read ${channels.length} channels from the DM-32 — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;
+    ($('write') as HTMLButtonElement).disabled = false;
+    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    return;
+  }
   // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.
   if (ANYTONE_MODELS.has(currentRadioModel())) {
     const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -650,8 +691,8 @@ function renderGrid() {
       <td class="num">${f5(c.txMHz)}</td>
       <td>${esc(c.name) || '—'}</td>
       <td><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
-      <td>${esc(label(bffMode ? BF_BWS : anytoneMode ? ANY_BWS : BWS, c.bwCode))}</td>
-      <td>${esc(label(bffMode ? BF_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
+      <td>${esc(label(bffMode ? BF_BWS : dm32Mode ? DM32_BWS : anytoneMode ? ANY_BWS : BWS, c.bwCode))}</td>
+      <td>${esc(label(bffMode ? BF_PWS : dm32Mode ? DM32_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num">${dig ? c.colorCode : ''}</td>
@@ -964,6 +1005,25 @@ $('mNext').onclick = () => navModal(1);
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
+  // DM-32: write edited channels back over the DM-32 page protocol (raw-baseline per 4 KB page).
+  if (dm32Mode) {
+    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your channels to the DM-32?\n\nThis overwrites the radio\'s channel pages. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
+    btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' };
+    // merge grid edits onto the preserved base (keeps per-field data: rxOnly, txNone, rxGroupId, squelch…)
+    const payload = channels.map((c, i) => ({
+      ...(dm32Base[i] ?? {}),
+      name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
+      power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
+      colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!(c as any).scanAdd,
+    }));
+    const r = await window.radio.writeDM32(payload);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    channelsDirty = false;
+    setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
+    return;
+  }
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty) { setStatus('idle', 'no edits to write'); return; }

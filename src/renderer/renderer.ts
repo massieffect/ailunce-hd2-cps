@@ -406,17 +406,7 @@ function applyRadioModel() {
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
-  setStatus('idle', rt
-    ? 'Retevis RT97S: 📻 Read pulls the 16 repeater channels + settings — edit, then ⬆ Write sends them back.'
-    : dm
-    ? 'Baofeng DM-32UV: 📻 Read pulls the channels over the DM-32 protocol — power the radio on, edit, then ⬆ Write sends them back.'
-    : bf
-    ? 'Baofeng BF-F8HP: 📻 Read pulls the 128 channels over the UV-5R protocol — edit, then ⬆ Write sends them back.'
-    : any
-    ? `${RADIO_NAMES[model] ?? 'Anytone'}: 📻 Read pulls channels (and contacts/zones) over the Anytone protocol — set the radio to PROGRAM mode first, edit, then ⬆ Write.`
-    : v1
-    ? 'Ailunce HD2 V1: 📻 Read pulls channels, radio IDs, contacts and settings from the radio — edit, then ⬆ Write saves them back (the radio reboots to apply).'
-    : 'ready');
+  setStatus('idle', '');
 }
 // Each radio owns its own pages. Switching the Radio selector discards the current radio's loaded
 // data and re-renders a clean page set for the newly-selected one — so you never see V1 data under
@@ -666,7 +656,7 @@ $('read').onclick = async () => {
     renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32Extras(r.extras ?? {});
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
-    setStatus('ok', `Read the full DM-32 codeplug: ${channels.length} ch · ${contacts.length} contacts · ${scans.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
+    setStatus('ok', `Read ${channels.length} channels`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;

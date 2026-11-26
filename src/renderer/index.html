@@ -220,21 +220,20 @@
   </div>
 
   <header class="toolbar">
-    <button id="open" title="Open a codeplug file">Open</button>
-    <button id="save" disabled title="Save the codeplug to a file">Save</button>
-    <span class="tb-sep"></span>
-    <button id="read" title="Read data (⌘R)">⭳ Read</button>
-    <button id="write" disabled title="Write data (⌘W)">⭱ Write</button>
-    <span class="tb-sep"></span>
-    <button id="openRadios" title="Choose a radio">⇄ Radios</button>
-    <span id="curRadio" style="font-size:12px; font-weight:600"></span>
-    <button id="mapper" hidden title="Diff two codeplug exports">Mapper</button>
+    <span id="curRadio" style="font-size:13px; font-weight:600"></span>
     <span class="grow"></span>
-    <span id="status" class="idle">ready</span>
+    <span id="status" class="idle"></span>
     <span id="progress" class="muted" style="font-size:12px"></span>
     <label class="muted" for="ports" style="font-size:12px;margin-left:10px">Port</label>
     <select id="ports"><option>— scan —</option></select>
     <button id="refresh" title="Rescan serial ports">↻</button>
+    <!-- action buttons triggered from the menu bar; kept in the DOM, hidden -->
+    <button id="read" hidden></button>
+    <button id="write" hidden disabled></button>
+    <button id="open" hidden></button>
+    <button id="save" hidden disabled></button>
+    <button id="openRadios" hidden></button>
+    <button id="mapper" hidden></button>
   </header>
 
   <div id="radioSelect" class="radiosel" hidden>

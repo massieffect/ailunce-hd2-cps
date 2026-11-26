@@ -180,7 +180,7 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
 const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
-export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; fields: DM32RecField[]; }
 export const DM32_REC_SCREENS: DM32RecScreen[] = [
   {
@@ -198,6 +198,13 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'name', label: 'Name', off: 0x01, kind: 'ascii', len: 10 },
       { key: 'type', label: 'Type', off: 0x0b, kind: 'byte', options: DM_PRIVACY_TYPE },
       { key: 'encId', label: 'Encryption ID', off: 0x00, kind: 'byte', min: 0, max: 255 },
+    ],
+  },
+  {
+    key: 'analogContacts', title: 'Analog Contacts', el: 'dmAnalogContacts', block: 0x06, start: 0x200, recordLen: 32, endOff: 0xa00,
+    fields: [
+      { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 16 },
+      { key: 'number', label: 'Number', off: 0x10, kind: 'digits', len: 8 },
     ],
   },
 ];
@@ -572,6 +579,7 @@ const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
 function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'ascii') return readName(page, f.off, f.len);
   if (f.kind === 'freq') return bcdLeToMHz(page, f.off);                            // 4-byte BCD-LE MHz
+  if (f.kind === 'digits') { let s = ''; for (let i = 0; i < (f.len ?? 8); i++) { const d = page[f.off + i]; if (d > 9) break; s += d; } return s; }  // DTMF digit-per-byte
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
@@ -580,6 +588,7 @@ function readField(page: Buffer, f: any): DMVal {
 function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
   if (f.kind === 'freq') { mhzToBcdLe(Number(v)).copy(out, f.off); return; }
+  if (f.kind === 'digits') { const s = String(v).replace(/\D/g, '').slice(0, f.len ?? 8); for (let i = 0; i < (f.len ?? 8); i++) out[f.off + i] = i < s.length ? Number(s[i]) : 0xff; return; }
   if (f.kind === 'flag') { out[f.off] = v ? 0xa5 : 0x00; return; }
   if (f.kind === 'bits') {
     if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);

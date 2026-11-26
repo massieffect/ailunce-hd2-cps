@@ -150,6 +150,7 @@ declare global {
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
+      reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
@@ -432,7 +433,8 @@ function applyRadioModel() {
   if (dm) void loadDM32Blank();
 }
 async function loadDM32Blank() {
-  try { const r = await window.radio.dm32Blank(); if (r.ok) populateDM32(r, 'Loaded'); } catch { /* ignore */ }
+  // Open a fresh default codeplug (populated with the CPS template defaults), like the CPS at launch.
+  try { const r = await window.radio.dm32Blank(); if (r.ok) populateDM32(r, 'New'); } catch { /* ignore */ }
 }
 // Each radio owns its own pages. Switching the Radio selector discards the current radio's loaded
 // data and re-renders a clean page set for the newly-selected one — so you never see V1 data under
@@ -635,7 +637,8 @@ function recFieldControl(f: any, v: any, ri: number): string {
 function renderDM32RecScreens() {
   for (const sc of dm32RecScreens) {
     const host = document.getElementById(sc.el); if (!host) continue;
-    const recs = dm32Records[sc.key] ?? [];
+    if (!dm32Records[sc.key]) dm32Records[sc.key] = [];   // always an editable array, even on a fresh codeplug
+    const recs = dm32Records[sc.key];
     const head = `<tr><th>No.</th>${sc.fields.map((f: any) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>`;
     const rows = recs.map((r: any, i: number) => `<tr><td class="num">${i + 1}</td>${sc.fields.map((f: any) => `<td>${recFieldControl(f, r[f.key], i)}</td>`).join('')}<td><button class="mini" data-recdel="${i}">✕</button></td></tr>`).join('');
     host.innerHTML = `<table class="grid"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${sc.fields.length + 2}" class="placeholder">No records. Click + Add.</td></tr>`}</tbody></table><button class="mini" data-recadd="1" style="margin-top:8px">+ Add</button>`;
@@ -719,6 +722,7 @@ async function openDM32File() {
   setStatus('idle', 'opening DM-32 codeplug…');
   const r = await window.radio.openDM32();
   if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'open failed: ' + r.error); else setStatus('idle', ''); return; }
+  try { if (r.path) localStorage.setItem('massi.dm32File', r.path); } catch { /* ignore */ }
   populateDM32(r, 'Opened');
 }
 // Build the write/save payload from the current (dirty) DM-32 edits.
@@ -754,6 +758,7 @@ async function saveDM32File() {
   const r = await window.radio.saveDM32(buildDM32Payload());
   if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'save failed: ' + r.error); else setStatus('idle', ''); return; }
   channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
+  try { if (r.path) localStorage.setItem('massi.dm32File', r.path); } catch { /* ignore */ }
   setStatus('ok', `saved ${r.changed ?? 0} page(s) → ${(r.path ?? '').split('/').pop()} ✓`);
 }
 

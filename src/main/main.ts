@@ -475,24 +475,63 @@ ipcMain.handle('radio:readDM32', async () => {
 // A blank/default DM-32 codeplug so selecting the radio shows every screen (like the CPS at launch),
 // even before opening a file or reading the radio.
 ipcMain.handle('codeplug:dm32Blank', async () => {
-  const settings = parseDM32Settings(Buffer.alloc(0x1000));
+  // A fresh default codeplug = the bundled CPS "New" template (Sys 1, Encrypt 1, etc.), fully populated
+  // and save-able. Opens every launch like the CPS, with no file to pick.
+  const fs = await import('node:fs'); const pathMod = await import('node:path');
+  for (const p of [pathMod.join(__dirname, '..', 'dm32-default.data'), pathMod.join(__dirname, 'dm32-default.data'), pathMod.join(process.cwd(), 'dm32-default.data')]) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const buf = fs.readFileSync(p);
+      const cp = parseDM32Buffer(buf);
+      lastDM32 = cp; lastDM32File = null; lastDM32Buf = Buffer.from(buf);   // Save As prompts for a new file
+      return { ...dm32OpenResult(cp, ''), blank: true, path: undefined };
+    } catch { /* try next */ }
+  }
+  // Fallback (template missing): synthesized empty codeplug.
   const cp: DM32Codeplug = {
     model: 'Baofeng DM-32UV', firmware: '(default)', channels: [], zones: [], scanLists: [],
-    radioIds: [], contacts: [], quickText: [], rxGroups: [], settings,
+    radioIds: [], contacts: [], quickText: [], rxGroups: [], settings: parseDM32Settings(Buffer.alloc(0x1000)),
     vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2), roamChannels: [], records: {}, pages: new Map(),
   };
   lastDM32 = cp;
-  return {
-    ok: true, model: cp.model, firmware: cp.firmware, channelCount: 0, blank: true,
-    channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
-    quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: {},
-  };
+  return { ...dm32OpenResult(cp, ''), blank: true, path: undefined, channelCount: 0 };
 });
 
 // Open a saved DM-32 .data codeplug offline (no radio). Populates every screen just like a read.
 let lastDM32File: string | null = null;
 let lastDM32Buf: Buffer | null = null;   // full file image, so edits can be saved back to a .data file
+function dm32OpenResult(cp: DM32Codeplug, path: string) {
+  return {
+    ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path,
+    channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
+    quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
+    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages),
+  };
+}
+// Auto-load the most recent valid DM-32 codeplug from Home/Desktop so Massi is always populated.
+ipcMain.handle('codeplug:autoFindDM32', async () => {
+  try {
+    const fs = await import('node:fs'); const os = await import('node:os'); const pathMod = await import('node:path');
+    const dirs = [os.homedir(), pathMod.join(os.homedir(), 'Desktop'), pathMod.join(os.homedir(), 'Desktop', 'Baofeng dm32')];
+    let best: string | null = null, bestMtime = 0;
+    for (const d of dirs) { try { for (const f of fs.readdirSync(d)) { if (!/\.data$/i.test(f)) continue; const p = pathMod.join(d, f); const st = fs.statSync(p); if (st.isFile() && st.size === 659456 && st.mtimeMs > bestMtime) { best = p; bestMtime = st.mtimeMs; } } } catch { /* ignore */ } }
+    if (!best) return { ok: false, error: 'none found' };
+    const buf = fs.readFileSync(best); const cp = parseDM32Buffer(buf);
+    lastDM32 = cp; lastDM32File = best; lastDM32Buf = Buffer.from(buf);
+    return dm32OpenResult(cp, best);
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+// Re-open a known path without a dialog (auto-reload the last codeplug across relaunches).
+ipcMain.handle('codeplug:reopenDM32', async (_e, path: string) => {
+  try {
+    const fs = await import('node:fs');
+    if (!path || !fs.existsSync(path)) return { ok: false, error: 'file not found' };
+    const buf = fs.readFileSync(path);
+    const cp = parseDM32Buffer(buf);
+    lastDM32 = cp; lastDM32File = path; lastDM32Buf = Buffer.from(buf);
+    return dm32OpenResult(cp, path);
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
 ipcMain.handle('codeplug:openDM32', async () => {
   const { dialog } = await import('electron');
   const res = await dialog.showOpenDialog(win!, { title: 'Open DM-32 codeplug', filters: [{ name: 'DM-32 codeplug', extensions: ['data', 'bin', 'dat'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
@@ -502,12 +541,7 @@ ipcMain.handle('codeplug:openDM32', async () => {
     const buf = fs.readFileSync(res.filePaths[0]);
     const cp = parseDM32Buffer(buf);
     lastDM32 = cp; lastDM32File = res.filePaths[0]; lastDM32Buf = Buffer.from(buf);
-    return {
-      ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path: res.filePaths[0],
-      channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
-      quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-      vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages),
-    };
+    return dm32OpenResult(cp, res.filePaths[0]);
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
   }

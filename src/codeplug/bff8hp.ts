@@ -92,6 +92,77 @@ export function parseBFF8HP(img: Buffer): BFChannel[] {
   return out;
 }
 
+// ================= SETTINGS (BF-F8HP CPS Basic + Advanced) — struct @ image 0x0E28, from CHIRP uv5r.py =================
+export const BF_SET = 0x0e28;   // image offset of the settings struct
+// option lists (verbatim from CHIRP uv5r.py)
+const L_SAVE: [number, string][] = [[0, 'Off'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']];
+const L_VOX: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
+const L_TOT: [number, string][] = [...Array.from({ length: 40 }, (_, i) => [i, `${(i + 1) * 15} sec`] as [number, string]), [40, 'Off']];
+const L_MODE: [number, string][] = [[0, 'Channel'], [1, 'Name'], [2, 'Frequency']];
+const L_COLOR: [number, string][] = [[0, 'Off'], [1, 'Blue'], [2, 'Orange'], [3, 'Purple']];
+const L_ALMOD: [number, string][] = [[0, 'Site'], [1, 'Tone'], [2, 'Code']];
+const L_VOICE: [number, string][] = [[0, 'Off'], [1, 'English'], [2, 'Chinese']];
+const L_RESUME: [number, string][] = [[0, 'TO'], [1, 'CO'], [2, 'SE']];
+const L_RPSTE: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
+const L_STEDELAY: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${(i + 1) * 100} ms`] as [number, string])];
+const L_PONMSG: [number, string][] = [[0, 'Full'], [1, 'Message']];
+const L_WORKMODE: [number, string][] = [[0, 'Frequency'], [1, 'Channel']];
+const L_AB: [number, string][] = [[0, 'A'], [1, 'B']];
+const L_TDRAB: [number, string][] = [[0, 'Off'], [1, 'A'], [2, 'B']];
+
+/** The BF-F8HP settings schema (label/offset/kind/options), shared with the settings page renderer. */
+export const BFF8HP_SETTINGS_SCHEMA = [
+  { key: 'squelch', label: 'Carrier Squelch Level', off: BF_SET + 0x00, kind: 'byte', min: 0, max: 9, editable: true },
+  { key: 'save', label: 'Battery Saver', off: BF_SET + 0x03, kind: 'byte', options: L_SAVE, editable: true },
+  { key: 'vox', label: 'VOX Sensitivity', off: BF_SET + 0x04, kind: 'byte', options: L_VOX, editable: true },
+  { key: 'abr', label: 'Backlight Timeout', off: BF_SET + 0x06, kind: 'byte', min: 0, max: 24, editable: true, unit: 'sec (0 = off)' },
+  { key: 'tdr', label: 'Dual Watch', off: BF_SET + 0x07, kind: 'bool', editable: true },
+  { key: 'beep', label: 'Beep', off: BF_SET + 0x08, kind: 'bool', editable: true },
+  { key: 'timeout', label: 'Timeout Timer (TOT)', off: BF_SET + 0x09, kind: 'byte', options: L_TOT, editable: true },
+  { key: 'voice', label: 'Voice Prompt', off: BF_SET + 0x0e, kind: 'byte', options: L_VOICE, editable: true },
+  { key: 'screv', label: 'Scan Resume', off: BF_SET + 0x12, kind: 'bits', mask: 0x03, options: L_RESUME, editable: true },
+  { key: 'mdfa', label: 'Display Mode (A)', off: BF_SET + 0x15, kind: 'byte', options: L_MODE, editable: true },
+  { key: 'mdfb', label: 'Display Mode (B)', off: BF_SET + 0x16, kind: 'byte', options: L_MODE, editable: true },
+  { key: 'bcl', label: 'Busy Channel Lockout', off: BF_SET + 0x17, kind: 'bool', editable: true },
+  { key: 'autolk', label: 'Automatic Key Lock', off: BF_SET + 0x18, kind: 'bool', editable: true },
+  { key: 'wtled', label: 'Standby LED Color', off: BF_SET + 0x1d, kind: 'byte', options: L_COLOR, editable: true },
+  { key: 'rxled', label: 'RX LED Color', off: BF_SET + 0x1e, kind: 'byte', options: L_COLOR, editable: true },
+  { key: 'txled', label: 'TX LED Color', off: BF_SET + 0x1f, kind: 'byte', options: L_COLOR, editable: true },
+  { key: 'almod', label: 'Alarm Mode', off: BF_SET + 0x20, kind: 'byte', options: L_ALMOD, editable: true },
+  { key: 'tdrab', label: 'Dual Watch TX Priority', off: BF_SET + 0x22, kind: 'byte', options: L_TDRAB, editable: true },
+  { key: 'ste', label: 'Squelch Tail Eliminate (HT-HT)', off: BF_SET + 0x23, kind: 'bool', editable: true },
+  { key: 'rpste', label: 'STE (Repeater)', off: BF_SET + 0x24, kind: 'byte', options: L_RPSTE, editable: true },
+  { key: 'rptrl', label: 'STE Repeater Delay', off: BF_SET + 0x25, kind: 'byte', options: L_STEDELAY, editable: true },
+  { key: 'ponmsg', label: 'Power-On Message', off: BF_SET + 0x26, kind: 'byte', options: L_PONMSG, editable: true },
+  { key: 'roger', label: 'Roger Beep', off: BF_SET + 0x27, kind: 'bool', editable: true },
+  { key: 'fmradio', label: 'Broadcast FM Radio', off: BF_SET + 0x2a, kind: 'bits', bit: 4, editable: true },
+  { key: 'displayab', label: 'Display', off: BF_SET + 0x2a, kind: 'bits', bit: 7, options: L_AB, editable: true },
+  { key: 'workmode', label: 'VFO/MR Mode', off: BF_SET + 0x2c, kind: 'byte', options: L_WORKMODE, editable: true },
+  { key: 'keylock', label: 'Keypad Lock', off: BF_SET + 0x2d, kind: 'bool', editable: true },
+] as const;
+
+type SettingVal = number | boolean;
+export function parseBFF8HPSettings(img: Buffer): Record<string, SettingVal> {
+  const out: Record<string, SettingVal> = {};
+  for (const f of BFF8HP_SETTINGS_SCHEMA) {
+    if (f.kind === 'bool') out[f.key] = img[f.off] !== 0;
+    else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (img[f.off] >> (f as any).bit) & 1 : img[f.off] & (f as any).mask;
+    else out[f.key] = img[f.off];
+  }
+  return out;
+}
+export function encodeBFF8HPSettings(img: Buffer, vals: Record<string, SettingVal>): void {
+  for (const f of BFF8HP_SETTINGS_SCHEMA) {
+    if (!(f.key in vals)) continue;
+    const v = vals[f.key];
+    if (f.kind === 'bool') img[f.off] = v ? 1 : 0;
+    else if (f.kind === 'bits') {
+      if ('bit' in f) img[f.off] = (img[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
+      else img[f.off] = (img[f.off] & ~(f as any).mask) | (Number(v) & (f as any).mask);
+    } else img[f.off] = Number(v) & 0xff;
+  }
+}
+
 /** Overlay edited channels onto the original image (raw-baseline: unedited bytes pass through). */
 export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
   const img = Buffer.from(orig);

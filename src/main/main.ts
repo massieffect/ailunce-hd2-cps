@@ -10,7 +10,7 @@ import { flashFirmware } from './flash.js';
 import { parseTw, serializeTw } from '../codeplug/hd2v1.js';
 import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
-import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
+import { parseBFF8HP, encodeBFF8HP, parseBFF8HPSettings, encodeBFF8HPSettings, BFF8HP_SETTINGS_SCHEMA, type BFChannel } from '../codeplug/bff8hp.js';
 import { RT97Session } from './rt97.js';
 import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
 import { DM32Session, type DM32Codeplug } from './dm32.js';
@@ -337,17 +337,20 @@ ipcMain.handle('radio:readBFF8HP', async () => {
     await s.close(); s = null;
     lastBF = img;
     const channels = parseBFF8HP(img);
-    return { ok: true, model: 'Baofeng BF-F8HP', channelCount: channels.length, channels };
+    return { ok: true, model: 'Baofeng BF-F8HP', channelCount: channels.length, channels, settings: parseBFF8HPSettings(img), settingsSchema: BFF8HP_SETTINGS_SCHEMA };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-ipcMain.handle('radio:writeBFF8HP', async (_e, channels: BFChannel[]) => {
+ipcMain.handle('radio:writeBFF8HP', async (_e, payload: BFChannel[] | { channels?: BFChannel[]; settings?: Record<string, number | boolean> }) => {
   if (!lastBF) return { ok: false, error: 'read the BF-F8HP first (need the baseline image to write back)' };
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
+  const channels = Array.isArray(payload) ? payload : (payload.channels ?? parseBFF8HP(lastBF));
+  const settings = Array.isArray(payload) ? undefined : payload.settings;
   const img = encodeBFF8HP(lastBF, channels);
+  if (settings) encodeBFF8HPSettings(img, settings);
   let s: UV5RSession | null = null;
   try {
     s = await UV5RSession.open(toCu(hit.path));

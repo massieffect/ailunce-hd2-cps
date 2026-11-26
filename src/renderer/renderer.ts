@@ -142,8 +142,8 @@ declare global {
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
-      readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
-      writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[] }>;
+      writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }>;
@@ -240,7 +240,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // section is built out. (V3 shows everything.)
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
-const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
+const BFF8HP_VIEWS = new Set(['info', 'channels', 'settings']);
 const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'scans', 'radioids']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
@@ -340,11 +340,12 @@ function renderV1Settings() {
   const rows = v1SettingsSchema.map((f) => {
     const v = v1Settings[f.key];
     const unit = esc(f.unit ?? f.note ?? '');
+    const asBool = f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options);
     let control: string;
     if (!f.editable) {
-      const disp = f.kind === 'bool' ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v));
+      const disp = asBool ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v));
       control = `<span style="font-weight:600">${esc(disp)}</span>`;
-    } else if (f.kind === 'bool') {
+    } else if (asBool) {
       control = `<select data-skey="${f.key}"><option value="1"${v ? ' selected' : ''}>On</option><option value="0"${!v ? ' selected' : ''}>Off</option></select>`;
     } else if (f.options) {
       control = `<select data-skey="${f.key}">${f.options.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
@@ -637,12 +638,14 @@ $('read').onclick = async () => {
       scanAdd: c.scan, autoScan: c.scan,
     })) as unknown as Channel[];
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; bffMode = true;
+    channelsDirty = false; settingsDirty = false; bffMode = true;
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;
-    renderGrid(); setCount('c-channels', String(channels.length));
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
     selectView('channels');
-    setStatus('ok', `Read ${channels.length} channels from the BF-F8HP — edit, then ⬆ Write`);
+    setStatus('ok', `Read ${channels.length} channels + settings from the BF-F8HP — edit, then ⬆ Write`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;
@@ -1149,18 +1152,20 @@ $('write').onclick = async () => {
   }
   // BF-F8HP: write the 128-channel image back over the UV-5R protocol.
   if (bffMode) {
-    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
-    if (!confirm('Write your channels to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory.')) return;
+    if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your edits to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' };
-    const payload = channels.map((c) => ({
+    const payload: { channels?: any[]; settings?: Record<string, number | boolean> } = {};
+    if (channelsDirty) payload.channels = channels.map((c) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
     }));
+    if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
     const r = await window.radio.writeBFF8HP(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false;
-    setStatus('ok', `wrote ${channels.length} channels to the BF-F8HP ✓`);
+    channelsDirty = settingsDirty = false;
+    setStatus('ok', `wrote the BF-F8HP ✓`);
     return;
   }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).

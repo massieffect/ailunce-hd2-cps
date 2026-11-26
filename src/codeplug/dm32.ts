@@ -182,17 +182,20 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 export const DM32_VFO_BLOCK = 0x41;
 export const DM32_VFO_A_OFF = 0xf9f;
 export const DM32_VFO_B_OFF = 0xfcf;
-export interface DM32Vfo extends DM32Channel { stepFreq: number; freqOffsetMHz: number; }
+export interface DM32Vfo extends DM32Channel { stepFreq: number; freqOffsetMHz: number; freqShiftDir: number; }
 const toBcdByte = (n: number) => ((Math.floor(n / 10) % 10) << 4) | (n % 10);
 export function parseDM32Vfo(rec: Buffer, num: number): DM32Vfo {
   const base = parseDM32Channel(rec, num);
   const stepFreq = (rec[0x27] >> 4) & 0x0f;
+  const freqShiftDir = rec[0x1a] & 0x03;                                        // 0=None 1=+ 2=- (capture-confirmed)
   const freqOffsetMHz = (bcdByte(rec[0x2f]) * 100 + bcdByte(rec[0x2e])) / 10;   // 01 25 -> 12.5
-  return { ...base, stepFreq, freqOffsetMHz };
+  return { ...base, stepFreq, freqShiftDir, freqOffsetMHz };
 }
 export function encodeDM32Vfo(orig: Buffer, v: DM32Vfo): Buffer {
   const rec = encodeDM32Channel(orig, v);
+  orig.subarray(0, 16).copy(rec, 0);   // VFO has no name field — preserve the original 16 name bytes (CPS fills 0xff)
   rec[0x27] = (rec[0x27] & 0x0f) | ((v.stepFreq & 0x0f) << 4);
+  rec[0x1a] = (rec[0x1a] & ~0x03) | (v.freqShiftDir & 0x03);                    // bits 0-1 = freq shift dir
   const d = Math.max(0, Math.round((v.freqOffsetMHz || 0) * 10));               // 12.5 -> 125
   rec[0x2e] = toBcdByte(d % 100); rec[0x2f] = toBcdByte(Math.floor(d / 100) % 100);
   return rec;

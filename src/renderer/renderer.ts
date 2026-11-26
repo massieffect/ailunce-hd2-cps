@@ -1169,7 +1169,7 @@ function vfoToDraft(v: any) {
     dmRxGroupId: v.rxGroupId, colorCode: v.colorCode, slot: v.slot2 ? 1 : 0, dmDmrId: v.dmrId,
     dmEncryption: v.encryption, dmEncId: v.encryptionId, dmTdmaDirect: v.tdmaDirect, dmPrivateConfirm: v.privateConfirm, dmShortData: v.shortDataConfirm,
     rxTone: v.rxTone, txTone: v.txTone, dmRxSqMode: v.rxSquelchMode, dmSignaling: v.signalingType, dmPttIdType: v.pttIdType, dmPttIdDisplay: v.pttIdDisplay,
-    vfoStep: v.stepFreq, vfoOffset: v.freqOffsetMHz,
+    vfoStep: v.stepFreq, vfoShift: v.freqShiftDir, vfoOffset: v.freqOffsetMHz,
   };
 }
 function dm32VfoBody(c: any): string {
@@ -1195,7 +1195,7 @@ function dm32VfoBody(c: any): string {
       ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
       ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
       ${fieldRow('Step Freq', sel('vfoStep', DM32_STEP, c.vfoStep))}
-      ${fieldRow('Freq Shift Direction', `<select data-f="vfoShift" disabled title="read + preserved; editing is being added">${opts(DM32_SHIFTDIR, c.vfoShift ?? 0)}</select>`)}
+      ${fieldRow('Freq Shift Direction', sel('vfoShift', DM32_SHIFTDIR, c.vfoShift ?? 0))}
       ${fieldRow('Frequency Offset (MHz)', `<input type="number" step="0.001" data-f="vfoOffset" value="${c.vfoOffset ?? 0}">`)}
       ${fieldRow('', '<span></span>')}
       ${fieldRow('Forbid TX', chk('dmForbidTX', c.dmForbidTX))}
@@ -1245,7 +1245,7 @@ function draftToVfo(d: any, num: number) {
     emergencyIndicator: !!d.dmEmergInd, emergencyAck: !!d.dmEmergAck, emergencySystem: d.dmEmergSys ?? 0,
     encryption: !!d.dmEncryption, shortDataConfirm: !!d.dmShortData, tdmaDirect: !!d.dmTdmaDirect, privateConfirm: !!d.dmPrivateConfirm,
     rxSquelchMode: d.dmRxSqMode ?? 0, pttIdDisplay: !!d.dmPttIdDisplay, signalingType: d.dmSignaling ?? 0, pttIdType: d.dmPttIdType ?? 0,
-    encryptionId: d.dmEncId ?? 0, dmrId: d.dmDmrId ?? 0, stepFreq: d.vfoStep ?? 0, freqOffsetMHz: d.vfoOffset ?? 0,
+    encryptionId: d.dmEncId ?? 0, dmrId: d.dmDmrId ?? 0, stepFreq: d.vfoStep ?? 0, freqShiftDir: d.vfoShift ?? 0, freqOffsetMHz: d.vfoOffset ?? 0,
   };
 }
 // The VFO screen shows a single row (like the CPS); double-click opens the editor as a modal dialog.

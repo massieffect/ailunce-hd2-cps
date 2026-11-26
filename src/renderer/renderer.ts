@@ -144,6 +144,8 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }>;
+      writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
@@ -177,6 +179,9 @@ const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
 // Baofeng DM-32UV: power 0 Low/1 Mid/2 High; bandwidth narrow/wide.
 const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High']];
 const DM32_BWS: [number, string][] = [[0, 'Narrow (12.5k)'], [1, 'Wide (25k)']];
+// Retevis RT97S repeater: power Low(5W)/High(10W); bandwidth wide/narrow.
+const RT97_PWS: [number, string][] = [[0, 'Low (5W)'], [1, 'High (10W)']];
+const RT97_BWS: [number, string][] = [[0, 'Wide (25k)'], [1, 'Narrow (12.5k)']];
 // Anytone D878/GD-AT10G: power 0 Low/1 Mid/2 High/3 Turbo; bandwidth 0=12.5k/1=25k.
 const ANY_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
 const ANY_BWS: [number, string][] = [[0, '12.5 kHz'], [1, '25 kHz']];
@@ -237,22 +242,25 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
 const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'scans', 'radioids']);
+const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32';
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97';
   const nv1 = document.getElementById('navV1');
   const nv3 = document.getElementById('navV3');
   const nbf = document.getElementById('navBF');
   const nany = document.getElementById('navAny');
   const ndm = document.getElementById('navDM32');
+  const nrt = document.getElementById('navRT97');
   if (nv1) nv1.hidden = !v1;
   if (nbf) nbf.hidden = !bf;
   if (nany) nany.hidden = !any;
   if (ndm) ndm.hidden = !dm;
-  if (nv3) nv3.hidden = v1 || bf || any || dm;
-  const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
+  if (nrt) nrt.hidden = !rt;
+  if (nv3) nv3.hidden = v1 || bf || any || dm || rt;
+  const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
 }
@@ -299,6 +307,9 @@ let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // 
 let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
 let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
+let rt97Mode = false;       // true when the Retevis RT97S GMRS repeater is the active radio
+let rt97Base: Array<Record<string, unknown>> = []; // last-read RT97 channels (for write-back)
+let rt97Settings: Record<string, number | boolean> = {}; // RT97 settings values
 let dm32Mode = false;       // true when the Baofeng DM-32UV is the active radio
 let dm32Base: Array<Record<string, unknown>> = []; // last-read DM32Channel[] — preserves per-field data for write-back
 let dm32Zones: Array<Record<string, unknown>> = [];     // as-read DM32 records (carry slot `index`) for write-back
@@ -316,6 +327,9 @@ let anyScanLists: Array<Record<string, unknown>> = [];
 let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
 let v1Settings: Record<string, number | string | boolean> = {};
 let v1SettingsSchema: V1SettingField[] = [];
+// Settings renderer is shared across radios (schema-driven). These set the page's heading + hint.
+let settingsRadioLabel = 'Ailunce HD2 V1';
+let settingsRadioHint = 'Edit a value, then click ⬆ Write. Writing commits the full config partition and the radio reboots to apply it.';
 
 // Render the V1 radio's settings into the Basic Settings view (its own schema; V1 encodings differ from V3).
 function renderV1Settings() {
@@ -340,9 +354,9 @@ function renderV1Settings() {
     }
     return `<tr><td style="padding:4px 14px 4px 0;white-space:nowrap">${esc(f.label)}</td><td style="padding:4px 0">${control}</td><td class="muted" style="padding:4px 0 4px 10px;font-size:12px">${unit}</td></tr>`;
   }).join('');
-  host.innerHTML = `<div class="card"><h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— Ailunce HD2 V1</span></h2>
+  host.innerHTML = `<div class="card"><h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
     <table style="border-collapse:collapse">${rows}</table>
-    <p class="muted" style="font-size:12px;margin-top:10px">Edit a value, then click ⬆ Write. Writing commits the full config partition and the radio reboots to apply it.</p></div>`;
+    <p class="muted" style="font-size:12px;margin-top:10px">${esc(settingsRadioHint)}</p></div>`;
   host.querySelectorAll<HTMLElement>('[data-skey]').forEach((el) => {
     el.addEventListener('change', () => {
       const key = el.getAttribute('data-skey')!;
@@ -376,17 +390,19 @@ function markAllDirty() {
 function currentRadioModel(): string { return $<HTMLSelectElement>('radioModel').value; }
 const RADIO_NAMES: Record<string, string> = {
   v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP',
-  d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G', dm32: 'Baofeng DM-32UV',
+  d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G', dm32: 'Baofeng DM-32UV', rt97: 'Retevis RT97S',
 };
 function applyRadioModel() {
   const model = currentRadioModel();
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32';
-  v1Mode = v1; bffMode = bf; anytoneMode = any; dm32Mode = dm;
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97';
+  v1Mode = v1; bffMode = bf; anytoneMode = any; dm32Mode = dm; rt97Mode = rt;
   applyPageVisibility(model);                                        // show only this radio's pages
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
-  $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm) ? true : !codeplugLoaded;  // enabled after a read
-  setStatus('idle', dm
+  $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
+  setStatus('idle', rt
+    ? 'Retevis RT97S: 📻 Read pulls the 16 repeater channels + settings — edit, then ⬆ Write sends them back.'
+    : dm
     ? 'Baofeng DM-32UV: 📻 Read pulls the channels over the DM-32 protocol — power the radio on, edit, then ⬆ Write sends them back.'
     : bf
     ? 'Baofeng BF-F8HP: 📻 Read pulls the 128 channels over the UV-5R protocol — edit, then ⬆ Write sends them back.'
@@ -474,7 +490,45 @@ function blankChannel(): Channel {
 }
 
 // ---- read ----
+// RT97S settings schema (schema-driven settings page, shared renderer).
+const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
+  { key: 'transit', label: 'Transit (Repeat) Function', off: 0, kind: 'bool', editable: true, note: 'Off disables repeating' },
+  { key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
+  { key: 'keylock', label: 'Key Lock', off: 0, kind: 'bool', editable: true },
+  { key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
+  { key: 'relayDelay', label: 'Relay Delay', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
+];
 $('read').onclick = async () => {
+  // Retevis RT97S GMRS repeater: 16 channel presets + settings.
+  if (currentRadioModel() === 'rt97') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading RT97…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the RT97 repeater — power it on…</td></tr>';
+    const r = await window.radio.readRT97();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    rt97Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+    channels = rt97Base.map((c: any) => ({
+      num: c.num, name: '', rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: '', bwCode: c.narrow ? 1 : 0, bandwidth: '', pwCode: c.highPower ? 1 : 0, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
+    })) as unknown as Channel[];
+    rt97Settings = (r.settings ?? {}) as Record<string, number | boolean>;
+    v1SettingsSchema = RT97_SETTINGS_SCHEMA; v1Settings = { ...rt97Settings };
+    settingsRadioLabel = 'Retevis RT97S'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the repeater.';
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; settingsDirty = false; rt97Mode = true;
+    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Retevis RT97S')}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Type</b>GMRS repeater</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+    selectView('channels');
+    setStatus('ok', `Read ${channels.length} repeater channels + settings from the RT97 — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;
+    ($('write') as HTMLButtonElement).disabled = false;
+    return;
+  }
   // Baofeng DM-32UV: read channels over the DM-32 page protocol.
   if (currentRadioModel() === 'dm32') {
     const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -709,8 +763,8 @@ function renderGrid() {
       <td class="num">${f5(c.txMHz)}</td>
       <td>${esc(c.name) || '—'}</td>
       <td><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
-      <td>${esc(label(bffMode ? BF_BWS : dm32Mode ? DM32_BWS : anytoneMode ? ANY_BWS : BWS, c.bwCode))}</td>
-      <td>${esc(label(bffMode ? BF_PWS : dm32Mode ? DM32_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
+      <td>${esc(label(bffMode ? BF_BWS : dm32Mode ? DM32_BWS : rt97Mode ? RT97_BWS : anytoneMode ? ANY_BWS : BWS, c.bwCode))}</td>
+      <td>${esc(label(bffMode ? BF_PWS : dm32Mode ? DM32_PWS : rt97Mode ? RT97_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num">${dig ? c.colorCode : ''}</td>
@@ -1023,6 +1077,21 @@ $('mNext').onclick = () => navModal(1);
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
+  // RT97S: write edited repeater channels + settings back.
+  if (rt97Mode) {
+    if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your edits to the RT97 repeater?\n\nThis overwrites the repeater\'s channels/settings (the factory calibration curve is never touched).')) return;
+    btn.disabled = true; setStatus('idle', 'writing to RT97…'); progressTarget = { btn, label: '⬆ Writing…' };
+    const payload: { channels?: any[]; settings?: any } = {};
+    if (channelsDirty) payload.channels = channels.map((c) => ({ num: c.num, rxMHz: c.rxMHz, txMHz: c.txMHz, rxTone: c.rxTone, txTone: c.txTone, highPower: c.pwCode === 1, narrow: c.bwCode === 1 }));
+    if (settingsDirty) payload.settings = { tail: !!v1Settings.tail, transit: !!v1Settings.transit, keylock: !!v1Settings.keylock, squelch: Number(v1Settings.squelch) || 0, relayDelay: Number(v1Settings.relayDelay) || 0 };
+    const r = await window.radio.writeRT97(payload);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    channelsDirty = settingsDirty = false;
+    setStatus('ok', `wrote the RT97 repeater ✓`);
+    return;
+  }
   // DM-32: write edited records back over the DM-32 page protocol (raw-baseline per 4 KB page; dirty-gated).
   if (dm32Mode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty) { setStatus('idle', 'no edits to write'); return; }

@@ -162,6 +162,7 @@
       <option value="d878">Anytone D878UVII+</option>
       <option value="gdat10g">Radioddity GD-AT10G</option>
       <option value="dm32">Baofeng DM-32UV</option>
+      <option value="rt97">Retevis RT97S</option>
     </select>
     <button id="openRadios" title="Back to the radio list"><span class="dot">⇄</span> Radios</button>
     <span id="curRadio" class="muted" style="font-size:12px; font-weight:600"></span>
@@ -217,6 +218,12 @@
           <div class="rc-name">BF-F8HP</div>
           <div class="rc-sub">Baofeng</div>
           <div class="rc-tags"><span class="tag analog">Analog</span><span class="tag ok">Ready</span></div>
+        </button>
+        <button class="radio-card ready" data-model="rt97">
+          <div class="rc-icon">📡</div>
+          <div class="rc-name">RT97S</div>
+          <div class="rc-sub">Retevis · GMRS repeater</div>
+          <div class="rc-tags"><span class="tag analog">Repeater</span><span class="tag ok">Ready</span></div>
         </button>
       </div>
     </div>
@@ -308,6 +315,14 @@
         <div class="navhdr">BF-F8HP</div>
         <div class="navitem" data-view="info">Model Information</div>
         <div class="navitem" data-view="channels">Channel List</div>
+      </div>
+
+      <!-- Retevis RT97S repeater navigation -->
+      <div id="navRT97" hidden>
+        <div class="navhdr">RT97S</div>
+        <div class="navitem" data-view="info">Model Information</div>
+        <div class="navitem" data-view="channels">Repeater Channels</div>
+        <div class="navitem" data-view="settings">Basic Settings</div>
       </div>
 
       <!-- Baofeng DM-32UV navigation -->

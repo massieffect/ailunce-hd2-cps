@@ -11,6 +11,8 @@ import { parseTw, serializeTw } from '../codeplug/hd2v1.js';
 import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
+import { RT97Session } from './rt97.js';
+import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
 import { DM32Session, type DM32Codeplug } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact,
@@ -352,6 +354,42 @@ ipcMain.handle('radio:writeBFF8HP', async (_e, channels: BFChannel[]) => {
     await s.upload(img, (done, total) => win?.webContents.send('read:progress', { phase: 'writing BF-F8HP', done, total }));
     await s.close(); s = null;
     lastBF = img;
+    return { ok: true };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// ---- Retevis RT97S (GMRS repeater) ----
+let lastRT97: Buffer | null = null;   // baseline image from the last RT97 read
+ipcMain.handle('radio:readRT97', async () => {
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found — plug in the RT97 cable and power the repeater on' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: RT97Session | null = null;
+  try {
+    s = await RT97Session.open(toCu(hit.path));
+    const img = await s.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading RT97', done, total }));
+    await s.close(); s = null;
+    lastRT97 = img;
+    return { ok: true, model: 'Retevis RT97S', channelCount: parseRT97(img).length, channels: parseRT97(img), settings: parseRT97Settings(img) };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]; settings?: RT97Settings }) => {
+  if (!lastRT97) return { ok: false, error: 'read the RT97 first (need the baseline image to write back)' };
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found' };
+  const img = encodeRT97(lastRT97, payload.channels ?? parseRT97(lastRT97), payload.settings);
+  let s: RT97Session | null = null;
+  try {
+    s = await RT97Session.open(toCu(hit.path));
+    await s.upload(img, (done, total) => win?.webContents.send('read:progress', { phase: 'writing RT97', done, total }));
+    await s.close(); s = null;
+    lastRT97 = img;
     return { ok: true };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

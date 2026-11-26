@@ -471,6 +471,8 @@ function runMenuAction(act: string) {
     case 'comsetting': { const p = document.getElementById('ports') as HTMLElement | null; p?.scrollIntoView(); p?.focus(); setStatus('idle', 'COM port: pick your radio’s serial port on the right, then Read.'); break; }
     case 'exit': window.close(); break;
     case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
+    case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
+    case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
   }
 }
 document.querySelectorAll<HTMLElement>('.menu-drop .mitem[data-act]').forEach((it) =>

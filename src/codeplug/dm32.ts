@@ -333,6 +333,8 @@ const DM_KEYFUNC: [number, string][] = [
   [40, 'One Key Scan Freq'], [41, 'Flashlight'], [42, 'Man Down Alarm'],
 ];
 const DM_LOCKKEY: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
+// Knob/Side key lock bit at 0x85 is stored inverted vs CPS [ONOFF]: capture shows On->0, Off->1.
+const DM_ONOFF_INV: [number, string][] = [[0, 'On'], [1, 'Off']];
 // Long Press Time: byte = seconds − 1 (capture: 3 s → 2, 5 s → 4).
 const DM_LONGPRESS: [number, string][] = [[0, '1 s'], [1, '2 s'], [2, '3 s'], [3, '4 s'], [4, '5 s'], [5, '6 s'], [6, '7 s'], [7, '8 s'], [8, '9 s'], [9, '10 s']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
@@ -394,8 +396,9 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Other', key: 'digitalMic', label: 'Digital MIC Level', off: 0xa7, kind: 'byte', options: DM_MIC, editable: true },
   // --- Key Function (own CPS tree screen, not Option Feature). screen:'keyfunc' keeps it off the Option Feature page.
   // Offsets confirmed by capture: k->k2 changed ONLY 0x87 (SK1 Short) and 0x88 (SK1 Long). CPS screen order below. ---
-  { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x85, kind: 'byte', options: DM_LOCKKEY, editable: true },
-  { group: 'Key Function', screen: 'keyfunc', key: 'lockDelayTime', label: 'Lock Delay Time', off: 0x86, kind: 'byte', min: 0, max: 255, editable: true, note: 'Auto keypad lock delay (10 -> 5; dropdown labels pending from CPS)' },
+  { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x85, kind: 'bits', bit: 0, options: DM_LOCKKEY, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'knobLock', label: 'Knob Lock', off: 0x85, kind: 'bits', bit: 1, options: DM_ONOFF_INV, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'lockDelayTime', label: 'Auto Keypad Lock Delay Time', off: 0x86, kind: 'byte', bias: 5, min: 5, max: 60, editable: true, unit: 's' },
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short', off: 0x87, kind: 'byte', options: DM_KEYFUNC, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long', off: 0x88, kind: 'byte', options: DM_KEYFUNC, editable: true },
@@ -406,7 +409,7 @@ export function parseDM32Settings(page: Buffer): Record<string, DMVal> {
   for (const f of DM32_SETTINGS_SCHEMA) {
     if (f.kind === 'ascii') out[f.key] = readName(page, f.off, (f as any).len);
     else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (page[f.off] >> (f as any).bit) & 1 : (page[f.off] >> (f as any).shift) & (f as any).mask;
-    else out[f.key] = page[f.off];
+    else out[f.key] = page[f.off] + ((f as any).bias ?? 0);
   }
   return out;
 }
@@ -419,7 +422,7 @@ export function encodeDM32Settings(page: Buffer, vals: Record<string, DMVal>): B
     else if (f.kind === 'bits') {
       if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((Number(v) ? 1 : 0) << (f as any).bit);
       else { const m = (f as any).mask, sh = (f as any).shift; out[f.off] = (out[f.off] & ~(m << sh)) | ((Number(v) & m) << sh); }
-    } else out[f.off] = Number(v) & 0xff;
+    } else out[f.off] = (Number(v) - ((f as any).bias ?? 0)) & 0xff;
   }
   return out;
 }

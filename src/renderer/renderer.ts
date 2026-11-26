@@ -585,7 +585,7 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   const set = (id: string, html: string) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
-  ['dmOneKey', 'dmAprs', 'dmCsv', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+  ['dmOneKey', 'dmAprs', 'dmCsv', 'dmFiveTone'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
 }
 
 // ---- Roaming Channel: editable grid (block 0x66, mini-channel records) ----
@@ -626,7 +626,7 @@ let dm32Records: Record<string, any[]> = {};
 const recDirty: Record<string, boolean> = {};
 function recFieldControl(f: any, v: any, ri: number): string {
   const a = `data-ri="${ri}" data-rf="${f.key}"`;
-  if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:110px">`;
+  if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16' || f.kind === 'hex16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:110px">`;
   if (f.kind === 'chlist') return `<input type="text" ${a} value="${esc(String(v ?? ''))}" placeholder="e.g. 1,2,3" style="width:140px">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" ${a} value="${v ?? 0}" style="width:80px">`;
   if (f.kind === 'flag' || (f.kind === 'bits' && f.bit != null && !f.options)) return `<span><input type="checkbox" ${a}${v ? ' checked' : ''}></span>`;
@@ -644,7 +644,7 @@ function renderDM32RecScreens() {
     host.innerHTML = `<table class="grid"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${sc.fields.length + 2}" class="placeholder">No records. Click + Add.</td></tr>`}</tbody></table><button class="mini" data-recadd="1" style="margin-top:8px">+ Add</button>`;
     host.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.getAttribute('data-ri')), k = el.getAttribute('data-rf')!; const f = sc.fields.find((x: any) => x.key === k); const inp = el as HTMLInputElement;
-      let val: any; if (inp.type === 'checkbox') val = inp.checked; else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16') val = inp.value; else val = parseFloat(inp.value) || 0;
+      let val: any; if (inp.type === 'checkbox') val = inp.checked; else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16' || f.kind === 'hex16') val = inp.value; else val = parseFloat(inp.value) || 0;
       dm32Records[sc.key][i][k] = val; recDirty[sc.key] = true;
     }));
     host.querySelectorAll<HTMLElement>('[data-recdel]').forEach((el) => el.addEventListener('click', () => { dm32Records[sc.key].splice(Number(el.getAttribute('data-recdel')), 1); recDirty[sc.key] = true; renderDM32RecScreens(); }));

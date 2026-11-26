@@ -180,7 +180,7 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
 const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
-export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fields: DM32RecField[]; }
 export const DM32_REC_SCREENS: DM32RecScreen[] = [
   {
@@ -213,6 +213,14 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'name', label: 'Name', off: 0, kind: 'utf16', len: 16 },
       { key: 'firstFreq', label: 'First Tone Freq (Hz)', off: 0x22, kind: 'freq10', min: 0, max: 9999 },
       { key: 'secondFreq', label: 'Second Tone Freq (Hz)', off: 0x24, kind: 'freq10', min: 0, max: 9999 },
+    ],
+  },
+  {
+    key: 'bdc1200', title: 'BDC1200', el: 'dmBdc1200', block: 0x06, start: 0xaa0, recordLen: 20, endOff: 0xfe0, countOff: 0xa90,
+    fields: [
+      { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 14 },
+      { key: 'id', label: 'ID', off: 0x10, kind: 'hex16' },
+      { key: 'type', label: 'Type', off: 0x13, kind: 'byte', options: [[0, 'Private'], [1, 'Group']] },
     ],
   },
   {
@@ -598,6 +606,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'chlist') { const n = page[f.off]; const arr: number[] = []; for (let i = 0; i < n && i < (f.len ?? 16); i++) arr.push(page[f.off + 1 + i]); return arr.join(','); }  // count byte + 1-byte members
   if (f.kind === 'utf16') { let s = ''; for (let i = 0; i < (f.len ?? 16); i++) { const c = page[f.off + i * 2] | (page[f.off + i * 2 + 1] << 8); if (c === 0) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); } return s; }
   if (f.kind === 'freq10') return (page[f.off] | (page[f.off + 1] << 8)) / 10;      // u16 LE, 0.1 Hz units
+  if (f.kind === 'hex16') return ((page[f.off + 1] << 8) | page[f.off]).toString(16).toUpperCase().padStart(4, '0');  // u16 LE as hex (BDC Exxx id)
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
@@ -610,6 +619,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'chlist') { const arr = String(v).split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0).slice(0, f.len ?? 16); out[f.off] = arr.length; for (let i = 0; i < (f.len ?? 16); i++) out[f.off + 1 + i] = i < arr.length ? arr[i] : 0; return; }
   if (f.kind === 'utf16') { const s = String(v).replace(/[^\x20-\x7e]/g, '').slice(0, f.len ?? 16); for (let i = 0; i < s.length; i++) { out[f.off + i * 2] = s.charCodeAt(i); out[f.off + i * 2 + 1] = 0; } if (s.length < (f.len ?? 16)) { out[f.off + s.length * 2] = 0; out[f.off + s.length * 2 + 1] = 0; } return; }
   if (f.kind === 'freq10') { const n = Math.max(0, Math.round(Number(v) * 10)); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
+  if (f.kind === 'hex16') { const n = parseInt(String(v), 16) || 0; out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'flag') { out[f.off] = v ? 0xa5 : 0x00; return; }
   if (f.kind === 'bits') {
     if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);

@@ -13,7 +13,7 @@ import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, parseBFF8HPSettings, encodeBFF8HPSettings, BFF8HP_SETTINGS_SCHEMA, type BFChannel } from '../codeplug/bff8hp.js';
 import { RT97Session } from './rt97.js';
 import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
-import { DM32Session, parseDM32Buffer, type DM32Codeplug } from './dm32.js';
+import { DM32Session, parseDM32Buffer, buildDM32EditedPages, DM32_CFG_START, DM32_PAGE, type DM32Codeplug, type DM32Edits } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
   encodeDM32QuickText, encodeDM32RxGroup, parseDM32Settings, defaultDM32Vfo, encodeDM32Vfo,
@@ -492,6 +492,7 @@ ipcMain.handle('codeplug:dm32Blank', async () => {
 
 // Open a saved DM-32 .data codeplug offline (no radio). Populates every screen just like a read.
 let lastDM32File: string | null = null;
+let lastDM32Buf: Buffer | null = null;   // full file image, so edits can be saved back to a .data file
 ipcMain.handle('codeplug:openDM32', async () => {
   const { dialog } = await import('electron');
   const res = await dialog.showOpenDialog(win!, { title: 'Open DM-32 codeplug', filters: [{ name: 'DM-32 codeplug', extensions: ['data', 'bin', 'dat'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
@@ -500,7 +501,7 @@ ipcMain.handle('codeplug:openDM32', async () => {
     const fs = await import('node:fs');
     const buf = fs.readFileSync(res.filePaths[0]);
     const cp = parseDM32Buffer(buf);
-    lastDM32 = cp; lastDM32File = res.filePaths[0];
+    lastDM32 = cp; lastDM32File = res.filePaths[0]; lastDM32Buf = Buffer.from(buf);
     return {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path: res.filePaths[0],
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
@@ -542,6 +543,33 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     try { await s?.disconnect(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
+});
+
+// Save DM-32 edits to a .data file offline: patch the opened file image with every changed page.
+ipcMain.handle('codeplug:saveDM32', async (_e, payload: DM32Edits) => {
+  const cp = lastDM32, buf = lastDM32Buf;
+  if (!cp || !buf) return { ok: false, error: 'open a .data codeplug first (File > Open) — saving needs the full file image' };
+  try {
+    const working = buildDM32EditedPages(payload, cp.pages, DM32_ENCODERS);
+    const out = Buffer.from(buf);
+    let changed = 0;
+    for (const [lid, data] of working) {
+      if (Buffer.compare(data, cp.pages.get(lid)!.data) === 0) continue;
+      const off = cp.pages.get(lid)!.addr - DM32_CFG_START;
+      if (off >= 0 && off + data.length <= out.length) { data.copy(out, off); changed++; }
+    }
+    const { dialog } = await import('electron');
+    const base = (lastDM32File ?? 'codeplug.data').replace(/\.data$/i, '');
+    const res = await dialog.showSaveDialog(win!, { title: 'Save DM-32 codeplug', defaultPath: `${base}-edited.data`, filters: [{ name: 'DM-32 codeplug', extensions: ['data'] }] });
+    if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+    const fs = await import('node:fs');
+    fs.writeFileSync(res.filePath, out);
+    for (const [lid, data] of working) cp.pages.set(lid, { addr: cp.pages.get(lid)!.addr, data: Buffer.from(data) });   // new baseline
+    lastDM32Buf = out; lastDM32File = res.filePath;
+    if (payload.settings) cp.settings = { ...cp.settings, ...payload.settings };
+    if (payload.vfoA) cp.vfoA = payload.vfoA; if (payload.vfoB) cp.vfoB = payload.vfoB;
+    return { ok: true, path: res.filePath, changed };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
 // ---- Anytone D878UVII+ / Radioddity GD-AT10G (dmrconfig protocol) ----

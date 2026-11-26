@@ -172,47 +172,8 @@ export class DM32Session {
    * Write edited records back. Each edited record is re-encoded into its 4 KB page (raw-baseline),
    * then every touched page is written once. Only pages that actually changed are sent.
    */
-  async upload(edits: {
-    channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
-    quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
-    settings?: Record<string, string | number | boolean>;
-    vfoA?: DM32Vfo; vfoB?: DM32Vfo;
-  }, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
-    const working = new Map<number, Buffer>();   // logical id -> mutable page copy
-    if (edits.settings && pages.has(DM32_SETTINGS_BLOCK)) working.set(DM32_SETTINGS_BLOCK, encodeDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data, edits.settings));
-    // Re-encode one record into its page (raw-baseline: encode reads the current page bytes at that slot).
-    const put = <T>(list: T[] | undefined, loc: (r: T) => { block: number; off: number }, len: number, encode: (orig: Buffer, r: T) => Buffer) => {
-      for (const r of list ?? []) {
-        const { block, off } = loc(r);
-        if (!pages.has(block)) continue;
-        if (!working.has(block)) working.set(block, Buffer.from(pages.get(block)!.data));
-        const pg = working.get(block)!;
-        encode(pg.subarray(off, off + len), r).copy(pg, off, 0, len);
-      }
-    };
-    put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
-    // talk-group link lives in a separate block (0x42/0x43), 2 bytes per channel
-    for (const c of edits.channels ?? []) {
-      const tl = txContactLoc(c.num);
-      if (!pages.has(tl.block)) continue;
-      if (!working.has(tl.block)) working.set(tl.block, Buffer.from(pages.get(tl.block)!.data));
-      const pg = working.get(tl.block)!;
-      const [b0, b1] = encodeTxContact(pg[tl.off], c.txContact, isDigital(c.mode));
-      pg[tl.off] = b0; pg[tl.off + 1] = b1;
-    }
-    put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
-    put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
-    put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
-    put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
-    put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
-    put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
-    // VFO A/B live in the tail of block 0x41 (fixed offsets, not a list)
-    if ((edits.vfoA || edits.vfoB) && pages.has(DM32_VFO_BLOCK)) {
-      if (!working.has(DM32_VFO_BLOCK)) working.set(DM32_VFO_BLOCK, Buffer.from(pages.get(DM32_VFO_BLOCK)!.data));
-      const pg = working.get(DM32_VFO_BLOCK)!;
-      if (edits.vfoA) encodeDM32Vfo(pg.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), edits.vfoA).copy(pg, DM32_VFO_A_OFF, 0, DM32_CH_LEN);
-      if (edits.vfoB) encodeDM32Vfo(pg.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), edits.vfoB).copy(pg, DM32_VFO_B_OFF, 0, DM32_CH_LEN);
-    }
+  async upload(edits: DM32Edits, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
+    const working = buildDM32EditedPages(edits, pages, enc);
     // write only pages whose bytes actually changed
     const changed = [...working].filter(([lid, data]) => Buffer.compare(data, pages.get(lid)!.data) !== 0);
     for (let i = 0; i < changed.length; i++) {
@@ -223,6 +184,48 @@ export class DM32Session {
     }
     return changed.length;
   }
+}
+
+export type DM32Edits = {
+  channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+  quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
+  settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo;
+};
+/** Re-encode every edited record into its 4 KB page (raw-baseline). Returns logical id -> new page bytes. */
+export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders): Map<number, Buffer> {
+  const working = new Map<number, Buffer>();
+  if (edits.settings && pages.has(DM32_SETTINGS_BLOCK)) working.set(DM32_SETTINGS_BLOCK, encodeDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data, edits.settings));
+  const put = <T>(list: T[] | undefined, loc: (r: T) => { block: number; off: number }, len: number, encode: (orig: Buffer, r: T) => Buffer) => {
+    for (const r of list ?? []) {
+      const { block, off } = loc(r);
+      if (!pages.has(block)) continue;
+      if (!working.has(block)) working.set(block, Buffer.from(pages.get(block)!.data));
+      const pg = working.get(block)!;
+      encode(pg.subarray(off, off + len), r).copy(pg, off, 0, len);
+    }
+  };
+  put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
+  for (const c of edits.channels ?? []) {   // talk-group link lives in block 0x42/0x43 (2 bytes/channel)
+    const tl = txContactLoc(c.num);
+    if (!pages.has(tl.block)) continue;
+    if (!working.has(tl.block)) working.set(tl.block, Buffer.from(pages.get(tl.block)!.data));
+    const pg = working.get(tl.block)!;
+    const [b0, b1] = encodeTxContact(pg[tl.off], c.txContact, isDigital(c.mode));
+    pg[tl.off] = b0; pg[tl.off + 1] = b1;
+  }
+  put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
+  put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
+  put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
+  put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
+  put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
+  put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
+  if ((edits.vfoA || edits.vfoB) && pages.has(DM32_VFO_BLOCK)) {   // VFO A/B = tail of block 0x41
+    if (!working.has(DM32_VFO_BLOCK)) working.set(DM32_VFO_BLOCK, Buffer.from(pages.get(DM32_VFO_BLOCK)!.data));
+    const pg = working.get(DM32_VFO_BLOCK)!;
+    if (edits.vfoA) encodeDM32Vfo(pg.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), edits.vfoA).copy(pg, DM32_VFO_A_OFF, 0, DM32_CH_LEN);
+    if (edits.vfoB) encodeDM32Vfo(pg.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), edits.vfoB).copy(pg, DM32_VFO_B_OFF, 0, DM32_CH_LEN);
+  }
+  return working;
 }
 
 export interface DM32Encoders {

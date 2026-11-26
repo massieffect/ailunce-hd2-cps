@@ -391,12 +391,13 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Other', key: 'tbst', label: 'TBST', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
   { group: 'Other', key: 'analogMic', label: 'Analog MIC Level', off: 0xa6, kind: 'byte', options: DM_MIC, editable: true },
   { group: 'Other', key: 'digitalMic', label: 'Digital MIC Level', off: 0xa7, kind: 'byte', options: DM_MIC, editable: true },
-  // --- Key Function (own CPS tree screen, not Option Feature). screen:'keyfunc' keeps it off the Option Feature page. ---
-  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short Press', off: 0x85, kind: 'byte', options: DM_KEYFUNC, editable: true },
-  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long Press', off: 0x86, kind: 'byte', options: DM_KEYFUNC, editable: true },
-  { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x87, kind: 'byte', options: DM_LOCKKEY, editable: true },
-  { group: 'Key Function', screen: 'keyfunc', key: 'autoKeypadLockDelay', label: 'Auto Keypad Lock Delay', off: 0x88, kind: 'byte', min: 0, max: 255, editable: true, note: '10 s = 8; dropdown labels pending from CPS' },
+  // --- Key Function (own CPS tree screen, not Option Feature). screen:'keyfunc' keeps it off the Option Feature page.
+  // Offsets confirmed by capture: k->k2 changed ONLY 0x87 (SK1 Short) and 0x88 (SK1 Long). CPS screen order below. ---
+  { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x85, kind: 'byte', options: DM_LOCKKEY, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'lockDelayTime', label: 'Lock Delay Time', off: 0x86, kind: 'byte', min: 0, max: 255, editable: true, note: 'Auto keypad lock delay (10 -> 5; dropdown labels pending from CPS)' },
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short', off: 0x87, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long', off: 0x88, kind: 'byte', options: DM_KEYFUNC, editable: true },
 ] as const;
 type DMVal = string | number | boolean;
 export function parseDM32Settings(page: Buffer): Record<string, DMVal> {

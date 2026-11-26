@@ -289,19 +289,32 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
 // first hardware read is the real check. ascii intro lines are from dmrconfig (region +0x600/+0x610).
 const BL_DUR: [number, string][] = [[0, 'Always On'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min'], [12, '15 min'], [13, '30 min'], [14, '45 min'], [15, '1 h']];
 const NAME_COLOR: [number, string][] = [[0, 'Orange'], [1, 'Red'], [2, 'Yellow'], [3, 'Green'], [4, 'Turquoise'], [5, 'Blue'], [6, 'White']];
+const FREQ_STEP: [number, string][] = [[0, '2.5 kHz'], [1, '5 kHz'], [2, '6.25 kHz'], [3, '8.33 kHz'], [4, '10 kHz'], [5, '12.5 kHz'], [6, '20 kHz'], [7, '25 kHz'], [8, '50 kHz']];
+const DTMF_DUR: [number, string][] = [[0, '50 ms'], [1, '100 ms'], [2, '200 ms'], [3, '300 ms'], [4, '500 ms']];
+const TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 Hz'], [3, '2100 Hz']];
 export const ANYTONE_SETTINGS_SCHEMA = [
   { key: 'keyTone', label: 'Key Tone', off: 0x0000, kind: 'bool', editable: true },
   { key: 'tot', label: 'Transmit Timeout', off: 0x0004, kind: 'byte', min: 0, max: 39, editable: true, unit: '×30 s (0 = off)' },
+  { key: 'vfoStep', label: 'VFO Frequency Step', off: 0x0008, kind: 'byte', options: FREQ_STEP, editable: true },
   { key: 'powerSave', label: 'Power Save', off: 0x000b, kind: 'byte', min: 0, max: 2, editable: true },
   { key: 'vox', label: 'VOX Level', off: 0x000c, kind: 'byte', min: 0, max: 3, editable: true },
+  { key: 'voxDelay', label: 'VOX Delay', off: 0x000d, kind: 'byte', min: 0, max: 50, editable: true },
   { key: 'micGain', label: 'DMR Mic Gain', off: 0x000f, kind: 'byte', min: 0, max: 4, editable: true },
+  { key: 'groupHang', label: 'Group Call Hang Time', off: 0x0019, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
+  { key: 'privHang', label: 'Private Call Hang Time', off: 0x001a, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
+  { key: 'dtmfDur', label: 'DTMF Tone Duration', off: 0x0023, kind: 'byte', options: DTMF_DUR, editable: true },
   { key: 'brightness', label: 'Display Brightness', off: 0x0026, kind: 'byte', min: 0, max: 10, editable: true },
   { key: 'backlight', label: 'Backlight Duration', off: 0x0027, kind: 'byte', options: BL_DUR, editable: true },
   { key: 'gps', label: 'GPS', off: 0x0028, kind: 'bool', editable: true },
+  { key: 'tbst', label: 'Tone Burst (TBST)', off: 0x002e, kind: 'byte', options: TBST, editable: true },
   { key: 'talkPermit', label: 'Talk Permit', off: 0x0031, kind: 'byte', min: 0, max: 3, editable: true },
+  { key: 'idleChannelTone', label: 'Idle Channel Tone', off: 0x0036, kind: 'bool', editable: true },
   { key: 'menuExitTime', label: 'Menu Exit Time', off: 0x0037, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
   { key: 'startupTone', label: 'Startup Tone', off: 0x0039, kind: 'bool', editable: true },
   { key: 'maxVolume', label: 'Max Speaker Volume', off: 0x003b, kind: 'byte', min: 0, max: 8, editable: true },
+  { key: 'volChangePrompt', label: 'Volume Change Prompt', off: 0x0047, kind: 'bool', editable: true },
+  { key: 'showClock', label: 'Show Clock', off: 0x0051, kind: 'bool', editable: true },
+  { key: 'maxHpVolume', label: 'Max Headphone Volume', off: 0x0052, kind: 'byte', min: 0, max: 8, editable: true },
   { key: 'showChNumber', label: 'Display Channel Number', off: 0x00b8, kind: 'bool', editable: true },
   { key: 'showContact', label: 'Show Current Contact', off: 0x00b9, kind: 'bool', editable: true },
   { key: 'keyToneLevel', label: 'Key Tone Level', off: 0x00bb, kind: 'byte', min: 0, max: 15, editable: true, unit: '0 = adjustable' },
@@ -310,6 +323,9 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { key: 'knobLock', label: 'Knob Lock', off: 0x00be, kind: 'bits', bit: 0, editable: true },
   { key: 'keypadLock', label: 'Keypad Lock', off: 0x00be, kind: 'bits', bit: 1, editable: true },
   { key: 'sidekeyLock', label: 'Side-key Lock', off: 0x00be, kind: 'bits', bit: 3, editable: true },
+  { key: 'separateDisplay', label: 'Separate Display', off: 0x00e2, kind: 'bool', editable: true },
+  { key: 'keepLastCaller', label: 'Keep Last Caller', off: 0x00e3, kind: 'bool', editable: true },
+  { key: 'roaming', label: 'Roaming', off: 0x00e7, kind: 'bool', editable: true },
   { key: 'bootReset', label: 'Boot Reset', off: 0x00ec, kind: 'bool', editable: true },
   { key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
   { key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },

@@ -445,18 +445,27 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfLower', label: 'Scan Freq Lower(VHF)(MHz)', off: 0xe02, kind: 'bcd16', min: 0, max: 999, editable: true },
   { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfUpper', label: 'Scan Freq Upper(UHF)(MHz)', off: 0xe04, kind: 'bcd16', min: 0, max: 999, editable: true },
   { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfLower', label: 'Scan Freq Lower(UHF)(MHz)', off: 0xe06, kind: 'bcd16', min: 0, max: 999, editable: true },
+  // --- Password (block 0x04; enable flag 0xa5 + 8-char ASCII, capture-confirmed 2->3) ---
+  { group: 'Password', key: 'pwPowerOnEn', label: 'Power-on Password', off: 0x430, kind: 'flag', editable: true },
+  { group: 'Password', key: 'pwPowerOn', label: 'Power-on Password (value)', off: 0x431, kind: 'ascii', len: 8, editable: true },
+  { group: 'Password', key: 'pwReadEn', label: 'Read Data Password', off: 0x439, kind: 'flag', editable: true },
+  { group: 'Password', key: 'pwRead', label: 'Read Data Password (value)', off: 0x443, kind: 'ascii', len: 8, editable: true },
+  { group: 'Password', key: 'pwWriteEn', label: 'Write Data Password', off: 0x43a, kind: 'flag', editable: true },
+  { group: 'Password', key: 'pwWrite', label: 'Write Data Password (value)', off: 0x43b, kind: 'ascii', len: 8, editable: true },
 ] as const;
 type DMVal = string | number | boolean;
 const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
 // A setting field may live in any logical block (default 0x04). 'bcd16' = 2-byte whole-MHz BCD (hi,lo).
 function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'ascii') return readName(page, f.off, f.len);
+  if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) * 100 + bcdByte(page[f.off + 1]);
   return page[f.off] + (f.bias ?? 0);
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
+  if (f.kind === 'flag') { out[f.off] = v ? 0xa5 : 0x00; return; }
   if (f.kind === 'bits') {
     if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);
     else out[f.off] = (out[f.off] & ~(f.mask << f.shift)) | ((Number(v) & f.mask) << f.shift);

@@ -28,7 +28,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -344,7 +344,7 @@ let settingsRadioHint = 'Edit a value, then click ⬆ Write. Writing commits the
 // Render the V1 radio's settings into the Basic Settings view (its own schema; V1 encodings differ from V3).
 // Shared settings control + wiring (used by the Option Feature page and the per-screen renderers
 // like DM-32 Key Function). Editable changes commit via the radio's full config-partition write.
-function settingIsBool(f: V1SettingField) { return f.kind === 'bool' || (f.kind === 'bits' && f.bit != null && !f.options); }
+function settingIsBool(f: V1SettingField) { return f.kind === 'bool' || f.kind === 'flag' || (f.kind === 'bits' && f.bit != null && !f.options); }
 function settingControl(f: V1SettingField): string {
   const v = v1Settings[f.key];
   if (!f.editable) { const d = settingIsBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }

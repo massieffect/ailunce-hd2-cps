@@ -14,6 +14,7 @@ import {
   parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
   parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
   parseDM32Settings, encodeDM32Settings, DM32_SETTINGS_BLOCK,
+  txContactLoc, decodeTxContact, encodeTxContact, isDigital,
 } from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -168,6 +169,15 @@ export class DM32Session {
       }
     };
     put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
+    // talk-group link lives in a separate block (0x42/0x43), 2 bytes per channel
+    for (const c of edits.channels ?? []) {
+      const tl = txContactLoc(c.num);
+      if (!pages.has(tl.block)) continue;
+      if (!working.has(tl.block)) working.set(tl.block, Buffer.from(pages.get(tl.block)!.data));
+      const pg = working.get(tl.block)!;
+      const [b0, b1] = encodeTxContact(pg[tl.off], c.txContact, isDigital(c.mode));
+      pg[tl.off] = b0; pg[tl.off + 1] = b1;
+    }
     put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
     put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
     put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
@@ -211,7 +221,10 @@ export function assembleChannels(pages: Map<number, { addr: number; data: Buffer
     if (!pg) break;
     const rec = pg.data.subarray(loc.off, loc.off + DM32_CH_LEN);
     if (rec.length < DM32_CH_LEN) break;
-    out.push(parseDM32Channel(rec, n));
+    const ch = parseDM32Channel(rec, n);
+    const tl = txContactLoc(n); const tpg = pages.get(tl.block);           // talk-group link (blocks 0x42/0x43)
+    if (tpg) ch.txContact = decodeTxContact(tpg.data[tl.off], tpg.data[tl.off + 1]);
+    out.push(ch);
   }
   return out;
 }

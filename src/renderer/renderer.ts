@@ -575,7 +575,8 @@ $('read').onclick = async () => {
     channels = dm32Base.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: 0,
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0,
+      txContact: (c.txContact ?? 0) > 0 ? c.txContact - 1 : 0, txContactValid: (c.txContact ?? 0) > 0,   // DM-32 contactId is 1-based (0=none); modal is 0-based
       encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
     })) as unknown as Channel[];
     // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
@@ -805,7 +806,7 @@ function renderGrid() {
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num">${dig ? c.colorCode : ''}</td>
       <td>${dig ? 'TS' + (c.slot + 1) : ''}</td>
-      <td class="num">${dig ? c.txContact : ''}</td>
+      <td>${dig ? esc((c as any).txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : (c as any).txContactValid ? String(c.txContact) : '—') : ''}</td>
       <td>${dig && c.encrypt ? esc(label(ENCTYPES, c.encryptType)) : ''}</td>
       <td class="pencil" title="Edit">✎</td>
     </tr>`;
@@ -1140,6 +1141,7 @@ $('write').onclick = async () => {
       name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
       power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
       colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!(c as any).scanAdd,
+      txContact: ((c as any).txContactValid && (c as any).txContact >= 0) ? (c as any).txContact + 1 : 0,   // 0-based modal -> 1-based contactId (0=none)
     }));
     if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 'Group' ? 1 : 0 }));
     if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));

@@ -68,6 +68,7 @@ export interface DM32Channel {
   slot2: boolean;        // 0x1d bit4 (digital; 1 = TS2)
   rxGroupId: number;     // 0x1f bits5-0 (digital; 0 = none)
   squelch: number;       // 0x1c bits7-4
+  txContact: number;     // talk-group link (blocks 0x42/0x43); 0 = none. Set by the session, not the 48B record.
 }
 
 export function isDigital(mode: number): boolean { return mode === 1 || mode === 3; }
@@ -92,6 +93,7 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     slot2: ((b1d >> 4) & 1) === 1,
     rxGroupId: rec[0x1f] & 0x3f,
     squelch: (rec[0x1c] >> 4) & 0x0f,
+    txContact: 0,   // filled in by the session from blocks 0x42/0x43
   };
 }
 
@@ -196,6 +198,21 @@ export function encodeDM32RadioId(orig: Buffer, r: DM32RadioId): Buffer {
   rec[0] = r.id & 0xff; rec[1] = (r.id >> 8) & 0xff; rec[2] = (r.id >> 16) & 0xff;
   writeName(rec, 3, 13, r.name);
   return rec;
+}
+
+// ================= CHANNEL → TALK GROUP LINK (TX-contact index, blocks 0x42/0x43) =================
+// 2 bytes per channel. Validated vs KE7JTF.data (his MURS digital channels → contact 6).
+// contactId = ((b0>>4)<<8)|b1 (1-based into the talk-group table, 0 = none); b0 bit0 = digital flag.
+export const DM32_TXC_BLOCK_LO = 0x42;   // channels 1..2047
+export const DM32_TXC_BLOCK_HI = 0x43;   // channels 2048..4000
+export function txContactLoc(n: number): { block: number; off: number } {   // n = 1-based channel number
+  return n <= 2047 ? { block: DM32_TXC_BLOCK_LO, off: (n - 1) * 2 } : { block: DM32_TXC_BLOCK_HI, off: (n & 0x7ff) * 2 };
+}
+export function decodeTxContact(b0: number, b1: number): number { return ((b0 >> 4) << 8) | b1; }   // 0 = none
+/** Encode a contactId back into the 2 bytes, preserving the original's low-nibble flag bits except digital(bit0). */
+export function encodeTxContact(origB0: number, contactId: number, digital: boolean): [number, number] {
+  const b0 = (((contactId >> 8) & 0x0f) << 4) | (origB0 & 0x0e) | (digital ? 1 : 0);
+  return [b0, contactId & 0xff];
 }
 
 // ================= SETTINGS (logical block 0x04) =================

@@ -200,6 +200,34 @@ export function encodeDM32RadioId(orig: Buffer, r: DM32RadioId): Buffer {
   return rec;
 }
 
+// ================= QUICK TEXT / MESSAGES (block 0x0A, 129-byte entries) =================
+// Validated vs KE7JTF.data: count @ block +0, records @ +0x010; byte0 = slot flag, text @ +0x01.
+export const DM32_QT_BLOCK = 0x0a;
+export const DM32_QT_LEN = 129;
+export const DM32_QT_FIRST = 0x010;
+export interface DM32QuickText { index: number; text: string; }
+export function parseDM32QuickText(rec: Buffer, index: number): DM32QuickText { return { index, text: readName(rec, 0x01, 100) }; }
+export function encodeDM32QuickText(orig: Buffer, q: DM32QuickText): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_QT_LEN));
+  if (rec[0] === 0x00 || rec[0] === 0xff) rec[0] = 0x01;   // mark the slot used
+  writeName(rec, 0x01, 100, q.text);
+  return rec;
+}
+
+// ================= RX GROUP LISTS (block 0x0F, 109-byte entries) =================
+// Validated vs KE7JTF.data: count @ block +0, records @ +0x010; byte0 = slot flag, name @ +0x01.
+export const DM32_RXG_BLOCK = 0x0f;
+export const DM32_RXG_LEN = 109;
+export const DM32_RXG_FIRST = 0x010;
+export interface DM32RxGroup { index: number; name: string; }
+export function parseDM32RxGroup(rec: Buffer, index: number): DM32RxGroup { return { index, name: readName(rec, 0x01, 16) }; }
+export function encodeDM32RxGroup(orig: Buffer, g: DM32RxGroup): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DM32_RXG_LEN));
+  if (rec[0] === 0x00 || rec[0] === 0xff) rec[0] = 0x01;
+  writeName(rec, 0x01, 16, g.name);
+  return rec;
+}
+
 // ================= CHANNEL → TALK GROUP LINK (TX-contact index, blocks 0x42/0x43) =================
 // 2 bytes per channel. Validated vs KE7JTF.data (his MURS digital channels → contact 6).
 // contactId = ((b0>>4)<<8)|b1 (1-based into the talk-group table, 0 = none); b0 bit0 = digital flag.
@@ -232,6 +260,7 @@ const DM_ROGER: [number, string][] = [[0, 'Off'], [1, 'Beep'], [2, 'BDC']];
 const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
 const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
 const DM_POSFMT: [number, string][] = [[0, 'Decimal Degrees'], [1, 'Deg/Min/Sec']];
+const DM_RECMODE: [number, string][] = [[0, 'Receive'], [1, 'Transmit'], [2, 'Both']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
 export const DM32_SETTINGS_SCHEMA = [
   { group: 'Display', key: 'backlightBrightness', label: 'Backlight Brightness', off: 0x30, kind: 'byte', min: 0, max: 5, editable: true, unit: '0–5' },
@@ -257,9 +286,20 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Common', key: 'activeRetries', label: 'Active Retries', off: 0x63, kind: 'byte', min: 1, max: 8, editable: true },
   { group: 'Signaling', key: 'tailNoiseReduction', label: 'Tail Noise Reduction', off: 0xa5, kind: 'bits', shift: 0, mask: 0x03, options: DM_TAILNOISE, editable: true },
   { group: 'Signaling', key: 'tbst', label: 'Tone Burst (TBST)', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
+  { group: 'Common', key: 'onlyChannelMode', label: 'Channel Mode Only', off: 0x80, kind: 'bits', bit: 0, editable: true },
+  { group: 'Common', key: 'allLEDsDisabled', label: 'Disable All LEDs', off: 0xa4, kind: 'bits', bit: 0, editable: true },
+  { group: 'Recording', key: 'recordingEnabled', label: 'Record Switch', off: 0x45, kind: 'bits', bit: 0, editable: true },
+  { group: 'Recording', key: 'recordMode', label: 'Record Type', off: 0x43, kind: 'bits', shift: 2, mask: 0x03, options: DM_RECMODE, editable: true },
+  { group: 'DMR', key: 'missedCallAlert', label: 'Missed Call Alert', off: 0x65, kind: 'bits', bit: 0, editable: true },
+  { group: 'DMR', key: 'callAlertDecode', label: 'Call Alert Decode', off: 0x65, kind: 'bits', bit: 3, editable: true },
+  { group: 'DMR', key: 'radioEnableDecode', label: 'Radio Enable Decode', off: 0x65, kind: 'bits', bit: 4, editable: true },
+  { group: 'DMR', key: 'radioCheckDecode', label: 'Radio Check Decode', off: 0x65, kind: 'bits', bit: 5, editable: true },
+  { group: 'DMR', key: 'radioDisableDecode', label: 'Radio Disable Decode', off: 0x65, kind: 'bits', bit: 6, editable: true },
+  { group: 'DMR', key: 'remoteMonitorDecode', label: 'Remote Monitor Decode', off: 0x65, kind: 'bits', bit: 7, editable: true },
   { group: 'GPS', key: 'gpsMode', label: 'GPS Mode', off: 0x40, kind: 'bits', shift: 2, mask: 0x03, options: DM_GPSMODE, editable: true },
   { group: 'GPS', key: 'positionFormat', label: 'GPS Display Format', off: 0x40, kind: 'bits', bit: 6, options: DM_POSFMT, editable: true },
   { group: 'GPS', key: 'utcOffset', label: 'Time Zone', off: 0x41, kind: 'byte', min: 0, max: 25, editable: true, unit: 'UTC = value − 12' },
+  { group: 'GPS', key: 'gpsIntervalSeconds', label: 'GPS Send Interval', off: 0x42, kind: 'byte', min: 5, max: 255, editable: true, unit: 's' },
   { group: 'Boot Display', key: 'bootLine1', label: 'Boot Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
   { group: 'Boot Display', key: 'bootLine2', label: 'Boot Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
 ] as const;

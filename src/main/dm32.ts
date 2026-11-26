@@ -15,6 +15,8 @@ import {
   parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
   parseDM32Settings, encodeDM32Settings, DM32_SETTINGS_BLOCK,
   txContactLoc, decodeTxContact, encodeTxContact, isDigital,
+  parseDM32QuickText, type DM32QuickText, DM32_QT_BLOCK, DM32_QT_LEN, DM32_QT_FIRST,
+  parseDM32RxGroup, type DM32RxGroup, DM32_RXG_BLOCK, DM32_RXG_LEN, DM32_RXG_FIRST,
 } from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,6 +34,8 @@ export interface DM32Codeplug {
   scanLists: DM32ScanList[];
   radioIds: DM32RadioId[];
   contacts: DM32Contact[];
+  quickText: DM32QuickText[];
+  rxGroups: DM32RxGroup[];
   settings: Record<string, string | number | boolean>;
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
 }
@@ -144,6 +148,8 @@ export class DM32Session {
       scanLists: assembleScanLists(pages),
       radioIds: assembleRadioIds(pages),
       contacts: assembleContacts(pages),
+      quickText: assembleQuickText(pages),
+      rxGroups: assembleRxGroups(pages),
       settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
     };
   }
@@ -154,6 +160,7 @@ export class DM32Session {
    */
   async upload(edits: {
     channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+    quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
     settings?: Record<string, string | number | boolean>;
   }, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
     const working = new Map<number, Buffer>();   // logical id -> mutable page copy
@@ -182,6 +189,8 @@ export class DM32Session {
     put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
     put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
     put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
+    put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
+    put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
     // write only pages whose bytes actually changed
     const changed = [...working].filter(([lid, data]) => Buffer.compare(data, pages.get(lid)!.data) !== 0);
     for (let i = 0; i < changed.length; i++) {
@@ -200,6 +209,8 @@ export interface DM32Encoders {
   scan: (orig: Buffer, s: DM32ScanList) => Buffer;
   radioId: (orig: Buffer, r: DM32RadioId) => Buffer;
   contact: (orig: Buffer, c: DM32Contact) => Buffer;
+  quickText: (orig: Buffer, q: DM32QuickText) => Buffer;
+  rxGroup: (orig: Buffer, g: DM32RxGroup) => Buffer;
 }
 
 /** Channel N (1-based) -> its logical block id + byte offset within that 4 KB page. */
@@ -234,6 +245,8 @@ export function zoneLoc(s: number): { block: number; off: number } { return { bl
 export function scanlistLoc(s: number): { block: number; off: number } { return { block: DM32_SCAN_BLOCK, off: DM32_SCAN_FIRST + s * DM32_SCAN_LEN }; }
 export function radioIdLoc(s: number): { block: number; off: number } { return { block: DM32_RID_BLOCK, off: DM32_RID_HEADER + s * DM32_RID_LEN }; }
 export function contactLoc(s: number): { block: number; off: number } { return { block: DM32_TG_FIRST_BLOCK + Math.floor(s / DM32_TG_PER_PAGE), off: DM32_TG_FIRST + (s % DM32_TG_PER_PAGE) * DM32_TG_LEN }; }
+export function quickTextLoc(s: number): { block: number; off: number } { return { block: DM32_QT_BLOCK, off: DM32_QT_FIRST + s * DM32_QT_LEN }; }
+export function rxGroupLoc(s: number): { block: number; off: number } { return { block: DM32_RXG_BLOCK, off: DM32_RXG_FIRST + s * DM32_RXG_LEN }; }
 
 const nameEmpty = (b: Buffer, o: number) => b[o] === 0x00 || b[o] === 0xff;
 
@@ -256,6 +269,18 @@ export function assembleRadioIds(pages: Map<number, { addr: number; data: Buffer
   const pg = pages.get(DM32_RID_BLOCK); if (!pg) return [];
   const count = pg.data[0]; const out: DM32RadioId[] = [];
   for (let s = 0; s < count && s < 64; s++) { const { off } = radioIdLoc(s); out.push(parseDM32RadioId(pg.data.subarray(off, off + DM32_RID_LEN), s)); }
+  return out;
+}
+export function assembleQuickText(pages: Map<number, { addr: number; data: Buffer }>): DM32QuickText[] {
+  const pg = pages.get(DM32_QT_BLOCK); if (!pg) return [];
+  const count = pg.data[0]; const out: DM32QuickText[] = [];
+  for (let s = 0; s < count && s < 50; s++) { const { off } = quickTextLoc(s); if (off + DM32_QT_LEN > 0x1000) break; out.push(parseDM32QuickText(pg.data.subarray(off, off + DM32_QT_LEN), s)); }
+  return out;
+}
+export function assembleRxGroups(pages: Map<number, { addr: number; data: Buffer }>): DM32RxGroup[] {
+  const pg = pages.get(DM32_RXG_BLOCK); if (!pg) return [];
+  const count = pg.data[0]; const out: DM32RxGroup[] = [];
+  for (let s = 0; s < count && s < 76; s++) { const { off } = rxGroupLoc(s); if (off + DM32_RXG_LEN > 0x1000) break; out.push(parseDM32RxGroup(pg.data.subarray(off, off + DM32_RXG_LEN), s)); }
   return out;
 }
 export function assembleContacts(pages: Map<number, { addr: number; data: Buffer }>): DM32Contact[] {

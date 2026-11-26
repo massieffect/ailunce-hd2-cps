@@ -16,7 +16,8 @@ import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Se
 import { DM32Session, type DM32Codeplug } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
-  type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact,
+  encodeDM32QuickText, encodeDM32RxGroup,
+  type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact, type DM32QuickText, type DM32RxGroup,
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
@@ -447,16 +448,17 @@ ipcMain.handle('radio:readDM32', async () => {
     return {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
-      settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
+      quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: encodeDM32ScanList, radioId: encodeDM32RadioId, contact: encodeDM32Contact };
+const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: encodeDM32ScanList, radioId: encodeDM32RadioId, contact: encodeDM32Contact, quickText: encodeDM32QuickText, rxGroup: encodeDM32RxGroup };
 ipcMain.handle('radio:writeDM32', async (_e, payload: {
   channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+  quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
   settings?: Record<string, string | number | boolean>;
 }) => {
   const cp = lastDM32;
@@ -474,6 +476,8 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     if (payload.scanLists) cp.scanLists = payload.scanLists;
     if (payload.radioIds) cp.radioIds = payload.radioIds;
     if (payload.contacts) cp.contacts = payload.contacts;
+    if (payload.quickText) cp.quickText = payload.quickText;
+    if (payload.rxGroups) cp.rxGroups = payload.rxGroups;
     if (payload.settings) cp.settings = { ...cp.settings, ...payload.settings };
     return { ok: true, wrote };
   } catch (e: any) {

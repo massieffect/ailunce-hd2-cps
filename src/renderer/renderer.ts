@@ -598,6 +598,13 @@ $('read').onclick = async () => {
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0,
       txContact: (c.txContact ?? 0) > 0 ? c.txContact - 1 : 0, txContactValid: (c.txContact ?? 0) > 0,   // DM-32 contactId is 1-based (0=none); modal is 0-based
       encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
+      // full CPS channel fields (edited in the DM-32 channel modal; written back from here)
+      dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
+      dmAprsMode: c.aprsMode, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
+      dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
+      dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
+      dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
+      dmMode: c.mode,
     })) as unknown as Channel[];
     // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
     contacts = dm32Contacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
@@ -1003,13 +1010,66 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
     </div>`;
 }
 
+// ---- DM-32 channel editor (matches the stock CPS Channel Information screen) ----
+const DM32_CH_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'Fixed Analog'], [3, 'Fixed Digital']];
+const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digital']];
+const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carrier'], [3, 'Optional Signal'], [4, 'Carrier + Optional'], [5, 'CTC + Optional']];
+const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
+const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
+function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
+  const num = (f: string, v: any, min = 0, max = 255) => `<input type="number" min="${min}" max="${max}" data-f="${f}" value="${Number(v) || 0}">`;
+  return `
+    <div class="sec">Channel</div>
+    <div class="form4">
+      ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('Channel Type', `<select data-f="dmMode">${opts(DM32_CH_MODES, c.dmMode)}</select>`)}
+      ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(DM32_PWS, c.pwCode)}</select>`)}
+      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(DM32_BWS, c.bwCode)}</select>`)}
+      ${fieldRow('Scan List', num('dmScanListId', c.dmScanListId, 0, 15))}
+      ${fieldRow('Squelch Level', num('dmSquelch', c.dmSquelch, 0, 9))}
+      ${fieldRow('Emergency System', num('dmEmergSys', c.dmEmergSys, 0, 31))}
+      ${fieldRow('APRS Report Mode', `<select data-f="dmAprsMode">${opts(DM32_APRSMODE, c.dmAprsMode)}</select>`)}
+      ${fieldRow('Forbid TX', chk('dmForbidTX', c.dmForbidTX))}
+      ${fieldRow('Forbid Talkaround', chk('dmForbidTalkaround', c.dmForbidTalkaround))}
+      ${fieldRow('Lone Work', chk('dmLoneWorker', c.dmLoneWorker))}
+      ${fieldRow('APRS Receive', chk('dmAprsReceive', c.dmAprsReceive))}
+      ${fieldRow('Emergency Indicator', chk('dmEmergInd', c.dmEmergInd))}
+      ${fieldRow('Emergency Ack', chk('dmEmergAck', c.dmEmergAck))}
+    </div>
+    <div class="sec" data-only="1">Digital (DMR)</div>
+    <div class="form4" data-only="1">
+      ${fieldRow('TX Contact', contactSelect(c))}
+      ${fieldRow('RX Group List', num('dmRxGroupId', c.dmRxGroupId, 0, 63))}
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Slot Operation', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
+      ${fieldRow('DMR ID', num('dmDmrId', c.dmDmrId, 0, 255))}
+      ${fieldRow('Encryption', chk('dmEncryption', c.dmEncryption))}
+      ${fieldRow('Encryption ID', num('dmEncId', c.dmEncId, 0, 32))}
+      ${fieldRow('TDMA Direct Mode', chk('dmTdmaDirect', c.dmTdmaDirect))}
+      ${fieldRow('Private Confirm', chk('dmPrivateConfirm', c.dmPrivateConfirm))}
+      ${fieldRow('Short Data Confirm', chk('dmShortData', c.dmShortData))}
+    </div>
+    <div class="sec" data-only="0">Analog (FM)</div>
+    <div class="form4" data-only="0">
+      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('RX Squelch Mode', `<select data-f="dmRxSqMode">${opts(DM32_RXSQ, c.dmRxSqMode)}</select>`)}
+      ${fieldRow('Signaling Type', `<select data-f="dmSignaling">${opts(DM32_SIGNAL, c.dmSignaling)}</select>`)}
+      ${fieldRow('PTT ID', `<select data-f="dmPttIdType">${opts(DM32_PTTID, c.dmPttIdType)}</select>`)}
+      ${fieldRow('VOX Function', chk('dmEncryption', c.dmEncryption))}
+      ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
+    </div>`;
+}
+
 function openModal(i: number, isNew = false) {
   pendingNewIdx = isNew ? i : -1;
   draftIdx = i; draft = JSON.parse(JSON.stringify(channels[i]));
   const c = draft!;
   $('mTitle').textContent = `Channel ${i + 1} — ${c.name || 'New'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = v1Mode ? v1ModalBody(c, chk) : `
+  $('mBody').innerHTML = dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
     <div class="sec">Common</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
@@ -1101,6 +1161,7 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
   const val = parseInt(el.value, 10); // selects (enum codes / reference indexes)
   if (f === 'txContact') { if (val < 0) { draft.txContactValid = false; } else { draft.txContact = val; draft.txContactValid = true; } return; }
   (draft as any)[f] = val;
+  if ((f as string) === 'dmMode') { (draft as any).modeCode = (val === 1 || val === 3) ? 1 : 0; dimModal(); }
   if (f === 'modeCode') dimModal();
 }
 
@@ -1160,13 +1221,18 @@ $('write').onclick = async () => {
     if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
     if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[i] ?? {}), text: q.text }));
     if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name }));
-    if (channelsDirty) payload.channels = channels.map((c, i) => ({
+    if (channelsDirty) payload.channels = channels.map((c, i) => { const x = c as any; return {
       ...(dm32Base[i] ?? {}),
-      name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
+      name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: x.dmMode ?? (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
       power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
-      colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!(c as any).scanAdd,
-      txContact: ((c as any).txContactValid && (c as any).txContact >= 0) ? (c as any).txContact + 1 : 0,   // 0-based modal -> 1-based contactId (0=none)
-    }));
+      colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!x.scanAdd,
+      txContact: (x.txContactValid && x.txContact >= 0) ? x.txContact + 1 : 0,   // 0-based modal -> 1-based contactId (0=none)
+      loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, aprsReceive: !!x.dmAprsReceive,
+      aprsMode: x.dmAprsMode ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
+      encryption: !!x.dmEncryption, shortDataConfirm: !!x.dmShortData, tdmaDirect: !!x.dmTdmaDirect, privateConfirm: !!x.dmPrivateConfirm,
+      rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,
+      signalingType: x.dmSignaling ?? 0, pttIdType: x.dmPttIdType ?? 0, encryptionId: x.dmEncId ?? 0, dmrId: x.dmDmrId ?? 0, scanListId: x.dmScanListId ?? 0,
+    }; });
     if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 'Group' ? 1 : 0 }));
     if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
     if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1 }));

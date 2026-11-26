@@ -69,6 +69,25 @@ export interface DM32Channel {
   rxGroupId: number;     // 0x1f bits5-0 (digital; 0 = none)
   squelch: number;       // 0x1c bits7-4
   txContact: number;     // talk-group link (blocks 0x42/0x43); 0 = none. Set by the session, not the 48B record.
+  // --- full CPS channel fields ---
+  loneWorker: boolean;       // 0x18 bit0
+  scanListId: number;        // 0x19 bits5-2 (0 = None)
+  forbidTalkaround: boolean; // 0x1a bit7
+  aprsReceive: boolean;      // 0x1a bit2
+  aprsMode: number;          // 0x1c bits3-2
+  emergencyIndicator: boolean; // 0x1b bit7
+  emergencyAck: boolean;     // 0x1b bit6
+  emergencySystem: number;   // 0x1b bits4-0 (0 = None)
+  encryption: boolean;       // 0x1d bit7 (digital) — same bit = VOX in analog mode
+  shortDataConfirm: boolean; // 0x1d bit6
+  tdmaDirect: boolean;       // 0x1d bit5
+  privateConfirm: boolean;   // 0x1f bit6
+  rxSquelchMode: number;     // 0x26 bits6-4 (0 = Carrier/CTC)
+  pttIdDisplay: boolean;     // 0x26 bit7
+  signalingType: number;     // 0x27 bits3-0 (0 none/1 DTMF/2 two-tone/3 five-tone/4 MDC1200)
+  pttIdType: number;         // 0x29 bits7-4 (0 off/1 BOT/2 EOT/3 both)
+  encryptionId: number;      // 0x2a (0 = None)
+  dmrId: number;             // 0x2b radio-ID index (0xff = Radio 1 default)
 }
 
 export function isDigital(mode: number): boolean { return mode === 1 || mode === 3; }
@@ -94,6 +113,24 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     rxGroupId: rec[0x1f] & 0x3f,
     squelch: (rec[0x1c] >> 4) & 0x0f,
     txContact: 0,   // filled in by the session from blocks 0x42/0x43
+    loneWorker: (b18 & 1) === 1,
+    scanListId: (b19 >> 2) & 0x0f,
+    forbidTalkaround: ((rec[0x1a] >> 7) & 1) === 1,
+    aprsReceive: ((rec[0x1a] >> 2) & 1) === 1,
+    aprsMode: (rec[0x1c] >> 2) & 0x03,
+    emergencyIndicator: ((rec[0x1b] >> 7) & 1) === 1,
+    emergencyAck: ((rec[0x1b] >> 6) & 1) === 1,
+    emergencySystem: rec[0x1b] & 0x1f,
+    encryption: ((b1d >> 7) & 1) === 1,
+    shortDataConfirm: ((b1d >> 6) & 1) === 1,
+    tdmaDirect: ((b1d >> 5) & 1) === 1,
+    privateConfirm: ((rec[0x1f] >> 6) & 1) === 1,
+    rxSquelchMode: (rec[0x26] >> 4) & 0x07,
+    pttIdDisplay: ((rec[0x26] >> 7) & 1) === 1,
+    signalingType: rec[0x27] & 0x0f,
+    pttIdType: (rec[0x29] >> 4) & 0x0f,
+    encryptionId: rec[0x2a],
+    dmrId: rec[0x2b],
   };
 }
 
@@ -108,16 +145,28 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   mhzToBcdLe(c.rxMHz).copy(rec, 0x10);
   if (c.txNone) Buffer.from([0xff, 0xff, 0xff, 0xff]).copy(rec, 0x14);
   else mhzToBcdLe(c.txMHz).copy(rec, 0x14);
-  // 0x18: mode(b7-4) | forbidTX(b3) | power(b2-1) | keep lone-worker(b0)
-  rec[0x18] = ((c.mode & 0x0f) << 4) | ((c.rxOnly ? 1 : 0) << 3) | ((c.power & 0x03) << 1) | (rec[0x18] & 0x01);
-  // 0x19: bandwidth(b7) | scanAdd(b6) | keep scan-list id(b5-2) + low bits
-  rec[0x19] = ((c.wide ? 1 : 0) << 7) | ((c.scanAdd ? 1 : 0) << 6) | (rec[0x19] & 0x3f);
-  // 0x1d: digital TS(b4) + color code(b3-0); keep upper flag bits (encryption/short-data/tdma)
-  rec[0x1d] = (rec[0x1d] & 0xe0) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f);
-  // 0x1f: digital rx-group id (b5-0); keep b7-6
-  rec[0x1f] = (rec[0x1f] & 0xc0) | (c.rxGroupId & 0x3f);
-  // 0x1c: squelch (b7-4); keep APRS bits
-  rec[0x1c] = (rec[0x1c] & 0x0f) | ((c.squelch & 0x0f) << 4);
+  // 0x18: mode(b7-4) | forbidTX(b3) | power(b2-1) | lone-worker(b0)
+  rec[0x18] = ((c.mode & 0x0f) << 4) | ((c.rxOnly ? 1 : 0) << 3) | ((c.power & 0x03) << 1) | (c.loneWorker ? 1 : 0);
+  // 0x19: bandwidth(b7) | scanAdd(b6) | scan-list id(b5-2) | keep b1-0
+  rec[0x19] = ((c.wide ? 1 : 0) << 7) | ((c.scanAdd ? 1 : 0) << 6) | ((c.scanListId & 0x0f) << 2) | (rec[0x19] & 0x03);
+  // 0x1a: forbid-talkaround(b7) | aprs-rx(b2) | keep others
+  rec[0x1a] = (rec[0x1a] & 0x7b) | ((c.forbidTalkaround ? 1 : 0) << 7) | ((c.aprsReceive ? 1 : 0) << 2);
+  // 0x1b: emergency indicator(b7)/ack(b6) | system id(b4-0) | keep b5
+  rec[0x1b] = (rec[0x1b] & 0x20) | ((c.emergencyIndicator ? 1 : 0) << 7) | ((c.emergencyAck ? 1 : 0) << 6) | (c.emergencySystem & 0x1f);
+  // 0x1c: squelch(b7-4) | aprs-mode(b3-2) | keep b1-0
+  rec[0x1c] = (rec[0x1c] & 0x03) | ((c.squelch & 0x0f) << 4) | ((c.aprsMode & 0x03) << 2);
+  // 0x1d: enc/vox(b7) | short-data(b6) | tdma(b5) | TS(b4) | color code(b3-0)
+  rec[0x1d] = ((c.encryption ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f);
+  // 0x1f: private-confirm(b6) | rx-group id(b5-0) | keep b7
+  rec[0x1f] = (rec[0x1f] & 0x80) | ((c.privateConfirm ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);
+  // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | keep b3-0
+  rec[0x26] = (rec[0x26] & 0x0f) | ((c.pttIdDisplay ? 1 : 0) << 7) | ((c.rxSquelchMode & 0x07) << 4);
+  // 0x27: signaling type(b3-0) | keep step(b7-4)
+  rec[0x27] = (rec[0x27] & 0xf0) | (c.signalingType & 0x0f);
+  // 0x29: ptt-id type(b7-4) | keep b3-0
+  rec[0x29] = (rec[0x29] & 0x0f) | ((c.pttIdType & 0x0f) << 4);
+  rec[0x2a] = c.encryptionId & 0xff;
+  rec[0x2b] = c.dmrId & 0xff;
   const [rlo, rhi] = encodeDm32Tone(c.rxTone); rec[0x21] = rlo; rec[0x22] = rhi;
   const [tlo, thi] = encodeDm32Tone(c.txTone); rec[0x23] = tlo; rec[0x24] = thi;
   return rec;

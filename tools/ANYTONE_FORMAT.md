@@ -40,4 +40,11 @@ like CHIRP → BF-F8HP). `MEMSZ` = 1606528. Compatible model strings: D868UVE / 
 
 ## DCS: u16. i=(v>>9)&1 (inversion), a=(v>>6)&7, b=(v>>3)&7, c=v&7 → octal "D<a><b><c>" + (i? "I":"N"). 0=D000N, 17=D021N, 1023=D777I.
 
-## PORT PLAN (full parity, direct radio): serial session (PROGRAM/R/W/END) → read full MEMSZ via bitmaps → parse channels/contacts/zones/scans/grouplists/settings per above → editors → write back (16B blocks). Memory map fragment table is in dmrconfig `anytone_ht-map.h` (NOT yet fetched — needed for exact region addresses).
+## PORT PLAN (full parity, direct radio): serial session (PROGRAM/R/W/END) → read full MEMSZ via bitmaps → parse channels/contacts/zones/scans/grouplists/settings per above → editors → write back (16B blocks). Memory map fragment table = dmrconfig `anytone_ht-map.h`, FETCHED to `tools/anytone_ht-map.h` (exact region addresses).
+
+## BUILT 2026-11-26 (channels end-to-end, offline-validated)
+- `src/codeplug/anytone.ts` = codec: channel parse/encode (64B), CTCSS/DCS tables, radio-address helpers + validity-bitmap reader, contact parse. Round-trip test (scratchpad): encode→parse→re-encode 0-diff + field-faithful on 4 samples (simplex, +offset repeater w/ CTCSS, DMR TS2/CC1, DCS). NOT yet diffed vs the user's own data (his ground truth = `.rdt` FILES, a different layout) → first HARDWARE read is the real test, same posture as the BF-F8HP port.
+- `src/main/anytone.ts` = AnytoneSession: 115200, PROGRAM handshake (returns ident model string), readBlock (R 64B), writeBlock (W 16B), end (END). `download()` = ident → channel bitmap → valid channels + zone names + contacts (capped). `upload()` = per-channel 4×16B raw-baseline write.
+- Wired: IPC `radio:readAnytone`/`radio:writeAnytone` (main+preload), renderer `anytoneMode` + ANY_PWS/ANY_BWS/ANY_MODES + navAny tree (info/channels/contacts/zones) + read/write branches; radio-select cards for D878UVII+ (fw 4.0) and GD-AT10G flipped to Ready (both run this one Anytone driver).
+- KEY ADDRS (radio): channels 0x00800000 + bank*0x40000 + (i&127)*0x40; ch bitmap 0x024c1500/0x240; contacts 0x02680000 (100B, bitmap 0x02640000 SET=INVALID); zone names 0x02540000/0x20; settings 0x02500000/0x640.
+- TODO full parity: channel edit UI for A+D/D+A modes + admit/rxGroup/scanList editing; contacts/zones WRITE-back; radio IDs, talkgroup lists, scan lists, settings; confirm freq BCD endianness + repeater-offset storage on real hardware.

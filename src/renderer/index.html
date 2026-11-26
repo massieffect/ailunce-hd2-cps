@@ -159,6 +159,8 @@
       <option value="v3">Ailunce HD2 (V3)</option>
       <option value="v1">Ailunce HD2 V1 · .tw</option>
       <option value="bff8hp">Baofeng BF-F8HP</option>
+      <option value="d878">Anytone D878UVII+</option>
+      <option value="gdat10g">Radioddity GD-AT10G</option>
     </select>
     <button id="openRadios" title="Back to the radio list"><span class="dot">⇄</span> Radios</button>
     <span id="curRadio" class="muted" style="font-size:12px; font-weight:600"></span>
@@ -197,17 +199,17 @@
           <div class="rc-sub">Baofeng</div>
           <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag soon">Coming soon</span></div>
         </button>
-        <button class="radio-card soon" data-model="d878" disabled>
+        <button class="radio-card ready" data-model="d878">
           <div class="rc-icon">📻</div>
           <div class="rc-name">D878UVII Plus</div>
-          <div class="rc-sub">Anytone</div>
-          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag soon">Coming soon</span></div>
+          <div class="rc-sub">Anytone · fw 4.0</div>
+          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag ok">Ready</span></div>
         </button>
-        <button class="radio-card soon" data-model="gdat10g" disabled>
+        <button class="radio-card ready" data-model="gdat10g">
           <div class="rc-icon">📻</div>
           <div class="rc-name">GD-AT10G</div>
-          <div class="rc-sub">Radioddity</div>
-          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag soon">Coming soon</span></div>
+          <div class="rc-sub">Radioddity · Anytone</div>
+          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag ok">Ready</span></div>
         </button>
         <button class="radio-card ready" data-model="bff8hp">
           <div class="rc-icon">📻</div>
@@ -305,6 +307,15 @@
         <div class="navhdr">BF-F8HP</div>
         <div class="navitem" data-view="info">Model Information</div>
         <div class="navitem" data-view="channels">Channel List</div>
+      </div>
+
+      <!-- Anytone D878UVII+ / GD-AT10G navigation -->
+      <div id="navAny" hidden>
+        <div class="navhdr">Anytone</div>
+        <div class="navitem" data-view="info">Model Information</div>
+        <div class="navitem" data-view="channels">Channel List</div>
+        <div class="navitem" data-view="contacts">Contacts</div>
+        <div class="navitem" data-view="zones">Zones</div>
       </div>
     </nav>
 

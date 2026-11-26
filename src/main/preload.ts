@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('radio', {
   readV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('radio:readV1'),
   readBFF8HP: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[] }> => ipcRenderer.invoke('radio:readBFF8HP'),
   writeBFF8HP: (channels: any[]): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeBFF8HP', channels),
+  readAnytone: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[]; contacts?: any[]; zones?: string[] }> => ipcRenderer.invoke('radio:readAnytone'),
+  writeAnytone: (channels: any[]): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeAnytone', channels),
   writeV1: (payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, unknown>; zones?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }> => ipcRenderer.invoke('radio:writeV1', payload),
   save: (): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:save'),
   fwPickBase: (): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }> => ipcRenderer.invoke('firmware:pickBase'),

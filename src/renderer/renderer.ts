@@ -144,6 +144,8 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; zones?: string[] }>;
+      writeAnytone(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
@@ -170,6 +172,10 @@ const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3
 // BF-F8HP (UV-5R) tri-power + simple analog bandwidth.
 const BF_PWS: [number, string][] = [[0, 'High'], [1, 'Mid'], [2, 'Low']];
 const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
+// Anytone D878/GD-AT10G: power 0 Low/1 Mid/2 High/3 Turbo; bandwidth 0=12.5k/1=25k.
+const ANY_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
+const ANY_BWS: [number, string][] = [[0, '12.5 kHz'], [1, '25 kHz']];
+const ANY_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'A+D'], [3, 'D+A']];
 const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 'Channel Free'], [3, 'Receive Only']];
 const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Basic'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
@@ -225,16 +231,20 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones']);
+const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
-  const v1 = model === 'v1', bf = model === 'bff8hp';
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model);
   const nv1 = document.getElementById('navV1');
   const nv3 = document.getElementById('navV3');
   const nbf = document.getElementById('navBF');
+  const nany = document.getElementById('navAny');
   if (nv1) nv1.hidden = !v1;
   if (nbf) nbf.hidden = !bf;
-  if (nv3) nv3.hidden = v1 || bf;
-  const views = bf ? BFF8HP_VIEWS : v1 ? V1_VIEWS : null;
+  if (nany) nany.hidden = !any;
+  if (nv3) nv3.hidden = v1 || bf || any;
+  const views = bf ? BFF8HP_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
 }
@@ -281,6 +291,8 @@ let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // 
 let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
 let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
+let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
+let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
 let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
 let v1Settings: Record<string, number | string | boolean> = {};
 let v1SettingsSchema: V1SettingField[] = [];
@@ -342,16 +354,22 @@ function markAllDirty() {
 // ---- Radio model selector: never run one radio's protocol/format against another ----
 // V3 = current HD2 (RDTP protocol, .json codeplug). V1 = older HD2 (.tw codeplug) — read/write still in development.
 function currentRadioModel(): string { return $<HTMLSelectElement>('radioModel').value; }
+const RADIO_NAMES: Record<string, string> = {
+  v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP',
+  d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G',
+};
 function applyRadioModel() {
   const model = currentRadioModel();
-  const v1 = model === 'v1', bf = model === 'bff8hp';
-  v1Mode = v1; bffMode = bf;
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model);
+  v1Mode = v1; bffMode = bf; anytoneMode = any;
   applyPageVisibility(model);                                        // show only this radio's pages
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
-  $<HTMLButtonElement>('write').disabled = (v1 || bf) ? true : !codeplugLoaded;  // enabled after a read
+  $<HTMLButtonElement>('write').disabled = (v1 || bf || any) ? true : !codeplugLoaded;  // enabled after a read
   setStatus('idle', bf
     ? 'Baofeng BF-F8HP: 📻 Read pulls the 128 channels over the UV-5R protocol — edit, then ⬆ Write sends them back.'
+    : any
+    ? `${RADIO_NAMES[model] ?? 'Anytone'}: 📻 Read pulls channels (and contacts/zones) over the Anytone protocol — set the radio to PROGRAM mode first, edit, then ⬆ Write.`
     : v1
     ? 'Ailunce HD2 V1: 📻 Read pulls channels, radio IDs, contacts and settings from the radio — edit, then ⬆ Write saves them back (the radio reboots to apply).'
     : 'ready');
@@ -376,7 +394,6 @@ try { const sm = localStorage.getItem('massi.radioModel'); if (sm) { $<HTMLSelec
 applyRadioModel();
 
 // ---- Radio select screen: a card grid so it's obvious which of the 6 radios you're on ----
-const RADIO_NAMES: Record<string, string> = { v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP' };
 function updateCurRadio() { const s = document.getElementById('curRadio'); if (s) s.textContent = RADIO_NAMES[currentRadioModel()] ?? 'Radio'; }
 function showRadioSelect() {
   const el = document.getElementById('radioSelect'); if (!el) return;
@@ -436,6 +453,40 @@ function blankChannel(): Channel {
 
 // ---- read ----
 $('read').onclick = async () => {
+  // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.
+  if (ANYTONE_MODELS.has(currentRadioModel())) {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
+    setStatus('idle', `reading ${rn}…`);
+    $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Reading the ${esc(rn)} — set it to PROGRAM mode…</td></tr>`;
+    const r = await window.radio.readAnytone();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    anytoneBase = (r.channels ?? []) as Array<Record<string, unknown>>;
+    channels = anytoneBase.map((c: any) => ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
+      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: false,
+    })) as unknown as Channel[];
+    contacts = (r.contacts ?? []).map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 'Group' : c.type === 2 ? 'All' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
+    zones = (r.zones ?? []).map((z: string, i: number) => ({ num: i + 1, name: z, channels: [] })) as unknown as typeof zones;
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; contactsDirty = false; zonesDirty = false; anytoneMode = true;
+    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">(reported by radio)</span></div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`;
+    renderGrid(); renderContacts(); renderZones();
+    setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length));
+    selectView('channels');
+    setStatus('ok', `Read ${channels.length} channels from the ${rn} — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;
+    ($('write') as HTMLButtonElement).disabled = false;
+    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    return;
+  }
   // BF-F8HP: read the 128-channel image over the UV-5R protocol.
   if (currentRadioModel() === 'bff8hp') {
     const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -577,8 +628,8 @@ function renderGrid() {
       <td class="num">${f5(c.txMHz)}</td>
       <td>${esc(c.name) || '—'}</td>
       <td><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
-      <td>${esc(label(bffMode ? BF_BWS : BWS, c.bwCode))}</td>
-      <td>${esc(label(bffMode ? BF_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
+      <td>${esc(label(bffMode ? BF_BWS : anytoneMode ? ANY_BWS : BWS, c.bwCode))}</td>
+      <td>${esc(label(bffMode ? BF_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num">${dig ? c.colorCode : ''}</td>
@@ -891,6 +942,31 @@ $('mNext').onclick = () => navModal(1);
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
+  // Anytone: write edited channels back over the dmrconfig protocol (raw-baseline preserves untouched bytes).
+  if (anytoneMode) {
+    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
+    const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
+    if (!confirm(`Write your channels to the ${rn}?\n\nThis overwrites the radio's channel memory. Make sure you have a backup codeplug saved from the CPS.`)) return;
+    btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
+    // Merge grid edits onto the preserved base (base keeps index + non-grid fields: admit, rxOnly, rxGroup, scanList).
+    const payload = channels.map((c, i) => {
+      const base: any = anytoneBase[i] ?? {};
+      return {
+        ...base,
+        name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+        mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
+        rxTone: c.rxTone, txTone: c.txTone,
+        colorCode: c.colorCode, slot2: c.slot === 1,
+        contactIndex: (c as any).txContact ? (c as any).txContact : 0xffff,
+      };
+    });
+    const r = await window.radio.writeAnytone(payload);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    channelsDirty = false;
+    setStatus('ok', `wrote ${channels.length} channels to the ${rn} ✓`);
+    return;
+  }
   // BF-F8HP: write the 128-channel image back over the UV-5R protocol.
   if (bffMode) {
     if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }

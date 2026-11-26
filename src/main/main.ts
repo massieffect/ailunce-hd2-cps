@@ -11,6 +11,8 @@ import { parseTw, serializeTw } from '../codeplug/hd2v1.js';
 import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
+import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
+import { encodeAnytoneChannel, type AnytoneChannel } from '../codeplug/anytone.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
 import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
@@ -338,6 +340,43 @@ ipcMain.handle('radio:writeBFF8HP', async (_e, channels: BFChannel[]) => {
     await s.upload(img, (done, total) => win?.webContents.send('read:progress', { phase: 'writing BF-F8HP', done, total }));
     await s.close(); s = null;
     lastBF = img;
+    return { ok: true };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// ---- Anytone D878UVII+ / Radioddity GD-AT10G (dmrconfig protocol) ----
+let lastAnytone: AnytoneCodeplug | null = null;   // baseline from the last Anytone read (for write-back)
+ipcMain.handle('radio:readAnytone', async () => {
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found — plug in the Anytone programming cable and set the radio to PROGRAM mode' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: AnytoneSession | null = null;
+  try {
+    s = await AnytoneSession.open(toCu(hit.path));
+    const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `reading Anytone ${label}`, done, total }));
+    await s.close(); s = null;
+    lastAnytone = cp;
+    return { ok: true, model: cp.model, channelCount: cp.channels.length, channels: cp.channels, contacts: cp.contacts, zones: cp.zones };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.handle('radio:writeAnytone', async (_e, channels: AnytoneChannel[]) => {
+  if (!lastAnytone) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found' };
+  let s: AnytoneSession | null = null;
+  try {
+    s = await AnytoneSession.open(toCu(hit.path));
+    await s.upload(channels, lastAnytone.rawByIndex, encodeAnytoneChannel, (done, total) => win?.webContents.send('read:progress', { phase: 'writing Anytone', done, total }));
+    await s.close(); s = null;
+    // refresh baseline: overlay the edits so the next write diffs against what's now on the radio
+    for (const c of channels) { const orig = lastAnytone.rawByIndex.get(c.index); if (orig) lastAnytone.rawByIndex.set(c.index, encodeAnytoneChannel(orig, c)); }
+    lastAnytone.channels = channels;
     return { ok: true };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

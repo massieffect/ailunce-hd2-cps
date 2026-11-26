@@ -339,18 +339,42 @@
         <div class="navitem" data-view="settings">Basic Settings</div>
       </div>
 
-      <!-- Baofeng DM-32UV navigation -->
+      <!-- Baofeng DM-32UV navigation — mirrors the stock CPS tree (Public / Digital / Analog) -->
       <div id="navDM32" hidden>
         <div class="navhdr">DM-32UV</div>
-        <div class="navitem" data-view="info">Model Information</div>
-        <div class="navitem" data-view="channels">Channel List</div>
-        <div class="navitem" data-view="contacts">Contacts</div>
-        <div class="navitem" data-view="rxgroups">RX Group Lists</div>
-        <div class="navitem" data-view="scans">Scan Lists</div>
-        <div class="navitem" data-view="zones">Zones</div>
-        <div class="navitem" data-view="radioids">Radio IDs</div>
-        <div class="navitem" data-view="quicktext">Quick Text</div>
-        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navgrp" data-grp="dmPublic">Public</div>
+        <div class="navsub" data-sub="dmPublic">
+          <div class="navitem" data-view="channels">Channel</div>
+          <div class="navitem" data-view="dm-vfoa">VFO A</div>
+          <div class="navitem" data-view="dm-vfob">VFO B</div>
+          <div class="navitem" data-view="zones">Zone</div>
+          <div class="navitem" data-view="scans">Scan</div>
+          <div class="navitem" data-view="dm-roamzone">Roaming Zone</div>
+          <div class="navitem" data-view="dm-roamchan">Roaming Channel</div>
+          <div class="navitem" data-view="info">Radio Information</div>
+          <div class="navitem" data-view="settings">Option Feature</div>
+          <div class="navitem" data-view="dm-keyfunc">Key Function</div>
+          <div class="navitem" data-view="dm-onekey">One Key Operation</div>
+          <div class="navitem" data-view="dm-aprs">APRS</div>
+        </div>
+        <div class="navgrp" data-grp="dmDigital">Digital</div>
+        <div class="navsub" data-sub="dmDigital">
+          <div class="navitem" data-view="radioids">DMR ID</div>
+          <div class="navitem" data-view="contacts">Talk Groups</div>
+          <div class="navitem" data-view="dm-csv">CSV Contacts</div>
+          <div class="navitem" data-view="rxgroups">RX Group List</div>
+          <div class="navitem" data-view="dm-emergency">Digital Emergency Systems</div>
+          <div class="navitem" data-view="dm-encrypt">Digital Encrypt Systems</div>
+          <div class="navitem" data-view="quicktext">Quick Text messages</div>
+        </div>
+        <div class="navgrp" data-grp="dmAnalog">Analog</div>
+        <div class="navsub" data-sub="dmAnalog">
+          <div class="navitem" data-view="dm-dtmf">DTMF</div>
+          <div class="navitem" data-view="dm-twotone">Two Tone</div>
+          <div class="navitem" data-view="dm-fivetone">Five Tone</div>
+          <div class="navitem" data-view="dm-bdc1200">BDC1200</div>
+          <div class="navitem" data-view="dm-analogcontacts">Analog Contacts</div>
+        </div>
       </div>
 
       <!-- Anytone D878UVII+ / GD-AT10G navigation -->
@@ -826,6 +850,23 @@
         <h2>Radio Info</h2>
         <div id="infoBox" class="muted">Read the radio to see model / codeplug info.</div>
       </section>
+
+      <!-- DM-32 extra CPS screens -->
+      <section id="view-dm-roamzone" hidden><h2>Roaming Zone</h2><div id="dmRoamZone"></div></section>
+      <section id="view-dm-roamchan" hidden><h2>Roaming Channel</h2><div id="dmRoamChan"></div></section>
+      <section id="view-dm-emergency" hidden><h2>Digital Emergency Systems</h2><div id="dmEmergency"></div></section>
+      <section id="view-dm-encrypt" hidden><h2>Digital Encrypt Systems</h2><div id="dmEncrypt"></div></section>
+      <section id="view-dm-vfoa" hidden><h2>VFO A</h2><div id="dmVfoA" class="dm-wip"></div></section>
+      <section id="view-dm-vfob" hidden><h2>VFO B</h2><div id="dmVfoB" class="dm-wip"></div></section>
+      <section id="view-dm-keyfunc" hidden><h2>Key Function</h2><div id="dmKeyFunc" class="dm-wip"></div></section>
+      <section id="view-dm-onekey" hidden><h2>One Key Operation</h2><div id="dmOneKey" class="dm-wip"></div></section>
+      <section id="view-dm-aprs" hidden><h2>APRS</h2><div id="dmAprs" class="dm-wip"></div></section>
+      <section id="view-dm-csv" hidden><h2>CSV Contacts (DMR address book)</h2><div id="dmCsv" class="dm-wip"></div></section>
+      <section id="view-dm-dtmf" hidden><h2>DTMF</h2><div id="dmDtmf" class="dm-wip"></div></section>
+      <section id="view-dm-twotone" hidden><h2>Two Tone</h2><div id="dmTwoTone" class="dm-wip"></div></section>
+      <section id="view-dm-fivetone" hidden><h2>Five Tone</h2><div id="dmFiveTone" class="dm-wip"></div></section>
+      <section id="view-dm-bdc1200" hidden><h2>BDC1200</h2><div id="dmBdc1200" class="dm-wip"></div></section>
+      <section id="view-dm-analogcontacts" hidden><h2>Analog Contacts</h2><div id="dmAnalogContacts" class="dm-wip"></div></section>
     </main>
   </div>
 

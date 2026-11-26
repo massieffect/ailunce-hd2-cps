@@ -434,6 +434,20 @@ ipcMain.handle('mapper:diff', async () => {
 });
 
 // ---- Baofeng DM-32UV (DP570UV) ----
+// Extract printable name runs from a logical block (for the read-only CPS screens not yet fully parsed).
+function dm32BlockNames(pages: Map<number, { addr: number; data: Buffer }>, lid: number, min = 3): string[] {
+  const pg = pages.get(lid); if (!pg) return [];
+  const out: string[] = []; let s = '';
+  for (const b of pg.data) { if (b >= 0x20 && b < 0x7f) s += String.fromCharCode(b); else { if (s.length >= min && /[A-Za-z]/.test(s)) out.push(s); s = ''; } }
+  return [...new Set(out)];
+}
+function dm32Extras(pages: Map<number, { addr: number; data: Buffer }>): Record<string, string[]> {
+  return {
+    roamZone: dm32BlockNames(pages, 0x65), roamChan: dm32BlockNames(pages, 0x66),
+    emergency: dm32BlockNames(pages, 0x10), encrypt: dm32BlockNames(pages, 0x10),
+    dtmf: dm32BlockNames(pages, 0x06), analogContacts: dm32BlockNames(pages, 0x03),
+  };
+}
 let lastDM32: DM32Codeplug | null = null;
 ipcMain.handle('radio:readDM32', async () => {
   const hit = findRadioPort(await SerialPort.list());
@@ -449,6 +463,7 @@ ipcMain.handle('radio:readDM32', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
       quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
+      extras: dm32Extras(cp.pages),
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

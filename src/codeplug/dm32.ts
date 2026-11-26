@@ -317,19 +317,20 @@ const DM_VOX: [number, string][] = [[0, '1'], [1, '2'], [2, '3']];
 const DM_LANG: [number, string][] = [[0, 'Chinese'], [1, 'English']];
 // Key Function screen (settings page 0x04). Capture-confirmed offsets (kb vs k diff):
 //   0x85 SK1 Short, 0x86 SK1 Long, 0x87 Lock Key, 0x88 Auto Keypad Lock Delay, 0x93 Long Press Time.
-// DM_KEYFUNC: full ordered key-function list, read directly off the CPS SK1 dropdown (screenshots).
-// code = position in the dropdown. Shared by SK1 Short, SK1 Long and the other key assignments.
+// DM_KEYFUNC: exact [KeyFuncData] list from the decompiled DM-32UV CPS v1.60 (authoritative;
+// verified against captures: Power Select=1, GPS Information=24, Display Mode=33, Flashlight=41,
+// Man Down Alarm=42). Shared by SK1 Short/Long and other key assignments.
 const DM_KEYFUNC: [number, string][] = [
   [0, 'None'], [1, 'Power Select'], [2, 'Volt'], [3, 'Talkaround'], [4, 'Digital Encrypt'],
-  [5, 'VOX'], [6, 'V/M'], [7, 'Alarm'], [8, 'One Touch Call 1'], [9, 'One Touch Call 2'],
-  [10, 'One Touch Call 3'], [11, 'One Touch Call 4'], [12, 'One Touch Call 5'], [13, 'SMS'],
-  [14, 'Contacts'], [15, 'Zone Up'], [16, 'Zone Down'], [17, 'Scan'], [18, 'Record Switch'],
-  [19, 'Previous Record'], [20, 'Next Record'], [21, 'FM Radio'], [22, 'FM Search'],
-  [23, 'GPS Information'], [24, 'Monitor'], [25, 'Switch Main Channel'], [26, 'Lone Work'],
-  [27, 'Keypad Lock'], [28, 'Nuisance Channel Delete'], [29, 'TBST Send'], [30, 'APRS Send'],
-  [31, 'Channel Type'], [32, 'Display Mode'], [33, 'CTC Scan'], [34, 'CTC Setting'],
-  [35, 'Silent Tone'], [36, 'Roaming'], [37, 'Sub-PTT'], [38, 'One Key Scan Freq'],
-  [39, 'Flashlight'], [40, 'Man Down Alarm'],
+  [5, 'Call'], [6, 'VOX'], [7, 'V/M'], [8, 'Alarm'], [9, 'One Touch Call 1'],
+  [10, 'One Touch Call 2'], [11, 'One Touch Call 3'], [12, 'One Touch Call 4'], [13, 'One Touch Call 5'],
+  [14, 'SMS'], [15, 'Contacts'], [16, 'Zone Up'], [17, 'Zone Down'], [18, 'Scan'],
+  [19, 'Record Switch'], [20, 'Previous Record'], [21, 'Next Record'], [22, 'FM Radio'],
+  [23, 'FM Search'], [24, 'GPS Information'], [25, 'Monitor'], [26, 'Switch Main Channel'],
+  [27, 'Lone Work'], [28, 'Keypad Lock'], [29, 'Nuisance Channel Delete'], [30, 'TBST Send'],
+  [31, 'APRS Send'], [32, 'Channel Type'], [33, 'Display Mode'], [34, 'CTC Scan'], [35, 'CTC Setting'],
+  [36, 'Silent Tone'], [37, 'Roaming'], [38, 'Sub-PTT'], [39, 'Analog Scramble Switch'],
+  [40, 'One Key Scan Freq'], [41, 'Flashlight'], [42, 'Man Down Alarm'],
 ];
 const DM_LOCKKEY: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
 // Long Press Time: byte = seconds − 1 (capture: 3 s → 2, 5 s → 4).

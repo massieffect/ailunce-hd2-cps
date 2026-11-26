@@ -145,7 +145,7 @@ declare global {
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
-      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
@@ -231,7 +231,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
@@ -297,6 +297,8 @@ let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChanne
 let anyContacts: Array<Record<string, unknown>> = [];
 let anyZones: Array<Record<string, unknown>> = [];
 let anyRadioIds: Array<Record<string, unknown>> = [];
+let anyGroupLists: Array<Record<string, unknown>> = [];
+let anyScanLists: Array<Record<string, unknown>> = [];
 let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
 let v1Settings: Record<string, number | string | boolean> = {};
 let v1SettingsSchema: V1SettingField[] = [];
@@ -470,20 +472,26 @@ $('read').onclick = async () => {
     anyContacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
     anyZones = (r.zones ?? []) as Array<Record<string, unknown>>;
     anyRadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
-    const anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
-    const anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
+    anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
+    anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
       encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: false,
     })) as unknown as Channel[];
+    // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
+    const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
+    const ctSlotToPos = new Map<number, number>(); anyContacts.forEach((c: any, p) => ctSlotToPos.set(c.index, p));
+    const slotsToNums = (slots: number[]) => slots.map((s) => chSlotToNum.get(s)).filter((n): n is number => n !== undefined);
     // display mappings (edits flow back onto the any* arrays by position on Write)
     contacts = anyContacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 'Group' : c.type === 2 ? 'All' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
-    zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
+    zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: slotsToNums((z.members as number[]) ?? []) })) as unknown as typeof zones;
     radioIds = anyRadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
+    rxGroups = anyGroupLists.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
+    scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; anytoneMode = true;
+    channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; rxGroupsDirty = false; scansDirty = false; anytoneMode = true;
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">(reported by radio)</span></div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
@@ -491,7 +499,7 @@ $('read').onclick = async () => {
        <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${anyScanLists.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
-    renderGrid(); renderContacts(); renderZones(); renderRadioIds();
+    renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans();
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read the full ${rn} codeplug: ${channels.length} ch · ${contacts.length} contacts · ${anyGroupLists.length} TG lists · ${anyScanLists.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
@@ -958,11 +966,11 @@ $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[] } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[] } = {};
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
       payload.channels = channels.map((c, i) => ({
@@ -972,13 +980,19 @@ $('write').onclick = async () => {
         contactIndex: (c as any).txContact ? (c as any).txContact : 0xffff,
       }));
     }
+    // convert the editors' 1-based list positions back to Anytone raw record-slot indices
+    const numToChSlot = (num: number) => (anytoneBase[num - 1] as any)?.index;
+    const posToCtSlot = (pos: number) => (anyContacts[pos] as any)?.index;
+    const mapDefined = <T>(arr: T[], f: (x: T) => number | undefined) => arr.map(f).filter((n): n is number => n !== undefined);
     if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(anyContacts[i] ?? {}), type: c.callType === 'Group' ? 1 : c.callType === 'All' ? 2 : 0, name: c.alias, id: c.dmrId }));
-    if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: z.channels }));
+    if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: mapDefined(z.channels as number[], numToChSlot) }));
     if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
+    if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any, i: number) => ({ ...(anyGroupLists[i] ?? {}), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
+    if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(anyScanLists[i] ?? {}), name: s.name, members: mapDefined(s.channels as number[], numToChSlot) }));
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }

@@ -224,16 +224,17 @@
     <span class="grow"></span>
     <span id="status" class="idle"></span>
     <span id="progress" class="muted" style="font-size:12px"></span>
-    <label class="muted" for="ports" style="font-size:12px;margin-left:10px">Port</label>
-    <select id="ports"><option>— scan —</option></select>
+    <select id="ports" style="margin-left:10px"><option>— scan —</option></select>
     <button id="refresh" title="Rescan serial ports">↻</button>
-    <!-- action buttons triggered from the menu bar; kept in the DOM, hidden -->
-    <button id="read" hidden></button>
-    <button id="write" hidden disabled></button>
-    <button id="open" hidden></button>
-    <button id="save" hidden disabled></button>
-    <button id="openRadios" hidden></button>
-    <button id="mapper" hidden></button>
+    <!-- action buttons triggered from the menu bar; kept in the DOM, not shown -->
+    <div style="display:none">
+      <button id="read"></button>
+      <button id="write" disabled></button>
+      <button id="open"></button>
+      <button id="save" disabled></button>
+      <button id="openRadios"></button>
+      <button id="mapper"></button>
+    </div>
   </header>
 
   <div id="radioSelect" class="radiosel" hidden>

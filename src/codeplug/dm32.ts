@@ -312,47 +312,66 @@ const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
 const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
 const DM_POSFMT: [number, string][] = [[0, 'Decimal Degrees'], [1, 'Deg/Min/Sec']];
 const DM_RECMODE: [number, string][] = [[0, 'Receive'], [1, 'Transmit'], [2, 'Both']];
+const DM_MIC: [number, string][] = [[0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5']];
+const DM_VOX: [number, string][] = [[0, '1'], [1, '2'], [2, '3']];
+const DM_LANG: [number, string][] = [[0, 'Chinese'], [1, 'English']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
+// Organized into the stock CPS "Option Feature" tabs (group = tab name), matching the CPS 1:1.
 export const DM32_SETTINGS_SCHEMA = [
-  { group: 'Display', key: 'backlightBrightness', label: 'Backlight Brightness', off: 0x30, kind: 'byte', min: 0, max: 5, editable: true, unit: '0–5' },
-  { group: 'Display', key: 'backlightDuration', label: 'Backlight Duration', off: 0x31, kind: 'byte', options: DM_BL, editable: true },
+  // --- Power on/off ---
+  { group: 'Power on/off', key: 'autoPowerOff', label: 'Auto Power Off', off: 0x1e, kind: 'byte', options: DM_APO, editable: true },
+  { group: 'Power on/off', key: 'bootLine1', label: 'Power On Display Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
+  { group: 'Power on/off', key: 'bootLine2', label: 'Power On Display Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
+  // --- Alert Tone ---
+  { group: 'Alert Tone', key: 'fmRogerTone', label: 'Analog Roger Tone', off: 0x21, kind: 'bits', shift: 1, mask: 0x03, options: DM_ROGER, editable: true },
+  { group: 'Alert Tone', key: 'groupCallTone', label: 'Group Call Tone', off: 0x20, kind: 'bits', bit: 4, editable: true },
+  { group: 'Alert Tone', key: 'lowBatteryTone', label: 'Battery Low', off: 0x21, kind: 'bits', bit: 6, editable: true },
+  // --- Display ---
+  { group: 'Display', key: 'showVolumeChange', label: 'Volume Change Prompt', off: 0x33, kind: 'bits', bit: 4, editable: true },
   { group: 'Display', key: 'showClock', label: 'Time Display', off: 0x33, kind: 'bits', bit: 0, editable: true },
-  { group: 'Display', key: 'dateFormat', label: 'Date Format', off: 0x33, kind: 'bits', bit: 3, options: DM_DATEFMT, editable: true },
-  { group: 'Display', key: 'displayModeA', label: 'Channel A Display', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
-  { group: 'Display', key: 'displayModeB', label: 'Channel B Display', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
+  { group: 'Display', key: 'dateFormat', label: 'Date Display Format', off: 0x33, kind: 'bits', bit: 3, options: DM_DATEFMT, editable: true },
+  { group: 'Display', key: 'backlightBrightness', label: 'Backlight Brightness', off: 0x30, kind: 'byte', min: 0, max: 5, editable: true },
+  { group: 'Display', key: 'backlightDuration', label: 'Auto Backlight Duration', off: 0x31, kind: 'byte', options: DM_BL, editable: true },
   { group: 'Display', key: 'callColor', label: 'Call Display Color', off: 0x34, kind: 'byte', options: COLOR8, editable: true },
-  { group: 'Display', key: 'standbyColor', label: 'Standby Text Color', off: 0x35, kind: 'byte', options: COLOR8, editable: true },
-  { group: 'Display', key: 'channelNameAColor', label: 'Channel A Name Color', off: 0x38, kind: 'byte', options: COLOR8, editable: true },
-  { group: 'Display', key: 'channelNameBColor', label: 'Channel B Name Color', off: 0x39, kind: 'byte', options: COLOR8, editable: true },
+  { group: 'Display', key: 'standbyColor', label: 'Standby Character Color', off: 0x35, kind: 'byte', options: COLOR8, editable: true },
+  { group: 'Display', key: 'channelNameAColor', label: 'A Channel Name Color', off: 0x38, kind: 'byte', options: COLOR8, editable: true },
+  { group: 'Display', key: 'channelNameBColor', label: 'B Channel Name Color', off: 0x39, kind: 'byte', options: COLOR8, editable: true },
   { group: 'Display', key: 'zoneNameAColor', label: 'Zone A Color', off: 0x3a, kind: 'byte', options: COLOR8, editable: true },
   { group: 'Display', key: 'zoneNameBColor', label: 'Zone B Color', off: 0x3b, kind: 'byte', options: COLOR8, editable: true },
-  { group: 'Alert Tones', key: 'groupCallTone', label: 'Group Call Tone', off: 0x20, kind: 'bits', bit: 4, editable: true },
-  { group: 'Alert Tones', key: 'fmRogerTone', label: 'Analog Roger Tone', off: 0x21, kind: 'bits', shift: 1, mask: 0x03, options: DM_ROGER, editable: true },
-  { group: 'Alert Tones', key: 'lowBatteryTone', label: 'Low Battery Tone', off: 0x21, kind: 'bits', bit: 6, editable: true },
-  { group: 'Alert Tones', key: 'showVolumeChange', label: 'Volume Change Prompt', off: 0x33, kind: 'bits', bit: 4, editable: true },
-  { group: 'Alert Tones', key: 'weatherAlarm', label: 'Weather Alarm', off: 0xa4, kind: 'bits', bit: 2, editable: true },
-  { group: 'Power', key: 'autoPowerOff', label: 'Auto Power Off', off: 0x1e, kind: 'byte', options: DM_APO, editable: true },
-  { group: 'Power', key: 'powerSave', label: 'Power Save', off: 0xa4, kind: 'bits', shift: 4, mask: 0x03, options: DM_PSAVE, editable: true },
-  { group: 'Common', key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },
-  { group: 'Common', key: 'activeRetries', label: 'Active Retries', off: 0x63, kind: 'byte', min: 1, max: 8, editable: true },
-  { group: 'Signaling', key: 'tailNoiseReduction', label: 'Tail Noise Reduction', off: 0xa5, kind: 'bits', shift: 0, mask: 0x03, options: DM_TAILNOISE, editable: true },
-  { group: 'Signaling', key: 'tbst', label: 'Tone Burst (TBST)', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
-  { group: 'Common', key: 'onlyChannelMode', label: 'Channel Mode Only', off: 0x80, kind: 'bits', bit: 0, editable: true },
-  { group: 'Common', key: 'allLEDsDisabled', label: 'Disable All LEDs', off: 0xa4, kind: 'bits', bit: 0, editable: true },
-  { group: 'Recording', key: 'recordingEnabled', label: 'Record Switch', off: 0x45, kind: 'bits', bit: 0, editable: true },
-  { group: 'Recording', key: 'recordMode', label: 'Record Type', off: 0x43, kind: 'bits', shift: 2, mask: 0x03, options: DM_RECMODE, editable: true },
-  { group: 'DMR', key: 'missedCallAlert', label: 'Missed Call Alert', off: 0x65, kind: 'bits', bit: 0, editable: true },
-  { group: 'DMR', key: 'callAlertDecode', label: 'Call Alert Decode', off: 0x65, kind: 'bits', bit: 3, editable: true },
-  { group: 'DMR', key: 'radioEnableDecode', label: 'Radio Enable Decode', off: 0x65, kind: 'bits', bit: 4, editable: true },
-  { group: 'DMR', key: 'radioCheckDecode', label: 'Radio Check Decode', off: 0x65, kind: 'bits', bit: 5, editable: true },
-  { group: 'DMR', key: 'radioDisableDecode', label: 'Radio Disable Decode', off: 0x65, kind: 'bits', bit: 6, editable: true },
-  { group: 'DMR', key: 'remoteMonitorDecode', label: 'Remote Monitor Decode', off: 0x65, kind: 'bits', bit: 7, editable: true },
+  // --- GPS ---
   { group: 'GPS', key: 'gpsMode', label: 'GPS Mode', off: 0x40, kind: 'bits', shift: 2, mask: 0x03, options: DM_GPSMODE, editable: true },
-  { group: 'GPS', key: 'positionFormat', label: 'GPS Display Format', off: 0x40, kind: 'bits', bit: 6, options: DM_POSFMT, editable: true },
   { group: 'GPS', key: 'utcOffset', label: 'Time Zone', off: 0x41, kind: 'byte', min: 0, max: 25, editable: true, unit: 'UTC = value − 12' },
-  { group: 'GPS', key: 'gpsIntervalSeconds', label: 'GPS Send Interval', off: 0x42, kind: 'byte', min: 5, max: 255, editable: true, unit: 's' },
-  { group: 'Boot Display', key: 'bootLine1', label: 'Boot Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
-  { group: 'Boot Display', key: 'bootLine2', label: 'Boot Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
+  { group: 'GPS', key: 'gpsIntervalSeconds', label: 'Measure Period Interval', off: 0x42, kind: 'byte', min: 5, max: 255, editable: true, unit: 's' },
+  { group: 'GPS', key: 'positionFormat', label: 'GPS Display Format', off: 0x40, kind: 'bits', bit: 6, options: DM_POSFMT, editable: true },
+  // --- Record ---
+  { group: 'Record', key: 'recordingEnabled', label: 'Record Switch', off: 0x45, kind: 'bits', bit: 0, editable: true },
+  { group: 'Record', key: 'recordMode', label: 'Record Type', off: 0x43, kind: 'bits', shift: 2, mask: 0x03, options: DM_RECMODE, editable: true },
+  // --- Digital ---
+  { group: 'Digital', key: 'activeRetries', label: 'Active Retries Time', off: 0x63, kind: 'byte', min: 1, max: 8, editable: true },
+  { group: 'Digital', key: 'radioDisableDecode', label: 'Radio Disable Decode', off: 0x65, kind: 'bits', bit: 6, editable: true },
+  { group: 'Digital', key: 'remoteMonitorDecode', label: 'Remote Monitor Decode', off: 0x65, kind: 'bits', bit: 7, editable: true },
+  { group: 'Digital', key: 'callAlertDecode', label: 'Call Alert Decode', off: 0x65, kind: 'bits', bit: 3, editable: true },
+  { group: 'Digital', key: 'radioEnableDecode', label: 'Radio Enable Decode', off: 0x65, kind: 'bits', bit: 4, editable: true },
+  { group: 'Digital', key: 'radioCheckDecode', label: 'Radio Check Decode', off: 0x65, kind: 'bits', bit: 5, editable: true },
+  { group: 'Digital', key: 'missedCallAlert', label: 'Missed Call Alert', off: 0x65, kind: 'bits', bit: 0, editable: true },
+  // --- Work Mode ---
+  { group: 'Work Mode', key: 'onlyChannelMode', label: 'Only Channel Mode', off: 0x80, kind: 'bits', bit: 0, editable: true },
+  { group: 'Work Mode', key: 'displayModeA', label: 'A Channel Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
+  { group: 'Work Mode', key: 'displayModeB', label: 'B Channel Display Mode', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
+  { group: 'Work Mode', key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },
+  // --- Other (all capture-confirmed) ---
+  { group: 'Other', key: 'allLEDsDisabled', label: 'Disable All LEDs', off: 0xa4, kind: 'bits', bit: 0, editable: true },
+  { group: 'Other', key: 'weatherAlarm', label: 'Weather Alarm', off: 0xa4, kind: 'bits', bit: 2, editable: true },
+  { group: 'Other', key: 'tot', label: 'TOT (raw)', off: 0xa0, kind: 'byte', min: 0, max: 255, editable: true, note: 'time-out timer (dropdown labels pending)' },
+  { group: 'Other', key: 'totPre', label: 'TOT Pre Time', off: 0xa1, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
+  { group: 'Other', key: 'voxLevel', label: 'VOX Level', off: 0xa2, kind: 'byte', options: DM_VOX, editable: true },
+  { group: 'Other', key: 'voxDelay', label: 'VOX Delay Time', off: 0xa3, kind: 'byte', min: 0, max: 50, editable: true, unit: '×0.1 s' },
+  { group: 'Other', key: 'language', label: 'Language', off: 0xa4, kind: 'bits', bit: 1, options: DM_LANG, editable: true },
+  { group: 'Other', key: 'powerSave', label: 'Power Save', off: 0xa4, kind: 'bits', shift: 4, mask: 0x03, options: DM_PSAVE, editable: true },
+  { group: 'Other', key: 'tailNoiseReduction', label: 'Tail Noise Reduction', off: 0xa5, kind: 'bits', shift: 0, mask: 0x03, options: DM_TAILNOISE, editable: true },
+  { group: 'Other', key: 'tbst', label: 'TBST', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
+  { group: 'Other', key: 'analogMic', label: 'Analog MIC Level', off: 0xa6, kind: 'byte', options: DM_MIC, editable: true },
+  { group: 'Other', key: 'digitalMic', label: 'Digital MIC Level', off: 0xa7, kind: 'byte', options: DM_MIC, editable: true },
 ] as const;
 type DMVal = string | number | boolean;
 export function parseDM32Settings(page: Buffer): Record<string, DMVal> {

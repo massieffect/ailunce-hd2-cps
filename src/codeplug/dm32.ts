@@ -333,10 +333,9 @@ const DM_KEYFUNC: [number, string][] = [
   [40, 'One Key Scan Freq'], [41, 'Flashlight'], [42, 'Man Down Alarm'],
 ];
 const DM_LOCKKEY: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
+// 0x85 bit1 Knob Lock, bit2 Side Key Lock: both normal [ONOFF]. Verified vs the default codeplug
+// (CPS default screenshot = Knob Off/Side Off, bit1=bit2=0) and the clean k5->k6 Side capture.
 const DM_ONOFF: [number, string][] = [[0, 'Off'], [1, 'On']];
-// Knob Lock bit (0x85 bit1) is stored inverted vs CPS [ONOFF]: capture shows On->0, Off->1.
-// (Side Key Lock, 0x85 bit2, is stored normally: Off->0, On->1.)
-const DM_ONOFF_INV: [number, string][] = [[0, 'On'], [1, 'Off']];
 // Long Press Time: byte = seconds − 1 (capture: 3 s → 2, 5 s → 4).
 const DM_LONGPRESS: [number, string][] = [[0, '1 s'], [1, '2 s'], [2, '3 s'], [3, '4 s'], [4, '5 s'], [5, '6 s'], [6, '7 s'], [7, '8 s'], [8, '9 s'], [9, '10 s']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
@@ -399,7 +398,7 @@ export const DM32_SETTINGS_SCHEMA = [
   // --- Key Function (own CPS tree screen, not Option Feature). screen:'keyfunc' keeps it off the Option Feature page.
   // Offsets confirmed by capture: k->k2 changed ONLY 0x87 (SK1 Short) and 0x88 (SK1 Long). CPS screen order below. ---
   { group: 'Key Function', screen: 'keyfunc', key: 'lockKeyMode', label: 'Lock Key', off: 0x85, kind: 'bits', bit: 0, options: DM_LOCKKEY, editable: true },
-  { group: 'Key Function', screen: 'keyfunc', key: 'knobLock', label: 'Knob Lock', off: 0x85, kind: 'bits', bit: 1, options: DM_ONOFF_INV, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'knobLock', label: 'Knob Lock', off: 0x85, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sideKeyLock', label: 'Side Key Lock', off: 0x85, kind: 'bits', bit: 2, options: DM_ONOFF, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'lockDelayTime', label: 'Auto Keypad Lock Delay Time', off: 0x86, kind: 'byte', bias: 5, min: 5, max: 60, editable: true, unit: 's' },
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },

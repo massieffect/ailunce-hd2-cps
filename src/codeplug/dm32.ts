@@ -372,6 +372,9 @@ const DM_LOCKKEY: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
 // 0x85 bit1 Knob Lock, bit2 Side Key Lock: both normal [ONOFF]. Verified vs the default codeplug
 // (CPS default screenshot = Knob Off/Side Off, bit1=bit2=0) and the clean k5->k6 Side capture.
 const DM_ONOFF: [number, string][] = [[0, 'Off'], [1, 'On']];
+const DM_VFOSCANMODE: [number, string][] = [[0, 'Time'], [1, 'Carrier'], [2, 'Search']];   // [VfoScanMode]
+const DM_LONEWORKMODE: [number, string][] = [[0, 'Warning'], [1, 'Alert Tone']];            // [LoneWorkerWorkMode]
+const DM_LONEALERTTONE: [number, string][] = [[0, 'Tone 1'], [1, 'Tone 2'], [2, 'Tone 3']]; // CPS shows 3 tones
 // Long Press Time: byte = seconds − 1 (capture: 3 s → 2, 5 s → 4).
 const DM_LONGPRESS: [number, string][] = [[0, '1 s'], [1, '2 s'], [2, '3 s'], [3, '4 s'], [4, '5 s'], [5, '6 s'], [6, '7 s'], [7, '8 s'], [8, '9 s'], [9, '10 s']];
 // kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
@@ -440,11 +443,18 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short', off: 0x87, kind: 'byte', options: DM_KEYFUNC, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long', off: 0x88, kind: 'byte', options: DM_KEYFUNC, editable: true },
-  // --- VFO Scan (block 0x11 tail; freqs = 2-byte whole-MHz BCD, capture-confirmed 1->2) ---
-  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfUpper', label: 'Scan Freq Upper(VHF)(MHz)', off: 0xe00, kind: 'bcd16', min: 0, max: 999, editable: true },
-  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfLower', label: 'Scan Freq Lower(VHF)(MHz)', off: 0xe02, kind: 'bcd16', min: 0, max: 999, editable: true },
-  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfUpper', label: 'Scan Freq Upper(UHF)(MHz)', off: 0xe04, kind: 'bcd16', min: 0, max: 999, editable: true },
-  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfLower', label: 'Scan Freq Lower(UHF)(MHz)', off: 0xe06, kind: 'bcd16', min: 0, max: 999, editable: true },
+  // --- VFO Scan (block 0x11 tail; 0xe00 recovery type, then 4 LE-BCD whole-MHz freqs; capture-confirmed) ---
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanRecovery', label: 'Scan Recovery Type', off: 0xe00, kind: 'byte', options: DM_VFOSCANMODE, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfUpper', label: 'Scan Freq Upper(VHF)(MHz)', off: 0xe01, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfLower', label: 'Scan Freq Lower(VHF)(MHz)', off: 0xe03, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfUpper', label: 'Scan Freq Upper(UHF)(MHz)', off: 0xe05, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfLower', label: 'Scan Freq Lower(UHF)(MHz)', off: 0xe07, kind: 'bcd16', min: 0, max: 999, editable: true },
+  // --- Lone Work (block 0x10 tail; capture-confirmed 3->4) ---
+  { group: 'Lone Work', block: 0x10, key: 'loneWorkEn', label: 'Lone Work', off: 0xb00, kind: 'bits', bit: 0, editable: true },
+  { group: 'Lone Work', block: 0x10, key: 'loneWorkResponse', label: 'Response[min]', off: 0xb01, kind: 'byte', min: 1, max: 255, editable: true, unit: 'min' },
+  { group: 'Lone Work', block: 0x10, key: 'loneWorkReminder', label: 'Reminder Time[s]', off: 0xb02, kind: 'byte', min: 1, max: 255, editable: true, unit: 's' },
+  { group: 'Lone Work', block: 0x10, key: 'loneWorkMode', label: 'Work Mode', off: 0xb03, kind: 'bits', shift: 0, mask: 0x0f, options: DM_LONEWORKMODE, editable: true },
+  { group: 'Lone Work', block: 0x10, key: 'loneWorkAlertTone', label: 'Select Alert Tone', off: 0xb03, kind: 'bits', shift: 4, mask: 0x0f, options: DM_LONEALERTTONE, editable: true },
   // --- Password (block 0x04; enable flag 0xa5 + 8-char ASCII, capture-confirmed 2->3) ---
   { group: 'Password', key: 'pwPowerOnEn', label: 'Power-on Password', off: 0x430, kind: 'flag', editable: true },
   { group: 'Password', key: 'pwPowerOn', label: 'Power-on Password (value)', off: 0x431, kind: 'ascii', len: 8, editable: true },
@@ -460,7 +470,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'ascii') return readName(page, f.off, f.len);
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
-  if (f.kind === 'bcd16') return bcdByte(page[f.off]) * 100 + bcdByte(page[f.off + 1]);
+  if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
   return page[f.off] + (f.bias ?? 0);
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
@@ -471,7 +481,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
     else out[f.off] = (out[f.off] & ~(f.mask << f.shift)) | ((Number(v) & f.mask) << f.shift);
     return;
   }
-  if (f.kind === 'bcd16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(Math.floor(n / 100) % 100); out[f.off + 1] = toBcdByte(n % 100); return; }
+  if (f.kind === 'bcd16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(n % 100); out[f.off + 1] = toBcdByte(Math.floor(n / 100) % 100); return; }   // LE
   out[f.off] = (Number(v) - (f.bias ?? 0)) & 0xff;
 }
 /** Read every setting from its block (multi-block aware). */

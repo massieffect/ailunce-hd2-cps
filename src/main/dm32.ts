@@ -176,6 +176,7 @@ export class DM32Session {
     channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
     quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
     settings?: Record<string, string | number | boolean>;
+    vfoA?: DM32Vfo; vfoB?: DM32Vfo;
   }, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
     const working = new Map<number, Buffer>();   // logical id -> mutable page copy
     if (edits.settings && pages.has(DM32_SETTINGS_BLOCK)) working.set(DM32_SETTINGS_BLOCK, encodeDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data, edits.settings));
@@ -205,6 +206,13 @@ export class DM32Session {
     put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
     put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
     put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
+    // VFO A/B live in the tail of block 0x41 (fixed offsets, not a list)
+    if ((edits.vfoA || edits.vfoB) && pages.has(DM32_VFO_BLOCK)) {
+      if (!working.has(DM32_VFO_BLOCK)) working.set(DM32_VFO_BLOCK, Buffer.from(pages.get(DM32_VFO_BLOCK)!.data));
+      const pg = working.get(DM32_VFO_BLOCK)!;
+      if (edits.vfoA) encodeDM32Vfo(pg.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), edits.vfoA).copy(pg, DM32_VFO_A_OFF, 0, DM32_CH_LEN);
+      if (edits.vfoB) encodeDM32Vfo(pg.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), edits.vfoB).copy(pg, DM32_VFO_B_OFF, 0, DM32_CH_LEN);
+    }
     // write only pages whose bytes actually changed
     const changed = [...working].filter(([lid, data]) => Buffer.compare(data, pages.get(lid)!.data) !== 0);
     for (let i = 0; i < changed.length; i++) {

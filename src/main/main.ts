@@ -515,7 +515,7 @@ const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: 
 ipcMain.handle('radio:writeDM32', async (_e, payload: {
   channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
   quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
-  settings?: Record<string, string | number | boolean>;
+  settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo;
 }) => {
   const cp = lastDM32;
   if (!cp) return { ok: false, error: 'read the DM-32 first (need the baseline pages to write back)' };
@@ -535,6 +535,8 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     if (payload.quickText) cp.quickText = payload.quickText;
     if (payload.rxGroups) cp.rxGroups = payload.rxGroups;
     if (payload.settings) cp.settings = { ...cp.settings, ...payload.settings };
+    if (payload.vfoA) cp.vfoA = payload.vfoA;
+    if (payload.vfoB) cp.vfoB = payload.vfoB;
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

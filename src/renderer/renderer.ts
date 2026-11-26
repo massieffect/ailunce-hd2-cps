@@ -149,7 +149,7 @@ declare global {
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
       dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
-      writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
@@ -1232,6 +1232,21 @@ function applyVfoMode(host: HTMLElement, mode: number) {
   host.querySelectorAll<HTMLElement>('[data-only="1"]').forEach((e) => { e.style.opacity = digital ? '1' : '.4'; e.style.pointerEvents = digital ? '' : 'none'; });
   host.querySelectorAll<HTMLElement>('[data-only="0"]').forEach((e) => { e.style.opacity = digital ? '.4' : '1'; e.style.pointerEvents = digital ? 'none' : ''; });
 }
+// Draft (renderer field names) -> DM32Vfo (codec field names) for write-back / save.
+function draftToVfo(d: any, num: number) {
+  return {
+    num, name: '', rxMHz: d.rxMHz, txMHz: d.txMHz, txNone: false,
+    mode: d.dmMode, power: d.pwCode, wide: d.bwCode === 1, rxOnly: !!d.dmForbidTX, scanAdd: false,
+    rxTone: d.rxTone, txTone: d.txTone, colorCode: d.colorCode, slot2: d.slot === 1,
+    rxGroupId: d.dmRxGroupId ?? 0, squelch: d.dmSquelch ?? 0, txContact: (d.txContactValid && d.txContact >= 0) ? d.txContact + 1 : 0,
+    loneWorker: !!d.dmLoneWorker, scanListId: d.dmScanListId ?? 0, forbidTalkaround: !!d.dmForbidTalkaround,
+    txAdmit: d.dmTxAdmit ?? 0, aprsReceive: !!d.dmAprsReceive, aprsMode: d.dmAprsMode ?? 0,
+    emergencyIndicator: !!d.dmEmergInd, emergencyAck: !!d.dmEmergAck, emergencySystem: d.dmEmergSys ?? 0,
+    encryption: !!d.dmEncryption, shortDataConfirm: !!d.dmShortData, tdmaDirect: !!d.dmTdmaDirect, privateConfirm: !!d.dmPrivateConfirm,
+    rxSquelchMode: d.dmRxSqMode ?? 0, pttIdDisplay: !!d.dmPttIdDisplay, signalingType: d.dmSignaling ?? 0, pttIdType: d.dmPttIdType ?? 0,
+    encryptionId: d.dmEncId ?? 0, dmrId: d.dmDmrId ?? 0, stepFreq: d.vfoStep ?? 0, freqOffsetMHz: d.vfoOffset ?? 0,
+  };
+}
 function renderDM32Vfo(which: 'A' | 'B') {
   const host = document.getElementById(which === 'A' ? 'dmVfoA' : 'dmVfoB');
   if (!host) return;
@@ -1405,10 +1420,11 @@ $('write').onclick = async () => {
   }
   // DM-32: write edited records back over the DM-32 page protocol (raw-baseline per 4 KB page; dirty-gated).
   if (dm32Mode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty && !quickTextDirty && !rxGroupsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty && !quickTextDirty && !rxGroupsDirty && !settingsDirty && !vfoDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the DM-32?\n\nThis overwrites the matching pages on the radio. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
     btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' };
-    const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean> } = {};
+    const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any } = {};
+    if (vfoDirty) { if (dm32VfoDraftA) payload.vfoA = draftToVfo(dm32VfoDraftA, 1); if (dm32VfoDraftB) payload.vfoB = draftToVfo(dm32VfoDraftB, 2); }
     if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
     if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[i] ?? {}), text: q.text }));
     if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name }));
@@ -1431,7 +1447,7 @@ $('write').onclick = async () => {
     const r = await window.radio.writeDM32(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
     return;
   }

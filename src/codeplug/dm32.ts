@@ -440,28 +440,56 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short', off: 0x87, kind: 'byte', options: DM_KEYFUNC, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long', off: 0x88, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  // --- VFO Scan (block 0x11 tail; freqs = 2-byte whole-MHz BCD, capture-confirmed 1->2) ---
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfUpper', label: 'Scan Freq Upper(VHF)(MHz)', off: 0xe00, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfLower', label: 'Scan Freq Lower(VHF)(MHz)', off: 0xe02, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfUpper', label: 'Scan Freq Upper(UHF)(MHz)', off: 0xe04, kind: 'bcd16', min: 0, max: 999, editable: true },
+  { group: 'VFO Scan', block: 0x11, key: 'vfoScanUhfLower', label: 'Scan Freq Lower(UHF)(MHz)', off: 0xe06, kind: 'bcd16', min: 0, max: 999, editable: true },
 ] as const;
 type DMVal = string | number | boolean;
-export function parseDM32Settings(page: Buffer): Record<string, DMVal> {
-  const out: Record<string, DMVal> = {};
-  for (const f of DM32_SETTINGS_SCHEMA) {
-    if (f.kind === 'ascii') out[f.key] = readName(page, f.off, (f as any).len);
-    else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (page[f.off] >> (f as any).bit) & 1 : (page[f.off] >> (f as any).shift) & (f as any).mask;
-    else out[f.key] = page[f.off] + ((f as any).bias ?? 0);
+const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
+// A setting field may live in any logical block (default 0x04). 'bcd16' = 2-byte whole-MHz BCD (hi,lo).
+function readField(page: Buffer, f: any): DMVal {
+  if (f.kind === 'ascii') return readName(page, f.off, f.len);
+  if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
+  if (f.kind === 'bcd16') return bcdByte(page[f.off]) * 100 + bcdByte(page[f.off + 1]);
+  return page[f.off] + (f.bias ?? 0);
+}
+function writeField(out: Buffer, f: any, v: DMVal): void {
+  if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
+  if (f.kind === 'bits') {
+    if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);
+    else out[f.off] = (out[f.off] & ~(f.mask << f.shift)) | ((Number(v) & f.mask) << f.shift);
+    return;
   }
+  if (f.kind === 'bcd16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(Math.floor(n / 100) % 100); out[f.off + 1] = toBcdByte(n % 100); return; }
+  out[f.off] = (Number(v) - (f.bias ?? 0)) & 0xff;
+}
+/** Read every setting from its block (multi-block aware). */
+export function parseDM32SettingsPages(pages: Map<number, { addr: number; data: Buffer }>): Record<string, DMVal> {
+  const out: Record<string, DMVal> = {}; const zero = Buffer.alloc(0x1000);
+  for (const f of DM32_SETTINGS_SCHEMA) out[f.key] = readField(pages.get(fieldBlock(f))?.data ?? zero, f);
+  return out;
+}
+/** Encode edited settings into each field's block page (adds to the shared `working` map). */
+export function encodeDM32SettingsPages(pages: Map<number, { addr: number; data: Buffer }>, vals: Record<string, DMVal>, working: Map<number, Buffer>): void {
+  for (const f of DM32_SETTINGS_SCHEMA) {
+    if (!(f.key in vals)) continue;
+    const blk = fieldBlock(f);
+    if (!pages.has(blk)) continue;
+    if (!working.has(blk)) working.set(blk, Buffer.from(pages.get(blk)!.data));
+    writeField(working.get(blk)!, f, vals[f.key]);
+  }
+}
+// Legacy single-page helpers (block 0x04 only) — used for the blank default codeplug.
+export function parseDM32Settings(page: Buffer): Record<string, DMVal> {
+  const out: Record<string, DMVal> = {}; const zero = Buffer.alloc(0x1000);
+  for (const f of DM32_SETTINGS_SCHEMA) out[f.key] = readField(fieldBlock(f) === DM32_SETTINGS_BLOCK ? page : zero, f);
   return out;
 }
 export function encodeDM32Settings(page: Buffer, vals: Record<string, DMVal>): Buffer {
   const out = Buffer.from(page);
-  for (const f of DM32_SETTINGS_SCHEMA) {
-    if (!(f.key in vals)) continue;
-    const v = vals[f.key];
-    if (f.kind === 'ascii') writeName(out, f.off, (f as any).len, String(v));
-    else if (f.kind === 'bits') {
-      if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((Number(v) ? 1 : 0) << (f as any).bit);
-      else { const m = (f as any).mask, sh = (f as any).shift; out[f.off] = (out[f.off] & ~(m << sh)) | ((Number(v) & m) << sh); }
-    } else out[f.off] = (Number(v) - ((f as any).bias ?? 0)) & 0xff;
-  }
+  for (const f of DM32_SETTINGS_SCHEMA) { if (!(f.key in vals) || fieldBlock(f) !== DM32_SETTINGS_BLOCK) continue; writeField(out, f, vals[f.key]); }
   return out;
 }
 

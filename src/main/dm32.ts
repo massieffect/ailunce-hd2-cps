@@ -13,7 +13,7 @@ import {
   parseDM32ScanList, type DM32ScanList, DM32_SCAN_LEN, DM32_SCAN_BLOCK, DM32_SCAN_FIRST,
   parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
   parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
-  parseDM32Settings, encodeDM32Settings, DM32_SETTINGS_BLOCK,
+  parseDM32Settings, encodeDM32Settings, parseDM32SettingsPages, encodeDM32SettingsPages, DM32_SETTINGS_BLOCK,
   txContactLoc, decodeTxContact, encodeTxContact, isDigital,
   parseDM32QuickText, type DM32QuickText, DM32_QT_BLOCK, DM32_QT_LEN, DM32_QT_FIRST,
   parseDM32RxGroup, type DM32RxGroup, DM32_RXG_BLOCK, DM32_RXG_LEN, DM32_RXG_FIRST,
@@ -163,7 +163,7 @@ export class DM32Session {
       contacts: assembleContacts(pages),
       quickText: assembleQuickText(pages),
       rxGroups: assembleRxGroups(pages),
-      settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
+      settings: parseDM32SettingsPages(pages),
       ...assembleVfos(pages),
     };
   }
@@ -194,7 +194,7 @@ export type DM32Edits = {
 /** Re-encode every edited record into its 4 KB page (raw-baseline). Returns logical id -> new page bytes. */
 export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders): Map<number, Buffer> {
   const working = new Map<number, Buffer>();
-  if (edits.settings && pages.has(DM32_SETTINGS_BLOCK)) working.set(DM32_SETTINGS_BLOCK, encodeDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data, edits.settings));
+  if (edits.settings) encodeDM32SettingsPages(pages, edits.settings, working);
   const put = <T>(list: T[] | undefined, loc: (r: T) => { block: number; off: number }, len: number, encode: (orig: Buffer, r: T) => Buffer) => {
     for (const r of list ?? []) {
       const { block, off } = loc(r);
@@ -240,17 +240,29 @@ export interface DM32Encoders {
 
 /**
  * Parse a saved DM-32 `.data` codeplug file (offline, no radio) into the same DM32Codeplug the radio
- * read produces. The file is a linear flash image; each 4 KB page carries its logical block id at +0xFFF
- * (the CPS "Save" writes these), so we index pages exactly like download() and reuse every assembler.
+ * read produces. A radio read tags each page with its logical block id at +0xFFF, but a file SAVED from
+ * the CPS (no radio) leaves those 0 — so we fall back to a fixed file-page→block layout (derived from a
+ * tagged codeplug) when a page is untagged. Then we reuse every assembler.
  */
+// Fixed file-page index -> logical block id (the .data layout is constant; derived from a tagged read).
+const DM32_FILE_LAYOUT: Record<number, number> = {
+  2: 0x2, 5: 0x4, 6: 0x67, 7: 0xa, 8: 0x11, 9: 0x65, 10: 0x66, 11: 0xf, 12: 0x3, 13: 0x10, 14: 0x6, 15: 0x42, 16: 0x43,
+  17: 0x5c, 18: 0x5d, 19: 0x5e, 20: 0x5f, 21: 0x60, 22: 0x61, 23: 0x62, 24: 0x63, 25: 0x64,
+  28: 0x44, 29: 0x45, 30: 0x46, 31: 0x47, 32: 0x48,
+  33: 0x12, 34: 0x13, 35: 0x14, 36: 0x15, 37: 0x16, 38: 0x17, 39: 0x18, 40: 0x19, 41: 0x1a, 42: 0x1b, 43: 0x1c, 44: 0x1d,
+  45: 0x1e, 46: 0x1f, 47: 0x20, 48: 0x21, 49: 0x22, 50: 0x23, 51: 0x24, 52: 0x25, 53: 0x26, 54: 0x27, 55: 0x28, 56: 0x29,
+  57: 0x2a, 58: 0x2b, 59: 0x2c, 60: 0x2d, 61: 0x2e, 62: 0x2f, 63: 0x30, 64: 0x31, 65: 0x32, 66: 0x33, 67: 0x34, 68: 0x35,
+  69: 0x36, 70: 0x37, 71: 0x38, 72: 0x39, 73: 0x3a, 74: 0x3b, 75: 0x3c, 76: 0x3d, 77: 0x3e, 78: 0x3f, 79: 0x40, 80: 0x41,
+};
 export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
   const pages = new Map<number, { addr: number; data: Buffer }>();
   const npages = Math.floor(buf.length / DM32_PAGE);
   for (let i = 0; i < npages; i++) {
     const off = i * DM32_PAGE;
     const data = Buffer.from(buf.subarray(off, off + DM32_PAGE));
-    const lid = data[0xfff];
-    if (lid !== 0x00 && lid !== 0xff && !pages.has(lid)) pages.set(lid, { addr: DM32_CFG_START + i * DM32_PAGE, data });
+    const tag = data[0xfff];
+    const lid = (tag !== 0x00 && tag !== 0xff) ? tag : DM32_FILE_LAYOUT[i];   // fall back to fixed layout for untagged (CPS-saved) files
+    if (lid != null && lid !== 0x00 && lid !== 0xff && !pages.has(lid)) pages.set(lid, { addr: DM32_CFG_START + i * DM32_PAGE, data });
   }
   return {
     model: 'Baofeng DM-32UV', firmware: '(file)', pages,
@@ -261,7 +273,7 @@ export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
     contacts: assembleContacts(pages),
     quickText: assembleQuickText(pages),
     rxGroups: assembleRxGroups(pages),
-    settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
+    settings: parseDM32SettingsPages(pages),
     ...assembleVfos(pages),
   };
 }

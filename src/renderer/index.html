@@ -170,6 +170,7 @@
     <button id="write" class="primary" disabled>⬆ Write</button>
     <button id="open">Open…</button>
     <button id="save" disabled>Save…</button>
+    <button id="mapper" title="Diff two codeplug exports to find which byte a setting lives at">🔧 Mapper</button>
     <span id="status" class="idle">ready</span>
     <span id="progress" class="muted" style="font-size:12px"></span>
     <span class="grow"></span>
@@ -226,6 +227,18 @@
           <div class="rc-tags"><span class="tag analog">Repeater</span><span class="tag ok">Ready</span></div>
         </button>
       </div>
+    </div>
+  </div>
+
+  <div id="mapperPanel" class="radiosel" hidden>
+    <div class="radiosel-inner" style="max-width:760px">
+      <h2>Settings Mapper</h2>
+      <p class="sub">Crack any unmapped setting: in the radio's CPS, change <b>one</b> setting and export the codeplug twice (before &amp; after). Massi diffs them and shows exactly which byte changed — that byte <i>is</i> the setting.</p>
+      <div class="frow" style="gap:10px;margin:10px 0">
+        <button id="mapperRun" class="primary">Choose the two exports &amp; diff</button>
+        <button id="mapperClose">Close</button>
+      </div>
+      <div id="mapperResult" class="muted" style="font-size:13px">Pick a <b>before</b> file, then an <b>after</b> file with one setting changed.</div>
     </div>
   </div>
 

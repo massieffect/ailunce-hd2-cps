@@ -152,6 +152,7 @@ declare global {
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
+      mapperDiff(): Promise<{ ok: boolean; error?: string; file1?: string; file2?: string; len1?: number; len2?: number; diffCount?: number; isPaged?: boolean; diffs?: Array<{ off: number; a: number; b: number; block?: number; inBlock?: number }> }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
@@ -453,6 +454,32 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   location.reload();                                              // clean page set for the chosen radio
 }));
 document.getElementById('openRadios')?.addEventListener('click', showRadioSelect);
+
+// ---- Settings Mapper: diff two codeplug exports to crack an unmapped setting's byte ----
+function annotateDiff(d: { off: number; a: number; b: number; block?: number; inBlock?: number }): string {
+  // match the changed byte against the active radio's settings schema (DM-32 uses in-block offset)
+  const dmSettingsBlock = 0x04;
+  const localOff = d.block === dmSettingsBlock && d.inBlock != null ? d.inBlock : d.off;
+  const hit = v1SettingsSchema.find((f) => f.off === localOff || (d.block === dmSettingsBlock && f.off === d.inBlock));
+  const where = d.block != null ? `block 0x${d.block.toString(16)} +0x${(d.inBlock ?? 0).toString(16)}` : `offset 0x${d.off.toString(16)}`;
+  const label = hit ? `<b>${esc(hit.label)}</b> <span class="muted">(${esc(hit.key)})</span>` : '<span style="color:#b45309">UNMAPPED</span>';
+  return `<tr><td style="padding:3px 12px 3px 0;white-space:nowrap">${where}</td><td class="num" style="padding:3px 10px">0x${d.a.toString(16).padStart(2, '0')} → 0x${d.b.toString(16).padStart(2, '0')}</td><td style="padding:3px 0">${label}</td></tr>`;
+}
+const mapperPanel = () => document.getElementById('mapperPanel');
+document.getElementById('mapper')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = false; });
+document.getElementById('mapperClose')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = true; });
+document.getElementById('mapperRun')?.addEventListener('click', async () => {
+  const out = document.getElementById('mapperResult'); if (out) out.innerHTML = 'Choose the <b>before</b> file, then the <b>after</b> file…';
+  const r = await window.radio.mapperDiff();
+  if (!out) return;
+  if (!r.ok) { out.innerHTML = r.error === 'canceled' ? 'Canceled.' : `Diff failed: ${esc(r.error ?? '')}`; return; }
+  const diffs = r.diffs ?? [];
+  if (!diffs.length) { out.innerHTML = `<b>${esc(r.file1 ?? '')}</b> and <b>${esc(r.file2 ?? '')}</b> are identical — change exactly one setting in the CPS between the two exports.`; return; }
+  const rows = diffs.map(annotateDiff).join('');
+  out.innerHTML = `<div style="margin-bottom:8px">${diffs.length} byte(s) changed between <b>${esc(r.file1 ?? '')}</b> → <b>${esc(r.file2 ?? '')}</b>${r.isPaged ? ' <span class="muted">(paged codeplug — block + offset shown)</span>' : ''}.
+    If you changed one setting, its byte(s) are below. An <span style="color:#b45309">UNMAPPED</span> row is a new field — tell me the setting name and I'll add it to ${esc(settingsRadioLabel)}.</div>
+    <table style="border-collapse:collapse"><tr><td class="muted" style="padding:0 12px 4px 0">Location</td><td class="muted" style="padding:0 10px 4px">Change</td><td class="muted" style="padding:0 0 4px">Setting</td></tr>${rows}</table>`;
+});
 updateCurRadio();
 (() => { // show the picker on launch, except on the reload right after a pick
   let skip = false; try { skip = sessionStorage.getItem('massi.skipSelect') === '1'; sessionStorage.removeItem('massi.skipSelect'); } catch { /* ignore */ }

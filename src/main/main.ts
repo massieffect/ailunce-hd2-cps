@@ -401,6 +401,37 @@ ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]
   }
 });
 
+// ---- Settings Mapper: diff two codeplug exports to find which byte a setting lives at ----
+ipcMain.handle('mapper:diff', async () => {
+  const { dialog } = await import('electron');
+  const fs = await import('node:fs');
+  const pick = async (title: string) => {
+    const res = await dialog.showOpenDialog(win!, { title, properties: ['openFile'], filters: [{ name: 'Codeplug / export', extensions: ['data', 'bin', 'rdt', 'tw', 'dat', 'cp', 'dcf', '*'] }] });
+    return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
+  };
+  const p1 = await pick('BEFORE — the original codeplug export');
+  if (!p1) return { ok: false, error: 'canceled' };
+  const p2 = await pick('AFTER — export again with ONE setting changed');
+  if (!p2) return { ok: false, error: 'canceled' };
+  try {
+    const a = fs.readFileSync(p1), b = fs.readFileSync(p2);
+    // DM-32-style raw-page file? (each 4 KB page ends in a logical-block id at +0xFFF)
+    const pageMap = (buf: Buffer) => { const m = new Map<number, number>(); for (let p = 0; p < Math.floor(buf.length / 0x1000); p++) { const lid = buf[p * 0x1000 + 0xfff]; if (lid !== 0 && lid !== 0xff && !m.has(lid)) m.set(lid, p * 0x1000); } return m; };
+    const pm = (a.length % 0x1000 === 0 && a.length >= 0x1000) ? pageMap(a) : null;
+    const blockAt = (off: number): { block: number; inBlock: number } | null => {
+      if (!pm) return null;
+      for (const [lid, base] of pm) if (off >= base && off < base + 0x1000) return { block: lid, inBlock: off - base };
+      return null;
+    };
+    const diffs: Array<{ off: number; a: number; b: number; block?: number; inBlock?: number }> = [];
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n && diffs.length < 400; i++) if (a[i] !== b[i]) { const bl = blockAt(i); diffs.push({ off: i, a: a[i], b: b[i], ...(bl ? { block: bl.block, inBlock: bl.inBlock } : {}) }); }
+    return { ok: true, file1: path.basename(p1), file2: path.basename(p2), len1: a.length, len2: b.length, diffCount: diffs.length, diffs, isPaged: !!pm };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 // ---- Baofeng DM-32UV (DP570UV) ----
 let lastDM32: DM32Codeplug | null = null;
 ipcMain.handle('radio:readDM32', async () => {

@@ -73,6 +73,7 @@ export interface DM32Channel {
   loneWorker: boolean;       // 0x18 bit0
   scanListId: number;        // 0x19 bits5-2 (0 = None)
   forbidTalkaround: boolean; // 0x1a bit7
+  txAdmit: number;           // 0x1a bits5-4: 0 Allow TX / 1 Channel Idle / 2 Match CTC / 3 Non Match CTC (CAPTURE-confirmed)
   aprsReceive: boolean;      // 0x1a bit2
   aprsMode: number;          // 0x1c bits3-2
   emergencyIndicator: boolean; // 0x1b bit7
@@ -116,6 +117,7 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     loneWorker: (b18 & 1) === 1,
     scanListId: (b19 >> 2) & 0x0f,
     forbidTalkaround: ((rec[0x1a] >> 7) & 1) === 1,
+    txAdmit: (rec[0x1a] >> 4) & 0x03,
     aprsReceive: ((rec[0x1a] >> 2) & 1) === 1,
     aprsMode: (rec[0x1c] >> 2) & 0x03,
     emergencyIndicator: ((rec[0x1b] >> 7) & 1) === 1,
@@ -149,8 +151,8 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   rec[0x18] = ((c.mode & 0x0f) << 4) | ((c.rxOnly ? 1 : 0) << 3) | ((c.power & 0x03) << 1) | (c.loneWorker ? 1 : 0);
   // 0x19: bandwidth(b7) | scanAdd(b6) | scan-list id(b5-2) | keep b1-0
   rec[0x19] = ((c.wide ? 1 : 0) << 7) | ((c.scanAdd ? 1 : 0) << 6) | ((c.scanListId & 0x0f) << 2) | (rec[0x19] & 0x03);
-  // 0x1a: forbid-talkaround(b7) | aprs-rx(b2) | keep others
-  rec[0x1a] = (rec[0x1a] & 0x7b) | ((c.forbidTalkaround ? 1 : 0) << 7) | ((c.aprsReceive ? 1 : 0) << 2);
+  // 0x1a: forbid-talkaround(b7) | TX-admit(b5-4) | aprs-rx(b2) | keep b0,b1,b3,b6
+  rec[0x1a] = (rec[0x1a] & 0x4b) | ((c.forbidTalkaround ? 1 : 0) << 7) | ((c.txAdmit & 0x03) << 4) | ((c.aprsReceive ? 1 : 0) << 2);
   // 0x1b: emergency indicator(b7)/ack(b6) | system id(b4-0) | keep b5
   rec[0x1b] = (rec[0x1b] & 0x20) | ((c.emergencyIndicator ? 1 : 0) << 7) | ((c.emergencyAck ? 1 : 0) << 6) | (c.emergencySystem & 0x1f);
   // 0x1c: squelch(b7-4) | aprs-mode(b3-2) | keep b1-0

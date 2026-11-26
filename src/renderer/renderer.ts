@@ -632,7 +632,7 @@ $('read').onclick = async () => {
       dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
       dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
       dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
-      dmMode: c.mode,
+      dmMode: c.mode, dmTxAdmit: c.txAdmit,
     })) as unknown as Channel[];
     // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
     contacts = dm32Contacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
@@ -1046,6 +1046,7 @@ const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digit
 const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carrier'], [3, 'Optional Signal'], [4, 'Carrier + Optional'], [5, 'CTC + Optional']];
 const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
 const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
+const DM32_TXADMIT: [number, string][] = [[0, 'Allow TX'], [1, 'Channel Idle'], [2, 'Match CTC'], [3, 'Non Match CTC']];
 function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
   const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
   // dropdowns built from the loaded codeplug, matching the CPS "None / name" lists
@@ -1069,7 +1070,7 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('TX Power', sel('pwCode', DM32_PWS, c.pwCode))}
       ${fieldRow('Band Width', sel('bwCode', DM32_BWS, c.bwCode))}
       ${fieldRow('Scan List', sel('dmScanListId', scanOpts, c.dmScanListId))}
-      ${fieldRow('TX Admit', pending('TX Admit', 'Allow TX'))}
+      ${fieldRow('TX Admit', sel('dmTxAdmit', DM32_TXADMIT, c.dmTxAdmit))}
       ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
       ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
       ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
@@ -1271,7 +1272,7 @@ $('write').onclick = async () => {
       power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
       colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!x.scanAdd,
       txContact: (x.txContactValid && x.txContact >= 0) ? x.txContact + 1 : 0,   // 0-based modal -> 1-based contactId (0=none)
-      loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, aprsReceive: !!x.dmAprsReceive,
+      loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, txAdmit: x.dmTxAdmit ?? 0, aprsReceive: !!x.dmAprsReceive,
       aprsMode: x.dmAprsMode ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
       encryption: !!x.dmEncryption, shortDataConfirm: !!x.dmShortData, tdmaDirect: !!x.dmTdmaDirect, privateConfirm: !!x.dmPrivateConfirm,
       rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,

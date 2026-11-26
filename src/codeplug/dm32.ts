@@ -199,21 +199,74 @@ export function encodeDM32RadioId(orig: Buffer, r: DM32RadioId): Buffer {
 }
 
 // ================= SETTINGS (logical block 0x04) =================
-// Only the two boot lines are open-documented (confirmed vs KE7JTF.data: "123"/"456"). The rest of the
-// DM-32 settings block is undocumented in every open tool; map more via a CPS-diff capture when needed.
+// Field map from the insideTheFlux qdmr patch for the DM-32UV (STEP1/STEP2), offsets within the 0x04
+// settings page. Boot lines confirmed vs KE7JTF.data; Time Zone confirmed on hardware by that author;
+// the rest are from one dump (mostly Strong/Moderate confidence) — verify on first hardware write.
 export const DM32_SETTINGS_BLOCK = 0x04;
+const COLOR8: [number, string][] = [[0, 'White'], [1, 'Black'], [2, 'Orange'], [3, 'Red'], [4, 'Yellow'], [5, 'Green'], [6, 'Cyan'], [7, 'Blue']];
+const DM_APO: [number, string][] = [[0, 'Off'], [1, '30 min'], [2, '60 min'], [3, '2 h'], [4, '4 h'], [5, '8 h']];
+const DM_BL: [number, string][] = [[0, 'Always'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min']];
+const DM_DISPMODE: [number, string][] = [[0, 'Frequency'], [1, 'Channel Name']];
+const DM_DUALWATCH: [number, string][] = [[0, 'Single VFO'], [1, 'Double Standby'], [2, 'Single Standby']];
+const DM_PSAVE: [number, string][] = [[0, 'Off'], [1, '50%'], [2, '66%'], [3, '75%']];
+const DM_TAILNOISE: [number, string][] = [[0, 'Off'], [1, '120°'], [2, '180°'], [3, '55 Hz']];
+const DM_TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 Hz'], [3, '2100 Hz']];
+const DM_ROGER: [number, string][] = [[0, 'Off'], [1, 'Beep'], [2, 'BDC']];
+const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
+const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
+const DM_POSFMT: [number, string][] = [[0, 'Decimal Degrees'], [1, 'Deg/Min/Sec']];
+// kind: ascii | byte | bool(whole byte) | bit(single) | bits(shift+mask enum). off = byte within the 0x04 page.
 export const DM32_SETTINGS_SCHEMA = [
   { key: 'bootLine1', label: 'Boot Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
   { key: 'bootLine2', label: 'Boot Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
+  { key: 'autoPowerOff', label: 'Auto Power Off', off: 0x1e, kind: 'byte', options: DM_APO, editable: true },
+  { key: 'groupCallTone', label: 'Group Call Tone', off: 0x20, kind: 'bits', bit: 4, editable: true },
+  { key: 'fmRogerTone', label: 'Analog Roger Tone', off: 0x21, kind: 'bits', shift: 1, mask: 0x03, options: DM_ROGER, editable: true },
+  { key: 'lowBatteryTone', label: 'Low Battery Tone', off: 0x21, kind: 'bits', bit: 6, editable: true },
+  { key: 'backlightBrightness', label: 'Backlight Brightness', off: 0x30, kind: 'byte', min: 0, max: 5, editable: true, unit: '0–5' },
+  { key: 'backlightDuration', label: 'Backlight Duration', off: 0x31, kind: 'byte', options: DM_BL, editable: true },
+  { key: 'showClock', label: 'Time Display', off: 0x33, kind: 'bits', bit: 0, editable: true },
+  { key: 'dateFormat', label: 'Date Format', off: 0x33, kind: 'bits', bit: 3, options: DM_DATEFMT, editable: true },
+  { key: 'showVolumeChange', label: 'Volume Change Prompt', off: 0x33, kind: 'bits', bit: 4, editable: true },
+  { key: 'callColor', label: 'Call Display Color', off: 0x34, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'standbyColor', label: 'Standby Text Color', off: 0x35, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'channelNameAColor', label: 'Channel A Name Color', off: 0x38, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'channelNameBColor', label: 'Channel B Name Color', off: 0x39, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'zoneNameAColor', label: 'Zone A Color', off: 0x3a, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'zoneNameBColor', label: 'Zone B Color', off: 0x3b, kind: 'byte', options: COLOR8, editable: true },
+  { key: 'gpsMode', label: 'GPS Mode', off: 0x40, kind: 'bits', shift: 2, mask: 0x03, options: DM_GPSMODE, editable: true },
+  { key: 'positionFormat', label: 'GPS Display Format', off: 0x40, kind: 'bits', bit: 6, options: DM_POSFMT, editable: true },
+  { key: 'utcOffset', label: 'Time Zone', off: 0x41, kind: 'byte', min: 0, max: 25, editable: true, unit: 'UTC = value − 12' },
+  { key: 'activeRetries', label: 'Active Retries', off: 0x63, kind: 'byte', min: 1, max: 8, editable: true },
+  { key: 'displayModeA', label: 'Channel A Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
+  { key: 'displayModeB', label: 'Channel B Display Mode', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
+  { key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },
+  { key: 'weatherAlarm', label: 'Weather Alarm', off: 0xa4, kind: 'bits', bit: 2, editable: true },
+  { key: 'powerSave', label: 'Power Save', off: 0xa4, kind: 'bits', shift: 4, mask: 0x03, options: DM_PSAVE, editable: true },
+  { key: 'tailNoiseReduction', label: 'Tail Noise Reduction', off: 0xa5, kind: 'bits', shift: 0, mask: 0x03, options: DM_TAILNOISE, editable: true },
+  { key: 'tbst', label: 'Tone Burst (TBST)', off: 0xa5, kind: 'bits', shift: 4, mask: 0x03, options: DM_TBST, editable: true },
 ] as const;
-export function parseDM32Settings(page: Buffer): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const f of DM32_SETTINGS_SCHEMA) out[f.key] = readName(page, f.off, f.len);
+type DMVal = string | number | boolean;
+export function parseDM32Settings(page: Buffer): Record<string, DMVal> {
+  const out: Record<string, DMVal> = {};
+  for (const f of DM32_SETTINGS_SCHEMA) {
+    if (f.kind === 'ascii') out[f.key] = readName(page, f.off, (f as any).len);
+    else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (page[f.off] >> (f as any).bit) & 1 : (page[f.off] >> (f as any).shift) & (f as any).mask;
+    else out[f.key] = page[f.off];
+  }
   return out;
 }
-export function encodeDM32Settings(page: Buffer, vals: Record<string, string | number | boolean>): Buffer {
+export function encodeDM32Settings(page: Buffer, vals: Record<string, DMVal>): Buffer {
   const out = Buffer.from(page);
-  for (const f of DM32_SETTINGS_SCHEMA) if (f.key in vals) writeName(out, f.off, f.len, String(vals[f.key]));
+  for (const f of DM32_SETTINGS_SCHEMA) {
+    if (!(f.key in vals)) continue;
+    const v = vals[f.key];
+    if (f.kind === 'ascii') writeName(out, f.off, (f as any).len, String(v));
+    else if (f.kind === 'bits') {
+      if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((Number(v) ? 1 : 0) << (f as any).bit);
+      else { const m = (f as any).mask, sh = (f as any).shift; out[f.off] = (out[f.off] & ~(m << sh)) | ((Number(v) & m) << sh); }
+    } else out[f.off] = Number(v) & 0xff;
+  }
   return out;
 }
 

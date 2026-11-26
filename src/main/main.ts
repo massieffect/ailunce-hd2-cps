@@ -443,7 +443,7 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     if (payload.scanLists) cp.scanLists = payload.scanLists;
     if (payload.radioIds) cp.radioIds = payload.radioIds;
     if (payload.contacts) cp.contacts = payload.contacts;
-    if (payload.settings) cp.settings = { ...cp.settings, ...Object.fromEntries(Object.entries(payload.settings).map(([k, v]) => [k, String(v)])) };
+    if (payload.settings) cp.settings = { ...cp.settings, ...payload.settings };
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

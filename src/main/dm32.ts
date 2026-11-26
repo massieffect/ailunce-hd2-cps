@@ -31,7 +31,7 @@ export interface DM32Codeplug {
   scanLists: DM32ScanList[];
   radioIds: DM32RadioId[];
   contacts: DM32Contact[];
-  settings: Record<string, string>;
+  settings: Record<string, string | number | boolean>;
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
 }
 

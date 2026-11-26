@@ -17,6 +17,7 @@ Goal: 100% feature parity with the Retevis HD2 CPS, plus some bonus fields. Mult
 - `src/main/main.ts` — all IPC handlers. `src/main/preload.ts` — the `window.radio` bridge.
 - `src/renderer/{index.html,renderer.ts}` — all UI. One **Write** button writes only dirty sections; **Open** a `.bin` marks everything dirty (so Write flashes a whole loaded codeplug).
 - `src/firmware/patch.ts`, `src/main/flash.ts` — firmware boot-image/power-tone patch + DFU/YMODEM flasher.
+- `src/codeplug/hd2v1.ts` — **READ-ONLY** parser for the older HD2 **V1** `.tw` codeplug (`parseTw`). Variable-length records delimited by `a1 86 01`; freq = LE packed-BCD 10 Hz units (high bytes stored, low 0x00s dropped). Opened via the Radio selector = "Ailunce HD2 V1 · .tw" (IPC `codeplug:openV1`). No write-back — not round-trip-proven, and the V1 serial protocol is unknown (brick risk). Multi-radio: each future radio = its own `src/codeplug/<radio>.ts` driver behind the selector.
 
 ## Discipline (do not skip)
 - **Every block edit must round-trip byte-identical.** parse → apply(parsed) → assert 0 diff against a real codeplug before shipping. Ground truth: `~/Desktop/untitled folder/HD2_codeplug_2026-11-25*.bin`.

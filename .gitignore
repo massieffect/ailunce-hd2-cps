@@ -18,3 +18,7 @@ readcp.cjs
 bin2json.ts
 bin2json.cjs
 parse.ts
+
+# raw serial captures (large; his radio data, not source)
+tools/capture.log*
+tools/stock-cps-capture-*/

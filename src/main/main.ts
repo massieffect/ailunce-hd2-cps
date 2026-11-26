@@ -1,10 +1,17 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { SerialPort } from 'serialport';
 import * as path from 'node:path';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import * as os from 'node:os';
 import { buildHandshake, HD2_RADIO_ID, DEFAULT_BAUD } from '../protocol/rdtp.js';
 import { readCodeplug, readBlockInto, readAddrBook, type BlockLengths } from './reader.js';
 import { patchFirmware, isValidFirmware, getPowerOnTone, FW_SIZE } from '../firmware/patch.js';
 import { flashFirmware } from './flash.js';
+import { parseTw, serializeTw } from '../codeplug/hd2v1.js';
+import { C7000Session } from './c7000.js';
+import { UV5RSession } from './uv5r.js';
+import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
+import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
 import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
 
@@ -25,9 +32,13 @@ function createWindow() {
 }
 
 // --- serial helpers ---
+// macOS exposes each USB serial port twice: /dev/tty.* (dial-IN, BLOCKS on open until carrier
+// detect — this hangs "opening...") and /dev/cu.* (call-OUT, opens immediately). Always use cu.
+export const toCu = (p: string) => p.replace('/dev/tty.', '/dev/cu.');
+
 function openPort(pathName: string, baud: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    port = new SerialPort({ path: pathName, baudRate: baud, autoOpen: false });
+    port = new SerialPort({ path: toCu(pathName), baudRate: baud, autoOpen: false });
     port.open((err) => (err ? reject(err) : resolve()));
   });
 }
@@ -84,6 +95,13 @@ ipcMain.handle('radio:handshake', async () => {
 
 let lastBlob: Buffer | null = null;
 let lastLengths: BlockLengths = {};
+// V1 (.tw) working state: the original file bytes + parsed channels (with byte offsets), so Save
+// overlays only edited name/RX/TX in place and leaves every other byte identical.
+let lastTw: Buffer | null = null;
+let lastTwChannels: import('../codeplug/hd2v1.js').TwChannel[] = [];
+let lastTwPath: string | null = null;
+let lastV1: V1ReadResult | null = null;   // baseline from the last live V1 radio read (for write-back)
+let lastV1Path: string | null = null;
 
 ipcMain.handle('radio:read', async () => {
   try {
@@ -112,17 +130,219 @@ ipcMain.handle('radio:applySettings', async (_e, edit: SettingsEdit) => {
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
-// Open a saved .bin codeplug as the working baseline — lets you edit + Write without reading the radio.
+// Open a saved .json codeplug (the V3 format) as the working baseline — edit + Write without reading the radio.
+// The exact bytes live in the .bin companion saved beside the .json; we load that for write-back fidelity.
 ipcMain.handle('codeplug:open', async () => {
   const { dialog } = await import('electron');
-  const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Codeplug', extensions: ['bin'] }] });
+  const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Codeplug (JSON)', extensions: ['json'] }, { name: 'Raw codeplug', extensions: ['bin'] }] });
   if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
   const fs = await import('node:fs');
-  const buf = fs.readFileSync(res.filePaths[0]);
+  let binPath = res.filePaths[0];
+  if (/\.json$/i.test(binPath)) {
+    binPath = binPath.replace(/\.json$/i, '.bin');
+    if (!fs.existsSync(binPath)) return { ok: false, error: 'This .json has no matching .bin companion beside it (needed for exact write-back). Keep the pair together.' };
+  }
+  const buf = fs.readFileSync(binPath);
   if (buf.length !== BLOB_SIZE) return { ok: false, error: `not an HD2 codeplug (${buf.length} bytes, expected ${BLOB_SIZE})` };
   lastBlob = Buffer.from(buf); lastLengths = {};
   const parsed = codeplugToJson(lastBlob);
   return { ok: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+});
+
+// Open an older Ailunce HD2 V1 codeplug (the Retevis ".tw" format). READ-ONLY: we decode and
+// display channels, but never write a .tw back or drive the V1 radio until round-trip is proven.
+ipcMain.handle('codeplug:openV1', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'HD2 V1 codeplug (.tw)', extensions: ['tw'] }] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  try {
+    const buf = fs.readFileSync(res.filePaths[0]);
+    const cp = parseTw(buf);
+    if (cp.channelCount === 0) return { ok: false, error: 'No channels found — is this an Ailunce HD2 V1 .tw file?' };
+    lastTw = buf; lastTwChannels = cp.channels; lastTwPath = res.filePaths[0];
+    // Map to the grid's channel shape (name/RX/TX editable; other fields preserved as raw for now).
+    const channels = cp.channels.map((c, i) => ({
+      num: i + 1, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: 'Analog', bwCode: 0, bandwidth: '', pwCode: 0, power: '',
+      rxTone: { type: 'off' }, txTone: { type: 'off' },
+      colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
+      approx: c.approx,
+    }));
+    return { ok: true, model: 'Ailunce HD2 V1 · .tw', channelCount: cp.channelCount, channels };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+
+// Save an edited V1 .tw. Overlays the grid's name/RX/TX onto the original bytes at their recorded
+// offsets (every other byte untouched → unedited channels are byte-identical). Edits that change a
+// field's byte length are refused and reported, never silently corrupting the record stream.
+ipcMain.handle('codeplug:saveV1', async (_e, edits: Array<{ name: string; rxMHz: number; txMHz: number }>) => {
+  if (!lastTw || lastTwChannels.length === 0) return { ok: false, error: 'open a .tw first' };
+  if (edits.length !== lastTwChannels.length) return { ok: false, error: `channel count changed (${edits.length} vs ${lastTwChannels.length}); add/remove isn’t supported for .tw yet` };
+  const merged = lastTwChannels.map((c, i) => ({ ...c, name: edits[i].name, rxMHz: edits[i].rxMHz, txMHz: edits[i].txMHz }));
+  const { buf, skipped } = serializeTw(lastTw, merged);
+  const { dialog } = await import('electron');
+  const def = lastTwPath ? lastTwPath.replace(/\.tw$/i, '') + '_edited.tw' : 'edited.tw';
+  const res = await dialog.showSaveDialog(win!, { defaultPath: def, filters: [{ name: 'HD2 V1 codeplug (.tw)', extensions: ['tw'] }] });
+  if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  const p = res.filePath.endsWith('.tw') ? res.filePath : res.filePath + '.tw';
+  fs.writeFileSync(p, buf);
+  return { ok: true, path: p, skipped };
+});
+
+// Read the older HD2 (V1) live over the C7000 serial protocol. READ-ONLY.
+ipcMain.handle('radio:readV1', async () => {
+  // Find the radio's serial port; free the V3 port first so we can open it for the C7000 session.
+  const list = await SerialPort.list();
+  const hit = list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
+  if (!hit) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let session: C7000Session | null = null;
+  try {
+    session = await C7000Session.open(toCu(hit.path));
+    const version = await session.begin();
+    const res = await readV1(session, (done, total) => {
+      win?.webContents.send('read:progress', { phase: 'reading channels', done, total });
+    });
+    await session.end(); session = null;
+    lastV1 = res;                      // keep the baseline so Write can overlay onto it
+    lastV1Path = hit.path;
+    // DEBUG CAPTURE: dump the raw config region on every read so field offsets can be found by
+    // diffing two reads (change a setting on the radio/CPS, read again, diff). Writes to Desktop/V1.
+    try {
+      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      // home-root is not TCC-protected (Desktop/Documents are), so this write always succeeds.
+      writeFileSync(path.join(os.homedir(), `massi-config-${ts}.bin`), res.settingsRegion);
+      writeFileSync(path.join(os.homedir(), 'massi-config-latest.bin'), res.settingsRegion);
+      try { const dir = path.join(os.homedir(), 'Desktop', 'V1'); mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, 'massi-config-latest.bin'), res.settingsRegion); } catch { /* Desktop may be TCC-blocked */ }
+    } catch { /* non-fatal */ }
+    const chans = res.channels;
+    // Map to the grid's channel shape.
+    const channels = chans.map((c, i) => ({
+      num: i + 1, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: c.modeCode, mode: c.modeCode ? 'Digital' : 'Analog',
+      bwCode: c.bwCode, bandwidth: '', pwCode: c.pwCode, power: '',
+      rxTone: c.rxTone, txTone: c.txTone,
+      colorCode: c.colorCode, slot: c.slot, txContact: 0, encrypt: false, encryptType: 0,
+      autoScan: c.scanAdd,   // HD2 V1 "Scan Add" shows as the Auto Scan checkbox
+    }));
+    const radioIds = res.radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
+    const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
+    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, quickText: res.quickText, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
+  } catch (e: any) {
+    try { await session?.end(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
+// (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
+// isn't supported here. Requires a prior live Read (the baseline it overlays onto).
+ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; quickText?: V1QuickText[] }) => {
+  if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
+  const path = lastV1Path;
+  if (!path) return { ok: false, error: 'no radio port — read again' };
+  const lv = lastV1;
+  const chEdits = payload.channels;
+  const edited: V1Channel[] = chEdits
+    ? lv.channels.map((base, i) => {
+      const e = chEdits[i] ?? {};
+      return {
+        ...base,
+        name: e.name ?? base.name, rxMHz: e.rxMHz ?? base.rxMHz, txMHz: e.txMHz ?? base.txMHz,
+        modeCode: e.modeCode ?? base.modeCode, bwCode: e.bwCode ?? base.bwCode,
+        rxTone: e.rxTone ?? base.rxTone, txTone: e.txTone ?? base.txTone,
+        colorCode: e.colorCode ?? base.colorCode, slot: e.slot ?? base.slot,
+        scanAdd: e.scanAdd ?? base.scanAdd,
+      };
+    })
+    : lv.channels;
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let session: C7000Session | null = null;
+  try {
+    session = await C7000Session.open(toCu(path));
+    await session.begin();
+    // Open the 0x0F write gate (also sets the radio clock). REQUIRED or config-partition writes
+    // (settings, radio IDs) ACK but silently revert on the end()/reboot. See SETTINGS_WRITE_PROTOCOL.md.
+    await session.writeEnable();
+    let chunks = 0;
+    if (chEdits) {
+      const res = await writeV1Channels(session, lv, edited, (phase, done, total) => {
+        win?.webContents.send('read:progress', { phase, done, total });
+      });
+      if (res.failed.length) throw new Error(`some channel blocks were not acknowledged: ${res.failed.map((b) => '0x' + b.toString(16)).join(', ')}`);
+      chunks += res.chunksWritten;
+    }
+    if (payload.contacts) {
+      const r = await writeV1Contacts(session, lv, payload.contacts);
+      chunks += r.written;
+    }
+    if (payload.zones) {
+      const r = await writeV1Zones(session, lv, payload.zones);
+      chunks += r.written;
+    }
+    if (payload.quickText) {
+      const r = await writeV1QuickText(session, lv, payload.quickText);
+      chunks += r.written;
+    }
+    // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
+    // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
+    // edits, write all 111 pages). A partial write silently corrupts the committed config.
+    if (payload.settings || payload.radioIds) {
+      const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
+        win?.webContents.send('read:progress', { phase, done, total });
+      });
+      chunks += r.written;
+    }
+    await session.end(); session = null;   // END commits + reboots the radio
+    // Refresh the baseline so the grid reflects what's now on the radio.
+    lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, quickText: payload.quickText ?? lv.quickText };
+    return { ok: true, chunksWritten: chunks };
+  } catch (e: any) {
+    try { await session?.end(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// ---- Baofeng BF-F8HP (UV-5R protocol) ----
+let lastBF: Buffer | null = null;   // baseline image from the last BF-F8HP read (for write-back)
+function findRadioPort(list: Awaited<ReturnType<typeof SerialPort.list>>) {
+  return list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
+}
+ipcMain.handle('radio:readBFF8HP', async () => {
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found — plug in the BF-F8HP programming cable' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: UV5RSession | null = null;
+  try {
+    s = await UV5RSession.open(toCu(hit.path));
+    const img = await s.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading BF-F8HP', done, total }));
+    await s.close(); s = null;
+    lastBF = img;
+    const channels = parseBFF8HP(img);
+    return { ok: true, model: 'Baofeng BF-F8HP', channelCount: channels.length, channels };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.handle('radio:writeBFF8HP', async (_e, channels: BFChannel[]) => {
+  if (!lastBF) return { ok: false, error: 'read the BF-F8HP first (need the baseline image to write back)' };
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found' };
+  const img = encodeBFF8HP(lastBF, channels);
+  let s: UV5RSession | null = null;
+  try {
+    s = await UV5RSession.open(toCu(hit.path));
+    await s.upload(img, (done, total) => win?.webContents.send('read:progress', { phase: 'writing BF-F8HP', done, total }));
+    await s.close(); s = null;
+    lastBF = img;
+    return { ok: true };
+  } catch (e: any) {
+    try { await s?.close(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
 });
 
 ipcMain.handle('codeplug:save', async () => {

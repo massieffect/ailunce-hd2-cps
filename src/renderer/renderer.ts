@@ -28,6 +28,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -54,7 +55,7 @@ interface EncKey { keyType: number; index: number; enabled: boolean; alias: stri
 const ENC_TYPE_NAMES = ['Basic', 'Enhanced', 'ARC4', 'AES128', 'AES256'];
 const SETTING_NUMS = ['squelch', 'batterySave', 'micGain', 'voxThreshold', 'voxDelay', 'backlightTime', 'brightness', 'batteryDelay', 'autoShutdown', 'keyPressTime', 'menuTimer', 'tailElimValue', 'topKeyShort', 'topKeyLong', 'side1Short', 'side1Long', 'side2Short', 'side2Long',
   'dateFormat', 'keyboardLock', 'timeZone', 'txAliasFormat', 'loneWorkerReminder', 'loneWorkerResponse',
-  'bandSel', 'aType', 'aZone', 'aCh', 'aPwrOn', 'aDisp', 'bType', 'bZone', 'bCh', 'bPwrOn', 'bDisp'] as const;
+  'aType', 'aZone', 'aCh', 'aPwrOn', 'aDisp', 'bType', 'bZone', 'bCh', 'bPwrOn', 'bDisp'] as const;
 const SETTING_BOOLS = ['rogerBeep', 'keyBeep', 'voicePrompts', 'dmrTxBeep', 'fmTxBeep', 'nightMode', 'lowBatteryReminder', 'displayBatteryLevel', 'agc', 'smartVolume', 'screenLight', 'zoneNameDisplay', 'timeFormat12', 'batteryReport', 'autoKeyLock', 'bluetooth', 'tailElim',
   'doublePtt', 'missCallMenu', 'stunTx', 'stunWakeUp', 'rxAliasDisp', 'txWithAlias', 'isButtonLock'] as const;
 const SETTING_STRS = ['pwdRead', 'pwdWrite', 'pwdPowerOn', 'machineId', 'machineName'] as const;
@@ -84,7 +85,6 @@ const SETTING_OPTIONS: Record<string, [number, string][]> = {
   keyboardLock: [[1, 'Keyboard'], [5, 'Keyboard + CH Lock'], [7, 'Keyboard + CH + PTT']], // KeyBoardLockList
   txAliasFormat: [[0, 'ISO 7-bit'], [1, 'ISO 8-bit'], [2, 'UTF-8'], [3, 'UTF-16']], // TxAliasFormatList
   timeZone: Array.from({ length: 25 }, (_, j): [number, string] => [j, `UTC ${j < 12 ? '' : '+'}${j - 12}:00`]), // TimeZoneList
-  bandSel: [[0, 'Band A'], [1, 'Band B'], [2, 'A & B'], [3, 'B & A']], // BandSelectionList
   aType: [[0, 'Channel'], [1, 'VFO / Frequency']], bType: [[0, 'Channel'], [1, 'VFO / Frequency']], // ChannelTypeList
   aPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], bPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], // PowerOnList
   aDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], bDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], // ChannelDisplayList
@@ -139,6 +139,12 @@ declare global {
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
       writeChannels(edits: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
       open(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
+      saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
+      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
+      readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
+      writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -159,6 +165,11 @@ const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status
 const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
 const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
 const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
+// V1 (C7000) radio has four TX power levels (Extra Low / Low / Mid / High) with its own encoding.
+const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3, 'High']];
+// BF-F8HP (UV-5R) tri-power + simple analog bandwidth.
+const BF_PWS: [number, string][] = [[0, 'High'], [1, 'Mid'], [2, 'Low']];
+const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
 const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 'Channel Free'], [3, 'Receive Only']];
 const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Basic'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
@@ -197,17 +208,36 @@ document.querySelectorAll<HTMLElement>('fieldset.collapsible > legend').forEach(
 // ---- sidebar navigation ----
 function selectView(view: string) {
   document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active'));
-  const item = document.querySelector<HTMLElement>(`.navitem[data-view="${view}"]`);
-  if (item) {
+  // the same data-view exists in BOTH nav trees (V1 + V3); mark every match active so the visible one lights up
+  document.querySelectorAll<HTMLElement>(`.navitem[data-view="${view}"]`).forEach((item) => {
     item.classList.add('active');
-    // if the active item lives in a collapsed group, open that group
-    const sub = item.closest<HTMLElement>('.navsub');
+    const sub = item.closest<HTMLElement>('.navsub'); // open its group if collapsed
     if (sub) sub.classList.remove('collapsed');
-  }
+  });
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
 }
 document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
   item.addEventListener('click', () => selectView(item.dataset.view!)));
+
+// Per-radio pages: the V1 radio has its own page set. In V1 mode we show only the pages V1 actually
+// supports and hide the V3-only ones, so there are never empty pages. This set grows as each V1
+// section is built out. (V3 shows everything.)
+// The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
+const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
+const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
+function applyPageVisibility(model: string) {
+  // Each radio has its own nav tree; show only the active one.
+  const v1 = model === 'v1', bf = model === 'bff8hp';
+  const nv1 = document.getElementById('navV1');
+  const nv3 = document.getElementById('navV3');
+  const nbf = document.getElementById('navBF');
+  if (nv1) nv1.hidden = !v1;
+  if (nbf) nbf.hidden = !bf;
+  if (nv3) nv3.hidden = v1 || bf;
+  const views = bf ? BFF8HP_VIEWS : v1 ? V1_VIEWS : null;
+  const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
+  if (views && active && !views.has(active.dataset.view!)) selectView('channels');
+}
 
 // collapsible sidebar groups (Retevis-style)
 document.querySelectorAll<HTMLElement>('.navgrp').forEach((grp) => grp.addEventListener('click', () => {
@@ -247,7 +277,129 @@ async function refresh() {
   }
 }
 $('refresh').onclick = refresh;
-window.radio.onProgress((p) => { const pct = p.total ? Math.round((p.done / p.total) * 100) : 0; $('progress').textContent = `${p.phase}… ${pct}%`; });
+let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // shows % on a button during a transfer
+let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
+let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
+let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
+let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
+let v1Settings: Record<string, number | string | boolean> = {};
+let v1SettingsSchema: V1SettingField[] = [];
+
+// Render the V1 radio's settings into the Basic Settings view (its own schema; V1 encodings differ from V3).
+function renderV1Settings() {
+  const host = document.getElementById('view-settings');
+  if (!host) return;
+  // Editable: changes are written via the full config-partition commit (68 0f 05 gate +
+  // all 111 pages + END), exactly like the stock CPS. Non-editable fields stay read-only.
+  const rows = v1SettingsSchema.map((f) => {
+    const v = v1Settings[f.key];
+    const unit = esc(f.unit ?? f.note ?? '');
+    let control: string;
+    if (!f.editable) {
+      const disp = f.kind === 'bool' ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v));
+      control = `<span style="font-weight:600">${esc(disp)}</span>`;
+    } else if (f.kind === 'bool') {
+      control = `<select data-skey="${f.key}"><option value="1"${v ? ' selected' : ''}>On</option><option value="0"${!v ? ' selected' : ''}>Off</option></select>`;
+    } else if (f.options) {
+      control = `<select data-skey="${f.key}">${f.options.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+    } else {
+      const min = f.min ?? 0, max = f.max ?? 255;
+      control = `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${min}" max="${max}" style="width:84px">`;
+    }
+    return `<tr><td style="padding:4px 14px 4px 0;white-space:nowrap">${esc(f.label)}</td><td style="padding:4px 0">${control}</td><td class="muted" style="padding:4px 0 4px 10px;font-size:12px">${unit}</td></tr>`;
+  }).join('');
+  host.innerHTML = `<div class="card"><h2 style="margin-top:0">Basic Settings <span class="muted" style="font-weight:400;font-size:13px">— Ailunce HD2 V1</span></h2>
+    <table style="border-collapse:collapse">${rows}</table>
+    <p class="muted" style="font-size:12px;margin-top:10px">Edit a value, then click ⬆ Write. Writing commits the full config partition and the radio reboots to apply it.</p></div>`;
+  host.querySelectorAll<HTMLElement>('[data-skey]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const key = el.getAttribute('data-skey')!;
+      const f = v1SettingsSchema.find((x) => x.key === key);
+      if (!f) return;
+      const raw = (el as HTMLInputElement | HTMLSelectElement).value;
+      let val: number | boolean = f.kind === 'bool' ? raw === '1' : Number(raw);
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        if (f.min != null && val < f.min) val = f.min;
+        if (f.max != null && val > f.max) val = f.max;
+        (el as HTMLInputElement).value = String(val);
+      }
+      v1Settings[key] = val;
+      settingsDirty = true;
+    });
+  });
+}
+window.radio.onProgress((p) => {
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  $('progress').textContent = `${p.phase}… ${pct}%`;
+  if (progressTarget) progressTarget.btn.textContent = `${progressTarget.label} ${pct}%`;
+});
+function markAllDirty() {
+  channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty =
+    quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty =
+    dtmfSettingDirty = vfoScanDirty = fmSettingDirty = true;
+}
+
+// ---- Radio model selector: never run one radio's protocol/format against another ----
+// V3 = current HD2 (RDTP protocol, .json codeplug). V1 = older HD2 (.tw codeplug) — read/write still in development.
+function currentRadioModel(): string { return $<HTMLSelectElement>('radioModel').value; }
+function applyRadioModel() {
+  const model = currentRadioModel();
+  const v1 = model === 'v1', bf = model === 'bff8hp';
+  v1Mode = v1; bffMode = bf;
+  applyPageVisibility(model);                                        // show only this radio's pages
+  try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
+  $<HTMLButtonElement>('read').disabled = false;
+  $<HTMLButtonElement>('write').disabled = (v1 || bf) ? true : !codeplugLoaded;  // enabled after a read
+  setStatus('idle', bf
+    ? 'Baofeng BF-F8HP: 📻 Read pulls the 128 channels over the UV-5R protocol — edit, then ⬆ Write sends them back.'
+    : v1
+    ? 'Ailunce HD2 V1: 📻 Read pulls channels, radio IDs, contacts and settings from the radio — edit, then ⬆ Write saves them back (the radio reboots to apply).'
+    : 'ready');
+}
+// Each radio owns its own pages. Switching the Radio selector discards the current radio's loaded
+// data and re-renders a clean page set for the newly-selected one — so you never see V1 data under
+// V3 (or vice versa). The selection is persisted, so the reload lands on the radio you picked.
+let prevRadioModel = currentRadioModel();
+$('radioModel').addEventListener('change', () => {
+  const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
+    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty;
+  if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
+    $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
+    return;
+  }
+  prevRadioModel = currentRadioModel();
+  try { localStorage.setItem('massi.radioModel', prevRadioModel); } catch { /* ignore */ }
+  location.reload(); // clean page set for the selected radio
+});
+try { const sm = localStorage.getItem('massi.radioModel'); if (sm) { $<HTMLSelectElement>('radioModel').value = sm; prevRadioModel = sm; } } catch { /* ignore */ }
+applyRadioModel();
+
+// ---- Radio select screen: a card grid so it's obvious which of the 6 radios you're on ----
+const RADIO_NAMES: Record<string, string> = { v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP' };
+function updateCurRadio() { const s = document.getElementById('curRadio'); if (s) s.textContent = RADIO_NAMES[currentRadioModel()] ?? 'Radio'; }
+function showRadioSelect() {
+  const el = document.getElementById('radioSelect'); if (!el) return;
+  el.querySelectorAll<HTMLElement>('.radio-card').forEach((c) => c.classList.toggle('current', c.dataset.model === currentRadioModel()));
+  el.hidden = false;
+}
+function hideRadioSelect() { const el = document.getElementById('radioSelect'); if (el) el.hidden = true; }
+document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => card.addEventListener('click', () => {
+  const m = card.dataset.model!;
+  if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
+  const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
+    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty;
+  if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
+  try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
+  location.reload();                                              // clean page set for the chosen radio
+}));
+document.getElementById('openRadios')?.addEventListener('click', showRadioSelect);
+updateCurRadio();
+(() => { // show the picker on launch, except on the reload right after a pick
+  let skip = false; try { skip = sessionStorage.getItem('massi.skipSelect') === '1'; sessionStorage.removeItem('massi.skipSelect'); } catch { /* ignore */ }
+  if (skip) hideRadioSelect(); else showRadioSelect();
+})();
 
 // ---- channel state ----
 let channels: Channel[] = [];
@@ -284,6 +436,69 @@ function blankChannel(): Channel {
 
 // ---- read ----
 $('read').onclick = async () => {
+  // BF-F8HP: read the 128-channel image over the UV-5R protocol.
+  if (currentRadioModel() === 'bff8hp') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading BF-F8HP…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the BF-F8HP…</td></tr>';
+    const r = await window.radio.readBFF8HP();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    channels = (r.channels ?? []).map((c: any) => ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
+      scanAdd: c.scan, autoScan: c.scan,
+    })) as unknown as Channel[];
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; bffMode = true;
+    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;
+    renderGrid(); setCount('c-channels', String(channels.length));
+    selectView('channels');
+    setStatus('ok', `Read ${channels.length} channels from the BF-F8HP — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;
+    ($('write') as HTMLButtonElement).disabled = false;
+    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    return;
+  }
+  // V1 radio: read live over the C7000 protocol (auto-detects the port; no V3 connect).
+  if (currentRadioModel() === 'v1') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading V1 radio…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading from the older HD2…</td></tr>';
+    const r = await window.radio.readV1();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    channels = (r.channels ?? []) as Channel[];
+    radioIds = r.radioIds ?? [];
+    contacts = r.contacts ?? [];
+    zones = r.zones ?? [];
+    quickText = r.quickText ?? [];
+    v1Settings = r.v1Settings ?? {}; v1SettingsSchema = r.v1SettingsSchema ?? [];
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1Mode = true; v1FromRadio = true;
+    const ri = r.radioInfo;
+    $('infoBox').innerHTML = ri
+      ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(ri.model)}</div>
+         <div class="frow"><b style="display:inline-block;width:150px">Serial Number</b>${esc(ri.serial)}</div>
+         <div class="frow"><b style="display:inline-block;width:150px">Firmware Version</b>${esc(ri.firmware)}</div>
+         <div class="frow"><b style="display:inline-block;width:150px">Manufacture Date</b>${esc(ri.date)}</div>
+         <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
+         <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
+      : $('infoBox').innerHTML;
+    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+    selectView('channels');
+    setStatus('ok', `Read ${r.channelCount} channels from ${r.version ?? 'the V1 radio'} — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;              // no .tw template from a live read
+    ($('write') as HTMLButtonElement).disabled = false;           // Write edits back to the V1 radio
+    // Enable Add/Delete for the simple list sections (radio IDs, zones, quick text). Channel
+    // add/remove stays guarded (it rewrites the presence bitmap) — handled in v1Blocked().
+    (['rid-add', 'zn-add', 'qt-add', 'tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    return;
+  }
   const path = $<HTMLSelectElement>('ports').value;
   if (!path || path.startsWith('—')) { setStatus('bad', 'no radio — plug in the cable'); return; }
   const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -297,6 +512,7 @@ $('read').onclick = async () => {
   if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
   setStatus('ok', 'done'); $('progress').textContent = '';
   populate(r);
+  codeplugLoaded = true;
   ($('save') as HTMLButtonElement).disabled = false;
 };
 
@@ -361,8 +577,8 @@ function renderGrid() {
       <td class="num">${f5(c.txMHz)}</td>
       <td>${esc(c.name) || '—'}</td>
       <td><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
-      <td>${esc(label(BWS, c.bwCode))}</td>
-      <td>${esc(label(PWS, c.pwCode))}</td>
+      <td>${esc(label(bffMode ? BF_BWS : BWS, c.bwCode))}</td>
+      <td>${esc(label(bffMode ? BF_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num">${dig ? c.colorCode : ''}</td>
@@ -394,11 +610,20 @@ function updateToolbar() {
 
 // ---- toolbar ops (in-memory; committed on the header ⬆ Write) ----
 const markCh = () => { channelsDirty = true; };
-$('tb-add').onclick = () => { const c = blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true); };
-$('tb-dup').onclick = () => { if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid(); };
-$('tb-del').onclick = () => { if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
-$('tb-up').onclick = () => { if (selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
-$('tb-down').onclick = () => { if (selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+// V1 (.tw) edits overlay the original record stream by index, so add/remove/reorder isn't supported
+// yet (it would shift every record). Block those ops and tell the user why.
+function v1Blocked(): boolean {
+  if (!v1Mode) return false;
+  setStatus('idle', v1FromRadio
+    ? 'V1 radio: editing existing channels works — add / remove / reorder needs the presence-bitmap write (not built yet).'
+    : 'Editing a .tw: rename and re-tune work; add / remove / reorder isn’t supported yet.');
+  return true;
+}
+$('tb-add').onclick = () => { if (v1Blocked()) return; const c = blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true); };
+$('tb-dup').onclick = () => { if (v1Blocked() || selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid(); };
+$('tb-del').onclick = () => { if (v1Blocked() || selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
+$('tb-up').onclick = () => { if (v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
+$('tb-down').onclick = () => { if (v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
 
 // ---- Channel CSV (import/export; labels match the grid, reversible on import) ----
 const rlabel = (list: [number, string][], s: string): number => { const t = s.trim().toLowerCase(); const h = list.find(([, l]) => l.toLowerCase() === t); return h ? h[0] : (parseInt(s, 10) || 0); };
@@ -502,13 +727,44 @@ function contactRefSelect(field: string, val: number): string {
   return `<select data-f="${field}">${o}</select>`;
 }
 
+// The V1 (C7000) radio channel exposes only the fields we've verified round-trip 0-diff against
+// his real codeplug. We show exactly those — not the big V3 form, whose ~40 fields a V1 channel
+// doesn't carry (that's why editing a V1 channel used to open a modal full of blank/garbage fields).
+// TX Power is shown read-only: encodeV1Slot PRESERVES the power bits (their 4-state encoding is
+// still ambiguous), so letting the user change it would be a control that silently does nothing.
+function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string {
+  return `
+    <div class="sec">Channel</div>
+    <div class="form4">
+      ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
+      ${fieldRow('Channel Name', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(V1_PWS, c.pwCode)}</select>`)}
+      ${fieldRow('Scan Add', chk('scanAdd', (c as any).scanAdd))}
+    </div>
+
+    <div class="sec" data-only="0">Analog (FM)</div>
+    <div class="form4" data-only="0">
+      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
+      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+    </div>
+
+    <div class="sec" data-only="1">Digital (DMR)</div>
+    <div class="form4" data-only="1">
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
+    </div>`;
+}
+
 function openModal(i: number, isNew = false) {
   pendingNewIdx = isNew ? i : -1;
   draftIdx = i; draft = JSON.parse(JSON.stringify(channels[i]));
   const c = draft!;
   $('mTitle').textContent = `Channel ${i + 1} — ${c.name || 'New'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = `
+  $('mBody').innerHTML = v1Mode ? v1ModalBody(c, chk) : `
     <div class="sec">Common</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
@@ -579,6 +835,8 @@ function openModal(i: number, isNew = false) {
   $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) =>
     el.addEventListener('input', () => onModalField(el)));
   dimModal();
+  $<HTMLButtonElement>('mPrev').disabled = i <= 0;
+  $<HTMLButtonElement>('mNext').disabled = i >= channels.length - 1;
   $('chModal').classList.add('show');
 }
 
@@ -618,9 +876,64 @@ $('mOk').onclick = () => {
   $('chModal').classList.remove('show'); draft = null;
 };
 
+// Prev/Next: commit the current channel's edits, then open the adjacent channel without closing.
+function navModal(delta: number) {
+  if (!draft || draftIdx < 0) return;
+  const next = draftIdx + delta;
+  if (next < 0 || next >= channels.length) return;
+  channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; // commit current
+  select(next); renderGrid();
+  openModal(next);
+}
+$('mPrev').onclick = () => navModal(-1);
+$('mNext').onclick = () => navModal(1);
+
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
+  // BF-F8HP: write the 128-channel image back over the UV-5R protocol.
+  if (bffMode) {
+    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your channels to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory.')) return;
+    btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' };
+    const payload = channels.map((c) => ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
+    }));
+    const r = await window.radio.writeBFF8HP(payload);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    channelsDirty = false;
+    setStatus('ok', `wrote ${channels.length} channels to the BF-F8HP ✓`);
+    return;
+  }
+  // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
+  if (v1Mode && v1FromRadio) {
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
+    btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' };
+    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
+    if (channelsDirty) payload.channels = channels.map((c) => ({ name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: (c as any).scanAdd }));
+    if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
+    if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
+    if (settingsDirty) payload.settings = v1Settings;
+    if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
+    if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
+    const r = await window.radio.writeV1(payload);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false;
+    setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
+    return;
+  }
+  const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
+    quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty;
+  let reflash = false;
+  if (!anyDirty) {
+    if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }
+    markAllDirty(); reflash = true; // re-flash the whole loaded codeplug so you can write again
+  }
   btn.disabled = true;
   const jobs: string[] = [];
   if (settingsDirty) jobs.push('settings');
@@ -640,8 +953,8 @@ $('write').onclick = async () => {
   if (fmDirty) jobs.push('FM');
   if (oneTouchDirty) jobs.push('one touch');
   if (encDirty) jobs.push('keys');
-  if (!jobs.length) { setStatus('ok', 'nothing changed'); btn.disabled = false; return; }
-  setStatus('idle', 'writing ' + jobs.join(' + ') + '…');
+  setStatus('idle', (reflash ? 're-flashing full codeplug: ' : 'writing ') + jobs.join(' + ') + '…');
+  progressTarget = { btn, label: '⬆ Writing…' };
   try {
     if (settingsDirty) { const r = await window.radio.applySettings(buildSettingsEdit()); if (!r.ok) throw new Error('settings: ' + r.error); settingsDirty = false; }
     if (channelsDirty) { const r = await window.radio.writeChannels(channels); if (!r.ok) throw new Error('channels: ' + r.error); if (r.channels) channels = r.channels; channelsDirty = false; renderGrid(); }
@@ -662,6 +975,8 @@ $('write').onclick = async () => {
     if (encDirty) { const r = await window.radio.applyEncryption(encryption); if (!r.ok) throw new Error('keys: ' + r.error); if (r.encryption) encryption = r.encryption; encDirty = false; renderEnc(); }
     setStatus('ok', 'written ✓ — power-cycle the radio'); $('progress').textContent = '';
   } catch (e: any) { setStatus('bad', String(e?.message ?? e)); }
+  progressTarget = null;
+  btn.textContent = '⬆ Write';
   btn.disabled = false;
 };
 
@@ -791,7 +1106,7 @@ function renderContacts() {
     <td><input type="text" class="ct-city" maxlength="16" value="${esc(c.city ?? '')}" style="width:110px"></td>
     <td><input type="text" class="ct-state" maxlength="16" value="${esc(c.state ?? '')}" style="width:110px"></td>
     <td><input type="text" class="ct-country" maxlength="16" value="${esc(c.country ?? '')}" style="width:90px"></td></tr>`).join('') :
-    '<tr><td colspan="7" class="placeholder">Click “⬇ Load contacts” (or Open a saved .bin), then edit.</td></tr>';
+    '<tr><td colspan="7" class="placeholder">Click “⬇ Load contacts” (or Open a saved .json), then edit.</td></tr>';
   $('ctRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const c = contacts[parseInt(tr.dataset.i!, 10)];
     tr.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).tagName !== 'INPUT' && (ev.target as HTMLElement).tagName !== 'SELECT') { ctSel = parseInt(tr.dataset.i!, 10); $('ctRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('ct-del')).disabled = false; } });
@@ -839,7 +1154,7 @@ function renderRxGroups() {
   setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
   $('rglist').innerHTML = rxGroups.length ? rxGroups.map((grp, i) => `<div class="row${i === rgSel ? ' sel' : ''}" data-i="${i}">
     <span>${esc(grp.name) || '—'}</span><span class="c">${grp.members.length}</span></div>`).join('') :
-    '<div class="placeholder">Click “⬇ Load” (or Open a saved .bin).</div>';
+    '<div class="placeholder">Click “⬇ Load” (or Open a saved .json).</div>';
   $('rglist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
     row.addEventListener('click', () => { rgSel = parseInt(row.dataset.i!, 10); renderRxGroups(); }));
   (['rg-add', 'rg-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'rg-del' ? rgSel < 0 : rxGroups.length === 0 && !contacts.length);
@@ -1299,15 +1614,42 @@ $('view-settings').addEventListener('input', () => { settingsDirty = true; });
 
 $('open').onclick = async () => {
   setStatus('idle', 'opening…');
+  // V1 radio selected → open the older .tw codeplug (read-only decode, no write-back yet).
+  if (currentRadioModel() === 'v1') {
+    const r = await window.radio.openV1();
+    if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
+    channels = (r.channels ?? []) as Channel[];
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false;
+    v1Mode = true; v1FromRadio = false;
+    renderGrid();
+    setCount('c-channels', String(channels.length));
+    selectView('channels');
+    const approxN = (r.channels ?? []).filter((c: any) => c.approx).length;
+    setStatus('ok', `Opened .tw — ${r.channelCount} channels. Edit name/RX/TX, then Save.${approxN ? ` (${approxN} approximate)` : ''}`);
+    ($('save') as HTMLButtonElement).disabled = false;  // Save writes a .tw
+    return;
+  }
+  v1Mode = false;
   const r = await window.radio.open();
   if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
   setStatus('ok', 'loaded file — click Write to flash it to the radio'); populate(r); ($('save') as HTMLButtonElement).disabled = false;
+  codeplugLoaded = true;
   // Opened codeplugs are a full replacement: mark every section pending so one Write flashes the whole thing.
-  channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty =
-    quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty =
-    dtmfSettingDirty = vfoScanDirty = true;
+  markAllDirty();
 };
-$('save').onclick = async () => { const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓ (.json + .bin)' : (r.error === 'canceled' ? '' : 'save failed'); };
+$('save').onclick = async () => {
+  if (v1Mode) {
+    const edits = channels.map((c) => ({ name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz }));
+    const r = await window.radio.saveV1(edits);
+    if (r.ok) {
+      const warn = r.skipped && r.skipped.length ? ` — ${r.skipped.length} freq edit(s) need a different length, not saved: ${r.skipped.slice(0, 4).join(', ')}` : '';
+      $('progress').textContent = `saved ✓ ${r.path?.split('/').pop() ?? '.tw'}${warn}`;
+    } else { $('progress').textContent = r.error === 'canceled' ? '' : 'save failed: ' + (r.error ?? ''); }
+    return;
+  }
+  const r = await window.radio.save(); $('progress').textContent = r.ok ? 'saved ✓ (.json + .bin)' : (r.error === 'canceled' ? '' : 'save failed');
+};
 
 // ---- firmware: boot image + power-on tone ----
 let fwBaseLoaded = false;
@@ -1315,7 +1657,6 @@ let fwImageRgb565: string | null = null; // base64 of 40960-byte RGB565, or null
 const fwCanvas = () => $<HTMLCanvasElement>('fw-canvas');
 function fwUpdateButtons() {
   ($<HTMLButtonElement>('fw-save')).disabled = !fwBaseLoaded;
-  ($<HTMLButtonElement>('fw-moto')).disabled = !fwBaseLoaded;
 }
 $('fw-base').onclick = async () => {
   const r = await window.radio.fwPickBase();
@@ -1369,7 +1710,6 @@ $('fw-img-clear').onclick = () => {
   ctx.fillText('(stock logo kept)', 80, 66);
   ($<HTMLButtonElement>('fw-img-clear')).disabled = true;
 };
-$('fw-moto').onclick = () => { $('fwStatus').textContent = 'The real MotoTRBO chirp is 4 tones (1570/1050/1570/1317 Hz, 40 ms each). The HD2 firmware plays a single hardcoded sine, so reproducing the sequence needs a custom tone generator injected into the firmware — not a byte patch.'; };
 $('fw-save').onclick = async () => {
   const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
   $('fwStatus').textContent = 'saving patched firmware…';

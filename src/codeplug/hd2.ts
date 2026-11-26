@@ -389,7 +389,8 @@ export function parseSettings(blob: Buffer): Settings {
     doublePtt: bit(95, 4), missCallMenu: bit(96, 3), stunTx: bit(96, 4), stunWakeUp: bit(96, 5),
     timeZone: b(135), txAliasFormat: (b(136) >> 1) & 0x03, loneWorkerReminder: b(131), loneWorkerResponse: b(132),
     rxAliasDisp: bit(136, 3), txWithAlias: bit(136, 0), isButtonLock: bit(33, 0),
-    bandSel: (b(73) >> 4) & 0x03,
+    // BandSelection (FunUISetting @b73): mode = bits4-5, main-band = bit2. 0=A, 1=B, 2=A&B (A main), 3=B&A (B main)
+    bandSel: (() => { const n = (b(73) >> 4) & 3, bi = (b(73) >> 2) & 1; return (n !== 1 || bi !== 0) ? ((n === 3 && bi === 0) ? 2 : ((n === 2 && bi === 1) ? 1 : 3)) : 0; })(),
     aType: bit(88, 0) ? 1 : 0, aZone: blob.readUInt16LE(S + 36) & 0x0fff, aCh: blob.readUInt16LE(S + 38),
     aPwrOn: (blob.readUInt16LE(S + 36) >> 12) & 1, aDisp: b(130) & 0x0f,
     bType: bit(88, 1) ? 1 : 0, bZone: blob.readUInt16LE(S + 74) & 0x0fff, bCh: blob.readUInt16LE(S + 76),
@@ -887,7 +888,13 @@ export function applySettings(blob: Buffer, e: SettingsEdit): void {
   if (e.isButtonLock !== undefined) bit(33, 0x01, e.isButtonLock);
   // dual-band VFO
   const wbits = (o: number, start: number, len: number, v: number) => { const i = S + o; const m = ((1 << len) - 1) << start; blob.writeUInt16LE(((blob.readUInt16LE(i) & ~m) | ((v << start) & m)) & 0xffff, i); };
-  if (e.bandSel !== undefined) bits(73, 4, 2, e.bandSel);
+  if (e.bandSel !== undefined) {
+    const bs = e.bandSel & 3;                              // 0=A, 1=B, 2=A&B, 3=B&A
+    let v = blob[S + 73] & 0x8b;                           // keep bit7/3/1/0; clear mode (bits4-6) + main-band (bit2)
+    v |= bs === 0 ? 0x10 : bs === 1 ? 0x20 : 0x30;         // mode: A=1, B=2, dual=3
+    v |= (bs === 1 || bs === 3) ? 0x04 : 0;                // main band B sets bit2
+    blob[S + 73] = v;
+  }
   if (e.aType !== undefined) bits(88, 0, 1, e.aType);
   if (e.aZone !== undefined) wbits(36, 0, 12, e.aZone);
   if (e.aCh !== undefined) blob.writeUInt16LE(e.aCh & 0xffff, S + 38);

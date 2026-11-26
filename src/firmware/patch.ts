@@ -8,8 +8,13 @@ export const IMG_W = 160, IMG_H = 128;
 export const BOOT_IMG_OFF = 0xa275e;
 export const BOOT_IMG_LEN = IMG_W * IMG_H * 2; // 40960
 
-// Power-on tone: two 2-byte sites. ON (stock) = C8 14, OFF = 3C 78 (both sites identical).
-const TONE_OFFS = [0x7f58, 0x8224];
+// The HD2 has TWO independent sine engines (each muteable at its entry: ON=C8 14, OFF=3C 78):
+//   0x7f58 (FUN_03014f58) -> the STARTUP CHIME (verified on hardware)
+//   0x8224 (FUN_03015224) -> key / PTT / PF beeps
+// The startup chime is NOT codeplug-controllable — it's firmware-only. Muting ONLY 0x7f58
+// silences the chime while every beep keeps working (= MassiOS v2). So the "startup chime"
+// control touches 0x7f58 alone and never the beep engine.
+const CHIME_OFF = 0x7f58;
 const TONE_ON = [0xc8, 0x14];
 const TONE_OFF = [0x3c, 0x78];
 
@@ -17,9 +22,9 @@ export function isValidFirmware(buf: Buffer): boolean {
   return buf.length === FW_SIZE;
 }
 
-// The tone sites hold a known ON (c8 14) or OFF (3c 78) value in recognized HD2 V3 firmware.
-// If they don't, this isn't a firmware image we have verified offsets for (e.g. an HD2 V2) —
-// refuse the tone patch rather than corrupt an unknown layout.
+// The tone sites hold a known ON (c8 14) or OFF (3c 78) value in the Ailunce HD2 (V1) firmware
+// (HD-HD2PA-C7000-V2.x, 908048 bytes; offsets 0x7f58/0x8224 from the beep RE). If they don't, this
+// isn't a firmware image we have verified offsets for — refuse the tone patch rather than corrupt it.
 export function firmwareRecognized(fw: Buffer): boolean {
   const ok = (o: number) => (fw[o] === 0xc8 && fw[o + 1] === 0x14) || (fw[o] === 0x3c && fw[o + 1] === 0x78);
   return isValidFirmware(fw) && ok(0x7f58) && ok(0x8224);
@@ -35,10 +40,10 @@ export function getBootImage(fw: Buffer): Buffer {
   return Buffer.from(fw.subarray(BOOT_IMG_OFF, BOOT_IMG_OFF + BOOT_IMG_LEN));
 }
 
-/** Set the power-on tone on/off (patches both sites). */
+/** Startup chime on/off. Patches ONLY the chime engine (0x7f58); beeps (0x8224) are untouched. */
 export function applyPowerOnTone(fw: Buffer, on: boolean): void {
   const v = on ? TONE_ON : TONE_OFF;
-  for (const o of TONE_OFFS) { fw[o] = v[0]; fw[o + 1] = v[1]; }
+  fw[CHIME_OFF] = v[0]; fw[CHIME_OFF + 1] = v[1];
 }
 
 export function getPowerOnTone(fw: Buffer): boolean {
@@ -54,7 +59,7 @@ export function patchFirmware(base: Buffer, patch: FirmwarePatch): Buffer {
   const fw = Buffer.from(base);
   if (patch.bootImage) applyBootImage(fw, patch.bootImage);
   if (patch.powerOnTone !== undefined) {
-    if (!firmwareRecognized(fw)) throw new Error('power-on-tone offsets are only verified for HD2 V3 firmware; this image is not recognized (an HD2 V2 would need its offsets re-measured). Boot image can still be patched.');
+    if (!firmwareRecognized(fw)) throw new Error('power-on-tone offsets are only verified for the Ailunce HD2 (V1) firmware (HD-HD2PA-C7000-V2.x); this image is not recognized. The boot image can still be patched.');
     applyPowerOnTone(fw, patch.powerOnTone);
   }
   return fw;

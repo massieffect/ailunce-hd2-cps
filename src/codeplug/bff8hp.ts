@@ -1,0 +1,116 @@
+// Baofeng BF-F8HP codeplug codec — parse/encode the UV-5R image (ident+main, 0x1808 bytes).
+// Memory map from CHIRP uv5r.py MEM_FORMAT (image offsets; ident = bytes 0-7):
+//   channels @0x0008, 16B each, 128 channels     names @0x1008, 16B each (char name[7] + 9 pad)
+// Channel 16B: rxfreq[4] lbcd, txfreq[4] lbcd, rxtone u16 LE, txtone u16 LE,
+//   +0x0C scode/isuhf, +0x0D txtoneicon, +0x0E ...lowpower(bits1:0),
+//   +0x0F unknown3:1,wide:1,unknown4:2,bcl:1,scan:1,pttid:2  (listed MSB-first).
+// Freqs: little-endian packed BCD in 10 Hz units (freqHz = bcd * 10). Tones: see decode below.
+
+import type { Tone } from './hd2.js';
+
+export const CH_BASE = 0x0008;
+export const NAME_BASE = 0x1008;
+export const CH_STRIDE = 16;
+export const NAME_STRIDE = 16;
+export const BFF8HP_CHANNELS = 128;
+
+// BF-F8HP tri-power: index 0 High(8W) / 1 Med(4W) / 2 Low(1W).
+export const BFF8HP_POWER: [number, string][] = [[0, 'High (8W)'], [1, 'Mid (4W)'], [2, 'Low (1W)']];
+export const BFF8HP_BW: [number, string][] = [[0, 'Narrow (12.5k)'], [1, 'Wide (25k)']];
+
+// CHIRP chirp_common.DTCS_CODES + 645, sorted (uv5r.py UV5R_DTCS).
+const DTCS_CODES = [
+  23, 25, 26, 31, 32, 36, 43, 47, 51, 53, 54, 65, 71, 72, 73, 74, 114, 115, 116, 122, 125, 131,
+  132, 134, 143, 145, 152, 155, 156, 162, 165, 172, 174, 205, 212, 223, 225, 226, 243, 244, 245,
+  246, 251, 252, 255, 261, 263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332, 343, 346, 351,
+  356, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 446, 452, 454, 455, 462, 464, 465, 466,
+  503, 506, 516, 523, 526, 532, 546, 565, 606, 612, 624, 627, 631, 632, 654, 662, 664, 703, 712,
+  723, 731, 732, 734, 743, 754];
+const UV5R_DTCS = [...DTCS_CODES, 645].sort((a, b) => a - b);
+
+export interface BFChannel {
+  num: number; name: string; rxMHz: number; txMHz: number;
+  rxTone: Tone; txTone: Tone; powerCode: number; wideCode: number; scan: boolean;
+}
+
+// ---- frequency (little-endian packed BCD, 10 Hz units) ----
+function lbcdToMHz(b: Buffer): number {
+  // bytes are little-endian; reverse to big-endian digit order, each byte = 2 BCD digits
+  let s = '';
+  for (let i = 3; i >= 0; i--) { const hi = b[i] >> 4, lo = b[i] & 0xf; if (hi > 9 || lo > 9) return NaN; s += `${hi}${lo}`; }
+  return Number(s) / 1e5;   // 10 Hz units -> MHz
+}
+function mhzToLbcd(mhz: number): Buffer {
+  const v = Math.round(mhz * 1e5);                 // 10 Hz units
+  const d = String(v).padStart(8, '0').slice(-8);  // 8 digits
+  const out = Buffer.alloc(4);
+  for (let i = 0; i < 4; i++) { const be = (Number(d[2 * i]) << 4) | Number(d[2 * i + 1]); out[3 - i] = be; } // store little-endian
+  return out;
+}
+
+// ---- tones (u16) ----
+function decodeTone(v: number): Tone {
+  if (v === 0 || v === 0xffff) return { type: 'off' };
+  if (v >= 0x0258) return { type: 'ctcss', hz: v / 10 };     // CTCSS tenths-of-Hz
+  let index: number, inverted = false;                        // DTCS
+  if (v > 0x69) { index = v - 0x6a; inverted = true; } else { index = v - 1; }
+  const code = UV5R_DTCS[index] ?? 23;
+  return inverted ? { type: 'dcsI', code } : { type: 'dcsN', code };
+}
+function encodeTone(t: Tone): number {
+  if (t.type === 'off') return 0xffff;
+  if (t.type === 'ctcss') return Math.round(t.hz * 10) & 0xffff;
+  const idx = UV5R_DTCS.indexOf(t.code);
+  const base = (idx < 0 ? 0 : idx) + 1;
+  return t.type === 'dcsI' ? base + 0x69 : base;
+}
+
+function chName(img: Buffer, n: number): string {
+  const o = NAME_BASE + n * NAME_STRIDE;
+  let s = ''; for (let i = 0; i < 7; i++) { const c = img[o + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
+  return s.trim();
+}
+
+export function parseBFF8HP(img: Buffer): BFChannel[] {
+  const out: BFChannel[] = [];
+  for (let n = 0; n < BFF8HP_CHANNELS; n++) {
+    const o = CH_BASE + n * CH_STRIDE;
+    if (img[o] === 0xff) continue;                 // empty channel (rxfreq[0] = 0xff)
+    const rxMHz = lbcdToMHz(img.subarray(o, o + 4));
+    if (!Number.isFinite(rxMHz) || rxMHz <= 0) continue;
+    const b0f = img[o + 0x0f];
+    out.push({
+      num: n + 1, name: chName(img, n), rxMHz,
+      txMHz: lbcdToMHz(img.subarray(o + 4, o + 8)),
+      rxTone: decodeTone(img.readUInt16LE(o + 8)),
+      txTone: decodeTone(img.readUInt16LE(o + 0x0a)),
+      powerCode: img[o + 0x0e] & 0x03,             // lowpower (bits 1:0)
+      wideCode: (b0f >> 6) & 1,                    // wide bit
+      scan: ((b0f >> 2) & 1) === 1,                // scan (0 = skip)
+    });
+  }
+  return out;
+}
+
+/** Overlay edited channels onto the original image (raw-baseline: unedited bytes pass through). */
+export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
+  const img = Buffer.from(orig);
+  const byNum = new Map(channels.map((c) => [c.num, c]));
+  for (let n = 0; n < BFF8HP_CHANNELS; n++) {
+    const o = CH_BASE + n * CH_STRIDE;
+    const c = byNum.get(n + 1);
+    if (!c) continue;                              // leave this slot exactly as-is
+    mhzToLbcd(c.rxMHz).copy(img, o);
+    mhzToLbcd(c.txMHz).copy(img, o + 4);
+    img.writeUInt16LE(encodeTone(c.rxTone) & 0xffff, o + 8);
+    img.writeUInt16LE(encodeTone(c.txTone) & 0xffff, o + 0x0a);
+    img[o + 0x0e] = (img[o + 0x0e] & ~0x03) | (c.powerCode & 0x03);
+    img[o + 0x0f] = (img[o + 0x0f] & ~0x40) | ((c.wideCode & 1) << 6);
+    img[o + 0x0f] = (img[o + 0x0f] & ~0x04) | ((c.scan ? 1 : 0) << 2);
+    // name (7 chars, 0x00-padded within the 7; CHIRP pads with 0x00)
+    const nm = Buffer.alloc(7, 0x00);
+    Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 7), 'ascii').copy(nm);
+    nm.copy(img, NAME_BASE + n * NAME_STRIDE);
+  }
+  return img;
+}

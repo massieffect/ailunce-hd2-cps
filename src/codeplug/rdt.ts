@@ -11,7 +11,8 @@
 // READ-ONLY for now (channel list). Write-back + other record types (contacts, zones, talkgroups)
 // are the next phase; do not ship a write until the full record round-trips 0-diff.
 
-export const RDT_CH_STRIDE = 0x50;
+// Channel-record stride differs by model: GD-AT10G ("D878S") = 80 (0x50), D878UVII+ = 84 (0x54).
+export const RDT_STRIDES = [0x50, 0x54];
 export const RDT_RX_OFF = 0x02;
 export const RDT_TX_OFF = 0x07;
 export const RDT_NAME_OFF = 0x30;
@@ -33,19 +34,27 @@ function nameAt(buf: Buffer, off: number): string {
   return s;
 }
 
-/** Find the channel table: the first run of >=3 consecutive 80-byte records each with a valid
- *  freq AND a printable name. Returns the file offset of record 0, or -1. */
-function findChannelTable(buf: Buffer): number {
-  for (let start = 0; start < Math.min(buf.length, 0x1000); start++) {
-    let n = 0;
-    for (let k = 0; k < 4; k++) {
-      const rec = start + k * RDT_CH_STRIDE;
-      if (validFreq(u32le10ToMHz(buf, rec + RDT_RX_OFF)) && nameAt(buf, rec + RDT_NAME_OFF).length > 0) n++;
-      else break;
-    }
-    if (n >= 3) return start;
+function runLen(buf: Buffer, start: number, stride: number): number {
+  let n = 0;
+  while (start + n * stride + stride <= buf.length) {
+    const rec = start + n * stride;
+    if (validFreq(u32le10ToMHz(buf, rec + RDT_RX_OFF)) && nameAt(buf, rec + RDT_NAME_OFF).length > 0) n++;
+    else break;
   }
-  return -1;
+  return n;
+}
+
+/** Find the channel table: the (start, stride) giving the longest run of consecutive records
+ *  each with a valid freq AND a printable name. Auto-detects stride (GD=80, D878=84). */
+function findChannelTable(buf: Buffer): { start: number; stride: number } | null {
+  let best: { start: number; stride: number; len: number } | null = null;
+  for (let start = 0; start < Math.min(buf.length, 0x1000); start++) {
+    for (const stride of RDT_STRIDES) {
+      const len = runLen(buf, start, stride);
+      if (len >= 3 && (!best || len > best.len)) best = { start, stride, len };
+    }
+  }
+  return best ? { start: best.start, stride: best.stride } : null;
 }
 
 export function parseRdt(buf: Buffer): RdtCodeplug {
@@ -54,16 +63,16 @@ export function parseRdt(buf: Buffer): RdtCodeplug {
     const area = buf.subarray(0x30, 0x90).toString('latin1'); const m = area.match(/[A-Za-z0-9 _-]{3,16}/); return m ? m[0].trim() : '';
   })();
   const channels: RdtChannel[] = [];
-  const base = findChannelTable(buf);
-  if (base >= 0) {
-    let empties = 0;
-    for (let i = 0; i < 4000 && base + i * RDT_CH_STRIDE + RDT_CH_STRIDE <= buf.length; i++) {
-      const rec = base + i * RDT_CH_STRIDE;
+  const tbl = findChannelTable(buf);
+  if (tbl) {
+    const { start, stride } = tbl;
+    for (let i = 0; start + i * stride + stride <= buf.length; i++) {
+      const rec = start + i * stride;
       const rxMHz = u32le10ToMHz(buf, rec + RDT_RX_OFF);
       const name = nameAt(buf, rec + RDT_NAME_OFF);
-      if (!validFreq(rxMHz) || !name) { if (++empties > 4) break; continue; }
-      empties = 0;
-      channels.push({ num: channels.length + 1, name, rxMHz, txMHz: u32le10ToMHz(buf, rec + RDT_TX_OFF), off: rec });
+      if (!validFreq(rxMHz) || !name) break;         // channel table is a contiguous run
+      const txRaw = u32le10ToMHz(buf, rec + RDT_TX_OFF);   // some models store 0 = simplex (= rx)
+      channels.push({ num: channels.length + 1, name, rxMHz, txMHz: txRaw > 0 ? txRaw : rxMHz, off: rec });
     }
   }
   return { model, radioName, channels };

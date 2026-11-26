@@ -14,6 +14,8 @@
 // Records are VARIABLE length: [0x30 fixed header][null-terminated name][fixed trailer].
 // So record length = 0x30 + nameLen + 1 + TRAILER. TRAILER is per-model (GD-AT10G=0x19,
 // D878UVII+=0x1c) and auto-detected by whichever value yields the longest clean channel walk.
+import type { Tone } from './hd2.js';
+
 export const RDT_RX_OFF = 0x02;
 export const RDT_TX_OFF = 0x07;
 export const RDT_NAME_OFF = 0x30;

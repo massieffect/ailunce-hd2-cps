@@ -15,7 +15,7 @@ import { RT97Session } from './rt97.js';
 import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
 import { DM32Session, type DM32Codeplug } from './dm32.js';
 import {
-  encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact,
+  encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
   type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact,
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
@@ -416,6 +416,7 @@ ipcMain.handle('radio:readDM32', async () => {
     return {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
+      settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
@@ -425,6 +426,7 @@ ipcMain.handle('radio:readDM32', async () => {
 const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: encodeDM32ScanList, radioId: encodeDM32RadioId, contact: encodeDM32Contact };
 ipcMain.handle('radio:writeDM32', async (_e, payload: {
   channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+  settings?: Record<string, string | number | boolean>;
 }) => {
   const cp = lastDM32;
   if (!cp) return { ok: false, error: 'read the DM-32 first (need the baseline pages to write back)' };
@@ -441,6 +443,7 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     if (payload.scanLists) cp.scanLists = payload.scanLists;
     if (payload.radioIds) cp.radioIds = payload.radioIds;
     if (payload.contacts) cp.contacts = payload.contacts;
+    if (payload.settings) cp.settings = { ...cp.settings, ...Object.fromEntries(Object.entries(payload.settings).map(([k, v]) => [k, String(v)])) };
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

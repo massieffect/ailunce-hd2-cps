@@ -13,6 +13,7 @@ import {
   parseDM32ScanList, type DM32ScanList, DM32_SCAN_LEN, DM32_SCAN_BLOCK, DM32_SCAN_FIRST,
   parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
   parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
+  parseDM32Settings, encodeDM32Settings, DM32_SETTINGS_BLOCK,
 } from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -30,6 +31,7 @@ export interface DM32Codeplug {
   scanLists: DM32ScanList[];
   radioIds: DM32RadioId[];
   contacts: DM32Contact[];
+  settings: Record<string, string>;
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
 }
 
@@ -141,6 +143,7 @@ export class DM32Session {
       scanLists: assembleScanLists(pages),
       radioIds: assembleRadioIds(pages),
       contacts: assembleContacts(pages),
+      settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
     };
   }
 
@@ -150,8 +153,10 @@ export class DM32Session {
    */
   async upload(edits: {
     channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
+    settings?: Record<string, string | number | boolean>;
   }, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders, progress?: (done: number, total: number) => void): Promise<number> {
     const working = new Map<number, Buffer>();   // logical id -> mutable page copy
+    if (edits.settings && pages.has(DM32_SETTINGS_BLOCK)) working.set(DM32_SETTINGS_BLOCK, encodeDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data, edits.settings));
     // Re-encode one record into its page (raw-baseline: encode reads the current page bytes at that slot).
     const put = <T>(list: T[] | undefined, loc: (r: T) => { block: number; off: number }, len: number, encode: (orig: Buffer, r: T) => Buffer) => {
       for (const r of list ?? []) {

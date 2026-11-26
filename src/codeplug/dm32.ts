@@ -198,6 +198,25 @@ export function encodeDM32RadioId(orig: Buffer, r: DM32RadioId): Buffer {
   return rec;
 }
 
+// ================= SETTINGS (logical block 0x04) =================
+// Only the two boot lines are open-documented (confirmed vs KE7JTF.data: "123"/"456"). The rest of the
+// DM-32 settings block is undocumented in every open tool; map more via a CPS-diff capture when needed.
+export const DM32_SETTINGS_BLOCK = 0x04;
+export const DM32_SETTINGS_SCHEMA = [
+  { key: 'bootLine1', label: 'Boot Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
+  { key: 'bootLine2', label: 'Boot Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
+] as const;
+export function parseDM32Settings(page: Buffer): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of DM32_SETTINGS_SCHEMA) out[f.key] = readName(page, f.off, f.len);
+  return out;
+}
+export function encodeDM32Settings(page: Buffer, vals: Record<string, string | number | boolean>): Buffer {
+  const out = Buffer.from(page);
+  for (const f of DM32_SETTINGS_SCHEMA) if (f.key in vals) writeName(out, f.off, f.len, String(vals[f.key]));
+  return out;
+}
+
 // ================= CONTACTS / TALK GROUPS (logical blocks 0x44..0x48, 24-byte records) =================
 // Validated: record 0 (name) @ block +0x002. name @+0x00 (16B), id u24 LE @+0x11 ("Arizona - 10 Min" = 3104).
 export const DM32_TG_LEN = 24;

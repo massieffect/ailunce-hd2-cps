@@ -28,8 +28,24 @@
     input[type=number], input[type=text], select { padding: 5px 8px; border: 1px solid var(--line); background: Field; color: FieldText; min-height: 30px; }
     input[type=number]:focus, input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
     input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
-    #status { padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; }
-    .ok { background: #16a34a; color: #fff; } .bad { background: #dc2626; color: #fff; } .idle { opacity: .55; }
+    #status { font-size: 12px; font-weight: 500; padding: 2px 4px; }
+    #status.ok { color: #16a34a; } #status.bad { color: #dc2626; } #status.idle { opacity: .6; }
+
+    /* application menu bar (CPS-style) */
+    .menubar { display: flex; align-items: stretch; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px; user-select: none; padding: 0 6px; }
+    .menu { position: relative; }
+    .menu > .mtitle { padding: 5px 11px; cursor: default; border-radius: 6px; }
+    .menu:hover > .mtitle, .menu.open > .mtitle { background: var(--accent); color: #fff; }
+    .menu-drop { position: absolute; top: 100%; left: 0; min-width: 200px; background: var(--surface); border: 1px solid var(--line); border-radius: 0 0 8px 8px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 4px; z-index: 60; display: none; }
+    .menu:hover > .menu-drop, .menu.open > .menu-drop { display: block; }
+    .menu-drop .mitem { padding: 6px 12px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; gap: 28px; white-space: nowrap; }
+    .menu-drop .mitem:hover:not(.disabled) { background: var(--accent); color: #fff; }
+    .menu-drop .mitem.disabled { opacity: .38; cursor: default; }
+    .menu-drop .mkey { opacity: .6; font-size: 12px; }
+    .menu-drop .msep { height: 1px; background: var(--line); margin: 4px 6px; }
+    .toolbar { padding: 6px 12px; }
+    .toolbar button { padding: 5px 11px; font-size: 13px; }
+    .toolbar .tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
 
     .body { flex: 1; display: flex; min-height: 0; }
     nav.sidebar { width: 184px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 8px; overflow: auto; background: var(--surface); }
@@ -153,30 +169,71 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>Massi CPS <span class="muted" style="font-weight:400">v0.1</span></h1>
-    <select id="radioModel" hidden>
-      <option value="v3">Ailunce HD2 (V3)</option>
-      <option value="v1">Ailunce HD2 V1 · .tw</option>
-      <option value="bff8hp">Baofeng BF-F8HP</option>
-      <option value="d878">Anytone D878UVII+</option>
-      <option value="gdat10g">Radioddity GD-AT10G</option>
-      <option value="dm32">Baofeng DM-32UV</option>
-      <option value="rt97">Retevis RT97S</option>
-    </select>
-    <button id="openRadios" title="Back to the radio list"><span class="dot">⇄</span> Radios</button>
-    <span id="curRadio" class="muted" style="font-size:12px; font-weight:600"></span>
-    <button id="read" class="primary">📻 Read</button>
-    <button id="write" class="primary" disabled>⬆ Write</button>
-    <button id="open">Open…</button>
-    <button id="save" disabled>Save…</button>
-    <button id="mapper" title="Diff two codeplug exports to find which byte a setting lives at">🔧 Mapper</button>
+  <select id="radioModel" hidden>
+    <option value="v3">Ailunce HD2 (V3)</option>
+    <option value="v1">Ailunce HD2 V1 · .tw</option>
+    <option value="bff8hp">Baofeng BF-F8HP</option>
+    <option value="d878">Anytone D878UVII+</option>
+    <option value="gdat10g">Radioddity GD-AT10G</option>
+    <option value="dm32">Baofeng DM-32UV</option>
+    <option value="rt97">Retevis RT97S</option>
+  </select>
+
+  <div class="menubar">
+    <div class="menu" data-menu><div class="mtitle">File</div><div class="menu-drop">
+      <div class="mitem disabled">New</div>
+      <div class="mitem" data-act="open">Open…<span class="mkey">⌘O</span></div>
+      <div class="mitem" data-act="save">Save<span class="mkey">⌘S</span></div>
+      <div class="mitem" data-act="save">Save As…</div>
+      <div class="msep"></div>
+      <div class="mitem" data-act="exit">Exit</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Model</div><div class="menu-drop">
+      <div class="mitem" data-act="radios">Select Radio…</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Setting</div><div class="menu-drop">
+      <div class="mitem" data-act="comsetting">COM Setting…</div>
+      <div class="mitem disabled">Language</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Program</div><div class="menu-drop">
+      <div class="mitem" data-act="read">Read data<span class="mkey">⌘R</span></div>
+      <div class="mitem" data-act="write">Write data<span class="mkey">⌘W</span></div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
+      <div class="mitem" data-act="mapper">Settings Mapper…</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Record</div>
+      <div class="mitem disabled">Firmware Upgrade</div>
+      <div class="mitem disabled">Power On Picture</div>
+      <div class="mitem disabled">Embedded Information</div>
+      <div class="mitem disabled">Adjust Mode</div>
+      <div class="mitem disabled">Download Voice and Font</div>
+      <div class="mitem disabled">Export Model</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
+      <div class="mitem" data-act="radios">Radio List</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Help</div><div class="menu-drop">
+      <div class="mitem" data-act="about">About Massi CPS</div>
+    </div></div>
+  </div>
+
+  <header class="toolbar">
+    <button id="read" class="primary" title="Read data (⌘R)">Read</button>
+    <button id="write" class="primary" disabled title="Write data (⌘W)">Write</button>
+    <span class="tb-sep"></span>
+    <button id="open" title="Open a codeplug file">Open…</button>
+    <button id="save" disabled title="Save the codeplug to a file">Save…</button>
+    <span class="tb-sep"></span>
+    <button id="openRadios" title="Choose a radio">⇄ Radios</button>
+    <span id="curRadio" style="font-size:12px; font-weight:600"></span>
+    <button id="mapper" hidden title="Diff two codeplug exports">Mapper</button>
+    <span class="grow"></span>
     <span id="status" class="idle">ready</span>
     <span id="progress" class="muted" style="font-size:12px"></span>
-    <span class="grow"></span>
-    <label class="muted" for="ports" style="font-size:12px">Port</label>
+    <label class="muted" for="ports" style="font-size:12px;margin-left:10px">Port</label>
     <select id="ports"><option>— scan —</option></select>
-    <button id="refresh">Refresh</button>
+    <button id="refresh" title="Rescan serial ports">↻</button>
   </header>
 
   <div id="radioSelect" class="radiosel" hidden>

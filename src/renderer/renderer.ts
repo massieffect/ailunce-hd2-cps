@@ -321,6 +321,8 @@ let dm32RadioIds: Array<Record<string, unknown>> = [];
 let dm32Contacts: Array<Record<string, unknown>> = [];
 let dm32QuickText: Array<Record<string, unknown>> = [];
 let dm32RxGroups: Array<Record<string, unknown>> = [];
+let dm32EmergNames: string[] = [];
+let dm32EncryptNames: string[] = [];
 let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
 let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
 // Full as-read Anytone record arrays (carry `index` + every field) — the source of truth for safe write-back.
@@ -454,6 +456,39 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   location.reload();                                              // clean page set for the chosen radio
 }));
 document.getElementById('openRadios')?.addEventListener('click', showRadioSelect);
+
+// ---- application menu bar (File / Model / Setting / Program / Tool / View / Help) ----
+const clickBtn = (id: string) => document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+function runMenuAction(act: string) {
+  document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
+  switch (act) {
+    case 'open': clickBtn('open'); break;
+    case 'save': clickBtn('save'); break;
+    case 'read': clickBtn('read'); break;
+    case 'write': clickBtn('write'); break;
+    case 'radios': showRadioSelect(); break;
+    case 'mapper': { const el = document.getElementById('mapperPanel'); if (el) el.hidden = false; break; }
+    case 'comsetting': { const p = document.getElementById('ports') as HTMLElement | null; p?.scrollIntoView(); p?.focus(); setStatus('idle', 'COM port: pick your radio’s serial port on the right, then Read.'); break; }
+    case 'exit': window.close(); break;
+    case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
+  }
+}
+document.querySelectorAll<HTMLElement>('.menu-drop .mitem[data-act]').forEach((it) =>
+  it.addEventListener('click', () => runMenuAction(it.dataset.act!)));
+// click a menu title to toggle it open (hover also opens via CSS); click elsewhere closes
+document.querySelectorAll<HTMLElement>('.menubar .menu').forEach((m) => {
+  m.querySelector('.mtitle')?.addEventListener('click', (e) => { e.stopPropagation(); const wasOpen = m.classList.contains('open'); document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')); if (!wasOpen) m.classList.add('open'); });
+});
+document.addEventListener('click', () => document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')));
+// keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'o') { e.preventDefault(); runMenuAction('open'); }
+  else if (k === 's') { e.preventDefault(); runMenuAction('save'); }
+  else if (k === 'r') { e.preventDefault(); runMenuAction('read'); }
+  else if (k === 'w') { e.preventDefault(); runMenuAction('write'); }
+});
 
 // ---- Settings Mapper: diff two codeplug exports to crack an unmapped setting's byte ----
 function annotateDiff(d: { off: number; a: number; b: number; block?: number; inBlock?: number }): string {
@@ -624,6 +659,8 @@ $('read').onclick = async () => {
        <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${scans.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
+    dm32EmergNames = (r.extras?.emergency ?? []).filter((n) => /emer/i.test(n));
+    dm32EncryptNames = (r.extras?.encrypt ?? []).filter((n) => /encrypt/i.test(n));
     renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32Extras(r.extras ?? {});
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
@@ -1017,20 +1054,33 @@ const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carr
 const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
 const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
 function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
-  const num = (f: string, v: any, min = 0, max = 255) => `<input type="number" min="${min}" max="${max}" data-f="${f}" value="${Number(v) || 0}">`;
+  const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
+  // dropdowns built from the loaded codeplug, matching the CPS "None / name" lists
+  const noneList = (names: Array<Record<string, unknown>>, fallback: string): [number, string][] => [[0, 'None'], ...names.map((n: any, i) => [i + 1, String(n.name || n.alias || `${fallback} ${i + 1}`)] as [number, string])];
+  const nameList = (names: string[], fallback: string): [number, string][] => [[0, 'None'], ...names.map((n, i) => [i + 1, n || `${fallback} ${i + 1}`] as [number, string])];
+  const scanOpts = noneList(scans as any, 'Scan');
+  const rxgOpts = noneList(rxGroups as any, 'RX Grp');
+  const emergOpts = nameList(dm32EmergNames, 'Emer');
+  const encOpts = nameList(dm32EncryptNames, 'Encrypt');
+  const sqOpts: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)]);
+  const dmrIdOpts: [number, string][] = (radioIds as any[]).length ? (radioIds as any[]).map((r, i) => [i, String(r.alias || `Radio ${i + 1}`)] as [number, string]) : [[0, 'Radio 1']];
+  const dmrIdVal = (c.dmDmrId === 0xff || c.dmDmrId == null) ? 0 : c.dmDmrId;   // 0xff = default (Radio 1)
+  const pending = (label: string, cur: string) => `<select disabled title="Needs one CPS capture to map — coming"><option>${esc(cur)}</option></select>`;
   return `
     <div class="sec">Channel</div>
     <div class="form4">
       ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-f="name" value="${esc(c.name)}">`)}
-      ${fieldRow('Channel Type', `<select data-f="dmMode">${opts(DM32_CH_MODES, c.dmMode)}</select>`)}
+      ${fieldRow('Channel Type', sel('dmMode', DM32_CH_MODES, c.dmMode))}
       ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(DM32_PWS, c.pwCode)}</select>`)}
-      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(DM32_BWS, c.bwCode)}</select>`)}
-      ${fieldRow('Scan List', num('dmScanListId', c.dmScanListId, 0, 15))}
-      ${fieldRow('Squelch Level', num('dmSquelch', c.dmSquelch, 0, 9))}
-      ${fieldRow('Emergency System', num('dmEmergSys', c.dmEmergSys, 0, 31))}
-      ${fieldRow('APRS Report Mode', `<select data-f="dmAprsMode">${opts(DM32_APRSMODE, c.dmAprsMode)}</select>`)}
+      ${fieldRow('TX Power', sel('pwCode', DM32_PWS, c.pwCode))}
+      ${fieldRow('Band Width', sel('bwCode', DM32_BWS, c.bwCode))}
+      ${fieldRow('Scan List', sel('dmScanListId', scanOpts, c.dmScanListId))}
+      ${fieldRow('TX Admit', pending('TX Admit', 'Allow TX'))}
+      ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
+      ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
+      ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
+      ${fieldRow('', '<span></span>')}
       ${fieldRow('Forbid TX', chk('dmForbidTX', c.dmForbidTX))}
       ${fieldRow('Forbid Talkaround', chk('dmForbidTalkaround', c.dmForbidTalkaround))}
       ${fieldRow('Lone Work', chk('dmLoneWorker', c.dmLoneWorker))}
@@ -1041,12 +1091,13 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
     <div class="sec" data-only="1">Digital (DMR)</div>
     <div class="form4" data-only="1">
       ${fieldRow('TX Contact', contactSelect(c))}
-      ${fieldRow('RX Group List', num('dmRxGroupId', c.dmRxGroupId, 0, 63))}
+      ${fieldRow('RX Group List', sel('dmRxGroupId', rxgOpts, c.dmRxGroupId))}
       ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
-      ${fieldRow('Slot Operation', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
-      ${fieldRow('DMR ID', num('dmDmrId', c.dmDmrId, 0, 255))}
+      ${fieldRow('Slot Operation', sel('slot', SLOTS, c.slot))}
+      ${fieldRow('DMR ID', sel('dmDmrId', dmrIdOpts, dmrIdVal))}
+      ${fieldRow('APRS Report Channel', pending('APRS Report Channel', '1'))}
       ${fieldRow('Encryption', chk('dmEncryption', c.dmEncryption))}
-      ${fieldRow('Encryption ID', num('dmEncId', c.dmEncId, 0, 32))}
+      ${fieldRow('Encryption ID', sel('dmEncId', encOpts, c.dmEncId))}
       ${fieldRow('TDMA Direct Mode', chk('dmTdmaDirect', c.dmTdmaDirect))}
       ${fieldRow('Private Confirm', chk('dmPrivateConfirm', c.dmPrivateConfirm))}
       ${fieldRow('Short Data Confirm', chk('dmShortData', c.dmShortData))}
@@ -1055,9 +1106,9 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
     <div class="form4" data-only="0">
       ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
       ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('RX Squelch Mode', `<select data-f="dmRxSqMode">${opts(DM32_RXSQ, c.dmRxSqMode)}</select>`)}
-      ${fieldRow('Signaling Type', `<select data-f="dmSignaling">${opts(DM32_SIGNAL, c.dmSignaling)}</select>`)}
-      ${fieldRow('PTT ID', `<select data-f="dmPttIdType">${opts(DM32_PTTID, c.dmPttIdType)}</select>`)}
+      ${fieldRow('RX Squelch Mode', sel('dmRxSqMode', DM32_RXSQ, c.dmRxSqMode))}
+      ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
+      ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}
       ${fieldRow('VOX Function', chk('dmEncryption', c.dmEncryption))}
       ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
     </div>`;

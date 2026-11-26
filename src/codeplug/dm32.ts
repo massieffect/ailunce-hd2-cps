@@ -179,16 +179,25 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 // (offsets relative to the record). Reuses readField/writeField; rendered by a generic grid.
 const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
 const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
+const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
 export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; fields: DM32RecField[]; }
 export const DM32_REC_SCREENS: DM32RecScreen[] = [
   {
-    key: 'emergency', title: 'Digital Emergency Systems', el: 'dmEmergency', block: 0x10, start: 0, recordLen: 20, endOff: 0x320,
+    key: 'emergency', title: 'Digital Emergency Systems', el: 'dmEmergency', block: 0x10, start: 0, recordLen: 20, endOff: 0x300,
     fields: [
       { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 10 },
       { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
       { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
+    ],
+  },
+  {
+    key: 'encrypt', title: 'Digital Encrypt Systems', el: 'dmEncrypt', block: 0x10, start: 0x300, recordLen: 44, endOff: 0xb00,
+    fields: [
+      { key: 'name', label: 'Name', off: 0x01, kind: 'ascii', len: 10 },
+      { key: 'type', label: 'Type', off: 0x0b, kind: 'byte', options: DM_PRIVACY_TYPE },
+      { key: 'encId', label: 'Encryption ID', off: 0x00, kind: 'byte', min: 0, max: 255 },
     ],
   },
 ];

@@ -582,7 +582,6 @@ function renderDM32Extras(extras: Record<string, string[]>) {
     : `<p class="muted">No ${esc(label)} entries in this codeplug. The block is read and preserved on Write.</p>`;
   const set = (id: string, html: string) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('dmRoamZone', list(extras.roamZone ?? [], 'roaming zones'));
-  set('dmEncrypt', list(extras.encrypt ?? [], 'encrypt systems'));
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   set('dmAnalogContacts', list(extras.analogContacts ?? [], 'analog contacts'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';

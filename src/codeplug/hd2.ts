@@ -455,7 +455,9 @@ export const DTMF_TYPE = 15;
 const DTMF_MAX = 4, DTMF_REC = 208;
 export const DTMF_BLOCK_LEN = 2 + DTMF_MAX * 2 + DTMF_MAX * DTMF_REC; // 842
 export const DTMF_SIGNALING = ['None', 'DTMF', '2-Tone', '5-Tone'];
-export interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; raw: string }
+// HD2_DTMFInfo: name@0(14), codeLength@14[4:4], signaling@14[0:4], groupCode@15[4:4], intermediateCode@15[0:4],
+// FastCall1-10 @16/32/48/…/160 (16 ASCII each), encodingEnable@176 bit1, decodingEnable@176 bit0.
+export interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; groupCode: number; intermediateCode: number; encodingEnable: boolean; decodingEnable: boolean; fastCalls: string[]; raw: string }
 export type DtmfEdit = Partial<DtmfSys> & { name: string; codeLength: number; signaling: number; raw?: string };
 export function parseDtmf(blob: Buffer): DtmfSys[] {
   const count = blob.readUInt16LE(OFF.dtmfData);
@@ -463,7 +465,9 @@ export function parseDtmf(blob: Buffer): DtmfSys[] {
   const out: DtmfSys[] = [];
   for (let i = 0; i < Math.min(count, DTMF_MAX); i++) {
     const r = base + i * DTMF_REC;
-    out.push({ num: i + 1, name: asciiTrim(blob.subarray(r, r + 14)), codeLength: (blob[r + 14] >> 4) & 0x0f, signaling: blob[r + 14] & 0x0f, raw: Buffer.from(blob.subarray(r, r + DTMF_REC)).toString('base64') });
+    const fastCalls: string[] = [];
+    for (let k = 0; k < 10; k++) fastCalls.push(asciiTrim(blob.subarray(r + 16 + k * 16, r + 16 + k * 16 + 16)));
+    out.push({ num: i + 1, name: asciiTrim(blob.subarray(r, r + 14)), codeLength: (blob[r + 14] >> 4) & 0x0f, signaling: blob[r + 14] & 0x0f, groupCode: (blob[r + 15] >> 4) & 0x0f, intermediateCode: blob[r + 15] & 0x0f, encodingEnable: !!(blob[r + 176] & 0x02), decodingEnable: !!(blob[r + 176] & 0x01), fastCalls, raw: Buffer.from(blob.subarray(r, r + DTMF_REC)).toString('base64') });
   }
   return out;
 }
@@ -471,6 +475,10 @@ export function writeDtmfData(blob: Buffer, items: DtmfEdit[]): void {
   writeListBlock(blob, OFF.dtmfData, DTMF_MAX, DTMF_REC, items, (o, t: DtmfEdit) => {
     const nb = Buffer.alloc(14, 0); Buffer.from((t.name || '').slice(0, 14), 'latin1').copy(nb); nb.copy(blob, o);
     blob[o + 14] = ((t.codeLength & 0x0f) << 4) | (t.signaling & 0x0f);
+    const tt = t as Partial<DtmfSys>;
+    if (tt.groupCode !== undefined || tt.intermediateCode !== undefined) blob[o + 15] = (((tt.groupCode ?? 0) & 0x0f) << 4) | ((tt.intermediateCode ?? 0) & 0x0f);
+    if (tt.fastCalls) for (let k = 0; k < 10; k++) { const fb = Buffer.alloc(16, 0); Buffer.from((tt.fastCalls[k] || '').slice(0, 16), 'latin1').copy(fb); fb.copy(blob, o + 16 + k * 16); }
+    if (tt.encodingEnable !== undefined || tt.decodingEnable !== undefined) blob[o + 176] = (blob[o + 176] & ~0x03) | (tt.encodingEnable ? 0x02 : 0) | (tt.decodingEnable ? 0x01 : 0);
   });
 }
 

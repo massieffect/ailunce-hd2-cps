@@ -1,7 +1,11 @@
 # Massi CPS — Ailunce HD2 codeplug programming software
 
-Cross-platform Electron CPS to replace the Retevis CPS for the Ailunce HD2 (V3) DMR radio.
-Goal: 100% feature parity with the Retevis HD2 CPS, plus some bonus fields. Multi-radio capable in future (name is radio-agnostic).
+Cross-platform Electron CPS to replace the vendor CPS for several radios. Started as the Ailunce HD2 (V3)
+programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (.tw, read-only), Baofeng DM-32UV
+(full 1:1, HW-verified R/W), BF-F8HP, Anytone D878UVII+, Radioddity GD-AT10G, Retevis RT97S.
+Goal per radio: 100% feature parity with that radio's vendor CPS. Each radio = its own `src/codeplug/<radio>.ts`
+driver + a nav tree behind the Radio selector; Tool-menu items are radio-specific (`data-tool-radio`).
+UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head).
 
 ## Run / build
 - `npm run build` → esbuild to `dist/`; `npm start` → launch Electron (`dist/main.js`).
@@ -30,7 +34,8 @@ Goal: 100% feature parity with the Retevis HD2 CPS, plus some bonus fields. Mult
 - **Firmware flash: NOT tested** — risky (DFU/YMODEM). Needs explicit go-ahead + recovery `.bin`.
 
 ## Constraints
-- Private repo. Firmware AES key lives in `src/firmware/patch.ts` — OK here because private; never in a public repo.
+- Private repo (`massieffect/ailunce-hd2-cps`). No secrets/crypto keys in source — `src/firmware/patch.ts` is pure byte-patching of the HD2 boot image/power-on-tone (no AES). Will be shared publicly once the app is done, so keep source secret-free.
+- `.gitignore` excludes real radio data + vendor binaries: `*.bin`, `*.data` (bundled default codeplugs `hd2-default.bin`/`dm32-default.data` carry the owner's DMR ID — local only), `*.exe`, `tools/capture.log*`, `release/`, `node_modules/`. Never commit decompiled vendor source (lives in the session scratchpad only).
 - NEVER commit decompiled vendor (Retevis) source, CPS binaries, or firmware `.bin` (see `.gitignore`). Decompile lives only in the session scratchpad.
 
 ## Reference

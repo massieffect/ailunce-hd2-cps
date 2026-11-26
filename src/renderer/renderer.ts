@@ -28,14 +28,14 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag' | 'digits' | 'freq10'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
 interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; scanMode: number; raw?: string }
 interface DmrBasic { defaultRadioId: number; txPreamble: number; groupCallHang: number; privateCallHang: number }
 interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; raw?: string }
-interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; raw?: string }
+interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; groupCode?: number; intermediateCode?: number; encodingEnable?: boolean; decodingEnable?: boolean; fastCalls?: string[]; raw?: string }
 interface DtmfSetting { autoReset: number; codeDelay: number; stunMode: number; pttIdType: number; showAni: boolean; sideTone: boolean; callId: string; stunId: string; reviveId: string; bot: string; eot: string }
 interface VfoScan { specifyTxCh: number; scanConditions: number; hangTime: number; talkback: boolean; startCond: number; scanMode: number; vhfStart: number; vhfEnd: number; uhfStart: number; uhfEnd: number }
 interface FmSetting { vfoFreq: number; radioSwitch: boolean; radioDW: boolean; workMode: number; workCH: number }
@@ -116,6 +116,8 @@ declare global {
     radio: {
       listPorts(): Promise<{ path: string; manufacturer: string; isRadio?: boolean }[]>;
       connect(path: string): Promise<{ ok: boolean; error?: string }>;
+      disconnect(): Promise<{ ok: boolean }>;
+      handshake(): Promise<{ ok: boolean; error?: string; sent?: string; received?: string; bytes?: number }>;
       read(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       applyEncryption(keys: EncKey[]): Promise<{ ok: boolean; error?: string; encryption?: EncKey[] }>;
       writeRadioIds(ids: RadioIdEntry[]): Promise<{ ok: boolean; error?: string; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
@@ -139,6 +141,7 @@ declare global {
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
       writeChannels(edits: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
       open(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
@@ -161,6 +164,9 @@ declare global {
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
       fwFlash(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
+      dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
+      picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
+      picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
     };
   }
@@ -193,9 +199,11 @@ const ANY_BWS: [number, string][] = [[0, '12.5 kHz'], [1, '25 kHz']];
 const ANY_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'A+D'], [3, 'D+A']];
 const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 'Channel Free'], [3, 'Receive Only']];
 const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
-const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Basic'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
+const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Normal'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
 const STEPS: [number, string][] = [[0, '2.5'], [1, '5'], [2, '6.25'], [3, '10'], [4, '12.5'], [5, '20'], [6, '25'], [7, '50']];
 const CONTACT_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call']];
+// HD2 channel "TX Contact Name Type" (TxContactType bit19): 0=Priority Contacts, 1=Normal/Address-Book Contacts (per decompiled CPS).
+const TXCONTACT_NAMETYPE: [number, string][] = [[0, 'Priority Contacts'], [1, 'Normal Contacts']];
 const DMR_MODES: [number, string][] = [[0, 'Simplex'], [1, 'Repeater'], [2, 'Dual Slot']];
 const TALKAROUND: [number, string][] = [[0, 'Off'], [1, 'Talkaround'], [2, 'Reversal']];
 const CTCSS_HZ = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
@@ -267,6 +275,9 @@ function applyPageVisibility(model: string) {
   if (ndm) ndm.hidden = !dm;
   if (nrt) nrt.hidden = !rt;
   if (nv3) nv3.hidden = v1 || bf || any || dm || rt;
+  // Tool-menu items are radio-specific too: show each only for the radio it belongs to (the DM-32's
+  // Record/Firmware/Picture/etc. tools mirror its CPS; the HD2 uses its own left-nav Firmware page).
+  document.querySelectorAll<HTMLElement>('[data-tool-radio]').forEach((el) => { el.hidden = el.dataset.toolRadio !== model; });
   const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
@@ -350,13 +361,15 @@ function settingControl(f: V1SettingField): string {
   const v = v1Settings[f.key];
   if (!f.editable) { const d = settingIsBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
   if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
+  if (f.kind === 'digits') return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 8}">`;
+  if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;
   if (settingIsBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
   if (f.options) {
     // Show the live value even if its code isn't labelled yet (e.g. an un-mapped key-function code).
     const opts = f.options.some((o) => o[0] === v) ? f.options : [...f.options, [Number(v), `(code ${Number(v)})`] as [number, string]];
     return `<select data-skey="${f.key}">${opts.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
   }
-  return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}">`;
+  return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}"${f.scale ? ` step="${f.scale}"` : ''}>`;
 }
 function wireSettingInputs(host: HTMLElement) {
   host.querySelectorAll<HTMLElement>('[data-skey]').forEach((el) => {
@@ -367,7 +380,7 @@ function wireSettingInputs(host: HTMLElement) {
       const input = el as HTMLInputElement;
       let val: number | boolean | string;
       if (input.type === 'checkbox') val = input.checked;
-      else if (f.kind === 'ascii') val = input.value;
+      else if (f.kind === 'ascii' || f.kind === 'digits') val = input.value;
       else val = Number(input.value);
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;
@@ -402,6 +415,15 @@ function renderDM32KeyFunc() {
   host.innerHTML = `<fieldset><legend>Key Function</legend><div class="form4">${fields.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`;
   wireSettingInputs(host);
 }
+// DM-32 DTMF config + Five Tone config screens (own CPS tree nodes). Same mechanism as Key Function.
+function renderDM32ScreenFields(hostId: string, screen: string, legend: string) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  const fields = v1SettingsSchema.filter((f) => f.screen === screen);
+  if (!fields.length) { host.innerHTML = `<p class="muted">Load a DM-32 codeplug to edit ${esc(legend)}.</p>`; return; }
+  host.innerHTML = `<fieldset><legend>${esc(legend)}</legend><div class="form4">${fields.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}${f.unit ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`;
+  wireSettingInputs(host);
+}
 window.radio.onProgress((p) => {
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
   $('progress').textContent = `${p.phase}… ${pct}%`;
@@ -431,6 +453,22 @@ function applyRadioModel() {
   setStatus('idle', '');
   // DM-32: load a blank/default codeplug immediately so every screen shows offline, like the CPS at launch.
   if (dm) void loadDM32Blank();
+  // HD2 V3: same — load a default codeplug so every field is editable with no radio read required.
+  if (model === 'v3' && !codeplugLoaded) void loadHd2Blank();
+}
+async function loadHd2Blank() {
+  try {
+    const r = await window.radio.hd2Blank();
+    if (!r.ok) return;
+    populate(r as any);
+    // Blank editable start (File → New): clear the channel-related lists so NOTHING is pre-loaded.
+    // Keeps the valid blob baseline + default settings/radio-IDs so you can build and Write, or Read for your data.
+    channels = []; zones = []; scans = []; selIdx = -1;
+    renderGrid(); renderZones(); renderScans();
+    codeplugLoaded = true;
+    ($('save') as HTMLButtonElement).disabled = false; ($('write') as HTMLButtonElement).disabled = false;
+    setStatus('idle', 'New codeplug — edit and ⬆ Write, or 📻 Read to pull from the radio');
+  } catch { /* ignore — falls back to needing a read */ }
 }
 async function loadDM32Blank() {
   // Open a fresh default codeplug (populated with the CPS template defaults), like the CPS at launch.
@@ -486,7 +524,14 @@ function runMenuAction(act: string) {
     case 'write': clickBtn('write'); break;
     case 'radios': showRadioSelect(); break;
     case 'mapper': { const el = document.getElementById('mapperPanel'); if (el) el.hidden = false; break; }
-    case 'comsetting': { const el = document.getElementById('comPanel'); if (el) el.hidden = false; break; }
+    case 'powerpic': openPowerPic(); break;
+    case 'fwupgrade': $('fwupModal').classList.add('show'); break;
+    case 'record': $('recModal').classList.add('show'); break;
+    case 'embinfo': $('embModal').classList.add('show'); break;
+    case 'exportmodel': void saveDM32File(); break;   // Export Model = export the current codeplug to a .data file
+    case 'adjustmode': toolInfo('Adjust Mode', 'Adjust Mode is the radio\'s RF/audio calibration (frequency alignment, AF bias, TDMA sync). Writing it can mis-align the radio\'s RF, so it is intentionally not exposed. The calibration block (logical id 0x02) is also write-protected in the codeplug path.'); break;
+    case 'voicefont': toolInfo('Download Voice and Font', 'This downloads voice-prompt and font resource files to the radio over serial. It needs the voice/font resource files and the DM-32 resource-download protocol, which has not been captured yet. Capture it the same way as the codeplug protocol (CPS↔radio USB-serial) to enable it.'); break;
+    case 'comsetting': { const el = document.getElementById('comPanel'); if (el) { el.classList.add('show'); void refresh(); } break; }
     case 'exit': window.close(); break;
     case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
@@ -522,7 +567,29 @@ function annotateDiff(d: { off: number; a: number; b: number; block?: number; in
 }
 const mapperPanel = () => document.getElementById('mapperPanel');
 document.getElementById('mapper')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = false; });
-document.getElementById('comClose')?.addEventListener('click', () => { const el = document.getElementById('comPanel'); if (el) el.hidden = true; });
+document.getElementById('comClose')?.addEventListener('click', () => { const el = document.getElementById('comPanel'); if (el) el.classList.remove('show'); });
+document.getElementById('comPanel')?.addEventListener('click', (e) => { if (e.target === document.getElementById('comPanel')) document.getElementById('comPanel')!.classList.remove('show'); });
+// Test Connection: open the chosen port and do an HD2 handshake so the user sees it actually responds.
+document.getElementById('comTest')?.addEventListener('click', async () => {
+  const path = $<HTMLSelectElement>('ports').value;
+  const st = document.getElementById('comStatus')!;
+  if (!path || path.startsWith('—')) { st.innerHTML = '⚠ No serial port selected. Plug in the programming cable, power on the radio, then click <b>Refresh</b>.'; return; }
+  const btn = document.getElementById('comTest') as HTMLButtonElement; btn.disabled = true;
+  st.textContent = `Opening ${path}…`;
+  const c = await window.radio.connect(path);
+  if (!c.ok) { st.innerHTML = `❌ Could not open <b>${esc(path)}</b>: ${esc(c.error ?? '')}`; btn.disabled = false; return; }
+  st.textContent = 'Port open — handshaking with the radio…';
+  try {
+    const h = await window.radio.handshake();
+    if (h.ok && (h.bytes ?? 0) > 0) st.innerHTML = `✅ <b>Connected</b> on ${esc(path)} — radio responded (${h.bytes} bytes). You can close this and click <b>📻 Read</b>.`;
+    else st.innerHTML = `⚠ Port opened but the radio did not answer the handshake${h.error ? ': ' + esc(h.error) : ''}. Check the cable, that the radio is ON, and that it's the HD2 (not in DFU).`;
+  } catch (e: any) { st.innerHTML = `⚠ Port opened but handshake failed: ${esc(String(e?.message ?? e))}`; }
+  btn.disabled = false;
+});
+document.getElementById('comDisconnect')?.addEventListener('click', async () => {
+  try { await window.radio.disconnect?.(); } catch { /* ignore */ }
+  document.getElementById('comStatus')!.textContent = 'Disconnected.';
+});
 document.getElementById('mapperClose')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = true; });
 document.getElementById('mapperRun')?.addEventListener('click', async () => {
   const out = document.getElementById('mapperResult'); if (out) out.innerHTML = 'Choose the <b>before</b> file, then the <b>after</b> file…';
@@ -582,10 +649,7 @@ function renderDM32Extras(extras: Record<string, string[]>) {
     ? `<div class="card"><table style="border-collapse:collapse">${names.map((n, i) => `<tr><td class="num" style="padding:3px 12px 3px 0">${i + 1}</td><td style="padding:3px 0">${esc(n)}</td></tr>`).join('')}</table></div>
        <p class="muted" style="font-size:12px">Read from your radio and preserved byte-for-byte on Write. Full editing of ${esc(label)} is being added.</p>`
     : `<p class="muted">No ${esc(label)} entries in this codeplug. The block is read and preserved on Write.</p>`;
-  const set = (id: string, html: string) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-  set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
-  const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
-  ['dmOneKey', 'dmAprs', 'dmFiveTone'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+  // All DM-32 screens are now full editors (APRS, One Key Analog/One Touch/Fun+Number, etc.) — nothing left to stub.
 }
 // CSV Contacts = the DM-32's digital contact list (same records as Talk Groups, shown as the CSV import grid).
 function renderDM32Csv() {
@@ -634,6 +698,7 @@ let dm32Records: Record<string, any[]> = {};
 const recDirty: Record<string, boolean> = {};
 function recFieldControl(f: any, v: any, ri: number): string {
   const a = `data-ri="${ri}" data-rf="${f.key}"`;
+  if (f.kind === 'hexkey') return `<input type="text" ${a} maxlength="${(f.len || 32) * 2}" value="${esc(String(v ?? ''))}" placeholder="hex key" style="width:220px;font-family:monospace">`;
   if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16' || f.kind === 'hex16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:110px">`;
   if (f.kind === 'chlist') return `<input type="text" ${a} value="${esc(String(v ?? ''))}" placeholder="e.g. 1,2,3" style="width:140px">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" ${a} value="${v ?? 0}" style="width:80px">`;
@@ -647,12 +712,13 @@ function renderDM32RecScreens() {
     const host = document.getElementById(sc.el); if (!host) continue;
     if (!dm32Records[sc.key]) dm32Records[sc.key] = [];   // always an editable array, even on a fresh codeplug
     const recs = dm32Records[sc.key];
-    const head = `<tr><th>No.</th>${sc.fields.map((f: any) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>`;
-    const rows = recs.map((r: any, i: number) => `<tr><td class="num">${i + 1}</td>${sc.fields.map((f: any) => `<td>${recFieldControl(f, r[f.key], i)}</td>`).join('')}<td><button class="mini" data-recdel="${i}">✕</button></td></tr>`).join('');
-    host.innerHTML = `<table class="grid"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${sc.fields.length + 2}" class="placeholder">No records. Click + Add.</td></tr>`}</tbody></table><button class="mini" data-recadd="1" style="margin-top:8px">+ Add</button>`;
+    const fixed = !!sc.fixedCount;   // fixed tables (Msg Code) have no add/delete
+    const head = `<tr><th>No.</th>${sc.fields.map((f: any) => `<th>${esc(f.label)}</th>`).join('')}${fixed ? '' : '<th></th>'}</tr>`;
+    const rows = recs.map((r: any, i: number) => `<tr><td class="num">${i + 1}</td>${sc.fields.map((f: any) => `<td>${recFieldControl(f, r[f.key], i)}</td>`).join('')}${fixed ? '' : `<td><button class="mini" data-recdel="${i}">✕</button></td>`}</tr>`).join('');
+    host.innerHTML = `<table class="grid"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${sc.fields.length + 2}" class="placeholder">No records. Click + Add.</td></tr>`}</tbody></table>${fixed ? '' : '<button class="mini" data-recadd="1" style="margin-top:8px">+ Add</button>'}`;
     host.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.getAttribute('data-ri')), k = el.getAttribute('data-rf')!; const f = sc.fields.find((x: any) => x.key === k); const inp = el as HTMLInputElement;
-      let val: any; if (inp.type === 'checkbox') val = inp.checked; else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16' || f.kind === 'hex16') val = inp.value; else val = parseFloat(inp.value) || 0;
+      let val: any; if (inp.type === 'checkbox') val = inp.checked; else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16' || f.kind === 'hex16' || f.kind === 'hexkey') val = inp.value; else val = parseFloat(inp.value) || 0;
       dm32Records[sc.key][i][k] = val; recDirty[sc.key] = true;
     }));
     host.querySelectorAll<HTMLElement>('[data-recdel]').forEach((el) => el.addEventListener('click', () => { dm32Records[sc.key].splice(Number(el.getAttribute('data-recdel')), 1); recDirty[sc.key] = true; renderDM32RecScreens(); }));
@@ -716,6 +782,8 @@ function populateDM32(r: any, verb: string) {
   dm32Records = JSON.parse(JSON.stringify(r.records ?? {}));
   for (const k of Object.keys(recDirty)) delete recDirty[k];
   renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens(); renderDM32Csv();
+  renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
+  renderDM32ScreenFields('dmAprs', 'aprs', 'APRS'); renderDM32ScreenFields('dmTwoToneCfg', 'twotonecfg', 'Two Tone Config');
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
   setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);
@@ -1142,7 +1210,7 @@ function idSelect(f: 'radioId' | 'rxGroup', current: number, list: { alias?: str
   if (!list.length) return `<input type="number" min="0" data-f="${f}" value="${current}">`;
   let found = includeNone && current === 0;
   let o = includeNone ? `<option value="0"${current === 0 ? ' selected' : ''}>None</option>` : '';
-  list.forEach((it, i) => { const v = i + 1; if (v === current) found = true; o += `<option value="${v}"${v === current ? ' selected' : ''}>${v} — ${esc(it.alias || it.name || '')}</option>`; });
+  list.forEach((it, i) => { const v = i + 1; if (v === current) found = true; o += `<option value="${v}"${v === current ? ' selected' : ''}>${esc(it.alias || it.name || `#${v}`)}</option>`; });
   if (!found) o = `<option value="${current}" selected>(index ${current})</option>` + o;
   return `<select data-f="${f}">${o}</select>`;
 }
@@ -1401,6 +1469,8 @@ function openVfoModal(which: 'A' | 'B') {
 }
 
 function openModal(i: number, isNew = false) {
+  // Contacts + RX-groups come from the default codeplug load or an explicit Read — the editor never
+  // triggers its own radio read (that surprised the user). If empty, dropdowns fall back to numbers.
   pendingNewIdx = isNew ? i : -1;
   draftIdx = i; draft = JSON.parse(JSON.stringify(channels[i]));
   const c = draft!;
@@ -1415,16 +1485,11 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('TOT', `<select data-f="tot">${optHtml(TOT_OPTS, c.tot)}</select>`)}
       ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('VOX Level', `<select data-f="voxLevel">${optHtml(VOXLVL_OPTS, c.voxLevel)}</select>`)}
+      ${fieldRow('Vox Level', `<select data-f="voxLevel">${optHtml(VOXLVL_OPTS, c.voxLevel)}</select>`)}
       ${fieldRow('VOX Switch', chk('vox', c.vox))}
-      ${fieldRow('Talkaround', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
-      ${fieldRow('Freq Step (kHz)', `<select data-f="freqStep">${opts(STEPS, c.freqStep)}</select>`)}
-      ${fieldRow('Scan List', `<select data-f="scanList">${optHtml(scanListOpts(), c.scanList)}</select>`)}
-      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
-      ${fieldRow('Repeater Shift', `<select data-f="shiftDir">${opts(SHIFT_DIRS, c.shiftDir)}</select>`)}
-      ${fieldRow('Shift Freq [MHz]', `<input type="number" step="0.00001" data-f="shiftFreq" value="${c.shiftFreq || ''}">`)}
-      ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
-      ${fieldRow('Power Fixed', chk('powerFixed', c.powerFixed))}
+      ${fieldRow('Talkaround & Reversal', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
+      ${fieldRow('Channel Work Alone', chk('loneWorker', c.loneWorker))}
+      ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
     </div>
 
     <div class="sec" data-only="1">Digital Section (DMR)</div>
@@ -1433,16 +1498,18 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
       ${fieldRow('Radio ID', idSelect('radioId', c.radioId, radioIds, false))}
+      ${fieldRow('TX Admit', `<select data-f="admit">${opts(ADMITS, c.admit)}</select>`)}
       ${fieldRow('TX Contact', contactSelect(c))}
-      ${fieldRow('Contact Type', `<select data-f="txContactType">${opts(CONTACT_TYPES, c.txContactType)}</select>`)}
+      ${fieldRow('TX Contact Name Type', `<select data-f="txContactType">${opts(TXCONTACT_NAMETYPE, c.txContactType)}</select>`)}
       ${fieldRow('RX Group List', idSelect('rxGroup', c.rxGroup, rxGroups, true))}
       ${fieldRow('RX All Color Codes', chk('rxAllColorCode', c.rxAllColorCode))}
       ${fieldRow('Encryption', chk('encrypt', c.encrypt))}
       ${fieldRow('RX All Private Calls', chk('rxAllPrivateCall', c.rxAllPrivateCall))}
-      ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
-      ${fieldRow('Mixed Mode', chk('mixedMode', c.mixedMode))}
-      ${fieldRow('Encrypt Type', `<select data-f="encryptType">${opts(ENCTYPES, c.encryptType)}</select>`)}
-      ${fieldRow('Encrypt Key (index)', `<input type="number" min="0" max="65535" data-f="encryptKey" value="${c.encryptKey}">`)}
+      ${fieldRow('Enable Promiscuous Mode', chk('mixedMode', c.mixedMode))}
+      ${fieldRow('Encryption Type', `<select data-f="encryptType">${opts(ENCTYPES, c.encryptType)}</select>`)}
+      ${fieldRow('Encryption Key', `<input type="number" min="0" max="65535" data-f="encryptKey" value="${c.encryptKey}">`)}
+      ${fieldRow('Remote Kill Contact', contactRefSelect('stunContact', c.stunContact))}
+      ${fieldRow('Remote Wake Contact', contactRefSelect('wakeContact', c.wakeContact))}
     </div>
 
     <div class="sec" data-only="0">Analog Section (FM)</div>
@@ -1453,25 +1520,20 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Scrambler', chk('scramble', c.scramble))}
       ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
       ${fieldRow('Compander', chk('companding', c.companding))}
-      ${fieldRow('Tx Permission', `<select data-f="admit">${opts(ADMITS, c.admit)}</select>`)}
       ${fieldRow('Tail Elimination', `<select data-f="tailElim">${opts(TAILELIM, c.tailElim)}</select>`)}
       ${fieldRow('PTT-ID Type', `<select data-f="pttIdType">${opts(PTTID_TYPES, c.pttIdType)}</select>`)}
       ${fieldRow('DTMF Enable', chk('dtmfEnable', c.dtmfEnable))}
       ${fieldRow('DTMF System', `<input type="number" min="0" data-f="dtmfSystem" value="${c.dtmfSystem}">`)}
-      ${fieldRow('', '<span></span>')}
+      ${fieldRow('DTMF Call ID', `<input type="text" maxlength="2" data-f="dtmfCallId" value="${esc(c.dtmfCallId)}">`)}
     </div>
 
     <div class="sec">GPS</div>
     <div class="form4">
-      ${fieldRow('DTMF Call ID', `<input type="text" maxlength="2" data-f="dtmfCallId" value="${esc(c.dtmfCallId)}">`)}
-      ${fieldRow('GPS Enable', chk('gpsEnable', c.gpsEnable))}
-      ${fieldRow('Send GPS on TX', chk('txGps', c.txGps))}
-      ${fieldRow('Receive GPS', chk('rxGps', c.rxGps))}
-      ${fieldRow('GPS TX Interval', `<select data-f="gpsInterval">${opts(GPS_INTERVAL, c.gpsInterval)}</select>`)}
+      ${fieldRow('GPS', chk('gpsEnable', c.gpsEnable))}
       ${fieldRow('GPS TX Contact', contactRefSelect('gpsContact', c.gpsContact))}
-      ${fieldRow('Stun-RX Contact', contactRefSelect('stunContact', c.stunContact))}
-      ${fieldRow('Wake-up Contact', contactRefSelect('wakeContact', c.wakeContact))}
-      ${fieldRow('', '<span></span>')}
+      ${fieldRow('Tx GPS', chk('txGps', c.txGps))}
+      ${fieldRow('Tx Interval', `<select data-f="gpsInterval">${opts(GPS_INTERVAL, c.gpsInterval)}</select>`)}
+      ${fieldRow('Rx GPS', chk('rxGps', c.rxGps))}
     </div>`;
 
   $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) =>
@@ -2468,3 +2530,108 @@ $('fw-probe').onclick = async () => {
     'Copy the menu above to Claude so the flash uses the right option.';
 };
 refresh();
+
+// ===== Power On Picture (DM-32 Tool) — offline image <-> 240×320 RGB565 bin =====
+const PIC_W = 240, PIC_H = 320, PIC_BYTES = PIC_W * PIC_H * 2;
+let picImg: HTMLImageElement | null = null;
+let picLoadedBin: Uint8Array | null = null;   // last opened .bin (re-decoded when Color Reversal toggles)
+const picCtx = () => $<HTMLCanvasElement>('pic-canvas').getContext('2d')!;
+function openPowerPic() { $('picModal').classList.add('show'); picRender(); }
+function picClear() { const c = picCtx(); c.fillStyle = '#000'; c.fillRect(0, 0, PIC_W, PIC_H); c.fillStyle = '#555'; c.font = '14px system-ui'; c.textAlign = 'center'; c.fillText('No image', PIC_W / 2, PIC_H / 2); }
+function picDrawImg(img: HTMLImageElement) {
+  const c = picCtx(); c.fillStyle = '#000'; c.fillRect(0, 0, PIC_W, PIC_H);
+  const scale = Math.max(PIC_W / img.width, PIC_H / img.height);   // cover-fit
+  const w = img.width * scale, h = img.height * scale;
+  c.drawImage(img, (PIC_W - w) / 2, (PIC_H - h) / 2, w, h);
+}
+function picDecodeBin(bytes: Uint8Array) {
+  const reverse = $<HTMLInputElement>('pic-reverse').checked;
+  const c = picCtx(); const im = c.createImageData(PIC_W, PIC_H); const o = im.data;
+  for (let p = 0; p < PIC_W * PIC_H; p++) {
+    const b0 = bytes[p * 2] ?? 0, b1 = bytes[p * 2 + 1] ?? 0;
+    const v = reverse ? ((b0 << 8) | b1) : ((b1 << 8) | b0);
+    o[p * 4] = Math.round(((v >> 11) & 0x1f) * 255 / 31);
+    o[p * 4 + 1] = Math.round(((v >> 5) & 0x3f) * 255 / 63);
+    o[p * 4 + 2] = Math.round((v & 0x1f) * 255 / 31);
+    o[p * 4 + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+}
+function picRender() { if (picImg) picDrawImg(picImg); else if (picLoadedBin) picDecodeBin(picLoadedBin); else picClear(); }
+function picEncodeRgb565(): Uint8Array {
+  const reverse = $<HTMLInputElement>('pic-reverse').checked;
+  const d = picCtx().getImageData(0, 0, PIC_W, PIC_H).data;
+  const out = new Uint8Array(PIC_BYTES); let j = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = ((d[i] & 0xf8) << 8) | ((d[i + 1] & 0xfc) << 3) | (d[i + 2] >> 3);
+    if (reverse) { out[j++] = (v >> 8) & 0xff; out[j++] = v & 0xff; } else { out[j++] = v & 0xff; out[j++] = (v >> 8) & 0xff; }
+  }
+  return out;
+}
+const b64ToBytes = (b64: string) => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+const bytesToB64 = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); };
+$('pic-open-img').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { const img = new Image(); img.onload = () => { picImg = img; picLoadedBin = null; picRender(); $('picStatus').textContent = `loaded ${f.name} → fitted to 240×320`; }; img.src = rd.result as string; }; rd.readAsDataURL(f); };
+  inp.click();
+};
+$('pic-open-bin').onclick = async () => {
+  const r = await window.radio.picOpenBin();
+  if (!r.ok) { if (r.error !== 'canceled') $('picStatus').textContent = 'open failed: ' + (r.error ?? ''); return; }
+  if (r.bytes !== PIC_BYTES) { $('picStatus').textContent = `not a 240×320 image (${r.bytes} bytes, expected ${PIC_BYTES})`; return; }
+  picLoadedBin = b64ToBytes(r.data!); picImg = null; picDecodeBin(picLoadedBin);
+  $('picStatus').textContent = `loaded ${r.path} (${r.bytes} bytes)`;
+};
+$('pic-save-bin').onclick = async () => {
+  if (!picImg && !picLoadedBin) { $('picStatus').textContent = 'open a picture first'; return; }
+  const r = await window.radio.picSaveBin(bytesToB64(picEncodeRgb565()));
+  $('picStatus').textContent = r.ok ? 'saved ✓ — ' + r.path : (r.error === 'canceled' ? '' : 'save failed: ' + (r.error ?? ''));
+};
+$('pic-download').onclick = () => { $('picStatus').textContent = 'Download to radio needs the DM-32 serial picture protocol (not yet captured). Use Save bin for now, or capture the CPS↔radio traffic to add it.'; };
+$<HTMLInputElement>('pic-reverse').onchange = () => picRender();
+$('picClose').onclick = () => $('picModal').classList.remove('show');
+$('picModal').addEventListener('click', (e) => { if (e.target === $('picModal')) $('picModal').classList.remove('show'); });
+
+// ===== Firmware Upgrade (DM-32 Tool) — UI shell; the serial flash needs the DM-32 protocol (not yet captured) =====
+let fwupFile: { name: string; size: number } | null = null;
+$('fwup-open').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.bin,.dat';
+  inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; fwupFile = { name: f.name, size: f.size }; $('fwup-bartext').textContent = `${f.name} (${f.size.toLocaleString()} bytes)`; $('fwupStatus').textContent = 'firmware file selected — ready'; };
+  inp.click();
+};
+$('fwup-go').onclick = () => {
+  if (!fwupFile) { $('fwupStatus').textContent = 'click Open and pick a firmware .bin first'; return; }
+  $('fwupStatus').textContent = '⚠ Firmware flashing needs the DM-32 serial upgrade protocol, which is not captured yet. Flashing an unverified protocol can brick the radio, so this is intentionally disabled until the CPS↔radio traffic is captured and a recovery path is confirmed.';
+};
+$('fwupClose').onclick = () => $('fwupModal').classList.remove('show');
+$('fwupModal').addEventListener('click', (e) => { if (e.target === $('fwupModal')) $('fwupModal').classList.remove('show'); });
+
+// ===== Record Function (DM-32 Tool) — UI shell; reading recordings needs the DM-32 record-transfer protocol =====
+function recNeedsProto() { $('recStatus').textContent = 'Reading/playing recordings needs the DM-32 record-transfer serial protocol (not captured yet). The recordings live on the radio, not in the .data codeplug, so this needs a CPS↔radio capture to implement.'; }
+for (const id of ['rec-update', 'rec-stop-update', 'rec-play', 'rec-stopplay', 'rec-save', 'rec-read', 'rec-del']) $(id).onclick = recNeedsProto;
+$('recClose').onclick = () => $('recModal').classList.remove('show');
+$('recModal').addEventListener('click', (e) => { if (e.target === $('recModal')) $('recModal').classList.remove('show'); });
+
+// ===== Embedded Information (DM-32 Tool) — read-only version query over serial =====
+$('emb-read').onclick = async () => {
+  const btn = $<HTMLButtonElement>('emb-read'); btn.disabled = true;
+  $('embStatus').textContent = 'reading from radio…';
+  const r = await window.radio.dm32Info();
+  btn.disabled = false;
+  if (!r.ok) { $('embStatus').textContent = 'read failed: ' + (r.error ?? ''); return; }
+  const i = r.info ?? {};
+  $('emb-model').textContent = i.model || '—';
+  $('emb-firmware').textContent = i.firmware || '—';
+  $('emb-date').textContent = i.buildDate || '—';
+  $('emb-v04').textContent = i.version04 || '—';
+  $('emb-v05').textContent = i.version05 || '—';
+  $('emb-v0b').textContent = i.version0b || '—';
+  $('embStatus').textContent = 'read ✓';
+};
+$('embClose').onclick = () => $('embModal').classList.remove('show');
+$('embModal').addEventListener('click', (e) => { if (e.target === $('embModal')) $('embModal').classList.remove('show'); });
+
+// ===== generic Tool info dialog (for tools whose radio op isn't captured/exposed) =====
+function toolInfo(title: string, body: string) { $('toolInfoTitle').textContent = title; $('toolInfoBody').textContent = body; $('toolInfoModal').classList.add('show'); }
+$('toolInfoClose').onclick = () => $('toolInfoModal').classList.remove('show');
+$('toolInfoModal').addEventListener('click', (e) => { if (e.target === $('toolInfoModal')) $('toolInfoModal').classList.remove('show'); });

@@ -14,11 +14,28 @@
   "build": {
     "appId": "org.clubviola.ailuncehd2cps",
     "productName": "Massi CPS",
-    "directories": { "output": "release" },
-    "files": ["dist/**/*", "node_modules/**/*"],
-    "mac": { "target": "dmg" },
-    "win": { "target": "nsis" },
-    "linux": { "target": "AppImage" }
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "node_modules/**/*",
+      "hd2-default.bin",
+      "dm32-default.data"
+    ],
+    "mac": {
+      "target": "dmg"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": "AppImage"
+    },
+    "asarUnpack": [
+      "hd2-default.bin",
+      "dm32-default.data"
+    ]
   },
   "devDependencies": {
     "electron": "^33.0.0",

@@ -67,7 +67,10 @@ export function assembleRecScreens(pages: Map<number, { addr: number; data: Buff
   for (const sc of DM32_REC_SCREENS) {
     const pg = pages.get(sc.block); const recs: Array<Record<string, unknown>> = [];
     const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
-    if (pg) for (let off = sc.start; off + sc.recordLen <= sc.endOff; off += sc.recordLen) {
+    if (pg && (sc as any).fixedCount) {
+      // Fixed-size table (e.g. Five Tone Msg Code's 8 rows): always emit exactly fixedCount rows.
+      for (let i = 0; i < (sc as any).fixedCount; i++) { const off = sc.start + i * sc.recordLen; recs.push({ index: i, ...parseDM32Record(pg.data.subarray(off, off + sc.recordLen), sc.fields) }); }
+    } else if (pg) for (let off = sc.start; off + sc.recordLen <= sc.endOff; off += sc.recordLen) {
       const nb = pg.data[off + nameOff];
       if (nb === 0x00 || nb === 0xff) break;
       recs.push({ index: recs.length, ...parseDM32Record(pg.data.subarray(off, off + sc.recordLen), sc.fields) });
@@ -139,6 +142,26 @@ export class DM32Session {
     this.write([0x06]); await this.drain(); await sleep(10);
     const a3 = await this.readN(1, 1000); if (a3[0] !== 0x06) throw new Error('PROGRAM step3 fail');
     return { model, firmware };
+  }
+
+  /** Embedded Information (read-only): handshake + version V-frames, no PROGRAM mode. Safe to run any time. */
+  async readInfo(): Promise<Record<string, string>> {
+    await sleep(400); this.flush(); await sleep(200); this.flush(); await sleep(200);
+    this.write(Buffer.from('PSEARCH', 'ascii')); await this.drain(); await sleep(150);
+    const ps = await this.readN(8, 1000);
+    if (ps[0] !== 0x06) throw new Error(`no PSEARCH ack: ${ps.toString('hex')}`);
+    const model = ps.subarray(1, 8).toString('latin1').replace(/\0+$/, '').trim();
+    this.write(Buffer.from('PASSSTA', 'ascii')); await this.drain(); await this.readN(3, 1000).catch(() => {});
+    this.write(Buffer.from('SYSINFO', 'ascii')); await this.drain(); await this.readN(1, 1000).catch(() => {});
+    const str = async (id: number) => { try { return (await this.vframe(id)).toString('latin1').replace(/[\x00-\x1f]+/g, '').trim(); } catch { return ''; } };
+    return {
+      model,
+      firmware: await str(0x01),   // "DM32.01.L01.048"
+      buildDate: await str(0x03),  // "2022-06-27"
+      version04: await str(0x04),  // "D1.01.01.004" (baseband/DSP)
+      version05: await str(0x05),  // "R1.00.01.001" (RF)
+      version0b: await str(0x0b),  // "C1.00.01.001"
+    };
   }
 
   /** V-frame query: 56 00 00 00 <id> -> 56 <id> <len> + len bytes. */
@@ -265,6 +288,7 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
     recs.forEach((r, i) => { const off = sc.start + i * sc.recordLen; if (off + sc.recordLen <= sc.endOff) encodeDM32Record(pg.subarray(off, off + sc.recordLen), sc.fields, r as any).copy(pg, off, 0, sc.recordLen); });
     if (sc.countOff != null) pg[sc.countOff] = recs.length;   // update the list's count header
+    if ((sc as any).fixedCount) continue;   // fixed tables have no count header or terminator
     const endOff = sc.start + recs.length * sc.recordLen;   // terminate the list (empty name) if it shrank
     if (endOff + sc.recordLen <= sc.endOff && (pg[endOff + nameOff] !== 0x00 && pg[endOff + nameOff] !== 0xff)) pg[endOff + nameOff] = 0x00;
   }

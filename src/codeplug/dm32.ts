@@ -180,8 +180,22 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
 const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
-export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
-export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fields: DM32RecField[]; }
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
+export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fixedCount?: number; fields: DM32RecField[]; }
+// Five Tone Msg Code option lists (declared before the screen array that references them).
+const FIVETONE_MSGFUNC: [number, string][] = [[0, 'Squelch'], [1, 'All Call'], [2, 'Emergency Alarm'], [3, 'Stun'], [4, 'Kill'], [5, 'Wake Up'], [6, 'Group Call']];
+const FIVETONE_MSGRESP: [number, string][] = [[0, 'None'], [1, 'Alert Tone'], [2, 'Alert Tone and Ack']];
+// One Key Operation option lists (from decompile; confirmed via new→onekey capture).
+const FUNC_OPTYPE: [number, string][] = [[0, 'Call'], [1, 'Menu']];
+const FUNC_CALLTYPE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digital']];
+const FUNC_DIGCALLTYPE: [number, string][] = [[0, 'Off'], [1, 'Private'], [2, 'Group'], [3, 'Message'], [4, 'Call Alert'], [5, 'Radio Check'], [6, 'Remote Monitor'], [7, 'Active'], [8, 'Kill']];
+const FUNC_MENUSEL: [number, string][] = [[0, 'Off'], [1, 'SMS'], [2, 'New SMS'], [3, 'Shortcut Text'], [4, 'Inbox'], [5, 'Outbox'], [6, 'Contact List'], [7, 'Manual Dial'], [8, 'Call Log'], [9, 'Sent Call'], [10, 'Answered Call'], [11, 'Missed Call'], [12, 'Zone'], [13, 'Radio Setting']];
+const ANALOG_SHORTCUT_CALLTYPE: [number, string][] = [[0, 'Off'], [1, 'DTMF Encode'], [2, 'Two Tone Encode'], [3, 'Five Tone Special Call']];
+const ONETOUCH_CALLTYPE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digital']];
+// Special Call lists (from decompile). Call Type stored: 0xff=Off, else index-1 (ANI=0, Data Transmission=1). Standard shared with FIVETONE_STD.
+const SPECIALCALL_TYPE: [number, string][] = [[0xff, 'Off'], [0x00, 'ANI'], [0x01, 'Data Transmission']];
+const SPECIALCALL_STD: [number, string][] = [[0, 'ZVEI1'], [1, 'ZVEI2'], [2, 'ZVEI3'], [3, 'CCIR1'], [4, 'CCIR2'], [5, 'CCIR3'], [6, 'EEA'], [7, 'EIA']];
+const SPECIALCALL_SIGN: [number, string][] = [[0, 'No Pause in mid'], [1, 'A'], [2, 'B'], [3, 'C'], [4, 'D'], [5, 'E'], [6, 'F']];
 export const DM32_REC_SCREENS: DM32RecScreen[] = [
   {
     key: 'emergency', title: 'Digital Emergency Systems', el: 'dmEmergency', block: 0x10, start: 0, recordLen: 20, endOff: 0x300,
@@ -190,6 +204,9 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
       { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
+      { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
+      { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },
+      { key: 'rxDuration', label: 'RX Duration Time', off: 0x13, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
     ],
   },
   {
@@ -197,6 +214,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
     fields: [
       { key: 'name', label: 'Name', off: 0x01, kind: 'ascii', len: 10 },
       { key: 'type', label: 'Type', off: 0x0b, kind: 'byte', options: DM_PRIVACY_TYPE },
+      { key: 'encKey', label: 'Encryption', off: 0x0c, kind: 'hexkey', len: 32 },
       { key: 'encId', label: 'Encryption ID', off: 0x00, kind: 'byte', min: 0, max: 255 },
     ],
   },
@@ -211,8 +229,67 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
     key: 'twoTone', title: 'Two Tone (Encode)', el: 'dmTwoTone', block: 0x03, start: 0x220, recordLen: 40, endOff: 0xfe0,
     fields: [
       { key: 'name', label: 'Name', off: 0, kind: 'utf16', len: 16 },
+      { key: 'decodeFormat', label: 'Decode Format', off: 0x20, kind: 'byte', options: [[0, 'Dual Tone'], [1, 'Single Tone']] },
       { key: 'firstFreq', label: 'First Tone Freq (Hz)', off: 0x22, kind: 'freq10', min: 0, max: 9999 },
       { key: 'secondFreq', label: 'Second Tone Freq (Hz)', off: 0x24, kind: 'freq10', min: 0, max: 9999 },
+    ],
+  },
+  {
+    // One Key Operation → Analog Call: fixed 4-row table, 2-byte records @0x120 block 0x04. Confirmed new→onekey2.
+    key: 'okAnalog', title: 'Analog Call', el: 'dmOneKeyAnalog', block: 0x04, start: 0x120, recordLen: 2, endOff: 0x128, fixedCount: 4,
+    fields: [
+      { key: 'callType', label: 'Call Type', off: 0, kind: 'byte', options: ANALOG_SHORTCUT_CALLTYPE },
+      { key: 'callId', label: 'Call ID', off: 1, kind: 'byte', min: 0, max: 255 },
+    ],
+  },
+  {
+    // One Key Operation → One Touch Call: fixed 5-row table, 5-byte records @0x200 block 0x04. Confirmed new→onekey2.
+    key: 'okTouch', title: 'One Touch Call', el: 'dmOneKeyTouch', block: 0x04, start: 0x200, recordLen: 5, endOff: 0x219, fixedCount: 5,
+    fields: [
+      { key: 'callType', label: 'Call Type', off: 0, kind: 'byte', options: ONETOUCH_CALLTYPE },
+      { key: 'callObject', label: 'Call Object', off: 1, kind: 'byte', min: 0, max: 255 },
+      { key: 'digitalCallType', label: 'Digital Call Type', off: 3, kind: 'byte', options: FUNC_DIGCALLTYPE },
+      { key: 'sms', label: 'SMS', off: 4, kind: 'byte', min: 0, max: 255 },
+    ],
+  },
+  {
+    // One Key Operation → Fun+Number: fixed 10-row table, 7-byte records @0x230 in block 0x04. Confirmed new→onekey (Fun+0/1/2).
+    key: 'okFun', title: 'Fun+Number', el: 'dmOneKeyFun', block: 0x04, start: 0x230, recordLen: 7, endOff: 0x277, fixedCount: 10,
+    fields: [
+      { key: 'operateMode', label: 'Operate Mode', off: 0, kind: 'byte', options: FUNC_OPTYPE },
+      { key: 'menuSelect', label: 'Menu Select', off: 1, kind: 'byte', options: FUNC_MENUSEL },
+      { key: 'callWay', label: 'Call Way', off: 2, kind: 'byte', options: FUNC_CALLTYPE },
+      { key: 'callObject', label: 'Call Object', off: 3, kind: 'byte', min: 0, max: 255 },
+      { key: 'digitalCallType', label: 'Digital Call Type', off: 5, kind: 'byte', options: FUNC_DIGCALLTYPE },
+      { key: 'sms', label: 'SMS', off: 6, kind: 'byte', min: 0, max: 255 },
+    ],
+  },
+  {
+    // Five Tone Special Call: fixed 8-row table, 48-byte records @0x820 (stride 0x30). Confirmed new→sc.
+    key: 'ftSpecialCall', title: 'Special Call', el: 'dmFiveToneSpecial', block: 0x03, start: 0x820, recordLen: 0x30, endOff: 0x9e0, fixedCount: 8,
+    fields: [
+      { key: 'callType', label: 'Call Type', off: 0x00, kind: 'byte', options: SPECIALCALL_TYPE },
+      { key: 'otherSide', label: 'Other Side Code', off: 0x01, kind: 'byte', min: 0, max: 255 },
+      { key: 'middleDelim', label: 'Middle Delimiter', off: 0x06, kind: 'byte', options: SPECIALCALL_SIGN },
+      { key: 'encodeStd', label: 'Encode Standard', off: 0x07, kind: 'byte', options: SPECIALCALL_STD },
+      { key: 'toneLong', label: 'Tone Long', off: 0x08, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2550 },
+      { key: 'dataTrans', label: 'Data Transmission', off: 0x10, kind: 'byte', min: 0, max: 255 },
+      { key: 'name', label: 'Name', off: 0x20, kind: 'ascii', len: 16 },
+    ],
+  },
+  {
+    // Five Tone Msg Code: fixed 8-row table, 16-byte records @0x750. func@+0, resp@+1, code@+2. Confirmed ft2→ft3.
+    key: 'ftMsgCode', title: 'Msg Code', el: 'dmFiveToneMsg', block: 0x03, start: 0x750, recordLen: 16, endOff: 0x7e0, fixedCount: 8,
+    fields: [
+      { key: 'code', label: 'Msg Code', off: 2, kind: 'digits', len: 3 },
+      { key: 'func', label: 'Func Item', off: 0, kind: 'byte', options: FIVETONE_MSGFUNC },
+      { key: 'resp', label: 'Decode Response', off: 1, kind: 'byte', options: FIVETONE_MSGRESP },
+    ],
+  },
+  {
+    key: 'dtmfEncode', title: 'DTMF Encode', el: 'dmDtmf', block: 0x06, start: 0x000, recordLen: 16, endOff: 0x100,
+    fields: [
+      { key: 'code', label: 'Encode', off: 0, kind: 'digits', len: 16 },
     ],
   },
   {
@@ -422,6 +499,13 @@ export function encodeTxContact(origB0: number, contactId: number, digital: bool
 export const DM32_SETTINGS_BLOCK = 0x04;
 const COLOR8: [number, string][] = [[0, 'White'], [1, 'Black'], [2, 'Orange'], [3, 'Red'], [4, 'Yellow'], [5, 'Green'], [6, 'Cyan'], [7, 'Blue']];
 const DM_APO: [number, string][] = [[0, 'Off'], [1, '30 min'], [2, '60 min'], [3, '2 h'], [4, '4 h'], [5, '8 h']];
+// Five Tone standards + decode response (from decompiled CPS lists; indexes are exact).
+const FIVETONE_STD: [number, string][] = [[0, 'ZVEI1'], [1, 'ZVEI2'], [2, 'ZVEI3'], [3, 'CCIR1'], [4, 'CCIR2'], [5, 'CCIR3'], [6, 'EEA'], [7, 'EIA']];
+const FIVETONE_DECRESP: [number, string][] = [[0, 'None'], [1, 'Alert Tone'], [2, 'Alert Tone And ACK']];
+// DTMF Group Code / Interval Sign store the tone as hex A–# = 0x0a–0x0f (Group Code adds 0xff = Off). Confirmed ft2→ft3.
+const DTMF_GROUPCODE: [number, string][] = [[0xff, 'Off'], [0x0a, 'A'], [0x0b, 'B'], [0x0c, 'C'], [0x0d, 'D'], [0x0e, '*'], [0x0f, '#']];
+const DTMF_INTERVALSIGN: [number, string][] = [[0x0a, 'A'], [0x0b, 'B'], [0x0c, 'C'], [0x0d, 'D'], [0x0e, '*'], [0x0f, '#']];
+const DTMF_AUTOACK: [number, string][] = [[0, 'Off'], [1, 'Alert Tone'], [2, 'Alert Tone And Ack']];
 const DM_BL: [number, string][] = [[0, 'Always'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min']];
 const DM_DISPMODE: [number, string][] = [[0, 'Frequency'], [1, 'Channel Name']];
 const DM_DUALWATCH: [number, string][] = [[0, 'Single VFO'], [1, 'Double Standby'], [2, 'Single Standby']];
@@ -595,6 +679,45 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Menu', key: 'm44_enuRadioName', label: 'Radio Name', off: 0x507, kind: 'bits', bit: 2, editable: true },
   { group: 'Menu', key: 'm45_enuTDMADirectMode', label: 'TDMA Direct Mode', off: 0x507, kind: 'bits', bit: 3, editable: true },
   { group: 'Menu', key: 'm46_enuAddChannel', label: 'Add Channel', off: 0x507, kind: 'bits', bit: 4, editable: true },
+  // --- DTMF config (own screen; block 0x06 @0x100). Timing fields are raw dropdown indexes mapped to ms via scale/bias (two-point confirmed from new->ft2 capture). ---
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPreCarrier', label: 'Pre-Carrier Time', off: 0x100, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfFirstDigit', label: 'First Digit Time', off: 0x101, kind: 'byte', scale: 50, bias: 100, min: 100, max: 2000, unit: 'ms', editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSendDuration', label: 'Send DTMF Duration', off: 0x102, kind: 'byte', scale: 10, bias: 80, min: 80, max: 2000, unit: 'ms', editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSendInterval', label: 'Send DTMF Interval', off: 0x103, kind: 'byte', scale: 10, bias: 80, min: 80, max: 2000, unit: 'ms', editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfAutoReset', label: 'Auto Reset Time', off: 0x104, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSelfId', label: 'Self ID Code', off: 0x106, kind: 'digits', len: 3, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfGroupCode', label: 'Group Code', off: 0x109, kind: 'byte', options: DTMF_GROUPCODE, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfIntervalSign', label: 'DTMF Interval Sign', off: 0x10a, kind: 'byte', options: DTMF_INTERVALSIGN, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfAutoAnswer', label: 'Auto Answer', off: 0x10b, kind: 'byte', options: DTMF_AUTOACK, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfDialCodeMin', label: 'Dial Code Min Duration', off: 0x10e, kind: 'byte', scale: 25, bias: 25, min: 25, max: 2000, unit: 'ms', editable: true },
+  // --- Five Tone config (own screen; block 0x03 @0x730). ---
+  { screen: 'fivetone', block: 0x03, key: 'ftSelfId', label: 'Self ID Code', off: 0x730, kind: 'digits', len: 5, editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftDecodeStd', label: 'Decode Standard', off: 0x735, kind: 'byte', options: FIVETONE_STD, editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftDecodeResp', label: 'Decode Response', off: 0x736, kind: 'byte', options: FIVETONE_DECRESP, editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftPreCarrier', label: 'Pre-Carrier Time', off: 0x73a, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftAutoReset', label: 'Auto Reset Time', off: 0x73b, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftDelayAfterSend', label: 'Delay Time After Send Code', off: 0x73c, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2000, unit: 'ms', editable: true },
+  // PTT ID Start (BOT) / End (EOT): Encode Standard + Tone Long (÷10). Confirmed ft2→ft3.
+  { screen: 'fivetone', block: 0x03, key: 'ftBotStd', label: 'PTT ID Start (BOT) Encode Standard', off: 0x7e0, kind: 'byte', options: FIVETONE_STD, editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftBotToneLong', label: 'PTT ID Start (BOT) Tone Long', off: 0x7e1, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2550, unit: 'ms', editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftEotStd', label: 'PTT ID End (EOT) Encode Standard', off: 0x800, kind: 'byte', options: FIVETONE_STD, editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftEotToneLong', label: 'PTT ID End (EOT) Tone Long', off: 0x801, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2550, unit: 'ms', editable: true },
+  // --- APRS (own screen; block 0x04). Lat/Lon are ASCII "dd.dddddd"; hemisphere letters stored as ASCII N/S, E/W. Confirmed new→aprs. ---
+  { screen: 'aprs', key: 'aprsSendTime', label: 'Scheduled Send Time', off: 0x301, kind: 'byte', scale: 30, bias: 0, min: 0, max: 900, unit: 's', editable: true },
+  { screen: 'aprs', key: 'aprsFixedBeacon', label: 'Fixed Beacon', off: 0x302, kind: 'byte', options: [[0, 'Off'], [1, 'On']], editable: true },
+  { screen: 'aprs', key: 'aprsLat', label: 'Latitude', off: 0x306, kind: 'ascii', len: 9, editable: true },
+  { screen: 'aprs', key: 'aprsLatNS', label: 'Lines of latitude', off: 0x30f, kind: 'byte', options: [[0x4e, 'N'], [0x53, 'S']], editable: true },
+  { screen: 'aprs', key: 'aprsLon', label: 'Longitude', off: 0x310, kind: 'ascii', len: 9, editable: true },
+  { screen: 'aprs', key: 'aprsLonEW', label: 'East West longitude', off: 0x319, kind: 'byte', options: [[0x45, 'E'], [0x57, 'W']], editable: true },
+  { screen: 'aprs', key: 'aprsRepeaterDelay', label: 'Repeater Active Delay', off: 0x330, kind: 'byte', scale: 100, bias: 0, min: 0, max: 3000, unit: 'ms', editable: true },
+  { screen: 'aprs', key: 'aprsCallType', label: 'Call Type', off: 0x331, kind: 'byte', options: [[0, 'Private'], [1, 'Group']], editable: true },
+  { screen: 'aprs', key: 'aprsUploadNumber', label: 'Upload Number', off: 0x332, kind: 'byte', min: 0, max: 255, editable: true },
+  // --- Two Tone config (own screen; block 0x03 global config @0x30). Confirmed twotone→t2. ---
+  { screen: 'twotonecfg', block: 0x03, key: 'ttPreCarrier', label: 'Pre Carrier Time', off: 0x30, kind: 'byte', scale: 0.1, bias: 0, min: 0, max: 25, unit: 's', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttFreqA', label: 'A Frequency', off: 0x37, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttFreqB', label: 'B Frequency', off: 0x39, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttFreqC', label: 'C Frequency', off: 0x3b, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttFreqD', label: 'D Frequency', off: 0x3d, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
 ] as const;
 type DMVal = string | number | boolean;
 const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
@@ -607,10 +730,11 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'utf16') { let s = ''; for (let i = 0; i < (f.len ?? 16); i++) { const c = page[f.off + i * 2] | (page[f.off + i * 2 + 1] << 8); if (c === 0) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); } return s; }
   if (f.kind === 'freq10') return (page[f.off] | (page[f.off + 1] << 8)) / 10;      // u16 LE, 0.1 Hz units
   if (f.kind === 'hex16') return ((page[f.off + 1] << 8) | page[f.off]).toString(16).toUpperCase().padStart(4, '0');  // u16 LE as hex (BDC Exxx id)
+  if (f.kind === 'hexkey') { let h = ''; for (let i = 0; i < (f.len ?? 32); i++) h += page[f.off + i].toString(16).padStart(2, '0'); return h.replace(/(00)+$/, '').toUpperCase(); }  // N-byte encryption key, hex (trailing-zero trimmed)
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
-  return page[f.off] + (f.bias ?? 0);
+  return Math.round((page[f.off] * (f.scale ?? 1) + (f.bias ?? 0)) * 1000) / 1000;   // byte; scale/bias map a raw dropdown index to its displayed value (rounded to kill float noise)
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
@@ -620,6 +744,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'utf16') { const s = String(v).replace(/[^\x20-\x7e]/g, '').slice(0, f.len ?? 16); for (let i = 0; i < s.length; i++) { out[f.off + i * 2] = s.charCodeAt(i); out[f.off + i * 2 + 1] = 0; } if (s.length < (f.len ?? 16)) { out[f.off + s.length * 2] = 0; out[f.off + s.length * 2 + 1] = 0; } return; }
   if (f.kind === 'freq10') { const n = Math.max(0, Math.round(Number(v) * 10)); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'hex16') { const n = parseInt(String(v), 16) || 0; out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
+  if (f.kind === 'hexkey') { const L = f.len ?? 32; const clean = String(v).replace(/[^0-9a-fA-F]/g, '').slice(0, L * 2).padEnd(L * 2, '0'); for (let i = 0; i < L; i++) out[f.off + i] = parseInt(clean.substr(i * 2, 2), 16); return; }
   if (f.kind === 'flag') { out[f.off] = v ? 0xa5 : 0x00; return; }
   if (f.kind === 'bits') {
     if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);
@@ -627,7 +752,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
     return;
   }
   if (f.kind === 'bcd16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(n % 100); out[f.off + 1] = toBcdByte(Math.floor(n / 100) % 100); return; }   // LE
-  out[f.off] = (Number(v) - (f.bias ?? 0)) & 0xff;
+  out[f.off] = Math.round((Number(v) - (f.bias ?? 0)) / (f.scale ?? 1)) & 0xff;
 }
 /** Read every setting from its block (multi-block aware). */
 export function parseDM32SettingsPages(pages: Map<number, { addr: number; data: Buffer }>): Record<string, DMVal> {

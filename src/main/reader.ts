@@ -9,7 +9,7 @@ const CHDATA_TYPE = 8;
 // (contacts=342pg, RX groups, encrypt info, FM/DTMF/roam…) are skipped so a read is fast.
 // They get added back as each editor is built. chData is additionally capped to the
 // channels that actually exist, instead of all 3000 slots.
-const USED_TYPES = new Set([3, 4, 6, 7, 8, 11, 12, 13, 14, 15, 30, 34, 35, 36, 37]); // +scanData(11), +vfoScan(12), +alarmData(13), +fMData(14), +dTMFData(15), +OneTouchCall(37)
+const USED_TYPES = new Set([3, 4, 6, 7, 8, 11, 12, 13, 14, 15, 30, 32, 33, 34, 35, 36, 37]); // +contacts(32) +rxGroups(33) so the channel editor shows contact/group NAMES after a read (NOT the 342-pg address book, type 31)
 
 function exchange(port: SerialPort, frame: Uint8Array, maxMs = 1500): Promise<Buffer | null> {
   return new Promise((resolve) => {
@@ -98,6 +98,16 @@ export async function readCodeplug(port: SerialPort, progress?: Progress): Promi
       const needBytes = 2 + 3000 * 2 + count * 64;     // count + index table + active records
       const needPages = Math.max(1, Math.ceil(needBytes / PAGE));
       total = Math.min(total, needPages);
+    }
+    // contacts (type 32, 5000-slot block) + RX groups (type 33, 250-slot): read only the used count,
+    // NOT the whole block — otherwise the contact read alone is ~330 pages and looks like it hangs.
+    if (type === 32 && payload.length >= 2) {
+      const count = payload[0] | (payload[1] << 8);
+      if (count !== 0xffff && count <= 5000) total = Math.min(total, Math.max(1, Math.ceil((2 + 5000 * 2 + count * 68) / PAGE)));
+    }
+    if (type === 33 && payload.length >= 2) {
+      const count = payload[0] | (payload[1] << 8);
+      if (count !== 0xffff && count <= 250) total = Math.min(total, Math.max(1, Math.ceil((2 + 250 * 2 + count * 276) / PAGE)));
     }
 
     let acc = Buffer.from(payload);

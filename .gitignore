@@ -22,3 +22,8 @@ parse.ts
 # raw serial captures (large; his radio data, not source)
 tools/capture.log*
 tools/stock-cps-capture-*/
+hd2-default.bin
+
+# bundled default codeplugs carry real radio data — keep local
+dm32-default.data
+*.data

@@ -85,3 +85,17 @@ VALIDATED record layouts (all round-trip 0-diff against his real codeplug; some 
 
 DRIVER (`src/codeplug/dm32.ts` + `src/main/dm32.ts`): DM32Session handshake + PROGRAM + 0x52 read / 0x57 whole-4KB-page write + logical-ID→physical map (probe +0xFFF). writePage REFUSES logical id 0x02 (calibration). upload() = whole-page raw-baseline: re-encode edited records into their pages, write only pages that changed. download() assembles all record types. Wired: IPC/preload/renderer, dm32 card Ready, navDM32 (channels/contacts/scans/zones/radioids), reuses the shared editors. END-TO-END his whole codeplug reads→assembles→re-encodes→0 changed pages.
 TODO: settings editors + RX-group/roaming parse (preserved, not surfaced); hardware write test.
+
+## Record Function (Tool → Record) — serial protocol, captured 2026-11-26 (VM→bridge→radio, port 7778)
+Same session/handshake as codeplug (PSEARCH/SYSINFO/V-frames/PROGRAM). Record-specific commands:
+- **V-frame 0x09 = record info**: send `56 00 00 00 09` → reply `56 09 08` + 8 bytes = record count/range.
+  Empty radio replied `00 00 00 00 00 00 00 00` (ZERO records). Non-zero needed to see the real list format.
+- **`0x47` 'G' = get record block**: send `47 <addr:4 LE> <len:1>` → reply `53 <addr:4 LE> <len:1>` + `len`-ish data bytes
+  (reply data block observed 32/64 B; empty store = all 0xff). Analogous to the 0x52/0x57 codeplug read but a separate opcode for the recording store.
+- With 0 records the CPS enters PROGRAM mode, reads empty, and shows **"Communication failed!"**.
+- **TODO to finish**: capture again WITH ≥1 recording on the radio (enable Record Switch = settings 0x04 @0x45 bit0, then RX/TX a call so a recording is stored). Then V-frame 0x09 count>0 and G/S returns a real record header+audio to decode. Capture preserved: tools/capture.record-empty.log.
+
+### Record region located — but format NOT online (checked infamy/DM32-Protocol-Spec + insideTheFlux/dm32uv-tools, 2026-11-26)
+- **V-frame 0x09 = the record store**: memory range **0x6DC000–0xFFFFFF (~9.1 MiB ≈ 10 h audio)**, read via the 0x47/0x52 reads. Spec marks it **❓ UNKNOWN** and says "nothing reads this frame" — no OEM record-readout capture exists publicly. A past guess ("255-byte records, 0xFFFFFF=disabled") was RETRACTED as unsourced.
+- **This radio (fw DM32.01.L01.048)**: V-frame 0x09 returned `00 00 00 00 00 00 00 00` (start=end=0, zero-size) vs the spec's normal `00 C0 6D 00 FF FF FF 00`. = record region DISABLED. Firmware **048 removed the record function** (freed memory for 50K contacts); **049 restored it** (M7OCM/DM-32UV archive). Recording is **DMR-digital only**; CPS saves records as WAV (fields: Record ID/TX-RX/Call ID/Call Type/time/duration).
+- **To finish Record**: need fw 049 + one DMR recording, then capture V-frame 0x09 (non-zero range) and the 0x47/0x52 reads of 0x6DC000+. Decompile column lists already in hand: RecordType[Receive/Transmit/Both], RecordRxTx[Call In/Out/Radio], RecordCallType[Private/Group/All], RecordDataType[Analog/Digital].

@@ -7,27 +7,41 @@
   <style>
     :root {
       color-scheme: light dark;
-      --line: rgba(127,127,127,.18); --accent: #2563eb; --accent-weak: rgba(37,99,235,.1);
-      --head: #f1f5fb; --surface: #fbfcfe; --surface-2: #f4f6fa; --fg: #1a1d22;
+      --accent: #3b64f5; --accent-hover: #2f54e0; --accent-weak: rgba(59,100,245,.09);
+      --bg: #f3f5f9; --surface: #ffffff; --surface-2: #f3f5f9; --head: #f7f9fc;
+      --line: #e4e8ef; --line-strong: #d4d9e2; --fg: #171a21; --fg-muted: #667085;
+      --radius: 10px; --radius-lg: 14px;
+      --shadow-sm: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.07);
+      --shadow-md: 0 2px 8px rgba(16,24,40,.07), 0 6px 20px rgba(16,24,40,.07);
+      --shadow-lg: 0 12px 40px rgba(16,24,40,.18);
     }
     @media (prefers-color-scheme: dark) {
-      :root { --head: #1a2230; --surface: #171b21; --surface-2: #1d222b; --fg: #e8eaed; --line: rgba(255,255,255,.1); }
+      :root { --bg: #0e1116; --surface: #171b22; --surface-2: #1c222b; --head: #141922;
+        --fg: #e8eaed; --fg-muted: #9aa3b2; --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
+        --accent: #5b82ff; --accent-hover: #6f92ff; --accent-weak: rgba(91,130,255,.14);
+        --shadow-sm: 0 1px 2px rgba(0,0,0,.3); --shadow-md: 0 4px 16px rgba(0,0,0,.35); --shadow-lg: 0 16px 48px rgba(0,0,0,.5); }
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
-    body { font: 13px/1.55 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column; color: var(--fg); }
-    header { padding: 9px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); }
-    header h1 { font-size: 14px; font-weight: 650; margin: 0; }
+    body { font: 13.5px/1.55 -apple-system, "SF Pro Text", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; color: var(--fg); background: var(--bg); }
+    header { padding: 10px 18px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); }
+    header h1 { font-size: 14px; font-weight: 680; margin: 0; letter-spacing: -.01em; }
     .muted { opacity: .55; } .grow { flex: 1; }
-    select, button, input { font: inherit; border-radius: 8px; }
-    button { padding: 6px 13px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); transition: background .12s, border-color .12s; }
-    button:hover:not(:disabled) { background: var(--surface-2); border-color: rgba(127,127,127,.4); }
-    button:disabled { opacity: .4; cursor: default; }
-    .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(37,99,235,.3); }
-    .primary:hover:not(:disabled) { background: #1d55d6; border-color: #1d55d6; }
-    input[type=number], input[type=text], select { padding: 5px 8px; border: 1px solid var(--line); background: Field; color: FieldText; min-height: 30px; }
+    select, button, input { font: inherit; border-radius: var(--radius); }
+    button { padding: 7px 14px; cursor: pointer; border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: var(--shadow-sm); transition: background .14s, border-color .14s, box-shadow .14s, transform .04s; }
+    button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--fg-muted); }
+    button:active:not(:disabled) { transform: translateY(.5px); }
+    button:disabled { opacity: .45; cursor: default; box-shadow: none; }
+    .primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; box-shadow: 0 1px 2px rgba(59,100,245,.35), 0 2px 8px rgba(59,100,245,.25); }
+    .primary:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
+    input[type=number], input[type=text], select { padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--fg); min-height: 34px; transition: border-color .14s, box-shadow .14s; }
+    select { appearance: none; -webkit-appearance: none; padding-right: 30px;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M3 4.5L6 7.5L9 4.5' stroke='%23667085' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+      background-repeat: no-repeat; background-position: right 10px center; cursor: pointer; }
+    input[type=number]:hover, input[type=text]:hover, select:hover { border-color: var(--fg-muted); }
     input[type=number]:focus, input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
-    input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+    input::placeholder { color: var(--fg-muted); opacity: .7; }
+    input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); border-radius: 5px; cursor: pointer; }
     #status { font-size: 12px; font-weight: 500; padding: 2px 4px; }
     #status.ok { color: #16a34a; } #status.bad { color: #dc2626; } #status.idle { opacity: .6; }
 
@@ -43,16 +57,17 @@
     .menu-drop .mitem.disabled { opacity: .38; cursor: default; }
     .menu-drop .mkey { opacity: .6; font-size: 12px; }
     .menu-drop .msep { height: 1px; background: var(--line); margin: 4px 6px; }
+    .menu-drop .mitem[hidden], .menu-drop .msep[hidden] { display: none !important; }  /* radio-specific tool items */
     .toolbar { padding: 6px 12px; }
     .toolbar button { padding: 5px 11px; font-size: 13px; }
     .toolbar .tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
 
     .body { flex: 1; display: flex; min-height: 0; }
-    nav.sidebar { width: 184px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 8px; overflow: auto; background: var(--surface); }
-    .navhdr { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; opacity: .45; margin: 12px 8px 5px; font-weight: 600; }
-    .navitem { padding: 8px 11px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 500; }
-    .navitem:hover { background: rgba(127,127,127,.1); }
-    .navitem.active { background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(37,99,235,.35); }
+    nav.sidebar { width: 192px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 10px 10px 16px; overflow: auto; background: var(--surface); }
+    .navhdr { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-muted); margin: 14px 8px 6px; font-weight: 650; }
+    .navitem { padding: 8px 12px; border-radius: 9px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 500; transition: background .12s; }
+    .navitem:hover { background: var(--surface-2); }
+    .navitem.active { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); font-weight: 600; }
     .navitem .count { opacity: .6; font-size: 11px; font-variant-numeric: tabular-nums; }
     .navitem.active .count { opacity: .9; }
     .navgrp { padding: 8px 11px; border-radius: 8px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 8px; user-select: none; }
@@ -63,17 +78,18 @@
     .navsub .navitem { padding-left: 14px; font-weight: 500; }
     .navsub.collapsed { display: none; }
 
-    main.content { flex: 1; overflow: auto; padding: 20px 22px; min-width: 0; }
+    main.content { flex: 1; overflow: auto; padding: 24px 26px; min-width: 0; background: var(--bg); }
     section[hidden] { display: none; }
-    h2 { font-size: 16px; font-weight: 650; margin: 0 0 12px; }
+    h2 { font-size: 18px; font-weight: 680; margin: 0 0 16px; letter-spacing: -.01em; }
+    h3 { font-size: 13px; font-weight: 650; color: var(--fg-muted); }
     table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: 6px 11px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-    th { position: sticky; top: 0; background: var(--head); z-index: 1; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
-    tbody tr:hover { background: rgba(37,99,235,.06); }
-    tbody tr.sel { background: rgba(37,99,235,.14); }
+    th, td { text-align: left; padding: 8px 13px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    th { position: sticky; top: 0; background: var(--head); z-index: 1; font-size: 11px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--fg-muted); border-bottom: 1px solid var(--line-strong); }
+    tbody tr:hover { background: var(--accent-weak); }
+    tbody tr.sel { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 16px; padding: 6px 16px 14px; background: var(--surface); }
-    legend { font-weight: 650; padding: 2px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+    fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); margin: 0 0 18px; padding: 8px 20px 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+    legend { font-weight: 650; padding: 2px 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-muted); }
     .frow { display: flex; gap: 10px; align-items: center; margin: 9px 0; flex-wrap: wrap; }
     .frow label.name { width: 150px; opacity: .75; }
     .frow label:not(.name) { display: inline-flex; align-items: center; gap: 5px; }
@@ -84,7 +100,7 @@
     /* channel grid */
     .toolbar { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
     .toolbar button { padding: 5px 12px; }
-    .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; max-height: calc(100vh - 185px); }
+    .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); max-height: calc(100vh - 185px); background: var(--surface); box-shadow: var(--shadow-sm); }
     table.grid td { white-space: nowrap; }
     table.grid td.pencil { text-align: center; cursor: pointer; font-size: 15px; }
     table.grid td.pencil:hover { color: var(--accent); }
@@ -94,7 +110,7 @@
     /* modal */
     .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 10; }
     .overlay.show { display: flex; }
-    .modal { background: Canvas; width: min(900px, 94vw); max-height: 90vh; border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 12px 48px rgba(0,0,0,.3); }
+    .modal { background: var(--surface); color: var(--fg); width: min(900px, 94vw); max-height: 90vh; border-radius: var(--radius-lg); display: flex; flex-direction: column; box-shadow: var(--shadow-lg); border: 1px solid var(--line); }
     .modal header { justify-content: space-between; }
     .modal .x { border: none; font-size: 18px; padding: 2px 8px; }
     .modal .mbody { overflow: auto; padding: 8px 20px 16px; }
@@ -201,14 +217,14 @@
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
       <div class="mitem" data-act="mapper">Settings Mapper…</div>
-      <div class="msep"></div>
-      <div class="mitem disabled">Record</div>
-      <div class="mitem disabled">Firmware Upgrade</div>
-      <div class="mitem disabled">Power On Picture</div>
-      <div class="mitem disabled">Embedded Information</div>
-      <div class="mitem disabled">Adjust Mode</div>
-      <div class="mitem disabled">Download Voice and Font</div>
-      <div class="mitem disabled">Export Model</div>
+      <div class="msep" data-tool-radio="dm32"></div>
+      <div class="mitem" data-tool-radio="dm32" data-act="record">Record</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="fwupgrade">Firmware Upgrade</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="powerpic">Power On Picture</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="embinfo">Embedded Information</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="adjustmode">Adjust Mode</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="voicefont">Download Voice and Font</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="exportmodel">Export Model</div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
       <div class="mitem" data-act="expandall">Expand All</div>
@@ -235,15 +251,21 @@
     </div>
   </header>
 
-  <div id="comPanel" class="radiosel" hidden>
-    <div class="radiosel-inner" style="max-width:440px">
-      <h2>COM Setting</h2>
-      <p class="sub">Select the serial port your radio's programming cable is on.</p>
-      <div class="frow" style="gap:10px;margin:12px 0">
-        <select id="ports" style="min-width:230px"><option>— scan —</option></select>
-        <button id="refresh" title="Rescan serial ports">Refresh</button>
+  <div id="comPanel" class="overlay">
+    <div class="modal" style="max-width:460px">
+      <header><b>COM Setting — Connect Radio</b><button class="x" id="comClose">✕</button></header>
+      <div class="mbody">
+        <p class="muted" style="margin-top:0;font-size:13px">Pick the serial port your radio's programming cable is on, then Test. The radio must be plugged in and powered on.</p>
+        <div class="frow" style="gap:8px;margin:10px 0">
+          <select id="ports" style="min-width:250px;flex:1"><option>— scan —</option></select>
+          <button id="refresh" title="Rescan serial ports">Refresh</button>
+        </div>
+        <div class="frow" style="gap:8px">
+          <button id="comTest" class="primary">Test Connection</button>
+          <button id="comDisconnect">Disconnect</button>
+        </div>
+        <div id="comStatus" class="muted" style="font-size:12px;margin-top:10px;min-height:2.4em;line-height:1.4">Not connected.</div>
       </div>
-      <div class="frow"><button id="comClose" class="primary">OK</button></div>
     </div>
   </div>
 
@@ -840,7 +862,7 @@
         <fieldset>
           <legend>Boot image (160 × 128)</legend>
           <div class="frow" style="align-items:flex-start;gap:18px">
-            <canvas id="fw-canvas" width="160" height="128" style="border:1px solid var(--line);border-radius:8px;width:160px;height:128px;image-rendering:pixelated;background:#000"></canvas>
+            <canvas id="fw-canvas" width="160" height="128" title="Boot screen preview (160×128)" style="border:4px solid #2a2f3a;border-radius:12px;width:160px;height:128px;image-rendering:pixelated;background:#000;box-shadow:var(--shadow-md)"></canvas>
             <div>
               <button id="fw-img">Choose image (PNG/JPG)…</button>
               <button id="fw-img-clear" disabled>Keep stock logo</button>
@@ -927,12 +949,15 @@
       <section id="view-dm-vfoa" hidden><h2>VFO A</h2><div id="dmVfoA" class="dm-wip"></div></section>
       <section id="view-dm-vfob" hidden><h2>VFO B</h2><div id="dmVfoB" class="dm-wip"></div></section>
       <section id="view-dm-keyfunc" hidden><h2>Key Function</h2><div id="dmKeyFunc" class="dm-wip"></div></section>
-      <section id="view-dm-onekey" hidden><h2>One Key Operation</h2><div id="dmOneKey" class="dm-wip"></div></section>
-      <section id="view-dm-aprs" hidden><h2>APRS</h2><div id="dmAprs" class="dm-wip"></div></section>
+      <section id="view-dm-onekey" hidden><h2>One Key Operation</h2>
+        <h3 style="margin:4px 0">Analog Call</h3><div id="dmOneKeyAnalog" class="dm-wip"></div>
+        <h3 style="margin:12px 0 4px">One Touch Call</h3><div id="dmOneKeyTouch" class="dm-wip"></div>
+        <h3 style="margin:12px 0 4px">Fun + Number</h3><div id="dmOneKeyFun" class="dm-wip"></div></section>
+      <section id="view-dm-aprs" hidden><h2>APRS</h2><div id="dmAprs"></div></section>
       <section id="view-dm-csv" hidden><h2>CSV Contacts (DMR address book)</h2><div id="dmCsv" class="dm-wip"></div></section>
-      <section id="view-dm-dtmf" hidden><h2>DTMF</h2><div id="dmDtmf" class="dm-wip"></div></section>
-      <section id="view-dm-twotone" hidden><h2>Two Tone</h2><div id="dmTwoTone" class="dm-wip"></div></section>
-      <section id="view-dm-fivetone" hidden><h2>Five Tone</h2><div id="dmFiveTone" class="dm-wip"></div></section>
+      <section id="view-dm-dtmf" hidden><h2>DTMF</h2><div id="dmDtmfCfg"></div><h3 style="margin:12px 0 4px">Encode</h3><div id="dmDtmf" class="dm-wip"></div></section>
+      <section id="view-dm-twotone" hidden><h2>Two Tone</h2><div id="dmTwoToneCfg"></div><h3 style="margin:12px 0 4px">Encode</h3><div id="dmTwoTone" class="dm-wip"></div></section>
+      <section id="view-dm-fivetone" hidden><h2>Five Tone</h2><div id="dmFiveTone"></div><h3 style="margin:12px 0 4px">Msg Code</h3><div id="dmFiveToneMsg" class="dm-wip"></div><h3 style="margin:12px 0 4px">Special Call</h3><div id="dmFiveToneSpecial" class="dm-wip"></div></section>
       <section id="view-dm-bdc1200" hidden><h2>BDC1200</h2><div id="dmBdc1200" class="dm-wip"></div></section>
       <section id="view-dm-analogcontacts" hidden><h2>Analog Contacts</h2><div id="dmAnalogContacts" class="dm-wip"></div></section>
     </main>
@@ -944,6 +969,98 @@
       <header><b id="mTitle">Channel Edit</b><button class="x" id="mClose">✕</button></header>
       <div class="mbody" id="mBody"></div>
       <footer><button id="mPrev">← Prev</button><button id="mNext" style="margin-right:auto">Next →</button><button id="mCancel">Cancel</button><button id="mOk" class="primary">OK</button></footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="picModal">
+    <div class="modal" style="max-width:640px">
+      <header><b>Power On Picture</b><button class="x" id="picClose">✕</button></header>
+      <div class="mbody" style="display:flex;gap:18px">
+        <div style="flex:0 0 auto">
+          <canvas id="pic-canvas" width="240" height="320" title="Boot screen preview (240×320)" style="width:180px;height:240px;border:4px solid #2a2f3a;border-radius:12px;background:#000;image-rendering:pixelated;box-shadow:var(--shadow-md)"></canvas>
+        </div>
+        <div class="form4" style="flex:1 1 auto;align-content:start">
+          <label>Screen Type</label><span style="font-weight:600;justify-self:start">Color (RGB565)</span>
+          <label>Width</label><span style="font-weight:600;justify-self:start">240</span>
+          <label>Height</label><span style="font-weight:600;justify-self:start">320</span>
+          <label title="Swap the RGB565 byte order (big-endian) if the radio shows wrong colors">Color Reversal</label><span style="justify-self:start"><input type="checkbox" id="pic-reverse"></span>
+          <label>&nbsp;</label><div style="display:flex;flex-direction:column;gap:6px;justify-self:start">
+            <button id="pic-open-img">Open Picture…</button>
+            <button id="pic-open-bin">Open bin…</button>
+            <button id="pic-save-bin">Save bin…</button>
+            <button id="pic-download" class="primary">Download</button>
+          </div>
+          <label>&nbsp;</label><div id="picStatus" class="muted" style="font-size:12px;justify-self:start;max-width:300px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="fwupModal">
+    <div class="modal" style="max-width:560px">
+      <header><b>Firmware Upgrade</b><button class="x" id="fwupClose">✕</button></header>
+      <div class="mbody">
+        <div style="border:1px solid #888;border-radius:4px;height:22px;position:relative;overflow:hidden;margin-bottom:12px">
+          <div id="fwup-bar" style="position:absolute;inset:0 100% 0 0;background:#3a7;transition:right .2s"></div>
+          <div id="fwup-bartext" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px"></div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center">
+          <button id="fwup-open">Open…</button>
+          <button id="fwup-go" class="primary">Upgrade</button>
+        </div>
+        <div id="fwupStatus" class="muted" style="font-size:12px;margin-top:12px;text-align:center"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="recModal">
+    <div class="modal" style="max-width:860px">
+      <header><b>Record Function</b><button class="x" id="recClose">✕</button></header>
+      <div class="mbody">
+        <fieldset><legend>Filter Record Data</legend>
+          <div class="form4" style="align-items:center">
+            <label><input type="checkbox" id="rec-filter-dt"> Filter Date And Time</label><span></span>
+            <label>Call Direction</label><select id="rec-dir"><option>Call In</option><option>Call Out</option></select>
+            <label>Call Type</label><select id="rec-ctype"><option>Private Call</option><option>Group Call</option><option>All Call</option></select>
+            <label>Radio ID</label><input type="text" id="rec-rid">
+            <label>Target ID</label><input type="text" id="rec-tid">
+          </div>
+          <div style="display:flex;gap:10px;margin-top:8px"><button id="rec-update">Update List</button><button id="rec-stop-update">Stop Update</button></div>
+        </fieldset>
+        <div style="max-height:300px;overflow:auto;margin-top:10px">
+          <table class="grid"><thead><tr><th>No.</th><th>Record Type</th><th>Call Direction</th><th>Call Type</th><th>Radio ID</th><th>Target ID</th><th>Start Time</th><th>Call Time[s]</th><th>Play Status</th></tr></thead>
+          <tbody id="rec-rows"><tr><td colspan="9" class="placeholder">No records loaded — reading recordings from the radio needs the DM-32 record-transfer protocol (not yet captured).</td></tr></tbody></table>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button id="rec-play">Play</button><button id="rec-stopplay">Stop</button><button id="rec-save">Save as Record</button><button id="rec-read">Read Record</button><button id="rec-del">Delete Record</button>
+        </div>
+        <div id="recStatus" class="muted" style="font-size:12px;margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="embModal">
+    <div class="modal" style="max-width:520px">
+      <header><b>Embedded Information</b><button class="x" id="embClose">✕</button></header>
+      <div class="mbody">
+        <div class="form4" id="embFields">
+          <label>Model</label><span id="emb-model" style="font-weight:600;justify-self:start">—</span>
+          <label>Firmware Version</label><span id="emb-firmware" style="font-weight:600;justify-self:start">—</span>
+          <label>Build Date</label><span id="emb-date" style="font-weight:600;justify-self:start">—</span>
+          <label>Baseband/DSP</label><span id="emb-v04" style="font-weight:600;justify-self:start">—</span>
+          <label>RF Version</label><span id="emb-v05" style="font-weight:600;justify-self:start">—</span>
+          <label>Component</label><span id="emb-v0b" style="font-weight:600;justify-self:start">—</span>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:12px"><button id="emb-read" class="primary">Read from Radio</button></div>
+        <div id="embStatus" class="muted" style="font-size:12px;margin-top:8px">Read-only — queries the radio's version frames. The radio must be on and connected.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="toolInfoModal">
+    <div class="modal" style="max-width:520px">
+      <header><b id="toolInfoTitle">Tool</b><button class="x" id="toolInfoClose">✕</button></header>
+      <div class="mbody"><div id="toolInfoBody" class="muted" style="font-size:13px;line-height:1.5"></div></div>
     </div>
   </div>
 

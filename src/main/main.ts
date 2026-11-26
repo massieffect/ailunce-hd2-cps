@@ -151,6 +151,22 @@ ipcMain.handle('radio:applySettings', async (_e, edit: SettingsEdit) => {
 
 // Open a saved .json codeplug (the V3 format) as the working baseline — edit + Write without reading the radio.
 // The exact bytes live in the .bin companion saved beside the .json; we load that for write-back fidelity.
+// HD2 "always available": load a bundled default codeplug on launch so every screen is populated and
+// editable with NO radio read (full parse, so contacts/RX-groups are present for the channel editor).
+ipcMain.handle('codeplug:hd2Blank', async () => {
+  const fs = await import('node:fs'); const pathMod = await import('node:path');
+  for (const p of [pathMod.join(__dirname, '..', 'hd2-default.bin'), pathMod.join(__dirname, 'hd2-default.bin'), pathMod.join(process.cwd(), 'hd2-default.bin')]) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const buf = fs.readFileSync(p);
+      if (buf.length !== BLOB_SIZE) continue;
+      lastBlob = Buffer.from(buf); lastLengths = {};
+      const parsed = codeplugToJson(lastBlob);
+      return { ok: true, blank: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+    } catch { /* try next */ }
+  }
+  return { ok: false, error: 'no bundled default codeplug' };
+});
 ipcMain.handle('codeplug:open', async () => {
   const { dialog } = await import('electron');
   const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Codeplug (JSON)', extensions: ['json'] }, { name: 'Raw codeplug', extensions: ['bin'] }] });
@@ -450,6 +466,22 @@ function dm32Extras(pages: Map<number, { addr: number; data: Buffer }>): Record<
   };
 }
 let lastDM32: DM32Codeplug | null = null;
+// Embedded Information (Tool menu): read-only version query, no PROGRAM mode, no codeplug touched.
+ipcMain.handle('radio:dm32Info', async () => {
+  const hit = findRadioPort(await SerialPort.list());
+  if (!hit) return { ok: false, error: 'no serial port found — plug in the DM-32 cable and power the radio on' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: DM32Session | null = null;
+  try {
+    s = await DM32Session.open(toCu(hit.path));
+    const info = await s.readInfo();
+    await s.disconnect(); s = null;
+    return { ok: true, info };
+  } catch (e: any) {
+    try { await s?.disconnect(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
 ipcMain.handle('radio:readDM32', async () => {
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found — plug in the DM-32 cable and power the radio on' };
@@ -958,6 +990,24 @@ ipcMain.handle('firmware:flash', async (_e, patch: { bootImage?: string; powerOn
 });
 
 let firmwareBase: Buffer | null = null;
+// DM-32 Power On Picture: open/save the raw 240×320 RGB565 .bin offline (image<->bin conversion is in the renderer).
+ipcMain.handle('picture:openBin', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open Power On Picture', properties: ['openFile'], filters: [{ name: 'Picture (RGB565 bin)', extensions: ['bin', 'dat'] }, { name: 'All files', extensions: ['*'] }] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  const buf = fs.readFileSync(res.filePaths[0]);
+  return { ok: true, path: res.filePaths[0], bytes: buf.length, data: buf.toString('base64') };
+});
+ipcMain.handle('picture:saveBin', async (_e, b64: string) => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showSaveDialog(win!, { title: 'Save Power On Picture', defaultPath: 'poweron.bin', filters: [{ name: 'Picture (RGB565 bin)', extensions: ['bin'] }] });
+  if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  fs.writeFileSync(res.filePath, Buffer.from(b64, 'base64'));
+  return { ok: true, path: res.filePath };
+});
+
 ipcMain.handle('firmware:pickBase', async () => {
   const { dialog } = await import('electron');
   const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'HD2 firmware', extensions: ['bin'] }] });

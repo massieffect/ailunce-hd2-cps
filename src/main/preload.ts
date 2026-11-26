@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('radio', {
   readAddrBook: (limit?: number): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: any[] }> => ipcRenderer.invoke('radio:readAddrBook', limit),
   writeAddrBook: (contacts: any[]): Promise<{ ok: boolean; error?: string; written?: number }> => ipcRenderer.invoke('radio:writeAddrBook', contacts),
   open: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:open'),
+  hd2Blank: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:hd2Blank'),
   openV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:openV1'),
   saveV1: (edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }> => ipcRenderer.invoke('codeplug:saveV1', edits),
   readV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('radio:readV1'),
@@ -74,6 +75,9 @@ contextBridge.exposeInMainWorld('radio', {
   fwSavePatched: (patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('firmware:savePatched', patch),
   fwDfuProbe: (): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }> => ipcRenderer.invoke('firmware:dfuProbe'),
   fwFlash: (patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }> => ipcRenderer.invoke('firmware:flash', patch),
+  dm32Info: (): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }> => ipcRenderer.invoke('radio:dm32Info'),
+  picOpenBin: (): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }> => ipcRenderer.invoke('picture:openBin'),
+  picSaveBin: (b64: string): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('picture:saveBin', b64),
   onProgress: (cb: (p: { phase: string; done: number; total: number }) => void) =>
     ipcRenderer.on('read:progress', (_e, p) => cb(p)),
 });

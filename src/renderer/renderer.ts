@@ -144,8 +144,8 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>> }>;
       writeBFF8HP(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; zones?: string[] }>;
-      writeAnytone(channels: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>> }>;
+      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
@@ -231,7 +231,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
 const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
 const BFF8HP_VIEWS = new Set(['info', 'channels']);   // analog radio — just channels + info
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids']);
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
@@ -293,6 +293,10 @@ let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save 
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
 let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
 let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
+// Full as-read Anytone record arrays (carry `index` + every field) — the source of truth for safe write-back.
+let anyContacts: Array<Record<string, unknown>> = [];
+let anyZones: Array<Record<string, unknown>> = [];
+let anyRadioIds: Array<Record<string, unknown>> = [];
 let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
 let v1Settings: Record<string, number | string | boolean> = {};
 let v1SettingsSchema: V1SettingField[] = [];
@@ -463,28 +467,38 @@ $('read').onclick = async () => {
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
     anytoneBase = (r.channels ?? []) as Array<Record<string, unknown>>;
+    anyContacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
+    anyZones = (r.zones ?? []) as Array<Record<string, unknown>>;
+    anyRadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
+    const anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
+    const anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
       encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: false,
     })) as unknown as Channel[];
-    contacts = (r.contacts ?? []).map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 'Group' : c.type === 2 ? 'All' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
-    zones = (r.zones ?? []).map((z: string, i: number) => ({ num: i + 1, name: z, channels: [] })) as unknown as typeof zones;
+    // display mappings (edits flow back onto the any* arrays by position on Write)
+    contacts = anyContacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 'Group' : c.type === 2 ? 'All' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
+    zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
+    radioIds = anyRadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; contactsDirty = false; zonesDirty = false; anytoneMode = true;
+    channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; anytoneMode = true;
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">(reported by radio)</span></div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`;
-    renderGrid(); renderContacts(); renderZones();
-    setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length));
+       <div class="frow"><b style="display:inline-block;width:150px">Talkgroup lists</b>${anyGroupLists.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${anyScanLists.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
+    renderGrid(); renderContacts(); renderZones(); renderRadioIds();
+    setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
-    setStatus('ok', `Read ${channels.length} channels from the ${rn} — edit, then ⬆ Write`);
+    setStatus('ok', `Read the full ${rn} codeplug: ${channels.length} ch · ${contacts.length} contacts · ${anyGroupLists.length} TG lists · ${anyScanLists.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;
-    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    (['tb-add', 'rid-add', 'zn-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
     return;
   }
   // BF-F8HP: read the 128-channel image over the UV-5R protocol.
@@ -942,29 +956,30 @@ $('mNext').onclick = () => navModal(1);
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
   const btn = $<HTMLButtonElement>('write');
-  // Anytone: write edited channels back over the dmrconfig protocol (raw-baseline preserves untouched bytes).
+  // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
-    if (!channelsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
-    if (!confirm(`Write your channels to the ${rn}?\n\nThis overwrites the radio's channel memory. Make sure you have a backup codeplug saved from the CPS.`)) return;
+    if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
-    // Merge grid edits onto the preserved base (base keeps index + non-grid fields: admit, rxOnly, rxGroup, scanList).
-    const payload = channels.map((c, i) => {
-      const base: any = anytoneBase[i] ?? {};
-      return {
-        ...base,
-        name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-        mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
-        rxTone: c.rxTone, txTone: c.txTone,
-        colorCode: c.colorCode, slot2: c.slot === 1,
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[] } = {};
+    if (channelsDirty) {
+      // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
+      payload.channels = channels.map((c, i) => ({
+        ...(anytoneBase[i] ?? {}),
+        name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
+        rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
         contactIndex: (c as any).txContact ? (c as any).txContact : 0xffff,
-      };
-    });
+      }));
+    }
+    if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(anyContacts[i] ?? {}), type: c.callType === 'Group' ? 1 : c.callType === 'All' ? 2 : 0, name: c.alias, id: c.dmrId }));
+    if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: z.channels }));
+    if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false;
-    setStatus('ok', `wrote ${channels.length} channels to the ${rn} ✓`);
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = false;
+    setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }
   // BF-F8HP: write the 128-channel image back over the UV-5R protocol.

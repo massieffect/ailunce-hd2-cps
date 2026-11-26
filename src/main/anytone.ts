@@ -13,10 +13,16 @@
 
 import { SerialPort } from 'serialport';
 import {
-  channelAddr, setBits, parseAnytoneChannel, parseAnytoneContact, type AnytoneChannel, type AnytoneContact,
+  channelAddr, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
+  parseAnytoneZoneList, parseAnytoneGroupList, parseAnytoneScanList,
+  type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
+  type AnytoneGroupList, type AnytoneScanList,
   CH_BITMAP_ADDR, CH_BITMAP_LEN, NCHAN,
   CONTACT_BASE, CONTACT_STRIDE, CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN, NCONTACTS,
-  ZONE_NAME_BASE, ZONE_NAME_STRIDE, NZONES,
+  ZONE_NAME_BASE, ZONE_NAME_STRIDE, NZONES, zoneNameAddr, zoneListAddr,
+  radioIdAddr, NRADIOID, grouplistAddr, NGLIST, scanlistAddr, NSCANL,
+  ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN, ZONE_BIT_OFF, SCANL_BIT_OFF,
+  SETTINGS_ADDR, SETTINGS_LEN,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,9 +31,18 @@ export const ANYTONE_BAUD = 115200;
 export interface AnytoneCodeplug {
   model: string;                       // ident string, e.g. "D868UVE" / "D878UV2"
   channels: AnytoneChannel[];
-  rawByIndex: Map<number, Buffer>;     // 0-based slot -> its original 64B record (for raw-baseline write)
+  rawCh: Map<number, Buffer>;          // 0-based slot -> original 64B record (raw-baseline write)
   contacts: AnytoneContact[];
-  zones: string[];
+  rawCt: Map<number, Buffer>;
+  radioIds: AnytoneRadioId[];
+  rawRid: Map<number, Buffer>;
+  zones: AnytoneZone[];
+  rawZname: Map<number, Buffer>;
+  groupLists: AnytoneGroupList[];
+  rawGl: Map<number, Buffer>;
+  scanLists: AnytoneScanList[];
+  rawSl: Map<number, Buffer>;
+  settings: Buffer;                    // raw general-settings region, preserved losslessly
 }
 
 export class AnytoneSession {
@@ -121,63 +136,134 @@ export class AnytoneSession {
   async end(): Promise<void> { this.port.write(Buffer.from('END', 'ascii')); await this.drain(); try { await this.readN(1, 500); } catch { /* some fw stay quiet */ } }
   async close(): Promise<void> { await new Promise<void>((r) => this.port.close(() => r())); }
 
-  /**
-   * Read channels (always), plus zone names and contacts for display context.
-   * `contactLimit` caps how many valid contacts to fetch (10000 is slow over serial).
-   */
-  async download(progress?: (label: string, done: number, total: number) => void, contactLimit = 1000): Promise<AnytoneCodeplug> {
+  /** Write a 16B-aligned record whose length is a multiple of 16 (channels/zones/radioIds/grouplists/scanlists). */
+  private async writeAligned(addr: number, bytes: Buffer): Promise<void> {
+    for (let o = 0; o < bytes.length; o += 16) await this.writeBlock(addr + o, bytes.subarray(o, o + 16));
+  }
+  /** Write bytes at an arbitrary address: read-modify-write the overlapping 16B-aligned blocks (for 100B contacts). */
+  private async writeBytesAt(addr: number, bytes: Buffer): Promise<void> {
+    const start = addr - (addr % 16);
+    const end = Math.ceil((addr + bytes.length) / 16) * 16;
+    const region = await this.readRegion(start, end - start);  // current bytes (preserves neighbor fragments)
+    bytes.copy(region, addr - start);
+    await this.writeAligned(start, region);
+  }
+
+  /** Read every record type into Massi. contactLimit caps contacts (10000 is slow over serial). */
+  async download(progress?: (label: string, done: number, total: number) => void, contactLimit = 2000): Promise<AnytoneCodeplug> {
     const model = await this.ident();
 
-    // --- channels ---
-    const chBitmap = await this.readRegion(CH_BITMAP_ADDR, CH_BITMAP_LEN);
-    const validCh = setBits(chBitmap, NCHAN);
+    // --- channels (bitmap: SET = valid) ---
+    const validCh = setBits(await this.readRegion(CH_BITMAP_ADDR, CH_BITMAP_LEN), NCHAN);
     const channels: AnytoneChannel[] = [];
-    const rawByIndex = new Map<number, Buffer>();
+    const rawCh = new Map<number, Buffer>();
     for (let k = 0; k < validCh.length; k++) {
       const idx = validCh[k];
       const rec = await this.readBlock(channelAddr(idx));
-      rawByIndex.set(idx, rec);
+      rawCh.set(idx, rec);
       channels.push(parseAnytoneChannel(rec, channels.length + 1, idx));
       progress?.('Channels', k + 1, validCh.length);
     }
 
-    // --- zone names (fixed table, 250 × 32B) ---
-    const zones: string[] = [];
-    const zoneRegion = await this.readRegion(ZONE_NAME_BASE, NZONES * ZONE_NAME_STRIDE);
-    for (let i = 0; i < NZONES; i++) {
-      let s = ''; const o = i * ZONE_NAME_STRIDE;
-      for (let j = 0; j < 16; j++) { const c = zoneRegion[o + j]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
-      if (s.trim()) zones.push(s.trim());
+    // --- zones (bitmap: SET = valid); name 32B + member list 512B ---
+    const zslMap = await this.readRegion(ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN);
+    const zones: AnytoneZone[] = [];
+    const rawZname = new Map<number, Buffer>();
+    const validZ: number[] = [];
+    for (let i = 0; i < NZONES; i++) if ((zslMap[ZONE_BIT_OFF + (i >> 3)] >> (i & 7)) & 1) validZ.push(i);
+    for (let k = 0; k < validZ.length; k++) {
+      const i = validZ[k];
+      const nameRec = await this.readRegion(zoneNameAddr(i), ZONE_NAME_STRIDE);
+      const listRec = await this.readRegion(zoneListAddr(i), 512);
+      rawZname.set(i, nameRec);
+      let name = ''; for (let j = 0; j < 16; j++) { const c = nameRec[j]; if (c === 0 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) name += String.fromCharCode(c); }
+      zones.push({ index: i, name: name.trim(), members: parseAnytoneZoneList(listRec) });
+      progress?.('Zones', k + 1, validZ.length);
     }
 
-    // --- contacts (bitmap: SET bit = INVALID) ---
+    // --- radio IDs (fixed 250 × 32B; keep non-zero) ---
+    const radioIds: AnytoneRadioId[] = [];
+    const rawRid = new Map<number, Buffer>();
+    for (let i = 0; i < NRADIOID; i++) {
+      const rec = await this.readRegion(radioIdAddr(i), 32);
+      rawRid.set(i, rec);
+      const r = parseAnytoneRadioId(rec, i);
+      if (r.id !== 0 || r.name) radioIds.push(r);
+      if (i % 25 === 0) progress?.('Radio IDs', i + 1, NRADIOID);
+    }
+
+    // --- talkgroup / RX group lists (fixed 250 × 320B; prune empties by member[0]) ---
+    const groupLists: AnytoneGroupList[] = [];
+    const rawGl = new Map<number, Buffer>();
+    for (let i = 0; i < NGLIST; i++) {
+      const head = await this.readBlock(grouplistAddr(i));           // members 0..15
+      if (head.readUInt32LE(0) === 0xffffffff) { progress?.('Talkgroup lists', i + 1, NGLIST); continue; }
+      const rec = await this.readRegion(grouplistAddr(i), 320);
+      rawGl.set(i, rec);
+      groupLists.push(parseAnytoneGroupList(rec, i));
+      progress?.('Talkgroup lists', i + 1, NGLIST);
+    }
+
+    // --- scan lists (bitmap: SET = valid; 192B) ---
+    const scanLists: AnytoneScanList[] = [];
+    const rawSl = new Map<number, Buffer>();
+    const validSl: number[] = [];
+    for (let i = 0; i < NSCANL; i++) if ((zslMap[SCANL_BIT_OFF + (i >> 3)] >> (i & 7)) & 1) validSl.push(i);
+    for (let k = 0; k < validSl.length; k++) {
+      const i = validSl[k];
+      const rec = await this.readRegion(scanlistAddr(i), 192);
+      rawSl.set(i, rec);
+      scanLists.push(parseAnytoneScanList(rec, i));
+      progress?.('Scan lists', k + 1, validSl.length);
+    }
+
+    // --- contacts (bitmap: SET = INVALID) ---
     const contacts: AnytoneContact[] = [];
+    const rawCt = new Map<number, Buffer>();
     const cBitmap = await this.readRegion(CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN);
-    const valid: number[] = [];
-    for (let i = 0; i < NCONTACTS && valid.length < contactLimit; i++) if (!((cBitmap[i >> 3] >> (i & 7)) & 1)) valid.push(i);
-    for (let k = 0; k < valid.length; k++) {
-      const idx = valid[k];
-      const rec = await this.readBlock(CONTACT_BASE + idx * CONTACT_STRIDE);  // 64B read covers the 100B? no — needs 2
-      const rec2 = await this.readBlock(CONTACT_BASE + idx * CONTACT_STRIDE + 0x40);
-      const full = Buffer.concat([rec, rec2]).subarray(0, CONTACT_STRIDE);
-      contacts.push(parseAnytoneContact(full, idx));
-      progress?.('Contacts', k + 1, valid.length);
+    const validCt: number[] = [];
+    for (let i = 0; i < NCONTACTS && validCt.length < contactLimit; i++) if (!((cBitmap[i >> 3] >> (i & 7)) & 1)) validCt.push(i);
+    for (let k = 0; k < validCt.length; k++) {
+      const idx = validCt[k];
+      const rec = (await this.readRegion(CONTACT_BASE + idx * CONTACT_STRIDE, CONTACT_STRIDE));
+      rawCt.set(idx, rec);
+      contacts.push(parseAnytoneContact(rec, idx));
+      progress?.('Contacts', k + 1, validCt.length);
     }
 
-    return { model, channels, rawByIndex, contacts, zones };
+    // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
+    const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
+
+    return { model, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings };
   }
 
-  /** Write edited channels back (4 × 16B per channel), using the raw baseline for untouched bytes. */
-  async upload(channels: AnytoneChannel[], rawByIndex: Map<number, Buffer>, encode: (orig: Buffer, c: AnytoneChannel) => Buffer, progress?: (done: number, total: number) => void): Promise<void> {
+  /**
+   * Write edited records back (raw-baseline: untouched bytes pass through). Each `edits.*` array,
+   * when present, replaces those records on the radio. Encoders are passed in from the codec module.
+   */
+  async upload(
+    edits: {
+      channels?: Array<{ rec: Buffer; addr: number }>;
+      radioIds?: Array<{ rec: Buffer; addr: number }>;
+      zoneNames?: Array<{ rec: Buffer; addr: number }>;
+      zoneLists?: Array<{ rec: Buffer; addr: number }>;
+      groupLists?: Array<{ rec: Buffer; addr: number }>;
+      scanLists?: Array<{ rec: Buffer; addr: number }>;
+      contacts?: Array<{ rec: Buffer; addr: number }>;   // 100B — alignment-safe write
+    },
+    progress?: (label: string, done: number, total: number) => void,
+  ): Promise<void> {
     await this.ident();
-    for (let k = 0; k < channels.length; k++) {
-      const c = channels[k];
-      const orig = rawByIndex.get(c.index) ?? Buffer.alloc(64, 0xff);
-      const rec = encode(orig, c);
-      const addr = channelAddr(c.index);
-      for (let b = 0; b < 64; b += 16) await this.writeBlock(addr + b, rec.subarray(b, b + 16));
-      progress?.(k + 1, channels.length);
+    const aligned: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
+      ['Channels', edits.channels ?? []], ['Radio IDs', edits.radioIds ?? []],
+      ['Zone names', edits.zoneNames ?? []], ['Zone lists', edits.zoneLists ?? []],
+      ['Talkgroup lists', edits.groupLists ?? []], ['Scan lists', edits.scanLists ?? []],
+    ];
+    for (const [label, list] of aligned) {
+      for (let k = 0; k < list.length; k++) { await this.writeAligned(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
     }
+    const cts = edits.contacts ?? [];
+    for (let k = 0; k < cts.length; k++) { await this.writeBytesAt(cts[k].addr, cts[k].rec); progress?.('Contacts', k + 1, cts.length); }
     await this.end();
   }
 }

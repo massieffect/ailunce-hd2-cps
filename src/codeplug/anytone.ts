@@ -186,13 +186,99 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   return rec;
 }
 
-// ---- contact (100 bytes) — for talkgroup/name display ----
-export interface AnytoneContact { index: number; type: number; name: string; id: number; }
+// ---- shared helpers for the structured record types ----
+function asciiAt(buf: Buffer, off: number, len: number): string {
+  let s = '';
+  for (let i = 0; i < len; i++) { const c = buf[off + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
+  return s.trim();
+}
+function writeAscii(buf: Buffer, off: number, len: number, s: string): void {
+  buf.fill(0x00, off, off + len);
+  Buffer.from((s || '').replace(/[^\x20-\x7e]/g, '').slice(0, len), 'ascii').copy(buf, off);
+}
+// id[4] BCD, 8 digits MSD-first.
+function bcdId(buf: Buffer, off: number): number { let id = 0; for (let i = 0; i < 4; i++) { const b = buf[off + i]; id = id * 100 + (b >> 4) * 10 + (b & 0xf); } return id; }
+function writeBcdId(buf: Buffer, off: number, id: number): void {
+  const d = String(Math.max(0, Math.min(99999999, Math.floor(id)))).padStart(8, '0');
+  for (let i = 0; i < 4; i++) buf[off + i] = (Number(d[2 * i]) << 4) | Number(d[2 * i + 1]);
+}
+
+// ---- contact (100 bytes) ----
+export interface AnytoneContact { index: number; type: number; name: string; id: number; alert: number; }
 export function parseAnytoneContact(rec: Buffer, index: number): AnytoneContact {
-  let name = '';
-  for (let i = 0; i < 16; i++) { const c = rec[1 + i]; if (c === 0x00) break; if (c >= 0x20 && c < 0x7f) name += String.fromCharCode(c); }
-  // id[4] BCD 8-digit (MSD first) @35
-  let id = 0;
-  for (let i = 0; i < 4; i++) { const b = rec[35 + i]; id = id * 100 + (b >> 4) * 10 + (b & 0xf); }
-  return { index, type: rec[0], name: name.trim(), id };
+  return { index, type: rec[0], name: asciiAt(rec, 1, 16), id: bcdId(rec, 35), alert: rec[39] };
+}
+export function encodeAnytoneContact(orig: Buffer, c: AnytoneContact): Buffer {
+  const rec = Buffer.from(orig.subarray(0, 100));
+  rec[0] = c.type & 0xff; writeAscii(rec, 1, 16, c.name); writeBcdId(rec, 35, c.id); rec[39] = c.alert & 0xff;
+  return rec;
+}
+
+// ---- radio ID (32 bytes): id[4] BCD @0, name[16] @5 ----
+export const NRADIOID = 250;
+export function radioIdAddr(i: number): number { return RADIOID_BASE + i * RADIOID_STRIDE; }
+export interface AnytoneRadioId { index: number; id: number; name: string; }
+export function parseAnytoneRadioId(rec: Buffer, index: number): AnytoneRadioId { return { index, id: bcdId(rec, 0), name: asciiAt(rec, 5, 16) }; }
+export function encodeAnytoneRadioId(orig: Buffer, r: AnytoneRadioId): Buffer {
+  const rec = Buffer.from(orig.subarray(0, 32)); writeBcdId(rec, 0, r.id); writeAscii(rec, 5, 16, r.name); return rec;
+}
+
+// ---- zones: name (32B @ZONE_NAME_BASE+i*32) + member list (u16[256] @ZONE_LIST_BASE+i*512, 0xffff=end) ----
+export const ZONE_LIST_BASE = 0x01000000;
+export const ZONE_LIST_STRIDE = 0x200;   // 512 bytes = 256 u16 channel indices
+export const ZSL_BITMAP_ADDR = 0x024c1300;    // zones at region+0, scanlists at region+0x40 (SET bit = valid)
+export const ZSL_BITMAP_LEN = 0x80;
+export const ZONE_BIT_OFF = 0x00;
+export const SCANL_BIT_OFF = 0x40;
+export function zoneNameAddr(i: number): number { return ZONE_NAME_BASE + i * ZONE_NAME_STRIDE; }
+export function zoneListAddr(i: number): number { return ZONE_LIST_BASE + i * ZONE_LIST_STRIDE; }
+export interface AnytoneZone { index: number; name: string; members: number[]; }  // members = 0-based channel indices
+export function parseAnytoneZoneList(listRec: Buffer): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < 256; i++) { const v = listRec.readUInt16LE(i * 2); if (v === 0xffff) break; out.push(v); }
+  return out;
+}
+export function encodeAnytoneZoneList(members: number[]): Buffer {
+  const out = Buffer.alloc(ZONE_LIST_STRIDE, 0xff);
+  for (let i = 0; i < Math.min(members.length, 256); i++) out.writeUInt16LE(members[i] & 0xffff, i * 2);
+  return out;
+}
+export function encodeAnytoneZoneName(orig: Buffer, name: string): Buffer {
+  const rec = Buffer.from(orig.subarray(0, ZONE_NAME_STRIDE)); writeAscii(rec, 0, 16, name); return rec;
+}
+
+// ---- grouplist (RX group / talkgroup list, 320B): member u32[64] @0 (0-based contact idx, 0xffffffff=empty), name[35] @256 ----
+export const GLIST_BASE = 0x02980000;
+export const GLIST_STRIDE = 0x200;        // records are 320B but spaced 512B apart
+export const NGLIST = 250;
+export function grouplistAddr(i: number): number { return GLIST_BASE + i * GLIST_STRIDE; }
+export interface AnytoneGroupList { index: number; name: string; members: number[]; }  // members = 0-based contact indices
+export function parseAnytoneGroupList(rec: Buffer, index: number): AnytoneGroupList {
+  const members: number[] = [];
+  for (let i = 0; i < 64; i++) { const v = rec.readUInt32LE(i * 4); if (v === 0xffffffff) break; members.push(v); }
+  return { index, name: asciiAt(rec, 256, 35), members };
+}
+export function encodeAnytoneGroupList(orig: Buffer, g: AnytoneGroupList): Buffer {
+  const rec = Buffer.from(orig.subarray(0, 320));
+  for (let i = 0; i < 64; i++) rec.writeUInt32LE(i < g.members.length ? (g.members[i] >>> 0) : 0xffffffff, i * 4);
+  writeAscii(rec, 256, 35, g.name);
+  return rec;
+}
+
+// ---- scanlist (192B): see struct. Addressed 16-per-0x40000-block. ----
+export const SCANL_BASE = 0x01080000;
+export const NSCANL = 250;
+export function scanlistAddr(i: number): number { return SCANL_BASE + (i >> 4) * 0x40000 + (i & 15) * 0x200; }
+export interface AnytoneScanList { index: number; name: string; members: number[]; priCh1: number; priCh2: number; }
+export function parseAnytoneScanList(rec: Buffer, index: number): AnytoneScanList {
+  const members: number[] = [];
+  for (let i = 0; i < 50; i++) { const v = rec.readUInt16LE(32 + i * 2); if (v === 0xffff) break; members.push(v); }
+  return { index, name: asciiAt(rec, 15, 16), members, priCh1: rec.readUInt16LE(2), priCh2: rec.readUInt16LE(4) };
+}
+export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer {
+  const rec = Buffer.from(orig.subarray(0, 192));
+  writeAscii(rec, 15, 16, s.name);
+  rec.writeUInt16LE(s.priCh1 & 0xffff, 2); rec.writeUInt16LE(s.priCh2 & 0xffff, 4);
+  for (let i = 0; i < 50; i++) rec.writeUInt16LE(i < s.members.length ? (s.members[i] & 0xffff) : 0xffff, 32 + i * 2);
+  return rec;
 }

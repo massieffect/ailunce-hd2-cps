@@ -12,7 +12,14 @@ import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, type BFChannel } from '../codeplug/bff8hp.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
-import { encodeAnytoneChannel, type AnytoneChannel } from '../codeplug/anytone.js';
+import {
+  encodeAnytoneChannel, encodeAnytoneContact, encodeAnytoneRadioId,
+  encodeAnytoneZoneName, encodeAnytoneZoneList, encodeAnytoneGroupList, encodeAnytoneScanList,
+  channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
+  CONTACT_BASE, CONTACT_STRIDE,
+  type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
+  type AnytoneGroupList, type AnytoneScanList,
+} from '../codeplug/anytone.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
 import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
@@ -359,25 +366,54 @@ ipcMain.handle('radio:readAnytone', async () => {
     const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `reading Anytone ${label}`, done, total }));
     await s.close(); s = null;
     lastAnytone = cp;
-    return { ok: true, model: cp.model, channelCount: cp.channels.length, channels: cp.channels, contacts: cp.contacts, zones: cp.zones };
+    return {
+      ok: true, model: cp.model, channelCount: cp.channels.length,
+      channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
+      zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
+    };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-ipcMain.handle('radio:writeAnytone', async (_e, channels: AnytoneChannel[]) => {
-  if (!lastAnytone) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
+ipcMain.handle('radio:writeAnytone', async (_e, payload: {
+  channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
+  zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
+}) => {
+  const lp = lastAnytone;
+  if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
+  // Encode each edited record against its raw baseline; write only records that actually changed.
+  const changed = (rec: Buffer, base: Buffer | undefined) => !base || Buffer.compare(rec, base.subarray(0, rec.length)) !== 0;
+  const chan = (payload.channels ?? []).map((c) => ({ rec: encodeAnytoneChannel(lp.rawCh.get(c.index) ?? Buffer.alloc(64, 0xff), c), addr: channelAddr(c.index), index: c.index }))
+    .filter((e) => changed(e.rec, lp.rawCh.get(e.index)));
+  const rids = (payload.radioIds ?? []).map((r) => ({ rec: encodeAnytoneRadioId(lp.rawRid.get(r.index) ?? Buffer.alloc(32, 0x00), r), addr: radioIdAddr(r.index), index: r.index }))
+    .filter((e) => changed(e.rec, lp.rawRid.get(e.index)));
+  const znames = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneName(lp.rawZname.get(z.index) ?? Buffer.alloc(32, 0x00), z.name), addr: zoneNameAddr(z.index), index: z.index }))
+    .filter((e) => changed(e.rec, lp.rawZname.get(e.index)));
+  const zlists = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneList(z.members), addr: zoneListAddr(z.index) }));
+  const glists = (payload.groupLists ?? []).map((g) => ({ rec: encodeAnytoneGroupList(lp.rawGl.get(g.index) ?? Buffer.alloc(320, 0xff), g), addr: grouplistAddr(g.index), index: g.index }))
+    .filter((e) => changed(e.rec, lp.rawGl.get(e.index)));
+  const slists = (payload.scanLists ?? []).map((sl) => ({ rec: encodeAnytoneScanList(lp.rawSl.get(sl.index) ?? Buffer.alloc(192, 0xff), sl), addr: scanlistAddr(sl.index), index: sl.index }))
+    .filter((e) => changed(e.rec, lp.rawSl.get(e.index)));
+  const cts = (payload.contacts ?? []).map((c) => ({ rec: encodeAnytoneContact(lp.rawCt.get(c.index) ?? Buffer.alloc(100, 0x00), c), addr: CONTACT_BASE + c.index * CONTACT_STRIDE, index: c.index }))
+    .filter((e) => changed(e.rec, lp.rawCt.get(e.index)));
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload(channels, lastAnytone.rawByIndex, encodeAnytoneChannel, (done, total) => win?.webContents.send('read:progress', { phase: 'writing Anytone', done, total }));
+    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts },
+      (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
-    // refresh baseline: overlay the edits so the next write diffs against what's now on the radio
-    for (const c of channels) { const orig = lastAnytone.rawByIndex.get(c.index); if (orig) lastAnytone.rawByIndex.set(c.index, encodeAnytoneChannel(orig, c)); }
-    lastAnytone.channels = channels;
-    return { ok: true };
+    // refresh baselines so a second write diffs against what's now on the radio
+    for (const e of chan) lp.rawCh.set(e.index, e.rec);
+    for (const e of rids) lp.rawRid.set(e.index, e.rec);
+    for (const e of znames) lp.rawZname.set(e.index, e.rec);
+    for (const e of glists) lp.rawGl.set(e.index, e.rec);
+    for (const e of slists) lp.rawSl.set(e.index, e.rec);
+    for (const e of cts) lp.rawCt.set(e.index, e.rec);
+    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length;
+    return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };

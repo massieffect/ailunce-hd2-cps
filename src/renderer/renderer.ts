@@ -458,7 +458,7 @@ function runMenuAction(act: string) {
     case 'write': clickBtn('write'); break;
     case 'radios': showRadioSelect(); break;
     case 'mapper': { const el = document.getElementById('mapperPanel'); if (el) el.hidden = false; break; }
-    case 'comsetting': { const p = document.getElementById('ports') as HTMLElement | null; p?.scrollIntoView(); p?.focus(); setStatus('idle', 'COM port: pick your radio’s serial port on the right, then Read.'); break; }
+    case 'comsetting': { const el = document.getElementById('comPanel'); if (el) el.hidden = false; break; }
     case 'exit': window.close(); break;
     case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
@@ -494,6 +494,7 @@ function annotateDiff(d: { off: number; a: number; b: number; block?: number; in
 }
 const mapperPanel = () => document.getElementById('mapperPanel');
 document.getElementById('mapper')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = false; });
+document.getElementById('comClose')?.addEventListener('click', () => { const el = document.getElementById('comPanel'); if (el) el.hidden = true; });
 document.getElementById('mapperClose')?.addEventListener('click', () => { const el = mapperPanel(); if (el) el.hidden = true; });
 document.getElementById('mapperRun')?.addEventListener('click', async () => {
   const out = document.getElementById('mapperResult'); if (out) out.innerHTML = 'Choose the <b>before</b> file, then the <b>after</b> file…';

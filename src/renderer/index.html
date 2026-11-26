@@ -224,9 +224,7 @@
     <span class="grow"></span>
     <span id="status" class="idle"></span>
     <span id="progress" class="muted" style="font-size:12px"></span>
-    <select id="ports" style="margin-left:10px"><option>— scan —</option></select>
-    <button id="refresh" title="Rescan serial ports">↻</button>
-    <!-- action buttons triggered from the menu bar; kept in the DOM, not shown -->
+    <!-- action controls triggered from the menu bar / COM Setting dialog; kept in the DOM, not shown -->
     <div style="display:none">
       <button id="read"></button>
       <button id="write" disabled></button>
@@ -236,6 +234,18 @@
       <button id="mapper"></button>
     </div>
   </header>
+
+  <div id="comPanel" class="radiosel" hidden>
+    <div class="radiosel-inner" style="max-width:440px">
+      <h2>COM Setting</h2>
+      <p class="sub">Select the serial port your radio's programming cable is on.</p>
+      <div class="frow" style="gap:10px;margin:12px 0">
+        <select id="ports" style="min-width:230px"><option>— scan —</option></select>
+        <button id="refresh" title="Rescan serial ports">Refresh</button>
+      </div>
+      <div class="frow"><button id="comClose" class="primary">OK</button></div>
+    </div>
+  </div>
 
   <div id="radioSelect" class="radiosel" hidden>
     <div class="radiosel-inner">

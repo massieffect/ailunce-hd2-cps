@@ -18,8 +18,23 @@ export const RDT_RX_OFF = 0x02;
 export const RDT_TX_OFF = 0x07;
 export const RDT_NAME_OFF = 0x30;
 export const RDT_NAME_LEN = 16;
+export const RDT_MODE_OFF = 0x0b;        // 0 = analog, 1 = digital
+export const RDT_RXTONE_OFF = 0x12;      // [type u8][index/code u8]  (type: 0 off, 1 CTCSS, 2 DCS)
+export const RDT_TXTONE_OFF = 0x16;
 
-export interface RdtChannel { num: number; name: string; rxMHz: number; txMHz: number; off: number; }
+// Anytone CTCSS list (index→Hz), verified: index 0x0f=107.2, 0x23=183.5 against his channels.
+const CTCSS = [62.5, 67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
+  103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8,
+  162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5,
+  206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+function decodeRdtTone(buf: Buffer, off: number): Tone {
+  const type = buf[off], val = buf[off + 1];
+  if (type === 1) return { type: 'ctcss', hz: CTCSS[val] ?? 67.0 };
+  if (type === 2) return { type: 'dcsN', code: parseInt(buf[off + 2].toString(8), 10) };   // stored decimal → octal code (89→D131); inversion/high-code TODO
+  return { type: 'off' };
+}
+
+export interface RdtChannel { num: number; name: string; rxMHz: number; txMHz: number; off: number; digital: boolean; rxTone: Tone; txTone: Tone; }
 export interface RdtCodeplug { model: string; radioName: string; channels: RdtChannel[]; }
 
 function u32le10ToMHz(buf: Buffer, off: number): number {
@@ -82,7 +97,12 @@ export function parseRdt(buf: Buffer): RdtCodeplug {
       if (nl < 0 || !validFreq(rxMHz)) break;
       const name = nameAt(buf, rec + RDT_NAME_OFF);
       const txRaw = u32le10ToMHz(buf, rec + RDT_TX_OFF);   // some models store 0 = simplex (= rx)
-      channels.push({ num: channels.length + 1, name, rxMHz, txMHz: txRaw > 0 ? txRaw : rxMHz, off: rec });
+      channels.push({
+        num: channels.length + 1, name, rxMHz, txMHz: txRaw > 0 ? txRaw : rxMHz, off: rec,
+        digital: buf[rec + RDT_MODE_OFF] === 1,
+        rxTone: decodeRdtTone(buf, rec + RDT_RXTONE_OFF),
+        txTone: decodeRdtTone(buf, rec + RDT_TXTONE_OFF),
+      });
       rec += RDT_NAME_OFF + nl + 1 + tbl.trailer;
     }
   }

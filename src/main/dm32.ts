@@ -66,7 +66,7 @@ export function assembleRecScreens(pages: Map<number, { addr: number; data: Buff
   const out: Record<string, Array<Record<string, unknown>>> = {};
   for (const sc of DM32_REC_SCREENS) {
     const pg = pages.get(sc.block); const recs: Array<Record<string, unknown>> = [];
-    const nameOff = sc.fields.find((f) => f.kind === 'ascii')?.off ?? 0;
+    const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
     if (pg) for (let off = sc.start; off + sc.recordLen <= sc.endOff; off += sc.recordLen) {
       const nb = pg.data[off + nameOff];
       if (nb === 0x00 || nb === 0xff) break;
@@ -262,7 +262,7 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     const recs = edits.records?.[sc.key]; if (!recs || !pages.has(sc.block)) continue;
     if (!working.has(sc.block)) working.set(sc.block, Buffer.from(pages.get(sc.block)!.data));
     const pg = working.get(sc.block)!;
-    const nameOff = sc.fields.find((f) => f.kind === 'ascii')?.off ?? 0;
+    const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
     recs.forEach((r, i) => { const off = sc.start + i * sc.recordLen; if (off + sc.recordLen <= sc.endOff) encodeDM32Record(pg.subarray(off, off + sc.recordLen), sc.fields, r as any).copy(pg, off, 0, sc.recordLen); });
     if (sc.countOff != null) pg[sc.countOff] = recs.length;   // update the list's count header
     const endOff = sc.start + recs.length * sc.recordLen;   // terminate the list (empty name) if it shrank

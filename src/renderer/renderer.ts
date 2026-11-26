@@ -585,7 +585,15 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   const set = (id: string, html: string) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
-  ['dmOneKey', 'dmAprs', 'dmCsv', 'dmFiveTone'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+  ['dmOneKey', 'dmAprs', 'dmFiveTone'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+}
+// CSV Contacts = the DM-32's digital contact list (same records as Talk Groups, shown as the CSV import grid).
+function renderDM32Csv() {
+  const host = document.getElementById('dmCsv'); if (!host) return;
+  const rows = (contacts as any[]).map((c, i) => `<tr><td class="num">${i + 1}</td><td>${esc(c.alias ?? '')}</td><td>${esc(c.callType ?? '')}</td><td>${c.dmrId ?? ''}</td></tr>`).join('');
+  host.innerHTML = `<p class="muted" style="font-size:12px;margin-top:0">The DM-32's digital contacts (the same list as Talk Groups — edit there).</p>
+    <table class="grid"><thead><tr><th>No.</th><th>Name</th><th>Call Type</th><th>DMR ID</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts.</td></tr>'}</tbody></table>`;
 }
 
 // ---- Roaming Channel: editable grid (block 0x66, mini-channel records) ----
@@ -707,7 +715,7 @@ function populateDM32(r: any, verb: string) {
   dm32RecScreens = (r.recScreens ?? []) as any[];
   dm32Records = JSON.parse(JSON.stringify(r.records ?? {}));
   for (const k of Object.keys(recDirty)) delete recDirty[k];
-  renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens();
+  renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens(); renderDM32Csv();
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
   setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);

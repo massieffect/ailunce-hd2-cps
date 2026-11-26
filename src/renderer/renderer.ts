@@ -146,8 +146,9 @@ declare global {
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
-      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; extras?: Record<string, string[]> }>;
-      openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; extras?: Record<string, string[]> }>;
+      readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
+      openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
+      dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; blank?: boolean; extras?: Record<string, string[]> }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
@@ -426,6 +427,11 @@ function applyRadioModel() {
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
   setStatus('idle', '');
+  // DM-32: load a blank/default codeplug immediately so every screen shows offline, like the CPS at launch.
+  if (dm) void loadDM32Blank();
+}
+async function loadDM32Blank() {
+  try { const r = await window.radio.dm32Blank(); if (r.ok) populateDM32(r, 'Loaded'); } catch { /* ignore */ }
 }
 // Each radio owns its own pages. Switching the Radio selector discards the current radio's loaded
 // data and re-renders a clean page set for the newly-selected one — so you never see V1 data under
@@ -581,7 +587,7 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   set('dmDtmf', list(extras.dtmf ?? [], 'DTMF'));
   set('dmAnalogContacts', list(extras.analogContacts ?? [], 'analog contacts'));
   const wip = 'This screen’s data is read from your radio and preserved byte-for-byte on Write (never altered). A full editor is being added.';
-  ['dmVfoA', 'dmVfoB', 'dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
+  ['dmOneKey', 'dmAprs', 'dmCsv', 'dmTwoTone', 'dmFiveTone', 'dmBdc1200'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = `<p class="muted">${wip}</p>`; });
 }
 
 // Populate every DM-32 screen from a read/open result. Shared by the radio read and the offline
@@ -629,10 +635,14 @@ function populateDM32(r: any, verb: string) {
      <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
   dm32EmergNames = (r.extras?.emergency ?? []).filter((n: string) => /emer/i.test(n));
   dm32EncryptNames = (r.extras?.encrypt ?? []).filter((n: string) => /encrypt/i.test(n));
+  dm32VfoDraftA = r.vfoA ? vfoToDraft(r.vfoA) : null;
+  dm32VfoDraftB = r.vfoB ? vfoToDraft(r.vfoB) : null;
+  vfoDirty = false;
   renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
+  renderDM32Vfo('A'); renderDM32Vfo('B');
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
-  selectView('channels');
-  setStatus('ok', `${verb} ${channels.length} channels`);
+  selectView(r.blank ? 'settings' : 'channels');
+  setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);
   $('progress').textContent = '';
   ($('save') as HTMLButtonElement).disabled = true;
   ($('write') as HTMLButtonElement).disabled = false;
@@ -1140,6 +1150,108 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('VOX Function', chk('dmEncryption', c.dmEncryption))}
       ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
     </div>`;
+}
+
+// ---- VFO A / VFO B inline editor (the CPS VFO screen = the Channel editor, minus Name, plus 3 VFO fields) ----
+const DM32_STEP: [number, string][] = [[0, '2.5K'], [1, '5K'], [2, '6.25K'], [3, '10K'], [4, '12.5K'], [5, '25K'], [6, '50K'], [7, '100K']];
+const DM32_SHIFTDIR: [number, string][] = [[0, 'None'], [1, '+'], [2, '-']];
+let dm32VfoDraftA: any = null;
+let dm32VfoDraftB: any = null;
+let vfoDirty = false;
+function vfoToDraft(v: any) {
+  return {
+    name: '', rxMHz: v.rxMHz, txMHz: v.txMHz, dmMode: v.mode, pwCode: v.power, bwCode: v.wide ? 1 : 0,
+    dmScanListId: v.scanListId, dmTxAdmit: v.txAdmit, dmEmergSys: v.emergencySystem, dmSquelch: v.squelch, dmAprsMode: v.aprsMode,
+    dmForbidTX: v.rxOnly, dmForbidTalkaround: v.forbidTalkaround, dmLoneWorker: v.loneWorker, dmAprsReceive: v.aprsReceive,
+    dmEmergInd: v.emergencyIndicator, dmEmergAck: v.emergencyAck,
+    txContact: (v.txContact ?? 0) > 0 ? v.txContact - 1 : 0, txContactValid: (v.txContact ?? 0) > 0,
+    dmRxGroupId: v.rxGroupId, colorCode: v.colorCode, slot: v.slot2 ? 1 : 0, dmDmrId: v.dmrId,
+    dmEncryption: v.encryption, dmEncId: v.encryptionId, dmTdmaDirect: v.tdmaDirect, dmPrivateConfirm: v.privateConfirm, dmShortData: v.shortDataConfirm,
+    rxTone: v.rxTone, txTone: v.txTone, dmRxSqMode: v.rxSquelchMode, dmSignaling: v.signalingType, dmPttIdType: v.pttIdType, dmPttIdDisplay: v.pttIdDisplay,
+    vfoStep: v.stepFreq, vfoOffset: v.freqOffsetMHz,
+  };
+}
+function dm32VfoBody(c: any): string {
+  const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
+  const noneList = (names: Array<Record<string, unknown>>, fb: string): [number, string][] => [[0, 'None'], ...names.map((n: any, i) => [i + 1, String(n.name || n.alias || `${fb} ${i + 1}`)] as [number, string])];
+  const nameList = (names: string[], fb: string): [number, string][] => [[0, 'None'], ...names.map((n, i) => [i + 1, n || `${fb} ${i + 1}`] as [number, string])];
+  const scanOpts = noneList(scans as any, 'Scan'), rxgOpts = noneList(rxGroups as any, 'RX Grp');
+  const emergOpts = nameList(dm32EmergNames, 'Emer'), encOpts = nameList(dm32EncryptNames, 'Encrypt');
+  const sqOpts: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)]);
+  const dmrIdOpts: [number, string][] = (radioIds as any[]).length ? (radioIds as any[]).map((r, i) => [i, String(r.alias || `Radio ${i + 1}`)] as [number, string]) : [[0, 'Radio 1']];
+  const dmrIdVal = (c.dmDmrId === 0xff || c.dmDmrId == null) ? 0 : c.dmDmrId;
+  return `
+    <div class="form4">
+      ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Channel Type', sel('dmMode', DM32_CH_MODES, c.dmMode))}
+      ${fieldRow('TX Power', sel('pwCode', DM32_PWS, c.pwCode))}
+      ${fieldRow('Band Width', sel('bwCode', DM32_BWS, c.bwCode))}
+      ${fieldRow('Scan List', sel('dmScanListId', scanOpts, c.dmScanListId))}
+      ${fieldRow('TX Admit', sel('dmTxAdmit', DM32_TXADMIT, c.dmTxAdmit))}
+      ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
+      ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
+      ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
+      ${fieldRow('Step Freq', sel('vfoStep', DM32_STEP, c.vfoStep))}
+      ${fieldRow('Freq Shift Direction', `<select data-f="vfoShift" disabled title="read + preserved; editing is being added">${opts(DM32_SHIFTDIR, c.vfoShift ?? 0)}</select>`)}
+      ${fieldRow('Frequency Offset (MHz)', `<input type="number" step="0.001" data-f="vfoOffset" value="${c.vfoOffset ?? 0}">`)}
+      ${fieldRow('', '<span></span>')}
+      ${fieldRow('Forbid TX', chk('dmForbidTX', c.dmForbidTX))}
+      ${fieldRow('Forbid Talkaround', chk('dmForbidTalkaround', c.dmForbidTalkaround))}
+      ${fieldRow('Lone Work', chk('dmLoneWorker', c.dmLoneWorker))}
+      ${fieldRow('APRS Receive', chk('dmAprsReceive', c.dmAprsReceive))}
+      ${fieldRow('Emergency Indicator', chk('dmEmergInd', c.dmEmergInd))}
+      ${fieldRow('Emergency Ack', chk('dmEmergAck', c.dmEmergAck))}
+    </div>
+    <div class="sec" data-only="1">Digital (DMR)</div>
+    <div class="form4" data-only="1">
+      ${fieldRow('TX Contact', contactSelect(c))}
+      ${fieldRow('RX Group List', sel('dmRxGroupId', rxgOpts, c.dmRxGroupId))}
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Slot Operation', sel('slot', SLOTS, c.slot))}
+      ${fieldRow('DMR ID', sel('dmDmrId', dmrIdOpts, dmrIdVal))}
+      ${fieldRow('Encryption', chk('dmEncryption', c.dmEncryption))}
+      ${fieldRow('Encryption ID', sel('dmEncId', encOpts, c.dmEncId))}
+      ${fieldRow('TDMA Direct Mode', chk('dmTdmaDirect', c.dmTdmaDirect))}
+      ${fieldRow('Private Confirm', chk('dmPrivateConfirm', c.dmPrivateConfirm))}
+      ${fieldRow('Short Data Confirm', chk('dmShortData', c.dmShortData))}
+    </div>
+    <div class="sec" data-only="0">Analog (FM)</div>
+    <div class="form4" data-only="0">
+      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('RX Squelch Mode', sel('dmRxSqMode', DM32_RXSQ, c.dmRxSqMode))}
+      ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
+      ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}
+      ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
+    </div>`;
+}
+function applyVfoMode(host: HTMLElement, mode: number) {
+  const digital = mode === 1 || mode === 3;
+  host.querySelectorAll<HTMLElement>('[data-only="1"]').forEach((e) => { e.style.opacity = digital ? '1' : '.4'; e.style.pointerEvents = digital ? '' : 'none'; });
+  host.querySelectorAll<HTMLElement>('[data-only="0"]').forEach((e) => { e.style.opacity = digital ? '.4' : '1'; e.style.pointerEvents = digital ? 'none' : ''; });
+}
+function renderDM32Vfo(which: 'A' | 'B') {
+  const host = document.getElementById(which === 'A' ? 'dmVfoA' : 'dmVfoB');
+  if (!host) return;
+  const draft = which === 'A' ? dm32VfoDraftA : dm32VfoDraftB;
+  if (!draft) { host.innerHTML = '<p class="muted">Select the DM-32 or open a codeplug to edit the VFO.</p>'; return; }
+  host.innerHTML = dm32VfoBody(draft);
+  applyVfoMode(host, draft.dmMode);
+  host.querySelectorAll<HTMLElement>('[data-f]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const f = el.getAttribute('data-f')!;
+      const input = el as HTMLInputElement;
+      let val: any;
+      if (input.type === 'checkbox') val = input.checked;
+      else if (f === 'rxMHz' || f === 'txMHz' || f === 'vfoOffset') val = parseFloat(input.value) || 0;
+      else val = Number(input.value);
+      draft[f] = val;
+      vfoDirty = true;
+      if (f === 'dmMode') applyVfoMode(host, draft.dmMode);
+    });
+  });
 }
 
 function openModal(i: number, isNew = false) {

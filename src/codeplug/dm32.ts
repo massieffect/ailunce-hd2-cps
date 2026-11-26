@@ -174,6 +174,39 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   return rec;
 }
 
+// ================= VFO A / VFO B =================
+// The two VFO channels are standard 48-byte channel records stored in the tail of the last channel
+// page (logical block 0x41): VFO A @ 0xf9f, VFO B @ 0xfcf. The VFO screen is the Channel Information
+// editor plus 3 VFO-only fields: Step Freq (0x27 high nibble), Frequency Offset(MHz) (2-byte BCD LE
+// @0x2e lo/0x2f hi, value = digits/10), and Freq Shift Direction (byte TBD — preserved, not yet editable).
+export const DM32_VFO_BLOCK = 0x41;
+export const DM32_VFO_A_OFF = 0xf9f;
+export const DM32_VFO_B_OFF = 0xfcf;
+export interface DM32Vfo extends DM32Channel { stepFreq: number; freqOffsetMHz: number; }
+const toBcdByte = (n: number) => ((Math.floor(n / 10) % 10) << 4) | (n % 10);
+export function parseDM32Vfo(rec: Buffer, num: number): DM32Vfo {
+  const base = parseDM32Channel(rec, num);
+  const stepFreq = (rec[0x27] >> 4) & 0x0f;
+  const freqOffsetMHz = (bcdByte(rec[0x2f]) * 100 + bcdByte(rec[0x2e])) / 10;   // 01 25 -> 12.5
+  return { ...base, stepFreq, freqOffsetMHz };
+}
+export function encodeDM32Vfo(orig: Buffer, v: DM32Vfo): Buffer {
+  const rec = encodeDM32Channel(orig, v);
+  rec[0x27] = (rec[0x27] & 0x0f) | ((v.stepFreq & 0x0f) << 4);
+  const d = Math.max(0, Math.round((v.freqOffsetMHz || 0) * 10));               // 12.5 -> 125
+  rec[0x2e] = toBcdByte(d % 100); rec[0x2f] = toBcdByte(Math.floor(d / 100) % 100);
+  return rec;
+}
+/** A blank/default VFO record (what the CPS shows for a fresh codeplug): 400 MHz, Analog, 12.5 kHz, squelch 3, offset 12.5. */
+export function defaultDM32Vfo(num: number): DM32Vfo {
+  const rec = Buffer.alloc(DM32_CH_LEN);
+  mhzToBcdLe(400).copy(rec, 0x10); mhzToBcdLe(400).copy(rec, 0x14);
+  rec[0x1c] = 0x30;                       // squelch level 3
+  rec[0x21] = rec[0x22] = rec[0x23] = rec[0x24] = 0xff;   // tones = None
+  rec[0x2e] = 0x25; rec[0x2f] = 0x01;     // offset 12.5
+  return parseDM32Vfo(rec, num);
+}
+
 // ---- shared name helpers (raw-baseline: write chars + 0x00 terminator, preserve trailing bytes) ----
 function readName(rec: Buffer, o: number, n: number): string {
   let s = ''; for (let i = 0; i < n; i++) { const c = rec[o + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }

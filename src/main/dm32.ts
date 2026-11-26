@@ -17,6 +17,7 @@ import {
   txContactLoc, decodeTxContact, encodeTxContact, isDigital,
   parseDM32QuickText, type DM32QuickText, DM32_QT_BLOCK, DM32_QT_LEN, DM32_QT_FIRST,
   parseDM32RxGroup, type DM32RxGroup, DM32_RXG_BLOCK, DM32_RXG_LEN, DM32_RXG_FIRST,
+  parseDM32Vfo, encodeDM32Vfo, defaultDM32Vfo, type DM32Vfo, DM32_VFO_BLOCK, DM32_VFO_A_OFF, DM32_VFO_B_OFF,
 } from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +38,19 @@ export interface DM32Codeplug {
   quickText: DM32QuickText[];
   rxGroups: DM32RxGroup[];
   settings: Record<string, string | number | boolean>;
+  vfoA: DM32Vfo;
+  vfoB: DM32Vfo;
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
+}
+
+/** VFO A/B live in the tail of the last channel page (block 0x41). Fall back to CPS defaults if absent. */
+export function assembleVfos(pages: Map<number, { addr: number; data: Buffer }>): { vfoA: DM32Vfo; vfoB: DM32Vfo } {
+  const pg = pages.get(DM32_VFO_BLOCK);
+  if (!pg) return { vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2) };
+  return {
+    vfoA: parseDM32Vfo(pg.data.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), 1),
+    vfoB: parseDM32Vfo(pg.data.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), 2),
+  };
 }
 
 export class DM32Session {
@@ -151,6 +164,7 @@ export class DM32Session {
       quickText: assembleQuickText(pages),
       rxGroups: assembleRxGroups(pages),
       settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
+      ...assembleVfos(pages),
     };
   }
 
@@ -237,6 +251,7 @@ export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
     quickText: assembleQuickText(pages),
     rxGroups: assembleRxGroups(pages),
     settings: pages.has(DM32_SETTINGS_BLOCK) ? parseDM32Settings(pages.get(DM32_SETTINGS_BLOCK)!.data) : {},
+    ...assembleVfos(pages),
   };
 }
 

@@ -16,8 +16,9 @@ import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Se
 import { DM32Session, parseDM32Buffer, type DM32Codeplug } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
-  encodeDM32QuickText, encodeDM32RxGroup,
-  type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact, type DM32QuickText, type DM32RxGroup,
+  encodeDM32QuickText, encodeDM32RxGroup, parseDM32Settings, defaultDM32Vfo, encodeDM32Vfo,
+  DM32_VFO_BLOCK, DM32_VFO_A_OFF, DM32_VFO_B_OFF,
+  type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact, type DM32QuickText, type DM32RxGroup, type DM32Vfo,
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
@@ -463,12 +464,30 @@ ipcMain.handle('radio:readDM32', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
       quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-      extras: dm32Extras(cp.pages),
+      vfoA: cp.vfoA, vfoB: cp.vfoB, extras: dm32Extras(cp.pages),
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
+});
+
+// A blank/default DM-32 codeplug so selecting the radio shows every screen (like the CPS at launch),
+// even before opening a file or reading the radio.
+ipcMain.handle('codeplug:dm32Blank', async () => {
+  const settings = parseDM32Settings(Buffer.alloc(0x1000));
+  const cp: DM32Codeplug = {
+    model: 'Baofeng DM-32UV', firmware: '(default)', channels: [], zones: [], scanLists: [],
+    radioIds: [], contacts: [], quickText: [], rxGroups: [], settings,
+    vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2), pages: new Map(),
+  };
+  lastDM32 = cp;
+  return {
+    ok: true, model: cp.model, firmware: cp.firmware, channelCount: 0, blank: true,
+    channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
+    quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
+    vfoA: cp.vfoA, vfoB: cp.vfoB, extras: {},
+  };
 });
 
 // Open a saved DM-32 .data codeplug offline (no radio). Populates every screen just like a read.
@@ -486,7 +505,7 @@ ipcMain.handle('codeplug:openDM32', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path: res.filePaths[0],
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
       quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-      extras: dm32Extras(cp.pages),
+      vfoA: cp.vfoA, vfoB: cp.vfoB, extras: dm32Extras(cp.pages),
     };
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };

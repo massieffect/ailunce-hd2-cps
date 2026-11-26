@@ -19,6 +19,7 @@ import {
   parseDM32RxGroup, type DM32RxGroup, DM32_RXG_BLOCK, DM32_RXG_LEN, DM32_RXG_FIRST,
   parseDM32Vfo, encodeDM32Vfo, defaultDM32Vfo, type DM32Vfo, DM32_VFO_BLOCK, DM32_VFO_A_OFF, DM32_VFO_B_OFF,
   parseDM32RoamChannel, encodeDM32RoamChannel, type DM32RoamChannel, DM32_ROAMCH_BLOCK, DM32_ROAMCH_LEN,
+  DM32_REC_SCREENS, parseDM32Record, encodeDM32Record,
 } from '../codeplug/dm32.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -42,6 +43,7 @@ export interface DM32Codeplug {
   vfoA: DM32Vfo;
   vfoB: DM32Vfo;
   roamChannels: DM32RoamChannel[];
+  records: Record<string, Array<Record<string, unknown>>>;   // generic record screens (emergency, ...)
   pages: Map<number, { addr: number; data: Buffer }>;   // logical block id -> physical page + its 4 KB bytes
 }
 
@@ -58,6 +60,22 @@ export function assembleRoamChannels(pages: Map<number, { addr: number; data: Bu
   return out;
 }
 export function roamChannelLoc(index: number): { block: number; off: number } { return { block: DM32_ROAMCH_BLOCK, off: index * DM32_ROAMCH_LEN }; }
+
+/** Generic schema-driven record screens (Emergency, etc.): read each until an empty name. */
+export function assembleRecScreens(pages: Map<number, { addr: number; data: Buffer }>): Record<string, Array<Record<string, unknown>>> {
+  const out: Record<string, Array<Record<string, unknown>>> = {};
+  for (const sc of DM32_REC_SCREENS) {
+    const pg = pages.get(sc.block); const recs: Array<Record<string, unknown>> = [];
+    const nameOff = sc.fields.find((f) => f.kind === 'ascii')?.off ?? 0;
+    if (pg) for (let off = sc.start; off + sc.recordLen <= sc.endOff; off += sc.recordLen) {
+      const nb = pg.data[off + nameOff];
+      if (nb === 0x00 || nb === 0xff) break;
+      recs.push({ index: recs.length, ...parseDM32Record(pg.data.subarray(off, off + sc.recordLen), sc.fields) });
+    }
+    out[sc.key] = recs;
+  }
+  return out;
+}
 
 /** VFO A/B live in the tail of the last channel page (block 0x41). Fall back to CPS defaults if absent. */
 export function assembleVfos(pages: Map<number, { addr: number; data: Buffer }>): { vfoA: DM32Vfo; vfoB: DM32Vfo } {
@@ -182,6 +200,7 @@ export class DM32Session {
       settings: parseDM32SettingsPages(pages),
       ...assembleVfos(pages),
       roamChannels: assembleRoamChannels(pages),
+      records: assembleRecScreens(pages),
     };
   }
 
@@ -208,6 +227,7 @@ export type DM32Edits = {
   quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
   settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo;
   roamChannels?: DM32RoamChannel[];
+  records?: Record<string, Array<Record<string, unknown>>>;
 };
 /** Re-encode every edited record into its 4 KB page (raw-baseline). Returns logical id -> new page bytes. */
 export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders): Map<number, Buffer> {
@@ -238,6 +258,15 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
   put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
   put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
   put(edits.roamChannels, (c) => roamChannelLoc(c.index), DM32_ROAMCH_LEN, encodeDM32RoamChannel);
+  for (const sc of DM32_REC_SCREENS) {   // generic record screens
+    const recs = edits.records?.[sc.key]; if (!recs || !pages.has(sc.block)) continue;
+    if (!working.has(sc.block)) working.set(sc.block, Buffer.from(pages.get(sc.block)!.data));
+    const pg = working.get(sc.block)!;
+    const nameOff = sc.fields.find((f) => f.kind === 'ascii')?.off ?? 0;
+    recs.forEach((r, i) => { const off = sc.start + i * sc.recordLen; if (off + sc.recordLen <= sc.endOff) encodeDM32Record(pg.subarray(off, off + sc.recordLen), sc.fields, r as any).copy(pg, off, 0, sc.recordLen); });
+    const endOff = sc.start + recs.length * sc.recordLen;   // terminate the list (empty name) if it shrank
+    if (endOff + sc.recordLen <= sc.endOff && (pg[endOff + nameOff] !== 0x00 && pg[endOff + nameOff] !== 0xff)) pg[endOff + nameOff] = 0x00;
+  }
   if ((edits.vfoA || edits.vfoB) && pages.has(DM32_VFO_BLOCK)) {   // VFO A/B = tail of block 0x41
     if (!working.has(DM32_VFO_BLOCK)) working.set(DM32_VFO_BLOCK, Buffer.from(pages.get(DM32_VFO_BLOCK)!.data));
     const pg = working.get(DM32_VFO_BLOCK)!;
@@ -295,6 +324,7 @@ export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
     settings: parseDM32SettingsPages(pages),
     ...assembleVfos(pages),
       roamChannels: assembleRoamChannels(pages),
+      records: assembleRecScreens(pages),
   };
 }
 

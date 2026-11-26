@@ -174,6 +174,35 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   return rec;
 }
 
+// ================= GENERIC RECORD SCREENS (schema-driven list editors) =================
+// Each remaining CPS record screen is one schema entry: block, record size, and a field list
+// (offsets relative to the record). Reuses readField/writeField; rendered by a generic grid.
+const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
+const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; }
+export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; fields: DM32RecField[]; }
+export const DM32_REC_SCREENS: DM32RecScreen[] = [
+  {
+    key: 'emergency', title: 'Digital Emergency Systems', el: 'dmEmergency', block: 0x10, start: 0, recordLen: 20, endOff: 0x320,
+    fields: [
+      { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 10 },
+      { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
+      { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
+      { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
+    ],
+  },
+];
+export function parseDM32Record(rec: Buffer, fields: DM32RecField[]): Record<string, DMVal> {
+  const out: Record<string, DMVal> = {};
+  for (const f of fields) out[f.key] = readField(rec, f);
+  return out;
+}
+export function encodeDM32Record(orig: Buffer, fields: DM32RecField[], vals: Record<string, DMVal>): Buffer {
+  const rec = Buffer.from(orig);
+  for (const f of fields) if (f.key in vals) writeField(rec, f, vals[f.key]);
+  return rec;
+}
+
 // ================= ROAMING CHANNEL (logical block 0x66, 26-byte records) =================
 // Capture-confirmed (5->6): name(16)@+0, RX BCD-LE @+0x10, TX BCD-LE @+0x14, Color Code @+0x18,
 // Time Slot @+0x19 (0=Slot1/1=Slot2). No count header — records run from 0x00 until an empty name.
@@ -533,6 +562,7 @@ const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
 // A setting field may live in any logical block (default 0x04). 'bcd16' = 2-byte whole-MHz BCD (hi,lo).
 function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'ascii') return readName(page, f.off, f.len);
+  if (f.kind === 'freq') return bcdLeToMHz(page, f.off);                            // 4-byte BCD-LE MHz
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
@@ -540,6 +570,7 @@ function readField(page: Buffer, f: any): DMVal {
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
+  if (f.kind === 'freq') { mhzToBcdLe(Number(v)).copy(out, f.off); return; }
   if (f.kind === 'flag') { out[f.off] = v ? 0xa5 : 0x00; return; }
   if (f.kind === 'bits') {
     if ('bit' in f) out[f.off] = (out[f.off] & ~(1 << f.bit)) | ((Number(v) ? 1 : 0) << f.bit);

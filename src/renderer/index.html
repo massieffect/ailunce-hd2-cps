@@ -8,12 +8,12 @@
     :root {
       color-scheme: light dark;
       --accent: #3b64f5; --accent-hover: #2f54e0; --accent-weak: rgba(59,100,245,.09);
-      --bg: #f3f5f9; --surface: #ffffff; --surface-2: #f3f5f9; --head: #f7f9fc;
-      --line: #e4e8ef; --line-strong: #d4d9e2; --fg: #171a21; --fg-muted: #667085;
-      --radius: 10px; --radius-lg: 14px;
-      --shadow-sm: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.07);
-      --shadow-md: 0 2px 8px rgba(16,24,40,.07), 0 6px 20px rgba(16,24,40,.07);
-      --shadow-lg: 0 12px 40px rgba(16,24,40,.18);
+      --bg: #eef1f6; --surface: #ffffff; --surface-2: #f1f4f9; --head: #f8fafc;
+      --line: #e2e6ee; --line-strong: #cdd3de; --fg: #141821; --fg-muted: #6a7382;
+      --radius: 10px; --radius-lg: 16px;
+      --shadow-sm: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+      --shadow-md: 0 4px 12px rgba(16,24,40,.08), 0 10px 28px rgba(16,24,40,.09);
+      --shadow-lg: 0 20px 56px rgba(16,24,40,.22);
     }
     @media (prefers-color-scheme: dark) {
       :root { --bg: #0e1116; --surface: #171b22; --surface-2: #1c222b; --head: #141922;
@@ -88,24 +88,24 @@
     tbody tr:hover { background: var(--accent-weak); }
     tbody tr.sel { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); margin: 0 0 18px; padding: 8px 20px 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+    fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); margin: 0 0 20px; padding: 10px 22px 20px; background: var(--surface); box-shadow: var(--shadow-md); }
     legend { font-weight: 650; padding: 2px 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-muted); }
     .frow { display: flex; gap: 10px; align-items: center; margin: 9px 0; flex-wrap: wrap; }
     .frow label.name { width: 150px; opacity: .75; }
     .frow label:not(.name) { display: inline-flex; align-items: center; gap: 5px; }
-    .placeholder { opacity: .5; padding: 36px; text-align: center; }
+    .placeholder { color: var(--fg-muted); padding: 56px 36px; text-align: center; font-size: 13.5px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .spin { display: inline-block; animation: spin .7s linear infinite; }
 
     /* channel grid */
     .toolbar { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
     .toolbar button { padding: 5px 12px; }
-    .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); max-height: calc(100vh - 185px); background: var(--surface); box-shadow: var(--shadow-sm); }
+    .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); max-height: calc(100vh - 185px); background: var(--surface); box-shadow: var(--shadow-md); }
     table.grid td { white-space: nowrap; }
     table.grid td.pencil { text-align: center; cursor: pointer; font-size: 15px; }
     table.grid td.pencil:hover { color: var(--accent); }
     .badge { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); }
-    .badge.dmr { color: #2563eb; border-color: #2563eb; } .badge.fm { opacity: .6; }
+    .badge.dmr { color: var(--accent); border-color: var(--accent); } .badge.fm { opacity: .6; }
 
     /* modal */
     .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 10; }
@@ -146,7 +146,7 @@
     .split { display: flex; gap: 14px; height: calc(100vh - 200px); }
     .sidelist { width: 220px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
     .sidelist .row { padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; gap: 8px; justify-content: space-between; }
-    .sidelist .row:hover { background: rgba(37,99,235,.08); }
+    .sidelist .row:hover { background: var(--accent-weak); }
     .sidelist .row.sel { background: var(--accent); color: #fff; }
     .sidelist .row .c { opacity: .6; font-size: 11px; }
     .detail { flex: 1; overflow: auto; }
@@ -169,7 +169,7 @@
     .radiosel .sub { margin: 0 0 18px; font-size: 13px; opacity: .65; }
     .radio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
     .radio-card { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; font: inherit; color: var(--fg); position: relative; transition: transform .08s ease, box-shadow .08s ease, border-color .08s ease; }
-    .radio-card.ready:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 8px 22px rgba(37,99,235,.18); }
+    .radio-card.ready:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 8px 22px rgba(59,100,245,.2); }
     .radio-card.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .radio-card.current::after { content: 'Current'; position: absolute; top: 12px; right: 12px; font-size: 10px; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
     .radio-card.soon { opacity: .5; cursor: not-allowed; }
@@ -217,14 +217,19 @@
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
       <div class="mitem" data-act="mapper">Settings Mapper…</div>
-      <div class="msep" data-tool-radio="dm32"></div>
-      <div class="mitem" data-tool-radio="dm32" data-act="record">Record</div>
-      <div class="mitem" data-tool-radio="dm32" data-act="fwupgrade">Firmware Upgrade</div>
+      <!-- Consistent Tool order across radios: shared items (Power On Picture first, Firmware Upgrade last)
+           sit in the same slots; each radio shows only the tools it has. #toolSep auto-hides when none. -->
+      <div class="msep" id="toolSep"></div>
+      <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="dm32" data-act="powerpic">Power On Picture</div>
+      <div class="mitem" data-tool-radio="v3" data-act="fwChime">Startup Chime</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="record">Record</div>
       <div class="mitem" data-tool-radio="dm32" data-act="embinfo">Embedded Information</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="exportmodel">Export Model</div>
       <div class="mitem" data-tool-radio="dm32" data-act="adjustmode">Adjust Mode</div>
       <div class="mitem" data-tool-radio="dm32" data-act="voicefont">Download Voice and Font</div>
-      <div class="mitem" data-tool-radio="dm32" data-act="exportmodel">Export Model</div>
+      <div class="mitem" data-tool-radio="v3" data-act="fwUpgrade">Firmware Upgrade</div>
+      <div class="mitem" data-tool-radio="dm32" data-act="fwupgrade">Firmware Upgrade</div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
       <div class="mitem" data-act="expandall">Expand All</div>
@@ -335,130 +340,140 @@
   <div class="body">
     <nav class="sidebar">
       <!-- V3 (RDTP) radio navigation -->
-      <div id="navV3">
-        <div class="navitem" data-view="info">Model Information</div>
-        <div class="navitem" data-view="freqset">FreqSet</div>
+      <!-- ================= CANONICAL NAV STRUCTURE (all radios share it) =================
+           Every radio uses the SAME order and grouping; each omits only the items it lacks:
+             Radio Information · Basic Settings · Channels · Digital · Analog
+           Keep this order when adding a radio or a screen. ============================== -->
 
-        <div class="navgrp collapsed" data-grp="basic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="basic">
-          <div class="navitem" data-view="settings">Basic Settings</div>
+      <!-- Ailunce HD2 V3 -->
+      <div id="navV3">
+        <div class="navhdr">Ailunce HD2</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="v3Basic">Basic Settings</div>
+        <div class="navsub" data-sub="v3Basic">
+          <div class="navitem" data-view="settings">General Settings</div>
+          <div class="navitem" data-view="freqset">Frequency Range</div>
           <div class="navitem" data-view="keysetting">Key Setting</div>
           <div class="navitem" data-view="onetouch">One Touch Call</div>
           <div class="navitem" data-view="quicktext">Quick Text</div>
+        </div>
+        <div class="navgrp" data-grp="v3Chan">Channels</div>
+        <div class="navsub" data-sub="v3Chan">
+          <div class="navitem" data-view="channels">Channel List</div>
+          <div class="navitem" data-view="zones">Zone List</div>
+          <div class="navitem" data-view="scans">Scan List</div>
+          <div class="navitem" data-view="vfoscan">VFO Scan</div>
+        </div>
+        <div class="navgrp" data-grp="v3Digital">Digital</div>
+        <div class="navsub" data-sub="v3Digital">
           <div class="navitem" data-view="radioids">Radio ID List</div>
+          <div class="navitem" data-view="contacts">Contacts</div>
+          <div class="navitem" data-view="addrbook">Address Book</div>
+          <div class="navitem" data-view="rxgroups">RX Group List</div>
+          <div class="navitem" data-view="encryption">Encryption</div>
+          <div class="navitem" data-view="alarm">Emergency / Alarm</div>
         </div>
-
-        <div class="navitem" data-view="channels">Channel List</div>
-        <div class="navitem" data-view="zones">Zone List</div>
-
-        <div class="navgrp collapsed" data-grp="scan">Scan</div>
-        <div class="navsub collapsed" data-sub="scan">
-          <div class="navitem" data-view="scans">Scan Channel List</div>
-          <div class="navitem" data-view="vfoscan">VFO SCAN</div>
-        </div>
-
-        <div class="navgrp collapsed" data-grp="dtmf">DTMF List</div>
-        <div class="navsub collapsed" data-sub="dtmf">
+        <div class="navgrp" data-grp="v3Analog">Analog</div>
+        <div class="navsub" data-sub="v3Analog">
           <div class="navitem" data-view="dtmfsettings">DTMF Settings</div>
           <div class="navitem" data-view="dtmf">DTMF List</div>
+          <div class="navitem" data-view="fm">FM List</div>
         </div>
-
-        <div class="navitem" data-view="fm">FM List</div>
-
-        <div class="navgrp collapsed" data-grp="contacts">Contacts</div>
-        <div class="navsub collapsed" data-sub="contacts">
-          <div class="navitem" data-view="contacts">Priority Contacts</div>
-          <div class="navitem" data-view="addrbook">Address Book Contacts</div>
-        </div>
-
-        <div class="navitem" data-view="alarm">Alarm Settings</div>
-        <div class="navitem" data-view="rxgroups">Rx Group List</div>
-        <div class="navitem" data-view="encryption">Encryption</div>
-
-        <div class="navhdr">Radio</div>
-        <div class="navitem" data-view="firmware">Firmware</div>
       </div>
 
-      <!-- V1 (C7000) radio navigation — mirrors the Retevis Ailunce HD2 V1.10 CPS tree 1:1 -->
+      <!-- Ailunce HD2 V1 (read-only .tw) -->
       <div id="navV1" hidden>
-        <div class="navhdr">HD2</div>
-        <div class="navitem" data-view="freqset">Freqset</div>
-
-        <div class="navgrp" data-grp="v1basic">Basic Setting</div>
-        <div class="navsub" data-sub="v1basic">
-          <div class="navitem" data-view="info">Basic Information</div>
-          <div class="navitem" data-view="settings">Setting</div>
+        <div class="navhdr">Ailunce HD2 V1</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="v1Basic">Basic Settings</div>
+        <div class="navsub" data-sub="v1Basic">
+          <div class="navitem" data-view="settings">General Settings</div>
+          <div class="navitem" data-view="freqset">Frequency Range</div>
           <div class="navitem" data-view="keysetting">Key Setting</div>
-          <div class="navitem" data-view="onetouch">One Key Call</div>
-          <div class="navitem" data-view="radioids">ID Setting</div>
+          <div class="navitem" data-view="onetouch">One Touch Call</div>
         </div>
-
-        <div class="navitem" data-view="channels">Channel</div>
-        <div class="navitem" data-view="zones">Zone Information</div>
-        <div class="navitem" data-view="vfoscan">VFO Scan / Priority CH</div>
-        <div class="navitem" data-view="dtmf">DTMF</div>
-        <div class="navitem" data-view="fm">Radio</div>
-
-        <div class="navgrp" data-grp="v1contacts">Contacts</div>
-        <div class="navsub" data-sub="v1contacts">
-          <div class="navitem" data-view="contacts">Priority Contacts</div>
-          <div class="navitem" data-view="addrbook">Address Book Contacts</div>
+        <div class="navgrp" data-grp="v1Chan">Channels</div>
+        <div class="navsub" data-sub="v1Chan">
+          <div class="navitem" data-view="channels">Channel List</div>
+          <div class="navitem" data-view="zones">Zone List</div>
+          <div class="navitem" data-view="vfoscan">VFO Scan</div>
         </div>
-
-        <div class="navitem" data-view="rxgroups">RX Group Lists</div>
-
-        <div class="navgrp" data-grp="v1dmr">DMR Service</div>
-        <div class="navsub" data-sub="v1dmr">
+        <div class="navgrp" data-grp="v1Digital">Digital</div>
+        <div class="navsub" data-sub="v1Digital">
+          <div class="navitem" data-view="radioids">Radio ID List</div>
+          <div class="navitem" data-view="contacts">Contacts</div>
+          <div class="navitem" data-view="addrbook">Address Book</div>
+          <div class="navitem" data-view="rxgroups">RX Group List</div>
           <div class="navitem" data-view="encryption">Encryption</div>
         </div>
+        <div class="navgrp" data-grp="v1Analog">Analog</div>
+        <div class="navsub" data-sub="v1Analog">
+          <div class="navitem" data-view="dtmf">DTMF List</div>
+          <div class="navitem" data-view="fm">FM List</div>
+        </div>
       </div>
 
-      <!-- Baofeng BF-F8HP (analog) navigation -->
+      <!-- Baofeng BF-F8HP (analog) -->
       <div id="navBF" hidden>
-        <div class="navhdr">BF-F8HP</div>
-        <div class="navitem" data-view="info">Model Information</div>
-        <div class="navitem" data-view="channels">Channel List</div>
-        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navhdr">Baofeng BF-F8HP</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="bfBasic">Basic Settings</div>
+        <div class="navsub" data-sub="bfBasic">
+          <div class="navitem" data-view="settings">General Settings</div>
+        </div>
+        <div class="navgrp" data-grp="bfChan">Channels</div>
+        <div class="navsub" data-sub="bfChan">
+          <div class="navitem" data-view="channels">Channel List</div>
+        </div>
       </div>
 
-      <!-- Retevis RT97S repeater navigation -->
+      <!-- Retevis RT97S (repeater) -->
       <div id="navRT97" hidden>
-        <div class="navhdr">RT97S</div>
-        <div class="navitem" data-view="info">Model Information</div>
-        <div class="navitem" data-view="channels">Repeater Channels</div>
-        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navhdr">Retevis RT97S</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="rtBasic">Basic Settings</div>
+        <div class="navsub" data-sub="rtBasic">
+          <div class="navitem" data-view="settings">General Settings</div>
+        </div>
+        <div class="navgrp" data-grp="rtChan">Channels</div>
+        <div class="navsub" data-sub="rtChan">
+          <div class="navitem" data-view="channels">Channel List</div>
+        </div>
       </div>
 
-      <!-- Baofeng DM-32UV navigation — mirrors the stock CPS tree (Public / Digital / Analog) -->
+      <!-- Baofeng DM-32UV -->
       <div id="navDM32" hidden>
-        <div class="navhdr">DMR Radio</div>
-        <div class="navgrp collapsed" data-grp="dmPublic">Public</div>
-        <div class="navsub collapsed" data-sub="dmPublic">
-          <div class="navitem" data-view="channels">Channel</div>
-          <div class="navitem" data-view="dm-vfoa">VFO A</div>
-          <div class="navitem" data-view="dm-vfob">VFO B</div>
-          <div class="navitem" data-view="zones">Zone</div>
-          <div class="navitem" data-view="scans">Scan</div>
-          <div class="navitem" data-view="dm-roamzone">Roaming Zone</div>
-          <div class="navitem" data-view="dm-roamchan">Roaming Channel</div>
-          <div class="navitem" data-view="info">Radio Information</div>
-          <div class="navitem" data-view="settings">Option Feature</div>
+        <div class="navhdr">Baofeng DM-32</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="dmBasic">Basic Settings</div>
+        <div class="navsub" data-sub="dmBasic">
+          <div class="navitem" data-view="settings">General Settings</div>
           <div class="navitem" data-view="dm-keyfunc">Key Function</div>
           <div class="navitem" data-view="dm-onekey">One Key Operation</div>
+          <div class="navitem" data-view="quicktext">Quick Text</div>
           <div class="navitem" data-view="dm-aprs">APRS</div>
         </div>
-        <div class="navgrp collapsed" data-grp="dmDigital">Digital</div>
-        <div class="navsub collapsed" data-sub="dmDigital">
-          <div class="navitem" data-view="radioids">DMR ID</div>
-          <div class="navitem" data-view="contacts">Talk Groups</div>
-          <div class="navitem" data-view="dm-csv">CSV Contacts</div>
-          <div class="navitem" data-view="rxgroups">RX Group List</div>
-          <div class="navitem" data-view="dm-emergency">Digital Emergency Systems</div>
-          <div class="navitem" data-view="dm-encrypt">Digital Encrypt Systems</div>
-          <div class="navitem" data-view="quicktext">Quick Text messages</div>
+        <div class="navgrp" data-grp="dmChan">Channels</div>
+        <div class="navsub" data-sub="dmChan">
+          <div class="navitem" data-view="channels">Channel List</div>
+          <div class="navitem" data-view="dm-vfoa">VFO A</div>
+          <div class="navitem" data-view="dm-vfob">VFO B</div>
+          <div class="navitem" data-view="zones">Zone List</div>
+          <div class="navitem" data-view="scans">Scan List</div>
+          <div class="navitem" data-view="dm-roamzone">Roaming Zone</div>
+          <div class="navitem" data-view="dm-roamchan">Roaming Channel</div>
         </div>
-        <div class="navgrp collapsed" data-grp="dmAnalog">Analog</div>
-        <div class="navsub collapsed" data-sub="dmAnalog">
+        <div class="navgrp" data-grp="dmDigital">Digital</div>
+        <div class="navsub" data-sub="dmDigital">
+          <div class="navitem" data-view="radioids">Radio ID List</div>
+          <div class="navitem" data-view="contacts">Contacts</div>
+          <div class="navitem" data-view="dm-csv">Address Book</div>
+          <div class="navitem" data-view="rxgroups">RX Group List</div>
+          <div class="navitem" data-view="dm-encrypt">Encryption</div>
+          <div class="navitem" data-view="dm-emergency">Emergency / Alarm</div>
+        </div>
+        <div class="navgrp" data-grp="dmAnalog">Analog</div>
+        <div class="navsub" data-sub="dmAnalog">
           <div class="navitem" data-view="dm-dtmf">DTMF</div>
           <div class="navitem" data-view="dm-twotone">Two Tone</div>
           <div class="navitem" data-view="dm-fivetone">Five Tone</div>
@@ -467,17 +482,26 @@
         </div>
       </div>
 
-      <!-- Anytone D878UVII+ / GD-AT10G navigation -->
+      <!-- Anytone D878UVII+ / Radioddity GD-AT10G -->
       <div id="navAny" hidden>
-        <div class="navhdr">Anytone</div>
-        <div class="navitem" data-view="info">Model Information</div>
-        <div class="navitem" data-view="channels">Channel List</div>
-        <div class="navitem" data-view="contacts">Contacts</div>
-        <div class="navitem" data-view="rxgroups">Talkgroup Lists</div>
-        <div class="navitem" data-view="scans">Scan Lists</div>
-        <div class="navitem" data-view="zones">Zones</div>
-        <div class="navitem" data-view="radioids">Radio IDs</div>
-        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navhdr">Anytone D878</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp" data-grp="anyBasic">Basic Settings</div>
+        <div class="navsub" data-sub="anyBasic">
+          <div class="navitem" data-view="settings">General Settings</div>
+        </div>
+        <div class="navgrp" data-grp="anyChan">Channels</div>
+        <div class="navsub" data-sub="anyChan">
+          <div class="navitem" data-view="channels">Channel List</div>
+          <div class="navitem" data-view="zones">Zone List</div>
+          <div class="navitem" data-view="scans">Scan List</div>
+        </div>
+        <div class="navgrp" data-grp="anyDigital">Digital</div>
+        <div class="navsub" data-sub="anyDigital">
+          <div class="navitem" data-view="radioids">Radio ID List</div>
+          <div class="navitem" data-view="contacts">Contacts</div>
+          <div class="navitem" data-view="rxgroups">RX Group List</div>
+        </div>
       </div>
     </nav>
 
@@ -589,8 +613,8 @@
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">One Touch Calls</h2>
           <span class="muted" style="font-size:12px">6 key-assignable quick calls / messages</span></div>
         <div class="gridwrap" style="max-height:calc(100vh - 230px)">
-          <table class="grid"><thead><tr><th class="num">#</th><th>On</th><th>Type</th><th>Contact ID / TG</th><th>Quick Text #</th></tr></thead>
-            <tbody id="otRows"><tr><td colspan="5" class="placeholder">Read the radio to list one-touch slots.</td></tr></tbody></table>
+          <table class="grid"><thead><tr><th class="num">#</th><th>On</th><th>Type</th><th>Contact source</th><th>Contact ID / TG</th><th>Quick Text #</th></tr></thead>
+            <tbody id="otRows"><tr><td colspan="6" class="placeholder">Read the radio to list one-touch slots.</td></tr></tbody></table>
         </div>
       </section>
 
@@ -635,8 +659,12 @@
         <fieldset>
           <legend>Frequency / TX Range</legend>
           <div class="form4">
+            <label>VHF RX range</label>
+            <div class="rangecell"><input id="rxVhfLo" type="number" step="0.001">–<input id="rxVhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
             <label>VHF TX range</label>
             <div class="rangecell"><input id="txVhfLo" type="number" step="0.001">–<input id="txVhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
+            <label>UHF RX range</label>
+            <div class="rangecell"><input id="rxUhfLo" type="number" step="0.001">–<input id="rxUhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
             <label>UHF TX range</label>
             <div class="rangecell"><input id="txUhfLo" type="number" step="0.001">–<input id="txUhfHi" type="number" step="0.001"><span class="muted">MHz</span></div>
             <label>Presets</label>
@@ -850,8 +878,18 @@
       </section>
 
       <section id="view-firmware" hidden>
-        <h2>Firmware — Boot Image &amp; Power-on Tone</h2>
-        <fieldset>
+        <style>
+          /* Each screen shows its own editing section; the flash section (⚡) is on ALL three,
+             because on the HD2 every one of these is a firmware write and the flash bakes in the
+             current boot image + chime together. Firmware Upgrade = just base + flash. */
+          #view-firmware.fwmode-image #fw-sec-chime { display:none }
+          #view-firmware.fwmode-chime #fw-sec-image { display:none }
+          #view-firmware.fwmode-flash #fw-sec-image,
+          #view-firmware.fwmode-flash #fw-sec-chime,
+          #view-firmware.fwmode-flash #fw-sec-save { display:none }
+        </style>
+        <h2 id="fwTitle">Firmware</h2>
+        <fieldset id="fw-sec-base">
           <legend>Base firmware</legend>
           <div class="form4">
             <label>Firmware file</label>
@@ -859,7 +897,7 @@
               <span id="fw-baseName" class="muted" style="font-size:12px">Pick your stock dump (e.g. RECOVERY_stock_original.bin). 908,048 bytes.</span></div>
           </div>
         </fieldset>
-        <fieldset>
+        <fieldset id="fw-sec-image">
           <legend>Boot image (160 × 128)</legend>
           <div class="frow" style="align-items:flex-start;gap:18px">
             <canvas id="fw-canvas" width="160" height="128" title="Boot screen preview (160×128)" style="border:4px solid #2a2f3a;border-radius:12px;width:160px;height:128px;image-rendering:pixelated;background:#000;box-shadow:var(--shadow-md)"></canvas>
@@ -870,7 +908,7 @@
             </div>
           </div>
         </fieldset>
-        <fieldset>
+        <fieldset id="fw-sec-chime">
           <legend>Startup chime</legend>
           <div class="form4">
             <label>Startup chime</label>
@@ -881,11 +919,11 @@
           </div>
           <div class="muted" style="font-size:11px;margin-top:6px;max-width:640px">The startup chime isn't a codeplug setting on the HD2 — it's firmware. "Off" mutes <b>only</b> the boot chime's sine engine; your key / PTT / PF beeps keep working. (This is the MassiOS chime-off patch.)</div>
         </fieldset>
-        <div class="frow">
+        <div class="frow" id="fw-sec-save">
           <button id="fw-save" class="primary" disabled>⬇ Save patched firmware…</button>
           <span id="fwStatus" class="muted" style="font-size:12px"></span>
         </div>
-        <fieldset style="border-color:rgba(220,38,38,.5)">
+        <fieldset id="fw-sec-flash" style="border-color:rgba(220,38,38,.5)">
           <legend style="color:#dc2626">⚡ Flash over the cable</legend>
           <div class="muted" style="font-size:12px;max-width:640px;margin-bottom:10px">
             <b>Step 1 — DFU:</b> power the radio OFF, hold <b>PTT + PF1</b> together, then power ON (screen stays dark = DFU mode). Click <b>Refresh</b> up top and pick the port.<br>
@@ -896,7 +934,7 @@
             <button id="fw-flash" class="primary" style="background:#dc2626;border-color:#dc2626">⚡ Flash to radio</button>
             <span id="fwProbeStatus" class="muted" style="font-size:12px"></span>
           </div>
-          <div class="muted" style="font-size:11px;margin-top:6px">⚠ Flashing rewrites firmware. Have the stock recovery .bin ready. A failed flash is fixed by re-entering DFU and flashing again.</div>
+          <div class="muted" style="font-size:11px;margin-top:6px">⚠ Flashing rewrites the <b>whole</b> firmware — it bakes in your chosen boot image <b>and</b> the Startup Chime setting together (not just the section you're on). Set both first if you're changing them. Have the stock recovery .bin ready; a failed flash is fixed by re-entering DFU and flashing again.</div>
           <pre id="fwProbeOut" class="muted" style="font-size:11px;font-family:ui-monospace,monospace;white-space:pre-wrap;margin:8px 0 0"></pre>
         </fieldset>
       </section>
@@ -919,10 +957,23 @@
           <button id="dt-add" disabled>+ Add</button>
           <button id="dt-del" disabled>Delete</button>
           <span class="muted" style="font-size:12px">up to 4 DTMF encode systems</span></div>
-        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
-          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Signaling</th><th class="num">Code length</th></tr></thead>
+        <div class="gridwrap" style="max-height:260px">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Signaling</th><th class="num">Code length (ms)</th></tr></thead>
             <tbody id="dtRows"><tr><td colspan="4" class="placeholder">Read the radio to list DTMF systems.</td></tr></tbody></table>
         </div>
+        <fieldset id="dt-detail" hidden style="margin-top:14px">
+          <legend>Selected DTMF system — <span id="dt-detail-name"></span></legend>
+          <div class="form4">
+            <label>Group code</label><select id="dt-groupcode"></select>
+            <label>Intermediate code</label><select id="dt-intercode"></select>
+            <label>Signalling</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="dt-encenable"> Encoding enable</label>
+              <label><input type="checkbox" id="dt-decenable"> Decoding enable</label></div>
+          </div>
+          <div style="margin-top:10px;font-weight:600;font-size:13px">Fast call codes</div>
+          <div id="dt-fastcalls" style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px"></div>
+        </fieldset>
       </section>
 
       <section id="view-alarm" hidden>
@@ -931,8 +982,8 @@
           <button id="al-del" disabled>Delete</button>
           <span class="muted" style="font-size:12px">up to 8 emergency systems</span></div>
         <div class="gridwrap" style="max-height:calc(100vh - 230px)">
-          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Type</th><th>Mode</th><th class="num">Revert Ch</th><th>Tone Mode</th><th>Local</th><th>BG TX</th><th class="num">Dur</th><th class="num">Cycle</th><th class="num">MIC</th></tr></thead>
-            <tbody id="alRows"><tr><td colspan="11" class="placeholder">Read the radio to list alarm systems.</td></tr></tbody></table>
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th>Type</th><th>Mode</th><th class="num">Revert Ch</th><th>Tone Mode</th><th>Local</th><th>BG TX</th><th class="num">Dur</th><th class="num">Cycle</th><th class="num">MIC</th><th class="num">Interval</th></tr></thead>
+            <tbody id="alRows"><tr><td colspan="12" class="placeholder">Read the radio to list alarm systems.</td></tr></tbody></table>
         </div>
       </section>
 

@@ -34,18 +34,28 @@ interface RxGroup { num: number; name: string; members: number[]; raw?: string }
 interface QuickText { num: number; text: string; raw?: string }
 interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; scanMode: number; raw?: string }
 interface DmrBasic { defaultRadioId: number; txPreamble: number; groupCallHang: number; privateCallHang: number }
-interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; raw?: string }
+interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; alarmInterval: number; raw?: string }
 interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; groupCode?: number; intermediateCode?: number; encodingEnable?: boolean; decodingEnable?: boolean; fastCalls?: string[]; raw?: string }
 interface DtmfSetting { autoReset: number; codeDelay: number; stunMode: number; pttIdType: number; showAni: boolean; sideTone: boolean; callId: string; stunId: string; reviveId: string; bot: string; eot: string }
 interface VfoScan { specifyTxCh: number; scanConditions: number; hangTime: number; talkback: boolean; startCond: number; scanMode: number; vhfStart: number; vhfEnd: number; uhfStart: number; uhfEnd: number }
 interface FmSetting { vfoFreq: number; radioSwitch: boolean; radioDW: boolean; workMode: number; workCH: number }
-const DTMF_SIGNALING: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '2-Tone'], [3, '5-Tone']];
+// Vendor HD2 DTMFList option lists (from decompiled Retevis CPS, RetevisCps.Pages.HD2.DTMFList).
+const DTMF_SIGNALING: [number, string][] = [[0, 'Code Squelch'], [1, 'Selective Call']];
+const DTMF_INTERCODE: [number, string][] = [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, 'A'], [11, 'B'], [12, 'C'], [13, 'D'], [14, '*'], [15, '#']];
+const DTMF_GROUPCODE: [number, string][] = [[0, 'None'], [1, 'A'], [2, 'B'], [3, 'C'], [4, 'D'], [5, '*'], [6, '#']];
+// Code length: stored id 0..15 → 50..200 ms (vendor: for i=5..20, label=i*10, id=i-5).
+const DTMF_CODELEN: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, String((i + 5) * 10)]);
+// One Touch contact source (vendor ContactType): 0 优先联系人, 1 本地导入联系人.
+const OT_CONTACT_TYPES: [number, string][] = [[0, 'Priority Contacts'], [1, 'Address Book Contacts']];
+// Region / sale area (vendor HD2 Info SaleAreaList: Region_US=0, Region_EU=1).
+const REGION_LABELS: Record<number, string> = { 0: 'US', 1: 'EU' };
 const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & Voice']]; // AlarmTypeList
 const ALARM_MODES: [number, string][] = [[0, 'Alarm'], [1, 'Call'], [2, 'Alarm & Call']]; // AlarmModeList
 const ALARM_TONE: [number, string][] = [[0, 'Carrier Wave'], [1, 'CTCSS / DCS']]; // AlarmToneModeList
 const ALARM_DURATION: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]); // AlarmDurationList: (i+1)*5
 const ALARM_MIC: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]);       // AlarmMICTimeList
 const ALARM_CYCLE: [number, string][] = [[0, 'Infinite'] as [number, string], ...Array.from({ length: 13 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5} s`])]; // AlarmCycleList
+const ALARM_INTERVAL: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]);     // AlarmIntervalList: (i+1)*5
 const SCAN_HANG: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, `${i + 1}`]); // ScanHangTimeList: (i+1)
 interface FmPreset { num: number; name: string; freqMHz: number; raw?: string }
 interface OneTouch { num: number; enabled: boolean; callType: number; quickText: number; contact: number; contactType: number; raw?: string }
@@ -107,6 +117,7 @@ function fillSelect(id: string, value: number, opts: [number, string][]) {
 }
 interface Settings {
   txRange: { vhf: [number, number]; uhf: [number, number] };
+  rxRange: { vhf: [number, number]; uhf: [number, number] };
   scanMode: number;
   [k: string]: number | boolean | string | { vhf: [number, number]; uhf: [number, number] };
 }
@@ -278,6 +289,9 @@ function applyPageVisibility(model: string) {
   // Tool-menu items are radio-specific too: show each only for the radio it belongs to (the DM-32's
   // Record/Firmware/Picture/etc. tools mirror its CPS; the HD2 uses its own left-nav Firmware page).
   document.querySelectorAll<HTMLElement>('[data-tool-radio]').forEach((el) => { el.hidden = el.dataset.toolRadio !== model; });
+  // Hide the Tool-menu separator when this radio has no tools below it (only Settings Mapper shows).
+  const sep = document.getElementById('toolSep');
+  if (sep) sep.hidden = !document.querySelector('.mitem[data-tool-radio="' + model + '"]');
   const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
@@ -532,11 +546,24 @@ function runMenuAction(act: string) {
     case 'adjustmode': toolInfo('Adjust Mode', 'Adjust Mode is the radio\'s RF/audio calibration (frequency alignment, AF bias, TDMA sync). Writing it can mis-align the radio\'s RF, so it is intentionally not exposed. The calibration block (logical id 0x02) is also write-protected in the codeplug path.'); break;
     case 'voicefont': toolInfo('Download Voice and Font', 'This downloads voice-prompt and font resource files to the radio over serial. It needs the voice/font resource files and the DM-32 resource-download protocol, which has not been captured yet. Capture it the same way as the codeplug protocol (CPS↔radio USB-serial) to enable it.'); break;
     case 'comsetting': { const el = document.getElementById('comPanel'); if (el) { el.classList.add('show'); void refresh(); } break; }
+    // HD2 firmware tools live in the Tool menu (like the DM-32); each opens the Firmware page at its section.
+    case 'fwPowerPic': selectView('firmware'); setFwMode('image'); break;
+    case 'fwChime': selectView('firmware'); setFwMode('chime'); break;
+    case 'fwview': case 'fwUpgrade': selectView('firmware'); setFwMode('flash'); break;
     case 'exit': window.close(); break;
     case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
     case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
   }
+}
+// The HD2 Firmware page serves three Tool items (Power On Picture / Startup Chime / Firmware Upgrade).
+// Each shows only its own sections so they're three distinct screens, not three links to one page.
+function setFwMode(mode: 'image' | 'chime' | 'flash') {
+  const v = document.getElementById('view-firmware'); if (!v) return;
+  v.classList.remove('fwmode-image', 'fwmode-chime', 'fwmode-flash');
+  v.classList.add('fwmode-' + mode);
+  const t = document.getElementById('fwTitle');
+  if (t) t.textContent = mode === 'image' ? 'Power On Picture' : mode === 'chime' ? 'Startup Chime' : 'Firmware Upgrade';
 }
 document.querySelectorAll<HTMLElement>('.menu-drop .mitem[data-act]').forEach((it) =>
   it.addEventListener('click', () => runMenuAction(it.dataset.act!)));
@@ -1063,13 +1090,20 @@ function populate(r: { model?: string; versions?: Versions; channelCount?: numbe
   renderFmSetting();
   populateEnc();
   const v = r.versions;
+  const row = (k: string, val: string) => `<div class="frow"><b style="display:inline-block;width:150px">${k}</b>${val}</div>`;
+  const s = r.settings;
+  // Region (sale area) + frequency-range readout — read-only, mirrors the vendor Info page.
+  const regionLbl = s ? (REGION_LABELS[Number(s.region ?? 0)] ?? `Region ${Number(s.region ?? 0)}`) : '';
+  const rng = (a?: [number, number]) => a ? `${a[0]}–${a[1]} MHz` : '—';
+  const freqRows = s
+    ? row('Region', esc(regionLbl)) +
+      row('VHF RX / TX', `${rng(s.rxRange?.vhf)} &nbsp;/&nbsp; ${rng(s.txRange?.vhf)}`) +
+      row('UHF RX / TX', `${rng(s.rxRange?.uhf)} &nbsp;/&nbsp; ${rng(s.txRange?.uhf)}`)
+    : '';
   $('infoBox').innerHTML = v
-    ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(v.model)}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Serial Number</b>${esc(v.serial)}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Firmware Version</b>${esc(v.firmware)}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Hardware Version</b>${esc(v.hardware)}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
+    ? row('Model', esc(v.model)) + row('Serial Number', esc(v.serial)) +
+      row('Firmware Version', esc(v.firmware)) + row('Hardware Version', esc(v.hardware)) +
+      row('Channels', String(channels.length)) + row('Zones', String(zones.length)) + freqRows
     : `<div class="frow"><b>Model</b> &nbsp;${esc(r.model ?? '')}</div>`;
   if (r.settings) populateSettings(r.settings);
 }
@@ -2194,14 +2228,37 @@ function renderDtmf() {
     <td class="num">${i + 1}</td>
     <td><input type="text" class="dt-name" maxlength="14" value="${esc(t.name)}" style="width:150px"></td>
     <td><select class="dt-sig">${DTMF_SIGNALING.map(([v, l]) => `<option value="${v}"${v === t.signaling ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td class="num"><select class="dt-len">${optHtml(numRange(0, 15), t.codeLength)}</select></td></tr>`).join('') ||
+    <td class="num"><select class="dt-len">${optHtml(DTMF_CODELEN, t.codeLength)}</select></td></tr>`).join('') ||
     '<tr><td colspan="4" class="placeholder">No DTMF systems.</td></tr>';
   $('dtRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const t = dtmf[parseInt(tr.dataset.i!, 10)];
-    tr.addEventListener('click', () => { dtSel = parseInt(tr.dataset.i!, 10); $('dtRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('dt-del')).disabled = false; });
-    tr.querySelector<HTMLInputElement>('.dt-name')!.addEventListener('input', (e) => { t.name = (e.target as HTMLInputElement).value; dtmfDirty = true; });
+    tr.addEventListener('click', () => { dtSel = parseInt(tr.dataset.i!, 10); $('dtRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('dt-del')).disabled = false; renderDtmfDetail(); });
+    tr.querySelector<HTMLInputElement>('.dt-name')!.addEventListener('input', (e) => { t.name = (e.target as HTMLInputElement).value; dtmfDirty = true; if (dtSel === parseInt(tr.dataset.i!, 10)) $('dt-detail-name').textContent = t.name; });
     tr.querySelector<HTMLSelectElement>('.dt-sig')!.addEventListener('input', (e) => { t.signaling = parseInt((e.target as HTMLSelectElement).value, 10); dtmfDirty = true; });
     tr.querySelector<HTMLSelectElement>('.dt-len')!.addEventListener('input', (e) => { t.codeLength = parseInt((e.target as HTMLSelectElement).value, 10) || 0; dtmfDirty = true; });
+  });
+  renderDtmfDetail();
+}
+// Per-system detail: GroupCode, IntermediateCode, Enc/Dec enable, FastCall 1-10 (vendor HD2 DTMFList columns).
+function renderDtmfDetail() {
+  const panel = $('dt-detail');
+  if (dtSel < 0 || !dtmf[dtSel]) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const t = dtmf[dtSel];
+  $('dt-detail-name').textContent = t.name;
+  const gc = $<HTMLSelectElement>('dt-groupcode'); gc.innerHTML = optHtml(DTMF_GROUPCODE, t.groupCode ?? 0);
+  gc.oninput = () => { t.groupCode = parseInt(gc.value, 10) || 0; dtmfDirty = true; };
+  const ic = $<HTMLSelectElement>('dt-intercode'); ic.innerHTML = optHtml(DTMF_INTERCODE, t.intermediateCode ?? 0);
+  ic.oninput = () => { t.intermediateCode = parseInt(ic.value, 10) || 0; dtmfDirty = true; };
+  const ee = $<HTMLInputElement>('dt-encenable'); ee.checked = !!t.encodingEnable;
+  ee.oninput = () => { t.encodingEnable = ee.checked; dtmfDirty = true; };
+  const de = $<HTMLInputElement>('dt-decenable'); de.checked = !!t.decodingEnable;
+  de.oninput = () => { t.decodingEnable = de.checked; dtmfDirty = true; };
+  const fc = t.fastCalls ?? (t.fastCalls = []);
+  $('dt-fastcalls').innerHTML = Array.from({ length: 10 }, (_, k) =>
+    `<label style="font-size:12px;display:flex;flex-direction:column;gap:3px">Fast call ${k + 1}<input type="text" class="dt-fc" data-k="${k}" maxlength="16" value="${esc(fc[k] ?? '')}"></label>`).join('');
+  $('dt-fastcalls').querySelectorAll<HTMLInputElement>('.dt-fc').forEach((inp) => {
+    inp.addEventListener('input', () => { const k = parseInt(inp.dataset.k!, 10); while (fc.length <= k) fc.push(''); fc[k] = inp.value; dtmfDirty = true; });
   });
 }
 $('dt-add').onclick = () => { dtmf.push({ num: dtmf.length + 1, name: 'DTMF ' + (dtmf.length + 1), codeLength: 0, signaling: 0 }); dtmfDirty = true; renderDtmf(); };
@@ -2223,8 +2280,9 @@ function renderAlarms() {
     <td style="text-align:center"><input type="checkbox" class="al-bgtx"${a.backgroundTx ? ' checked' : ''}></td>
     <td><select class="al-dur">${ALARM_DURATION.map(([v, l]) => `<option value="${v}"${v === a.duration ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><select class="al-cyc">${ALARM_CYCLE.map(([v, l]) => `<option value="${v}"${v === a.cycle ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="al-mic">${ALARM_MIC.map(([v, l]) => `<option value="${v}"${v === a.micTime ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') ||
-    '<tr><td colspan="11" class="placeholder">No alarm systems.</td></tr>';
+    <td><select class="al-mic">${ALARM_MIC.map(([v, l]) => `<option value="${v}"${v === a.micTime ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="al-interval">${ALARM_INTERVAL.map(([v, l]) => `<option value="${v}"${v === a.alarmInterval ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') ||
+    '<tr><td colspan="12" class="placeholder">No alarm systems.</td></tr>';
   $('alRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const a = alarms[parseInt(tr.dataset.i!, 10)];
     tr.addEventListener('click', () => { alSel = parseInt(tr.dataset.i!, 10); $('alRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('al-del')).disabled = false; });
@@ -2238,9 +2296,10 @@ function renderAlarms() {
     tr.querySelector<HTMLInputElement>('.al-dur')!.addEventListener('input', (e) => { a.duration = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-cyc')!.addEventListener('input', (e) => { a.cycle = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-mic')!.addEventListener('input', (e) => { a.micTime = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-interval')!.addEventListener('input', (e) => { a.alarmInterval = parseInt((e.target as HTMLSelectElement).value, 10) || 0; alarmsDirty = true; });
   });
 }
-$('al-add').onclick = () => { alarms.push({ num: alarms.length + 1, name: 'Alarm ' + (alarms.length + 1), alarmType: 1, alarmMode: 0, revertCh: 65535, toneMode: 0, localAlarm: false, backgroundTx: false, duration: 0, cycle: 0, micTime: 5 }); alarmsDirty = true; renderAlarms(); };
+$('al-add').onclick = () => { alarms.push({ num: alarms.length + 1, name: 'Alarm ' + (alarms.length + 1), alarmType: 1, alarmMode: 0, revertCh: 65535, toneMode: 0, localAlarm: false, backgroundTx: false, duration: 0, cycle: 0, micTime: 5, alarmInterval: 0 }); alarmsDirty = true; renderAlarms(); };
 $('al-del').onclick = () => { if (alSel < 0) return; alarms.splice(alSel, 1); alSel = -1; ($<HTMLButtonElement>('al-del')).disabled = true; alarmsDirty = true; renderAlarms(); };
 
 // ---- scan lists (master list + dual-list of channels, up to 100) ----
@@ -2332,13 +2391,15 @@ function renderOneTouch() {
     <td class="num">${i + 1}</td>
     <td style="text-align:center"><input type="checkbox" class="ot-on"${o.enabled ? ' checked' : ''}></td>
     <td><select class="ot-type">${OT_TYPES.map(([v, l]) => `<option value="${v}"${v === o.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><select class="ot-ctype">${OT_CONTACT_TYPES.map(([v, l]) => `<option value="${v}"${v === o.contactType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><input type="number" class="ot-contact" min="0" value="${o.contact}" style="width:120px"></td>
     <td><input type="number" class="ot-qt" min="0" max="50" value="${o.quickText}" style="width:90px"></td></tr>`).join('') ||
-    '<tr><td colspan="5" class="placeholder">No one-touch slots.</td></tr>';
+    '<tr><td colspan="6" class="placeholder">No one-touch slots.</td></tr>';
   $('otRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const o = oneTouch[parseInt(tr.dataset.i!, 10)];
     tr.querySelector<HTMLInputElement>('.ot-on')!.addEventListener('input', (e) => { o.enabled = (e.target as HTMLInputElement).checked; oneTouchDirty = true; });
     tr.querySelector<HTMLSelectElement>('.ot-type')!.addEventListener('input', (e) => { o.callType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; o.enabled = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-ctype')!.addEventListener('input', (e) => { o.contactType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; o.enabled = true; });
     tr.querySelector<HTMLInputElement>('.ot-contact')!.addEventListener('input', (e) => { o.contact = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; o.enabled = true; });
     tr.querySelector<HTMLInputElement>('.ot-qt')!.addEventListener('input', (e) => { o.quickText = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; });
   });
@@ -2348,6 +2409,7 @@ function renderOneTouch() {
 function populateSettings(s: Settings) {
   g('txVhfLo').value = String(s.txRange.vhf[0]); g('txVhfHi').value = String(s.txRange.vhf[1]);
   g('txUhfLo').value = String(s.txRange.uhf[0]); g('txUhfHi').value = String(s.txRange.uhf[1]);
+  if (s.rxRange) { g('rxVhfLo').value = String(s.rxRange.vhf[0]); g('rxVhfHi').value = String(s.rxRange.vhf[1]); g('rxUhfLo').value = String(s.rxRange.uhf[0]); g('rxUhfHi').value = String(s.rxRange.uhf[1]); }
   for (const k of SETTING_NUMS) {
     const el = document.getElementById(k) as HTMLElement | null; if (!el) continue;
     if (el.tagName === 'SELECT') fillSelect(k, Number(s[k] ?? 0), SETTING_OPTIONS[k] ?? numRange(0, 15));
@@ -2367,6 +2429,8 @@ function buildSettingsEdit(): SettingsEdit {
   const e: SettingsEdit = {
     txVhf: [parseFloat(g('txVhfLo').value), parseFloat(g('txVhfHi').value)],
     txUhf: [parseFloat(g('txUhfLo').value), parseFloat(g('txUhfHi').value)],
+    rxVhf: [parseFloat(g('rxVhfLo').value), parseFloat(g('rxVhfHi').value)],
+    rxUhf: [parseFloat(g('rxUhfLo').value), parseFloat(g('rxUhfHi').value)],
     scanMode: parseInt($<HTMLSelectElement>('scanMode').value, 10) || 0,
   };
   for (const k of SETTING_NUMS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = parseInt(el.value, 10) || 0; }
@@ -2382,6 +2446,9 @@ document.querySelectorAll<HTMLElement>('[data-p]').forEach((btn) => btn.addEvent
   const p = PRESETS[btn.dataset.p!]; if (!p) return;
   g('txVhfLo').value = String(p.vhf[0]); g('txVhfHi').value = String(p.vhf[1]);
   g('txUhfLo').value = String(p.uhf[0]); g('txUhfHi').value = String(p.uhf[1]);
+  // RX range tracks TX for the preset (Full Range unlocks both bands end to end).
+  g('rxVhfLo').value = String(p.vhf[0]); g('rxVhfHi').value = String(p.vhf[1]);
+  g('rxUhfLo').value = String(p.uhf[0]); g('rxUhfHi').value = String(p.uhf[1]);
   settingsDirty = true;
 }));
 // any settings input flags the settings block dirty

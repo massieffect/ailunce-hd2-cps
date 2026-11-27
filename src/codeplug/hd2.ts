@@ -581,7 +581,7 @@ const ALARM_MAX = 8, ALARM_REC = 30;
 export const ALARM_BLOCK_LEN = 2 + ALARM_MAX * 2 + ALARM_MAX * ALARM_REC; // 258
 export const ALARM_TYPES = ['Disable', 'Regular', 'Silent', 'Silent + Voice'];
 export const ALARM_MODES = ['Local', 'Send', 'Both'];
-export interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; raw: string }
+export interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; alarmInterval: number; raw: string }
 export type AlarmEdit = Partial<AlarmSys> & { name: string; alarmType: number; alarmMode: number; revertCh: number; raw?: string };
 export function parseAlarms(blob: Buffer): AlarmSys[] {
   const count = blob.readUInt16LE(OFF.alarmData);
@@ -589,7 +589,7 @@ export function parseAlarms(blob: Buffer): AlarmSys[] {
   const out: AlarmSys[] = [];
   for (let i = 0; i < Math.min(count, ALARM_MAX); i++) {
     const r = base + i * ALARM_REC;
-    out.push({ num: i + 1, name: asciiTrim(blob.subarray(r, r + 14)), alarmType: (blob[r + 14] >> 4) & 0x0f, alarmMode: blob[r + 14] & 0x0f, revertCh: blob.readUInt16LE(r + 15), toneMode: (blob[r + 17] >> 4) & 0x03, localAlarm: !!(blob[r + 17] & 0x80), backgroundTx: !!(blob[r + 17] & 0x40), duration: (blob[r + 18] >> 4) & 0x0f, cycle: blob[r + 18] & 0x0f, micTime: (blob[r + 19] >> 4) & 0x0f, raw: Buffer.from(blob.subarray(r, r + ALARM_REC)).toString('base64') });
+    out.push({ num: i + 1, name: asciiTrim(blob.subarray(r, r + 14)), alarmType: (blob[r + 14] >> 4) & 0x0f, alarmMode: blob[r + 14] & 0x0f, revertCh: blob.readUInt16LE(r + 15), toneMode: (blob[r + 17] >> 4) & 0x03, localAlarm: !!(blob[r + 17] & 0x80), backgroundTx: !!(blob[r + 17] & 0x40), duration: (blob[r + 18] >> 4) & 0x0f, cycle: blob[r + 18] & 0x0f, micTime: (blob[r + 19] >> 4) & 0x0f, alarmInterval: blob[r + 19] & 0x0f, raw: Buffer.from(blob.subarray(r, r + ALARM_REC)).toString('base64') });
   }
   return out;
 }
@@ -605,6 +605,7 @@ export function writeAlarmData(blob: Buffer, items: AlarmEdit[]): void {
     if (aa.duration !== undefined) blob[o + 18] = (blob[o + 18] & 0x0f) | ((aa.duration & 0x0f) << 4);
     if (aa.cycle !== undefined) blob[o + 18] = (blob[o + 18] & 0xf0) | (aa.cycle & 0x0f);
     if (aa.micTime !== undefined) blob[o + 19] = (blob[o + 19] & 0x0f) | ((aa.micTime & 0x0f) << 4);
+    if (aa.alarmInterval !== undefined) blob[o + 19] = (blob[o + 19] & 0xf0) | (aa.alarmInterval & 0x0f);
   });
 }
 

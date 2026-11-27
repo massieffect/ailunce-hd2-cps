@@ -26,7 +26,9 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 ## Discipline (do not skip)
 - **Every block edit must round-trip byte-identical.** parse → apply(parsed) → assert 0 diff against a real codeplug before shipping. Ground truth: `~/Desktop/untitled folder/HD2_codeplug_2026-11-25*.bin`.
 - **Only expose fields the Retevis CPS actually shows.** The HD2 structs have many fields the CPS UI never binds — don't add struct fields speculatively. Verify against the decompiled CPS UI (bound `Model.X` per page), not just the struct. (This burned us repeatedly.)
-- Named dropdown values come from the decompiled CPS lists — never guess them.
+- **Round-trip ≠ coverage.** A field can round-trip (parse+encode preserve it) yet have no editing UI — that's still a gap. Audit each screen's editable fields against the vendor page's bound fields, not just the byte round-trip.
+- Named dropdown values come from the decompiled CPS lists — never guess them. **And when a correct option list is recorded (memory/docs), grep the renderer to confirm it actually shipped** — DTMF signaling had the right values written down but the code still used wrong ones.
+- **All radios share ONE canonical nav structure** (Maximus's hard requirement): order = Radio Information → Basic Settings → Channels → Digital → Analog, same grouping/Tool-menu placement for every radio; each radio just omits items it lacks. Keep this when adding a radio/screen — do NOT reorder one radio to match its vendor tree.
 
 ## Verified on real hardware (2026-11-25)
 - Codeplug **read + write** (no-op settings write round-trips byte-identical on the radio).

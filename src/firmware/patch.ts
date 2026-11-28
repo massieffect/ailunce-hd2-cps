@@ -22,12 +22,25 @@ export function isValidFirmware(buf: Buffer): boolean {
   return buf.length === FW_SIZE;
 }
 
-// The tone sites hold a known ON (c8 14) or OFF (3c 78) value in the Ailunce HD2 (V1) firmware
-// (HD-HD2PA-C7000-V2.x, 908048 bytes; offsets 0x7f58/0x8224 from the beep RE). If they don't, this
-// isn't a firmware image we have verified offsets for — refuse the tone patch rather than corrupt it.
+// MassiOS baseline: all firmware offsets here are verified ONLY against Ailunce HD2 V3 stock V3.1.9
+// ("HD2 pluse", 908048 bytes). Patching any other stock version at these offsets can brick the radio —
+// see MASSIOS.md. The radio's reported Firmware Version MUST equal this before flashing a MassiOS build.
+export const STOCK_BASE = 'V3.1.9';
+
+// Fingerprint the stock image: the tone sites hold a known ON (c8 14) or OFF (3c 78 = already chime-patched)
+// value in V3.1.9 stock; offsets 0x7f58/0x8224 from the beep RE. If they don't, this isn't a firmware image
+// we have verified offsets for — refuse to patch rather than corrupt/brick it (the stock bootloader does NOT
+// version-check, so this guard is the only thing stopping a wrong-version patch).
 export function firmwareRecognized(fw: Buffer): boolean {
   const ok = (o: number) => (fw[o] === 0xc8 && fw[o + 1] === 0x14) || (fw[o] === 0x3c && fw[o + 1] === 0x78);
   return isValidFirmware(fw) && ok(0x7f58) && ok(0x8224);
+}
+
+/** Does a radio's reported firmware version match the stock base these patches are built for? */
+export function baseVersionMatches(reported: string | undefined): boolean {
+  if (!reported) return false;
+  const norm = (s: string) => (s.match(/\d+\.\d+\.\d+/)?.[0] ?? '');
+  return norm(reported) !== '' && norm(reported) === norm(STOCK_BASE);
 }
 
 /** Overlay a 40960-byte RGB565 boot image into a firmware buffer (in place). */
@@ -56,11 +69,13 @@ export interface FirmwarePatch { bootImage?: Buffer; powerOnTone?: boolean; }
 /** Apply a set of patches to a base firmware buffer, returning a new patched buffer. */
 export function patchFirmware(base: Buffer, patch: FirmwarePatch): Buffer {
   if (!isValidFirmware(base)) throw new Error(`not an HD2 firmware image (${base.length} bytes, expected ${FW_SIZE})`);
+  // Refuse to patch ANY image we don't recognize as the supported stock (V3.1.9). Patching the wrong
+  // version at these offsets can brick the radio, and the bootloader won't catch it — so we catch it here.
+  if (!firmwareRecognized(base)) {
+    throw new Error(`this is not a recognized Ailunce HD2 V3 stock ${STOCK_BASE} image (the fingerprint at the known offsets does not match). Refusing to patch — flashing a wrong-version or already-patched image can brick the radio. Use your radio's own stock ${STOCK_BASE} firmware dump.`);
+  }
   const fw = Buffer.from(base);
   if (patch.bootImage) applyBootImage(fw, patch.bootImage);
-  if (patch.powerOnTone !== undefined) {
-    if (!firmwareRecognized(fw)) throw new Error('power-on-tone offsets are only verified for the Ailunce HD2 (V1) firmware (HD-HD2PA-C7000-V2.x); this image is not recognized. The boot image can still be patched.');
-    applyPowerOnTone(fw, patch.powerOnTone);
-  }
+  if (patch.powerOnTone !== undefined) applyPowerOnTone(fw, patch.powerOnTone);
   return fw;
 }

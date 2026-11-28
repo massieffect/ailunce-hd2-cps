@@ -650,6 +650,9 @@ let scans: ScanList[] = [];
 let dmrBasic: DmrBasic | null = null;
 let alarms: AlarmSys[] = [];
 let dtmf: DtmfSys[] = [];
+// Firmware version last read from the radio (for the flash version guard). '' = unknown (no Read yet).
+let radioFirmware = '';
+const MASSIOS_BASE = 'V3.1.9';  // the stock version MassiOS firmware patches target
 let dtmfSetting: DtmfSetting | null = null;
 let vfoScan: VfoScan | null = null;
 let fmSetting: FmSetting | null = null;
@@ -1090,6 +1093,7 @@ function populate(r: { model?: string; versions?: Versions; channelCount?: numbe
   renderFmSetting();
   populateEnc();
   const v = r.versions;
+  if (v) radioFirmware = v.firmware ?? '';
   const row = (k: string, val: string) => `<div class="frow"><b style="display:inline-block;width:150px">${k}</b>${val}</div>`;
   const s = r.settings;
   // Region (sale area) + frequency-range readout — read-only, mirrors the vendor Info page.
@@ -2588,6 +2592,16 @@ $('fw-save').onclick = async () => {
 $('fw-flash').onclick = async () => {
   const path = $<HTMLSelectElement>('ports').value;
   if (!path || path.startsWith('—')) { $('fwProbeStatus').textContent = 'pick the port up top (click Refresh)'; return; }
+  // VERSION GUARD: MassiOS patches are built for stock V3.1.9 ONLY. Flashing onto a different stock can brick.
+  const rv = (radioFirmware.match(/\d+\.\d+\.\d+/) || [''])[0];
+  const want = (MASSIOS_BASE.match(/\d+\.\d+\.\d+/) || [''])[0];
+  if (!radioFirmware) {
+    if (!confirm(`⚠ This radio hasn't been read, so I can't verify its firmware version.\n\nMassiOS firmware is built for stock ${MASSIOS_BASE} ONLY — flashing onto a different version can brick the radio.\n\nDo a 📻 Read first to verify, or flash anyway at your own risk?`)) return;
+  } else if (rv !== want) {
+    $('fwProbeStatus').textContent = `BLOCKED — radio reports ${radioFirmware}, but this build is for stock ${MASSIOS_BASE} only`;
+    alert(`Flash blocked.\n\nThis radio reports firmware ${radioFirmware}, but this MassiOS build is built for stock ${MASSIOS_BASE} only. The patch offsets would land on the wrong code and likely brick the radio.\n\nUse a MassiOS build matched to ${radioFirmware}, or restore stock ${MASSIOS_BASE} first.`);
+    return;
+  }
   if (!confirm('Flash firmware to the radio?\n\nThe radio must be in DFU mode (power off, hold PTT+PF1, power on).\nHave your stock recovery .bin ready — a failed flash is fixed by re-entering DFU and flashing again.\n\nDo not unplug the cable during the flash.')) return;
   const btn = $<HTMLButtonElement>('fw-flash'); btn.disabled = true;
   ($<HTMLButtonElement>('fw-probe')).disabled = true;

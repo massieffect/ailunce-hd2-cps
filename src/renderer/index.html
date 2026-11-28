@@ -887,8 +887,7 @@
           #view-firmware.fwmode-image #fw-sec-chime { display:none }
           #view-firmware.fwmode-chime #fw-sec-image { display:none }
           #view-firmware.fwmode-flash #fw-sec-image,
-          #view-firmware.fwmode-flash #fw-sec-chime,
-          #view-firmware.fwmode-flash #fw-sec-save { display:none }
+          #view-firmware.fwmode-flash #fw-sec-chime { display:none }
         </style>
         <h2 id="fwTitle">Firmware</h2>
         <fieldset id="fw-sec-base">
@@ -928,7 +927,7 @@
             <div class="wide checks">
               <label><input type="checkbox" id="fw-zone32"> Build 32-channels-per-zone patch</label></div>
           </div>
-          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→32 (max zones drops 64→38). <b>Not hardware-tested.</b> After flashing this, turn on <b>“MassiOS 32-ch zones”</b> on the Zone List screen so the CPS writes the matching format — otherwise the radio's zones will read as garbage. Keep your stock recovery .bin.</div>
+          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→22 (max zones drops 64→38). <b>Hardware-tested boot + zones.</b> After flashing this, turn on <b>“MassiOS 32-ch zones”</b> on the Zone List screen so the CPS writes the matching format — otherwise the radio's zones will read as garbage. Keep your stock recovery .bin.</div>
         </fieldset>
         <div class="frow" id="fw-sec-save">
           <button id="fw-save" class="primary" disabled>⬇ Save patched firmware…</button>

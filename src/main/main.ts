@@ -32,7 +32,7 @@ import {
 } from '../codeplug/anytone.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
-import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
+import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, getZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -150,7 +150,8 @@ ipcMain.handle('radio:applySettings', async (_e, edit: SettingsEdit) => {
 });
 
 // Open a saved .json codeplug (the V3 format) as the working baseline — edit + Write without reading the radio.
-// The exact bytes live in the .bin companion saved beside the .json; we load that for write-back fidelity.
+// The exact bytes are embedded INSIDE the .json (base64 "_rawBase64"), so the .json is fully self-contained —
+// no .bin companion needed. Older .json files (pre-embed) fall back to a .bin sibling if one is beside them.
 // HD2 "always available": load a bundled default codeplug on launch so every screen is populated and
 // editable with NO radio read (full parse, so contacts/RX-groups are present for the channel editor).
 ipcMain.handle('codeplug:hd2Blank', async () => {
@@ -172,16 +173,33 @@ ipcMain.handle('codeplug:open', async () => {
   const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Codeplug (JSON)', extensions: ['json'] }, { name: 'Raw codeplug', extensions: ['bin'] }] });
   if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
   const fs = await import('node:fs');
-  let binPath = res.filePaths[0];
-  if (/\.json$/i.test(binPath)) {
-    binPath = binPath.replace(/\.json$/i, '.bin');
-    if (!fs.existsSync(binPath)) return { ok: false, error: 'This .json has no matching .bin companion beside it (needed for exact write-back). Keep the pair together.' };
+  const srcPath = res.filePaths[0];
+  let buf: Buffer;
+  let openZoneFmt: 'massios' | 'stock' | undefined;
+  if (/\.json$/i.test(srcPath)) {
+    // Self-contained .json: exact bytes are embedded as base64 "_rawBase64". Read them straight out.
+    let obj: Record<string, unknown>;
+    try { obj = JSON.parse(fs.readFileSync(srcPath, 'utf8')); }
+    catch { return { ok: false, error: 'this .json is not valid JSON' }; }
+    if (obj && (obj._zoneFormat === 'massios' || obj._zoneFormat === 'stock')) openZoneFmt = obj._zoneFormat;
+    const raw = obj && typeof obj._rawBase64 === 'string' ? (obj._rawBase64 as string) : '';
+    if (raw) {
+      buf = Buffer.from(raw, 'base64');
+    } else {
+      // Legacy .json (saved before bytes were embedded) → fall back to a .bin sibling if present.
+      const sib = srcPath.replace(/\.json$/i, '.bin');
+      if (!fs.existsSync(sib)) return { ok: false, error: 'This older .json has no embedded bytes and no .bin beside it. Open its .bin once (or read the radio) and Save again — the new .json will be self-contained.' };
+      buf = fs.readFileSync(sib);
+    }
+  } else {
+    buf = fs.readFileSync(srcPath); // raw .bin opened directly
   }
-  const buf = fs.readFileSync(binPath);
   if (buf.length !== BLOB_SIZE) return { ok: false, error: `not an HD2 codeplug (${buf.length} bytes, expected ${BLOB_SIZE})` };
+  // Match the zone layout the file was saved with, so 80-byte MassiOS zones don't parse as stock 48-byte.
+  if (openZoneFmt) setZoneFormat(openZoneFmt === 'massios');
   lastBlob = Buffer.from(buf); lastLengths = {};
   const parsed = codeplugToJson(lastBlob);
-  return { ok: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+  return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
 });
 
 // Open an older Ailunce HD2 V1 codeplug (the Retevis ".tw" format). READ-ONLY: we decode and
@@ -718,9 +736,11 @@ ipcMain.handle('codeplug:save', async () => {
   if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
   const fs = await import('node:fs');
   const jsonPath = res.filePath.endsWith('.json') ? res.filePath : res.filePath + '.json';
-  fs.writeFileSync(jsonPath, JSON.stringify(codeplugToJson(lastBlob), null, 2));
-  // keep the raw .bin sibling too (needed for exact write-back / backup)
-  fs.writeFileSync(jsonPath.replace(/\.json$/, '.bin'), lastBlob);
+  // Self-contained .json: the human-readable parse PLUS the exact bytes embedded as base64, so this one
+  // file is the whole codeplug — opens and writes back with zero loss, no .bin companion needed.
+  // _zoneFormat records whether zones are the stock 48-byte or MassiOS 80-byte layout so Open reads them right.
+  const out = { ...codeplugToJson(lastBlob), _zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', _rawBase64: lastBlob.toString('base64') };
+  fs.writeFileSync(jsonPath, JSON.stringify(out, null, 2));
   return { ok: true, path: jsonPath };
 });
 

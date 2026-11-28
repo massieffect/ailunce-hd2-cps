@@ -40,10 +40,8 @@ function headerBlock(name: string, size: number): Buffer {
 }
 const nullHeaderBlock = () => frameBlock(0, Buffer.alloc(128, 0));
 
-/** Find which menu number downloads firmware to flash. Returns the digit as a string, or null. */
-export function parseDownloadOption(menu: string): string | null {
+function parseMenuOptions(menu: string): { n: string; label: string }[] {
   const text = menu.replace(/[^\x20-\x7e\r\n]/g, ' ');
-  const isDownload = (s: string) => /(download|internal flash|flash the|to the mcu|mcu chip flash|update|write)/.test(s.toLowerCase());
   const opts: { n: string; label: string }[] = [];
   // Format A: "1 - Download image…" / "1: Flash" / "1) …"  (number first)
   const reA = /(\d)\s*[-.:)\]]\s*([^\r\n]*)/g;
@@ -52,8 +50,17 @@ export function parseDownloadOption(menu: string): string | null {
   // Format B (HD2 IAP v1.0.03): "Through UART Download Image To the MCU CHIP Flash --------- 1"  (number last, after a dash/dot run)
   const reB = /([A-Za-z][A-Za-z0-9 _/]*?)[ .\-]{3,}(\d+)/g;
   while ((m = reB.exec(text))) opts.push({ n: m[2], label: m[1] });
-  const hit = opts.find((o) => isDownload(o.label));
-  return hit ? hit.n : null;
+  return opts;
+}
+/** Find which menu number downloads firmware to flash. Returns the digit as a string, or null. */
+export function parseDownloadOption(menu: string): string | null {
+  const isDownload = (s: string) => /(download|internal flash|flash the|to the mcu|mcu chip flash|update|write)/.test(s.toLowerCase());
+  return parseMenuOptions(menu).find((o) => isDownload(o.label))?.n ?? null;
+}
+/** Find which menu number executes/boots the newly-flashed program ("4" on the HD2 IAP). */
+export function parseExecuteOption(menu: string): string | null {
+  const isExec = (s: string) => /(execute|run|boot|start).{0,20}(program|app|firmware)|execute the new/.test(s.toLowerCase());
+  return parseMenuOptions(menu).find((o) => isExec(o.label))?.n ?? null;
 }
 
 /** Collector that lets us await specific reply bytes. */
@@ -106,17 +113,24 @@ export async function flashFirmware(port: SerialPort, firmware: Buffer, progress
       return { ok: false, log, error: 'No bootloader menu — is the radio in DFU (power off, hold PTT+PF1, power on)?' };
     }
 
-    // 2) Pick the download option (from the live menu, or an override).
+    // 2) Pick the download + execute options (from the live menu, or an override).
     const opt = forceOption ?? parseDownloadOption(menu);
+    const execOpt = parseExecuteOption(menu); // "4" on the HD2 IAP — sent after the transfer to boot the new firmware
     if (!opt) return { ok: false, log, error: 'Could not identify the download option in the menu. Paste the menu to Claude.' };
-    log.push('download option = ' + opt);
+    log.push('download option = ' + opt + (execOpt ? `, execute option = ${execOpt}` : ''));
     rx.clear();
-    port.write(Buffer.from(opt, 'ascii'));
+    port.write(Buffer.from(opt + '\r', 'ascii')); // the IAP expects the digit; CR is harmless if ignored
 
     // 3) Wait for the receiver to request a CRC transfer ('C').
     progress('Starting transfer', 0, 1);
     const c1 = await rx.waitFor([C], 6000);
-    if (c1 === null) { sendCancel(port); return { ok: false, log, error: "bootloader never requested the file ('C'). Nothing was written." }; }
+    if (c1 === null) {
+      // Surface whatever the bootloader actually said (e.g. an "Invalid Number" or a "1 or 2" sub-prompt)
+      // so we can adapt, rather than guessing. Nothing has been written at this point.
+      const reply = rx.text().replace(/[^\x20-\x7e]/g, ' ').replace(/ {2,}/g, ' ').trim().slice(-200);
+      sendCancel(port);
+      return { ok: false, log, error: `bootloader never requested the file ('C') after sending "${opt}". Nothing was written. Its reply: «${reply}». Paste this to Claude.` };
+    }
 
     // 4) YMODEM header block (filename + size), then data blocks.
     await sendBlock(port, rx, headerBlock('firmware.bin', firmware.length), 'header', log);
@@ -137,6 +151,15 @@ export async function flashFirmware(port: SerialPort, firmware: Buffer, progress
     if (e === NAK) { port.write(Buffer.from([EOT])); e = await rx.waitFor([ACK], 4000); }
     await rx.waitFor([C], 3000); // some bootloaders send C before the batch-end block
     await sendBlock(port, rx, nullHeaderBlock(), 'end-of-batch', log);
+
+    // 6) Boot the newly-flashed program ("Execute The New Program" = 4 on the HD2 IAP). Without this the
+    //    radio stays in the bootloader. We send it best-effort — the transfer is already complete.
+    if (execOpt) {
+      await sleep(300);
+      rx.clear();
+      port.write(Buffer.from(execOpt + '\r', 'ascii'));
+      log.push('sent execute option ' + execOpt);
+    }
 
     progress('Done', total, total);
     log.push('flash complete');

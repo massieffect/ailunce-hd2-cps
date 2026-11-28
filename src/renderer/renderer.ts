@@ -1919,7 +1919,7 @@ $('zn-massios').onchange = async () => {
   const cb = $<HTMLInputElement>('zn-massios'); const on = cb.checked;
   if (on && !confirm('Enable MassiOS 32-channel zones?\n\nONLY enable this if the connected radio is running MassiOS M1.0 firmware (V3.1.9-M1.0). Enabling it on STOCK firmware and writing will CORRUPT the radio\'s zones.\n\nAfter enabling, Read or Open a codeplug so zones are parsed in the new format, then Write. Max 38 zones, 32 channels each.\n\nProceed?')) { cb.checked = false; return; }
   await window.radio.zoneSetFormat(on);
-  zoneMaxCh = on ? 32 : 16;
+  zoneMaxCh = on ? 22 : 16;
   $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${on ? ' · MassiOS (≤38 zones)' : ''}`;
   renderZones();
   setStatus('idle', on ? 'MassiOS 32-ch zone mode ON — Read/Open then Write. Needs M1.0 firmware.' : 'Zone format back to stock (16 ch).');

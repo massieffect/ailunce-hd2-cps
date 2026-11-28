@@ -30,10 +30,16 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 - Named dropdown values come from the decompiled CPS lists — never guess them. **And when a correct option list is recorded (memory/docs), grep the renderer to confirm it actually shipped** — DTMF signaling had the right values written down but the code still used wrong ones.
 - **All radios share ONE canonical nav structure** (Maximus's hard requirement): order = Radio Information → Basic Settings → Channels → Digital → Analog, same grouping/Tool-menu placement for every radio; each radio just omits items it lacks. Keep this when adding a radio/screen — do NOT reorder one radio to match its vendor tree.
 
-## Verified on real hardware (2026-11-25)
+## Verified on real hardware (2026-11-25 / 2026-11-28)
 - Codeplug **read + write** (no-op settings write round-trips byte-identical on the radio).
 - Address Book **read** (his radio = full radioid.net DB, 309,969 contacts) and **write** (3-contact write/read-back matched).
-- **Firmware flash: NOT tested** — risky (DFU/YMODEM). Needs explicit go-ahead + recovery `.bin`.
+- **Firmware flash: PROVEN** (2026-11-28, DFU/YMODEM both directions — `flash.ts`). Still needs explicit go-ahead + `RECOVERY_stock_original.bin` on hand every time.
+- **MassiOS M1.0 = 32 channels/zone: HARDWARE PROVEN** — boots + displays full >16-ch zones on his radio. `src/firmware/patch.ts` `applyZone32()` grows all SEVEN zone-reader stack frames (last one, the cold-boot reader FUN_0301e4a8, was invisible to Ghidra xrefs) + stride/length 0x30→0x50. Keeper build = `patchFirmware(stock,{zone32:true,powerOnTone:false,bootImage})`. Test needs matching 80-byte zone data on the radio FIRST (write block 7 via CPS), else stride mismatch boot-loops. On-radio keypad zone-edit still caps at 16 (needs code injection, future); CPS-driven zones = full 32. See Claude memory `reference_massios_firmware`.
+
+## Codeplug `.json` is self-contained (2026-11-28)
+Save embeds the exact bytes as `_rawBase64` + `_zoneFormat` INSIDE the `.json` (no `.bin` sibling). Open reads them straight from the `.json` — a lone `.json` opens with zero loss (legacy pre-embed `.json` falls back to a `.bin` sibling). `codeplug:open`/`codeplug:save` in `main.ts`. Always "Open the `.json`", never a `.bin`.
+
+## Pending UI (not yet done, 2026-11-28): (1) global read/write BUSY-LOCK — disable edit controls + nav during any transfer, ALL radios. (2) HD2 Zone List label "max 22" → "max 32".
 
 ## Constraints
 - Private repo (`massieffect/ailunce-hd2-cps`). No secrets/crypto keys in source — `src/firmware/patch.ts` is pure byte-patching of the HD2 boot image/power-on-tone (no AES). Will be shared publicly once the app is done, so keep source secret-free.

@@ -1837,7 +1837,17 @@ function renderZones() {
   $('znlist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
     row.addEventListener('click', () => { znSel = parseInt(row.dataset.i!, 10); renderZones(); }));
   ($<HTMLButtonElement>('zn-del')).disabled = znSel < 0;
+  ($<HTMLButtonElement>('zn-up')).disabled = znSel <= 0;
+  ($<HTMLButtonElement>('zn-dn')).disabled = znSel < 0 || znSel >= zones.length - 1;
   renderZoneDetail();
+}
+// Reorder the zones themselves (changes the order the radio shows them). Rebuild writes the whole block in array order.
+function moveZone(dir: number) {
+  if (znSel < 0) return;
+  const j = znSel + dir;
+  if (j < 0 || j >= zones.length) return;
+  [zones[znSel], zones[j]] = [zones[j], zones[znSel]];
+  znSel = j; zonesDirty = true; renderZones();
 }
 
 function renderZoneDetail() {
@@ -1868,19 +1878,36 @@ function renderZoneDetail() {
     const s = selectedVals('zn-inzone'); if (!s.length) return;
     const idxs = s.map((n) => z.channels.indexOf(n)).sort((a, b) => dir < 0 ? a - b : b - a);
     for (const i of idxs) { const j = i + dir; if (j < 0 || j >= z.channels.length) continue; [z.channels[i], z.channels[j]] = [z.channels[j], z.channels[i]]; }
-    zonesDirty = true; renderZoneDetail();
+    zonesDirty = true; rerenderZoneDetail();
     const keep = new Set(s); Array.from(($<HTMLSelectElement>('zn-inzone')).options).forEach((o) => { if (keep.has(parseInt(o.value, 10))) o.selected = true; });
   };
-  $('zn-mv-add').onclick = () => { for (const n of selectedVals('zn-avail')) { if (z.channels.length >= ZONE_MAX_CH) break; if (!z.channels.includes(n)) z.channels.push(n); } zonesDirty = true; renderZoneDetail(); };
-  $('zn-mv-rem').onclick = () => { const rem = new Set(selectedVals('zn-inzone')); z.channels = z.channels.filter((n) => !rem.has(n)); zonesDirty = true; renderZoneDetail(); };
+  $('zn-mv-add').onclick = () => { const at = $<HTMLSelectElement>('zn-avail').selectedIndex; for (const n of selectedVals('zn-avail')) { if (z.channels.length >= ZONE_MAX_CH) break; if (!z.channels.includes(n)) z.channels.push(n); } zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); };
+  $('zn-mv-rem').onclick = () => { const at = $<HTMLSelectElement>('zn-inzone').selectedIndex; const rem = new Set(selectedVals('zn-inzone')); z.channels = z.channels.filter((n) => !rem.has(n)); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-inzone', at); };
   $('zn-mv-up').onclick = () => moveSel(-1);
   $('zn-mv-dn').onclick = () => moveSel(1);
   // double-click to move a single channel across
-  $('zn-avail').addEventListener('dblclick', () => { if (z.channels.length >= ZONE_MAX_CH) return; const n = selectedVals('zn-avail')[0]; if (n && !z.channels.includes(n)) { z.channels.push(n); zonesDirty = true; renderZoneDetail(); } });
-  $('zn-inzone').addEventListener('dblclick', () => { const n = selectedVals('zn-inzone')[0]; if (n) { z.channels = z.channels.filter((x) => x !== n); zonesDirty = true; renderZoneDetail(); } });
+  $('zn-avail').addEventListener('dblclick', () => { if (z.channels.length >= ZONE_MAX_CH) return; const at = $<HTMLSelectElement>('zn-avail').selectedIndex; const n = selectedVals('zn-avail')[0]; if (n && !z.channels.includes(n)) { z.channels.push(n); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); } });
+  $('zn-inzone').addEventListener('dblclick', () => { const at = $<HTMLSelectElement>('zn-inzone').selectedIndex; const n = selectedVals('zn-inzone')[0]; if (n) { z.channels = z.channels.filter((x) => x !== n); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-inzone', at); } });
+}
+// Re-render the zone detail but KEEP both lists' scroll positions — Add/Remove/move must not jump to top.
+function rerenderZoneDetail() {
+  const a = document.getElementById('zn-avail'), b = document.getElementById('zn-inzone');
+  const as = a ? a.scrollTop : 0, bs = b ? b.scrollTop : 0;
+  renderZoneDetail();
+  const a2 = document.getElementById('zn-avail'); if (a2) a2.scrollTop = as;
+  const b2 = document.getElementById('zn-inzone'); if (b2) b2.scrollTop = bs;
+}
+// After Add/Remove, re-select the item now sitting at the same spot so repeated clicks walk down the list.
+function selectAt(id: string, idx: number) {
+  const el = document.getElementById(id) as HTMLSelectElement | null;
+  if (!el || !el.options.length || idx < 0) return;
+  el.selectedIndex = Math.min(idx, el.options.length - 1);
+  el.focus();
 }
 $('zn-add').onclick = () => { zones.push({ name: 'Zone ' + (zones.length + 1), channels: [] }); znSel = zones.length - 1; zonesDirty = true; renderZones(); };
 $('zn-del').onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones(); };
+$('zn-up').onclick = () => moveZone(-1);
+$('zn-dn').onclick = () => moveZone(1);
 
 // ---- radio IDs ----
 let ridSel = -1;

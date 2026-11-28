@@ -172,9 +172,10 @@ declare global {
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       mapperDiff(): Promise<{ ok: boolean; error?: string; file1?: string; file2?: string; len1?: number; len2?: number; diffCount?: number; isPaged?: boolean; diffs?: Array<{ off: number; a: number; b: number; block?: number; inBlock?: number }> }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
-      fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
+      fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
+      zoneSetFormat(massiOS: boolean): Promise<{ ok: boolean }>;
       fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
-      fwFlash(patch: { bootImage?: string; powerOnTone?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
+      fwFlash(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -1828,7 +1829,7 @@ function renderEnc() {
 }
 
 // ---- zones (master list + two-column move-over editor) ----
-const ZONE_MAX_CH = 16;
+let zoneMaxCh = 16;  // channels-per-zone cap: 16 stock, 32 in MassiOS M1.0 mode
 let znSel = -1;
 const chName = (num: number) => { const c = channels[num - 1]; return c ? `${num}  ${c.name || '—'}` : String(num); };
 const selectedVals = (id: string) => Array.from(($<HTMLSelectElement>(id)).selectedOptions).map((o) => parseInt(o.value, 10));
@@ -1871,7 +1872,7 @@ function renderZoneDetail() {
         <button id="zn-mv-rem">← Remove</button>
         <button id="zn-mv-up">↑ Up</button>
         <button id="zn-mv-dn">↓ Down</button></div>
-      <div class="dualcol"><div class="dualhdr">In this zone (${z.channels.length}/${ZONE_MAX_CH})</div>
+      <div class="dualcol"><div class="dualhdr">In this zone (${z.channels.length}/${zoneMaxCh})</div>
         <select id="zn-inzone" multiple>${z.channels.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
     </div>`;
   $('zn-name-input').addEventListener('input', (e) => {
@@ -1885,12 +1886,12 @@ function renderZoneDetail() {
     zonesDirty = true; rerenderZoneDetail();
     const keep = new Set(s); Array.from(($<HTMLSelectElement>('zn-inzone')).options).forEach((o) => { if (keep.has(parseInt(o.value, 10))) o.selected = true; });
   };
-  $('zn-mv-add').onclick = () => { const at = $<HTMLSelectElement>('zn-avail').selectedIndex; for (const n of selectedVals('zn-avail')) { if (z.channels.length >= ZONE_MAX_CH) break; if (!z.channels.includes(n)) z.channels.push(n); } zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); };
+  $('zn-mv-add').onclick = () => { const at = $<HTMLSelectElement>('zn-avail').selectedIndex; for (const n of selectedVals('zn-avail')) { if (z.channels.length >= zoneMaxCh) break; if (!z.channels.includes(n)) z.channels.push(n); } zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); };
   $('zn-mv-rem').onclick = () => { const at = $<HTMLSelectElement>('zn-inzone').selectedIndex; const rem = new Set(selectedVals('zn-inzone')); z.channels = z.channels.filter((n) => !rem.has(n)); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-inzone', at); };
   $('zn-mv-up').onclick = () => moveSel(-1);
   $('zn-mv-dn').onclick = () => moveSel(1);
   // double-click to move a single channel across
-  $('zn-avail').addEventListener('dblclick', () => { if (z.channels.length >= ZONE_MAX_CH) return; const at = $<HTMLSelectElement>('zn-avail').selectedIndex; const n = selectedVals('zn-avail')[0]; if (n && !z.channels.includes(n)) { z.channels.push(n); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); } });
+  $('zn-avail').addEventListener('dblclick', () => { if (z.channels.length >= zoneMaxCh) return; const at = $<HTMLSelectElement>('zn-avail').selectedIndex; const n = selectedVals('zn-avail')[0]; if (n && !z.channels.includes(n)) { z.channels.push(n); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-avail', at); } });
   $('zn-inzone').addEventListener('dblclick', () => { const at = $<HTMLSelectElement>('zn-inzone').selectedIndex; const n = selectedVals('zn-inzone')[0]; if (n) { z.channels = z.channels.filter((x) => x !== n); zonesDirty = true; rerenderZoneDetail(); selectAt('zn-inzone', at); } });
 }
 // Re-render the zone detail but KEEP both lists' scroll positions — Add/Remove/move must not jump to top.
@@ -1912,6 +1913,17 @@ $('zn-add').onclick = () => { zones.push({ name: 'Zone ' + (zones.length + 1), c
 $('zn-del').onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones(); };
 $('zn-up').onclick = () => moveZone(-1);
 $('zn-dn').onclick = () => moveZone(1);
+// MassiOS 32-ch zone mode. Switches how the CPS parses/encodes zones — ONLY valid against a radio
+// running MassiOS M1.0 firmware. Enabling on stock firmware and writing corrupts zones, hence the gate.
+$('zn-massios').onchange = async () => {
+  const cb = $<HTMLInputElement>('zn-massios'); const on = cb.checked;
+  if (on && !confirm('Enable MassiOS 32-channel zones?\n\nONLY enable this if the connected radio is running MassiOS M1.0 firmware (V3.1.9-M1.0). Enabling it on STOCK firmware and writing will CORRUPT the radio\'s zones.\n\nAfter enabling, Read or Open a codeplug so zones are parsed in the new format, then Write. Max 38 zones, 32 channels each.\n\nProceed?')) { cb.checked = false; return; }
+  await window.radio.zoneSetFormat(on);
+  zoneMaxCh = on ? 32 : 16;
+  $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${on ? ' · MassiOS (≤38 zones)' : ''}`;
+  renderZones();
+  setStatus('idle', on ? 'MassiOS 32-ch zone mode ON — Read/Open then Write. Needs M1.0 firmware.' : 'Zone format back to stock (16 ch).');
+};
 
 // ---- radio IDs ----
 let ridSel = -1;
@@ -2586,7 +2598,7 @@ $('fw-img-clear').onclick = () => {
 $('fw-save').onclick = async () => {
   const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
   $('fwStatus').textContent = 'saving patched firmware…';
-  const r = await window.radio.fwSavePatched({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn });
+  const r = await window.radio.fwSavePatched({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn, zone32: $<HTMLInputElement>('fw-zone32').checked });
   $('fwStatus').textContent = r.ok ? 'saved ✓ — ' + r.path : (r.error === 'canceled' ? '' : 'failed: ' + (r.error ?? ''));
 };
 $('fw-flash').onclick = async () => {
@@ -2610,7 +2622,7 @@ $('fw-flash').onclick = async () => {
   if (!c.ok) { $('fwProbeStatus').textContent = 'could not open port: ' + (c.error ?? ''); btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; return; }
   $('fwProbeStatus').textContent = 'flashing… do not unplug';
   const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
-  const r = await window.radio.fwFlash({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn });
+  const r = await window.radio.fwFlash({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn, zone32: $<HTMLInputElement>('fw-zone32').checked });
   btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; $('progress').textContent = '';
   $('fwProbeStatus').textContent = r.ok ? 'flashed ✓ — radio will reboot' : 'flash stopped: ' + (r.error ?? '');
   if (r.log) $('fwProbeOut').textContent = r.log.join('\n');

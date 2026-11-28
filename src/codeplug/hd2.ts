@@ -791,37 +791,59 @@ export function rxGroupsLoaded(blob: Buffer): boolean {
   return c !== 0xffff && c <= RG_MAX;
 }
 
-// ---- Zones (block 7 @240): 64 × 48-byte records: name@0(14), count@14(u16), 16×u16 channel index @16 (0-based, 0xffff term) ----
+// ---- Zones (block 7 @240): record = name@0(14), count@14(u16), N×u16 channel index @16 (0-based, 0xffff term) ----
+// Stock: 64 × 48-byte records (16 channels). MassiOS M1.0: up to 38 × 80-byte records (32 channels).
+// The index table is ALWAYS 64 entries (the firmware hardcodes the record base at block+130 =
+// count(2) + 64×u16 index); only the record SIZE and usable-zone count change. Block stays 3202 bytes
+// (the firmware bulk-transfers the whole region), so the larger records still fit (38×80=3040 ≤ 3072).
 export const ZONE_TYPE = 7;
-const ZONE_MAX = 64, ZONE_REC = 48, ZONE_CH = 16;
-export const ZONE_BLOCK_LEN = 2 + ZONE_MAX * 2 + ZONE_MAX * ZONE_REC; // 3202
+const ZONE_IDX = 64; // index-table capacity — FIXED in both modes (keeps record base aligned to 0x2172)
+export const ZONE_BLOCK_LEN = 2 + ZONE_IDX * 2 + ZONE_IDX * 48; // 3202 (bulk-transfer size; unchanged)
+// Current zone layout. setZoneFormat() switches it per radio; default = stock.
+let zoneFmt = { rec: 48, ch: 16, maxUse: 64 };
+/** Switch the zone record layout. true = MassiOS M1.0 (80-byte/32-ch/38-zone), false = stock (48/16/64).
+ *  MUST be set to match the connected radio's firmware BEFORE parsing or encoding zones, or zones corrupt. */
+export function setZoneFormat(massiOS: boolean): void {
+  zoneFmt = massiOS ? { rec: 80, ch: 32, maxUse: 38 } : { rec: 48, ch: 16, maxUse: 64 };
+}
+export function getZoneFormat(): { rec: number; ch: number; maxUse: number } { return { ...zoneFmt }; }
 export interface Zone { name: string; channels: number[]; raw: string } // channels are 1-based channel numbers
 export type ZoneEdit = Partial<Zone> & { name: string; channels: number[]; raw?: string };
 
 export function parseZones(blob: Buffer): Zone[] {
   const count = blob.readUInt16LE(OFF.zoneData);
-  const base = listBase(OFF.zoneData, ZONE_MAX);
+  const base = OFF.zoneData + 2 + ZONE_IDX * 2; // 370 — index table is always 64 entries
+  const { rec, ch, maxUse } = zoneFmt;
   const out: Zone[] = [];
-  for (let i = 0; i < Math.min(count, ZONE_MAX); i++) {
-    const r = base + i * ZONE_REC;
+  for (let i = 0; i < Math.min(count, maxUse); i++) {
+    const r = base + i * rec;
     const name = asciiTrim(blob.subarray(r, r + 14));
     const chans: number[] = [];
-    for (let k = 0; k < ZONE_CH; k++) {
+    for (let k = 0; k < ch; k++) {
       const v = blob.readUInt16LE(r + 16 + k * 2);
       if (v === 0xffff) break;
       chans.push(v + 1); // store as 1-based channel number for display
     }
-    out.push({ name, channels: chans, raw: Buffer.from(blob.subarray(r, r + ZONE_REC)).toString('base64') });
+    out.push({ name, channels: chans, raw: Buffer.from(blob.subarray(r, r + rec)).toString('base64') });
   }
   return out;
 }
 export function writeZoneData(blob: Buffer, zones: ZoneEdit[]): void {
-  writeListBlock(blob, OFF.zoneData, ZONE_MAX, ZONE_REC, zones, (o, z: ZoneEdit) => {
+  const { rec, ch, maxUse } = zoneFmt;
+  const base = OFF.zoneData + 2 + ZONE_IDX * 2; // 370
+  const n = Math.min(zones.length, maxUse);
+  blob.writeUInt16LE(n, OFF.zoneData);
+  for (let i = 0; i < n; i++) blob.writeUInt16LE(i, OFF.zoneData + 2 + i * 2); // identity index (64-entry table; unused keep baseline)
+  for (let i = 0; i < n; i++) {
+    const o = base + i * rec;
+    const z = zones[i];
+    const raw = z.raw ? Buffer.from(z.raw, 'base64') : Buffer.alloc(rec, 0xff);
+    Buffer.from(raw.subarray(0, rec)).copy(blob, o); // raw baseline (unchanged bytes round-trip identical)
     const nb = Buffer.alloc(14, 0); Buffer.from((z.name || '').slice(0, 14), 'latin1').copy(nb); nb.copy(blob, o);
-    const chans = (z.channels || []).slice(0, ZONE_CH);
+    const chans = (z.channels || []).slice(0, ch);
     blob.writeUInt16LE(chans.length, o + 14);
-    for (let k = 0; k < ZONE_CH; k++) blob.writeUInt16LE(k < chans.length ? chans[k] - 1 : 0xffff, o + 16 + k * 2); // back to 0-based
-  });
+    for (let k = 0; k < ch; k++) blob.writeUInt16LE(k < chans.length ? chans[k] - 1 : 0xffff, o + 16 + k * 2); // back to 0-based
+  }
 }
 
 export type SettingsEdit = Partial<Omit<Settings, 'txRange' | 'rxRange'>> & {

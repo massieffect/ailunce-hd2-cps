@@ -32,7 +32,7 @@ import {
 } from '../codeplug/anytone.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
-import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
+import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -976,12 +976,16 @@ ipcMain.handle('firmware:dfuProbe', async () => {
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
+// MassiOS zone format: true = 32-ch/80-byte zone records (needs MassiOS M1.0 firmware on the radio),
+// false = stock 16-ch/48-byte. Sets the hd2 module state used by every subsequent parse/encode.
+ipcMain.handle('zone:setFormat', async (_e, massiOS: boolean) => { setZoneFormat(!!massiOS); return { ok: true }; });
+
 // Flash the patched firmware over the IAP bootloader (radio must be in DFU: PTT+PF1).
-ipcMain.handle('firmware:flash', async (_e, patch: { bootImage?: string; powerOnTone?: boolean }) => {
+ipcMain.handle('firmware:flash', async (_e, patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }) => {
   try {
     if (!port || !port.isOpen) return { ok: false, error: 'connect to the port first (radio in DFU)' };
     if (!firmwareBase) return { ok: false, error: 'pick a base firmware .bin first' };
-    const p: any = { powerOnTone: patch.powerOnTone };
+    const p: any = { powerOnTone: patch.powerOnTone, zone32: patch.zone32 };
     if (patch.bootImage) p.bootImage = Buffer.from(patch.bootImage, 'base64');
     const out = patchFirmware(firmwareBase, p);
     const res = await flashFirmware(port, out, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }));
@@ -1019,10 +1023,10 @@ ipcMain.handle('firmware:pickBase', async () => {
   return { ok: true, path: res.filePaths[0], name: res.filePaths[0].split('/').pop(), powerOnTone: getPowerOnTone(firmwareBase) };
 });
 
-ipcMain.handle('firmware:savePatched', async (_e, patch: { bootImage?: string; powerOnTone?: boolean }) => {
+ipcMain.handle('firmware:savePatched', async (_e, patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }) => {
   try {
     if (!firmwareBase) return { ok: false, error: 'pick a base firmware .bin first' };
-    const p: any = { powerOnTone: patch.powerOnTone };
+    const p: any = { powerOnTone: patch.powerOnTone, zone32: patch.zone32 };
     if (patch.bootImage) p.bootImage = Buffer.from(patch.bootImage, 'base64');
     const out = patchFirmware(firmwareBase, p);
     const { dialog } = await import('electron');

@@ -64,7 +64,37 @@ export function getPowerOnTone(fw: Buffer): boolean {
   return fw[0x7f58] === 0xc8 && fw[0x7f59] === 0x14;
 }
 
-export interface FirmwarePatch { bootImage?: Buffer; powerOnTone?: boolean; }
+// --- MassiOS M1.0: 32 channels per zone (stock is 16). V3.1.9 ONLY — see MASSIOS.md. ---
+// Firmware stores zones in a fixed 3072-byte ERP region (base 0x20F0, records @0x2172) with a
+// 48-byte (0x30) record = name(14)+count(2)+16×u16 channels. These patches grow the record to
+// 80 bytes (0x50) = 32 channels, and lower the zone-count cap 64→38 so 80-byte records still fit
+// the fixed region (38×80=3040 ≤ 3072). CPS zone-write is a bulk block-copy (verified: the clone
+// handler calls no record parser), so no firmware CODE rewrite is needed — only these byte flips.
+// Each site is GUARDED: we only change a byte holding the exact expected stock value (else abort),
+// which doubles as a wrong-version / already-patched check.
+const Z32_STRIDE = [0x28172, 0x281ac, 0x281b2, 0x282ea, 0x282f0, 0x28720, 0x28774]; // movi …,0x30 → 0x50 (record stride / read length)
+const Z32_IDXCAP = [0x2816a, 0x281a4, 0x28206];                                     // cmphsi oimm 0x3F → 0x25 (reject zone index ≥ 38)
+const Z32_MAXCNT = [0x28136, 0x28154, 0x2817e, 0x281ba, 0x282f6, 0x28726, 0x2877a]; // movi r3,0x40 → 0x26 (zone maxCount 64 → 38)
+export const ZONE32_CHANNELS = 32, ZONE32_MAXZONES = 38, ZONE32_STRIDE_BYTES = 80;
+
+/** Apply the MassiOS M1.0 "32 channels per zone" byte patches in place. Throws if any site does not
+ *  hold the expected stock value (wrong firmware version, or already patched). */
+export function applyZone32(fw: Buffer): void {
+  const flip = (off: number, from: number, to: number, what: string) => {
+    if (fw[off] !== from) throw new Error(`zone-32 patch aborted at 0x${off.toString(16)} (${what}): byte is 0x${fw[off].toString(16).padStart(2, '0')}, expected stock 0x${from.toString(16).padStart(2, '0')}. This firmware is the wrong version or already patched.`);
+    fw[off] = to;
+  };
+  for (const o of Z32_STRIDE) flip(o, 0x30, 0x50, 'zone record stride');
+  for (const o of Z32_IDXCAP) flip(o, 0x3f, 0x25, 'zone index cap');
+  for (const o of Z32_MAXCNT) flip(o, 0x40, 0x26, 'zone max count');
+}
+
+/** True if the image already has the zone-32 patches (first stride site = 0x50). */
+export function hasZone32(fw: Buffer): boolean {
+  return fw.length === FW_SIZE && fw[Z32_STRIDE[0]] === 0x50;
+}
+
+export interface FirmwarePatch { bootImage?: Buffer; powerOnTone?: boolean; zone32?: boolean; }
 
 /** Apply a set of patches to a base firmware buffer, returning a new patched buffer. */
 export function patchFirmware(base: Buffer, patch: FirmwarePatch): Buffer {
@@ -77,5 +107,6 @@ export function patchFirmware(base: Buffer, patch: FirmwarePatch): Buffer {
   const fw = Buffer.from(base);
   if (patch.bootImage) applyBootImage(fw, patch.bootImage);
   if (patch.powerOnTone !== undefined) applyPowerOnTone(fw, patch.powerOnTone);
+  if (patch.zone32) applyZone32(fw);
   return fw;
 }

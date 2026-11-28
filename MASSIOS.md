@@ -52,12 +52,20 @@ build, so it is always obvious (a) that the radio is modified and (b) which stoc
 | MassiOS | Base stock | Adds | Status |
 |---|---|---|---|
 | M0.x | HD2 V3.1.9 | Custom boot image, startup-chime off | Pre-release (cosmetic only) |
-| **M1.0** | HD2 V3.1.9 | **32 channels per zone** (stock cap is 16) | **In development** — not released |
+| **M1.0** | HD2 V3.1.9 | **32 channels per zone** (was 16); max zones 64 → 38 | **Built, not yet hardware-tested** |
 
-> **M1.0 note:** raising the per-zone channel limit also lowers the max number of zones (the firmware's zone
-> storage is a fixed size), and it must be paired with a matching CPS that writes the larger zone records.
-> **Never flash an M1.0 firmware without using the matching MassiOS-aware CPS, and vice-versa** — a mismatch
-> writes zone data the other side can't read and corrupts your codeplug.
+> **M1.0 note:** raising the per-zone channel limit also lowers the max number of zones from 64 to 38 (the
+> firmware's zone storage is a fixed size), and it must be paired with a matching CPS that writes the larger
+> zone records. **Never flash an M1.0 firmware without using the matching MassiOS-aware CPS, and vice-versa** —
+> a mismatch writes zone data the other side can't read and corrupts your codeplug.
+>
+> **How M1.0 is built (reproducible):** the firmware change is 17 byte-patches on stock V3.1.9 — the zone
+> record stride `0x30→0x50` (7 sites), the zone-index cap `0x3F→0x25` and max-count `0x40→0x26` (10 sites) —
+> which grow each zone record from 48 to 80 bytes. CPS zone-write is a bulk block-copy (verified against the
+> firmware), so no firmware *code* is rewritten. In the Massi CPS: build the image via Firmware → "Build
+> 32-channels-per-zone patch", flash it (the flasher checks the radio reports V3.1.9 first), then enable
+> "MassiOS 32-ch zones" on the Zone List screen before writing. On-radio keypad zone editing stays 16-channel
+> (the HD2 has no on-radio zone editor anyway).
 
 ---
 

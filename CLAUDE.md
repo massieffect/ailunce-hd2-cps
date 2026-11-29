@@ -2,9 +2,15 @@
 
 Cross-platform Electron CPS to replace the vendor CPS for several radios. Started as the Ailunce HD2 (V3)
 programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (.tw, read-only), Baofeng DM-32UV
-(full 1:1, HW-verified R/W), BF-F8HP, Anytone D878UVII+, Radioddity GD-AT10G, Retevis RT97S.
+(full 1:1, HW-verified R/W), BF-F8HP, **Anytone D878UVII+ / Radioddity GD-AT10G** (shared `anytone.ts`
+dmrconfig/qdmr codec, GD32-CDC VID 28e9, HW-verified R/W — GD-AT10G idents "878S", an 878 variant so it
+shares the full D878 map; built: 118 settings, Key Function, Analog DTMF/2T/5T+APRS editable, Roaming,
+Encryption; see Claude memory `project_ailunce_hd2_cps` + `reference_anytone_oem_cps`), Retevis RT97S.
 Goal per radio: 100% feature parity with that radio's vendor CPS. Each radio = its own `src/codeplug/<radio>.ts`
 driver + a nav tree behind the Radio selector; Tool-menu items are radio-specific (`data-tool-radio`).
+**Consistency (2026-11-29):** every radio starts EMPTY on Channel List (Read/Open/File>New to populate) and a
+global `#busyLock` overlay blocks all input during read/write/flash. The OEM Anytone CPS is on disk + extracted
+(english.ini = the 1:1 label/option/menu reference — `reference_anytone_oem_cps`).
 UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head).
 
 ## Run / build

@@ -508,8 +508,9 @@ function applyRadioModel() {
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
   setStatus('idle', '');
-  // DM-32: load a blank/default codeplug immediately so every screen shows offline, like the CPS at launch.
-  if (dm) void loadDM32Blank();
+  // DM-32 now matches the other radios: starts empty on Channel List, Read or Open a file to populate
+  // (no auto-loaded template / phantom Channel 1). File > New still builds a blank template on demand.
+  if (dm) selectView('channels');
   // HD2 V3: same — load a default codeplug so every field is editable with no radio read required.
   if (model === 'v3' && !codeplugLoaded) void loadHd2Blank();
 }
@@ -575,6 +576,7 @@ const clickBtn = (id: string) => document.getElementById(id)?.dispatchEvent(new 
 function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
+    case 'new': if (currentRadioModel() === 'dm32') { void loadDM32Blank(); } else if (currentRadioModel() === 'v3') { void loadHd2Blank(); } else { setStatus('idle', 'New isn’t available for this radio — Read the radio or Open a file.'); } break;
     case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else { clickBtn('open'); } break;
     case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;

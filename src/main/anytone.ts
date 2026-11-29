@@ -35,6 +35,7 @@ export const ANYTONE_BAUD = 115200;
 
 export interface AnytoneCodeplug {
   model: string;                       // ident string, e.g. "D868UVE" / "D878UV2"
+  firmware: string;                    // ident firmware string, e.g. "V101"
   channels: AnytoneChannel[];
   rawCh: Map<number, Buffer>;          // 0-based slot -> original 64B record (raw-baseline write)
   contacts: AnytoneContact[];
@@ -59,6 +60,7 @@ export interface AnytoneCodeplug {
 export class AnytoneSession {
   private port: SerialPort;
   private buf: Buffer = Buffer.alloc(0);
+  firmware = ''; // firmware string from ident bytes 9-15, e.g. "V101"
 
   private constructor(port: SerialPort) {
     this.port = port;
@@ -99,6 +101,7 @@ export class AnytoneSession {
         this.port.write(Buffer.from([0x02])); await this.drain();
         const id = await this.readN(16, 1000);
         if (id[0] !== 0x49 /* 'I' */ || id[15] !== 0x06) throw new Error(`bad ident: ${id.toString('hex')}`);
+        this.firmware = id.subarray(9, 15).toString('latin1').replace(/[\0\s]+/g, '').trim();
         return id.subarray(1, 9).toString('latin1').replace(/\0+$/, '').trim();
       } catch (e) { lastErr = e; await sleep(500); }
     }
@@ -256,7 +259,7 @@ export class AnytoneSession {
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone };
+    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone };
   }
 
   /**

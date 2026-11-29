@@ -673,8 +673,17 @@ ipcMain.handle('radio:readAnytone', async () => {
     const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `reading Anytone ${label}`, done, total }));
     await s.close(); s = null;
     lastAnytone = cp;
+    // Firmware-version guard: codeplug offsets are validated against these exact (model, firmware) pairs.
+    // An untested/newer firmware still reads (layouts rarely move + raw-baseline writes preserve unknown
+    // bytes), but we warn so the user verifies a round-trip before trusting writes.
+    const TESTED_ANYTONE: Record<string, string[]> = { '878UV2': ['V101'], '878S': ['V100'] };
+    const known = TESTED_ANYTONE[cp.model];
+    const fwTested = !!known && known.includes(cp.firmware);
+    const fwNote = fwTested ? '' :
+      !known ? `This radio reports model "${cp.model}" (fw ${cp.firmware || '?'}), which this app hasn't been tested against. Reads should be fine; verify a read→write→read round-trip before trusting writes.`
+             : `This radio's firmware (${cp.firmware || '?'}) is newer/untested — tested: ${known.join(', ')}. Reads are safe; verify a write round-trip before relying on writes.`;
     return {
-      ok: true, model: cp.model, channelCount: cp.channels.length,
+      ok: true, model: cp.model, firmware: cp.firmware, fwTested, fwNote, channelCount: cp.channels.length,
       channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,

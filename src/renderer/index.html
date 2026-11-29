@@ -881,13 +881,9 @@
 
       <section id="view-firmware" hidden>
         <style>
-          /* Each screen shows its own editing section; the flash section (⚡) is on ALL three,
-             because on the HD2 every one of these is a firmware write and the flash bakes in the
-             current boot image + chime together. Firmware Upgrade = just base + flash. */
-          #view-firmware.fwmode-image #fw-sec-chime { display:none }
-          #view-firmware.fwmode-chime #fw-sec-image { display:none }
-          #view-firmware.fwmode-flash #fw-sec-image,
-          #view-firmware.fwmode-flash #fw-sec-chime { display:none }
+          /* One complete firmware screen: base + boot image + startup chime + MassiOS + flash all together,
+             because a single flash bakes ALL of them in at once. (Previously these were split across menu
+             items, which hid the boot-image/chime controls when you went to flash MassiOS.) */
         </style>
         <h2 id="fwTitle">Firmware</h2>
         <fieldset id="fw-sec-base">
@@ -921,13 +917,13 @@
           <div class="muted" style="font-size:11px;margin-top:6px;max-width:640px">The startup chime isn't a codeplug setting on the HD2 — it's firmware. "Off" mutes <b>only</b> the boot chime's sine engine; your key / PTT / PF beeps keep working. (This is the MassiOS chime-off patch.)</div>
         </fieldset>
         <fieldset id="fw-sec-massios" style="border-color:rgba(59,100,245,.5)">
-          <legend style="color:var(--accent)">MassiOS M1.0 — experimental</legend>
+          <legend style="color:var(--accent)">MassiOS M1.0 — 32 channels per zone</legend>
           <div class="form4">
             <label>32 channels / zone</label>
             <div class="wide checks">
               <label><input type="checkbox" id="fw-zone32"> Build 32-channels-per-zone patch</label></div>
           </div>
-          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→22 (max zones drops 64→38). <b>Hardware-tested boot + zones.</b> After flashing this, turn on <b>“MassiOS 32-ch zones”</b> on the Zone List screen so the CPS writes the matching format — otherwise the radio's zones will read as garbage. Keep your stock recovery .bin.</div>
+          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→32 (max zones drops 64→38). <b>Hardware-proven — displays, selects and transmits all 32 on the radio.</b> After flashing this, turn on <b>“MassiOS 32-ch zones”</b> on the Zone List screen so the CPS writes the matching format — otherwise the radio's zones will read as garbage. V3.1.9 only; keep your stock recovery .bin.</div>
         </fieldset>
         <div class="frow" id="fw-sec-save">
           <button id="fw-save" class="primary" disabled>⬇ Save patched firmware…</button>

@@ -557,14 +557,18 @@ function runMenuAction(act: string) {
     case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
   }
 }
-// The HD2 Firmware page serves three Tool items (Power On Picture / Startup Chime / Firmware Upgrade).
-// Each shows only its own sections so they're three distinct screens, not three links to one page.
+// ONE complete Firmware screen (base + boot image + startup chime + MassiOS 32-ch + flash). The three
+// Tool items (Power On Picture / Startup Chime / Firmware Upgrade) all open it — a single flash bakes in
+// the boot image AND the chime setting together, so they must be set side by side. The menu item just
+// scrolls you to the section it names.
 function setFwMode(mode: 'image' | 'chime' | 'flash') {
   const v = document.getElementById('view-firmware'); if (!v) return;
   v.classList.remove('fwmode-image', 'fwmode-chime', 'fwmode-flash');
   v.classList.add('fwmode-' + mode);
   const t = document.getElementById('fwTitle');
-  if (t) t.textContent = mode === 'image' ? 'Power On Picture' : mode === 'chime' ? 'Startup Chime' : 'Firmware Upgrade';
+  if (t) t.textContent = 'Firmware & MassiOS';
+  const sec = mode === 'image' ? 'fw-sec-image' : mode === 'chime' ? 'fw-sec-chime' : 'fw-sec-base';
+  try { document.getElementById(sec)?.scrollIntoView({ block: 'nearest' }); } catch { /* ignore */ }
 }
 document.querySelectorAll<HTMLElement>('.menu-drop .mitem[data-act]').forEach((it) =>
   it.addEventListener('click', () => runMenuAction(it.dataset.act!)));

@@ -1,0 +1,43 @@
+name: Build Massi CPS
+
+# Produces mac (.dmg), Windows (.exe installer) and Linux (AppImage) builds.
+# Trigger manually (Actions → Run workflow) or by pushing a version tag (e.g. v1.0.0).
+# NOTE: the public repo does NOT contain the bundled default codeplugs (they carry real radio
+# data and are .gitignored), so these CI builds ship without a pre-populated template — the app
+# works by reading the radio or opening a .json. Builds are unsigned (expect an OS "unidentified
+# developer" / SmartScreen prompt — normal for a community tool).
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build installers
+        run: npm run dist
+        env:
+          # don't try to code-sign / notarize in CI
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: massi-cps-${{ matrix.os }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+            release/*.zip
+          if-no-files-found: warn

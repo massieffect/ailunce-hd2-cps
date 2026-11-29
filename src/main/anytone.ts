@@ -39,6 +39,7 @@ import {
   OFFSETFREQ_BASE, OFFSETFREQ_LEN, parseAnytoneOffsetFreqs,
   HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey,
   SMS_BYTEMAP, SMS_BYTEMAP_LEN, SMS_INDEX_BASE, SMS_COUNT, SMS_MSG_STRIDE, smsMsgAddr, smsPresent, parseSmsText, type AnytoneSms,
+  STATUSMSG_BASE, STATUSMSG_LEN, STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN, parseStatusMsgs,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
@@ -93,6 +94,9 @@ export interface AnytoneCodeplug {
   rawHotKey: Buffer;             // 0x360 hot-key region baseline
   sms: AnytoneSms[];             // prefabricated SMS (dense list in slot order)
   rawSms: Map<number, Buffer>;   // 0-based slot -> raw 0x100 text block baseline
+  statusMsgs: string[];          // status messages (dense list)
+  rawStatusMsg: Buffer;          // 0x400 status-message region baseline
+  rawStatusMsgBm: Buffer;        // 0x10 status-message bitmap baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
 }
@@ -349,6 +353,10 @@ export class AnytoneSession {
       rawSms.set(n, block);
       sms.push({ index: n, text: parseSmsText(block) });
     }
+    // --- Status Messages (single 0x400 region + regular bitmap) ---
+    const rawStatusMsg = await this.readRegion(STATUSMSG_BASE, STATUSMSG_LEN);
+    const rawStatusMsgBm = await this.readRegion(STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN);
+    const statusMsgs = parseStatusMsgs(rawStatusMsg, rawStatusMsgBm);
 
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
@@ -357,7 +365,7 @@ export class AnytoneSession {
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, aprs, rawAprs };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, aprs, rawAprs };
   }
 
   /**
@@ -394,6 +402,8 @@ export class AnytoneSession {
       smsText?: Array<{ rec: Buffer; addr: number }>;     // per-message 0x100 text blocks (scattered bank addrs)
       smsBytemap?: Buffer;                                // 0x90 presence bytemap (at SMS_BYTEMAP)
       smsIndex?: Buffer;                                  // 0x640 display-order index list (at SMS_INDEX_BASE)
+      statusMsgRegion?: Buffer;                           // whole 0x400 status-message region (at STATUSMSG_BASE)
+      statusMsgBitmap?: Buffer;                           // 0x10 status-message bitmap (at STATUSMSG_BITMAP)
       aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
       zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
@@ -436,6 +446,8 @@ export class AnytoneSession {
     for (let k = 0; k < smsT.length; k++) { await this.writeAligned(smsT[k].addr, smsT[k].rec); progress?.('SMS text', k + 1, smsT.length); }
     if (edits.smsBytemap) { await this.writeAligned(SMS_BYTEMAP, edits.smsBytemap); progress?.('SMS bytemap', 1, 1); }
     if (edits.smsIndex) { await this.writeAligned(SMS_INDEX_BASE, edits.smsIndex); progress?.('SMS index', 1, 1); }
+    if (edits.statusMsgRegion) { await this.writeAligned(STATUSMSG_BASE, edits.statusMsgRegion); progress?.('Status msgs', 1, 1); }
+    if (edits.statusMsgBitmap) { await this.writeAligned(STATUSMSG_BITMAP, edits.statusMsgBitmap); progress?.('Status msg bitmap', 1, 1); }
     await this.end();
   }
 }

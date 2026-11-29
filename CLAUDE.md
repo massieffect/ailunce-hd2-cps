@@ -6,7 +6,7 @@ programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (.tw, re
 dmrconfig/qdmr codec, GD32-CDC VID 28e9, HW-verified R/W — GD-AT10G idents "878S", an 878 variant so it
 shares the full D878 map; built: 118 settings, Key Function, Analog DTMF/2T/5T+APRS editable, Roaming,
 Encryption (editable ARC4/AES — write path HW-proven; qdmr-modeled bitmap, pending radio-menu confirm),
-Roaming Zone (editable), FM broadcast presets + DTMF/2-Tone/5-Tone Settings + Auto Repeater Offset + Hot Key + Prefab SMS (all HW-proven), full 1:1 channel editor (35 fields incl. separate TX Color Code in the ch+0x2000
+Roaming Zone (editable), FM broadcast presets + DTMF/2-Tone/5-Tone Settings + Auto Repeater Offset + Hot Key + Prefab SMS + Status Messages (all HW-proven), full 1:1 channel editor (35 fields incl. separate TX Color Code in the ch+0x2000
 extension), Zone Hide (bitmap 0x024c1360, HW-proven write+restore) and Default Channel Information (Tool menu,
 app-local template applied on channel add); see Claude memory `project_ailunce_hd2_cps` + `reference_anytone_oem_cps`), Retevis RT97S.
 Goal per radio: 100% feature parity with that radio's vendor CPS. Each radio = its own `src/codeplug/<radio>.ts`

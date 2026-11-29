@@ -166,7 +166,7 @@ declare global {
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>> }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -281,7 +281,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = null; let anyAprsDirty = false;
 function renderAnytoneAprs(): void {
@@ -375,6 +375,17 @@ function renderAnySms(): void {
   el.querySelectorAll<HTMLElement>('[data-sdel]').forEach((b) => b.onclick = () => { anySms.splice(+b.dataset.sdel!, 1); anySmsDirty = true; renderAnySms(); });
 }
 document.getElementById('anySms-add')?.addEventListener('click', () => { anySms.push(''); anySmsDirty = true; renderAnySms(); });
+// ---- Status Messages ----
+let anyStatus: string[] = []; let anyStatusDirty = false;
+function renderAnyStatus(): void {
+  const el = document.getElementById('anyStatusRows'); if (!el) return;
+  el.innerHTML = anyStatus.length ? anyStatus.map((m, i) => `<tr><td>${i + 1}</td>
+    <td><input class="cell-in" data-xi="${i}" value="${esc(m)}" maxlength="32" style="width:100%"></td>
+    <td><button class="mini" data-xdel="${i}" title="Delete">✕</button></td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No status messages — click “Add message”.</td></tr>';
+  el.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.dataset.xi == null) return; anyStatus[+t.dataset.xi] = t.value; anyStatusDirty = true; };
+  el.querySelectorAll<HTMLElement>('[data-xdel]').forEach((b) => b.onclick = () => { anyStatus.splice(+b.dataset.xdel!, 1); anyStatusDirty = true; renderAnyStatus(); });
+}
+document.getElementById('anyStatus-add')?.addEventListener('click', () => { anyStatus.push(''); anyStatusDirty = true; renderAnyStatus(); });
 // ---- Hot Key / One-Touch ----
 let anyHotKeys: any[] = []; let anyHotKeyDirty = false;
 const HK_MENU: [number, string][] = [[1, 'SMS'], [2, 'New SMS'], [3, 'Hot Text'], [4, 'Inbox'], [5, 'Outbox'], [6, 'Contacts'], [7, 'Manual Dial'], [8, 'Call Log']];
@@ -772,7 +783,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -797,7 +808,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -1226,6 +1237,7 @@ $('read').onclick = async () => {
     anyOffsetFreqs = ((r.offsetFreqs ?? []) as number[]).slice(); anyOffsetDirty = false; renderAnyOffset();
     anyHotKeys = ((r.hotKeys ?? []) as any[]).map((k) => ({ ...k })); anyHotKeyDirty = false; renderAnyHotKey();
     anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsDirty = false; renderAnySms();
+    anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false; renderAnyStatus();
     anyAprs = r.aprs ?? null; anyAprsDirty = false; renderAnytoneAprs();
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
@@ -2069,11 +2081,11 @@ $('write').onclick = async () => {
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty
-        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty) { setStatus('idle', 'no edits to write'); return; }
+        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty && !anyStatusDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; sms?: string[] } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; sms?: string[]; statusMsgs?: string[] } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -2122,11 +2134,12 @@ $('write').onclick = async () => {
     if (anyOffsetDirty) payload.offsetFreqs = anyOffsetFreqs.filter((f) => f > 0);
     if (anyHotKeyDirty) payload.hotKeys = anyHotKeys;
     if (anySmsDirty) payload.sms = anySms.map((m) => (m || '').slice(0, 99)).filter((m) => m.length > 0);
+    if (anyStatusDirty) payload.statusMsgs = anyStatus.map((m) => (m || '').slice(0, 32)).filter((m) => m.length > 0);
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = false;
-    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = false;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }
@@ -2169,7 +2182,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

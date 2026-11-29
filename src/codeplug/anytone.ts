@@ -425,6 +425,31 @@ export function encodeSmsIndex(count: number): Buffer {
   for (let i = 0; i < Math.min(count, SMS_COUNT); i++) { idx[i * SMS_INDEX_STRIDE + 0x03] = i & 0xff; if (i > 0) idx[(i - 1) * SMS_INDEX_STRIDE + 0x03] = i & 0xff; }
   return idx;
 }
+
+// ---- Status Messages (Digital) — qdmr StatusMessagesElement @0x025C0100 (single 0x400 region), 32 msgs × 0x20,
+// text @slot+0, max 32 chars ASCII. Regular bitmap @0x025C0B00 (SET=present); factory 0xFF = uninitialized. ----
+export const STATUSMSG_BASE = 0x025c0100, STATUSMSG_STRIDE = 0x20, STATUSMSG_COUNT = 32, STATUSMSG_LEN = 0x400, STATUSMSG_MAXLEN = 32;
+export const STATUSMSG_BITMAP = 0x025c0b00, STATUSMSG_BITMAP_LEN = 0x10;
+export function parseStatusMsgs(region: Buffer, bitmap: Buffer): string[] {
+  if (bitmap.subarray(0, STATUSMSG_BITMAP_LEN).every((b) => b === 0xff)) return [];   // uninitialized
+  const out: string[] = [];
+  for (let n = 0; n < STATUSMSG_COUNT; n++) {
+    if (!((bitmap[n >> 3] >> (n & 7)) & 1)) continue;
+    let s = ''; for (let i = 0; i < STATUSMSG_MAXLEN; i++) { const c = region[n * STATUSMSG_STRIDE + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
+    out.push(s);
+  }
+  return out;
+}
+export function encodeStatusMsgRegion(msgs: string[]): Buffer {
+  const region = Buffer.alloc(STATUSMSG_LEN, 0x00);
+  msgs.slice(0, STATUSMSG_COUNT).forEach((m, n) => { Buffer.from((m || '').replace(/[^\x20-\x7e]/g, '').slice(0, STATUSMSG_MAXLEN), 'ascii').copy(region, n * STATUSMSG_STRIDE); });
+  return region;
+}
+export function encodeStatusMsgBitmap(count: number): Buffer {
+  const bm = Buffer.alloc(STATUSMSG_BITMAP_LEN, 0x00);
+  for (let i = 0; i < Math.min(count, STATUSMSG_COUNT); i++) bm[i >> 3] |= 1 << (i & 7);
+  return bm;
+}
 export interface AnytoneHotKey { type: 'none' | 'call' | 'menu'; callType: number; digiCallType: number; contactIndex: number; messageIndex: number; menuItem: number; }
 function blankHotKey(): AnytoneHotKey { return { type: 'none', callType: 0, digiCallType: 0xff, contactIndex: -1, messageIndex: -1, menuItem: 1 }; }
 export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {

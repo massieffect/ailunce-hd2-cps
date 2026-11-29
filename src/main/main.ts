@@ -34,7 +34,7 @@ import {
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
-  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeSmsText, encodeSmsBytemap, encodeSmsIndex, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE,
+  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeSmsText, encodeSmsBytemap, encodeSmsIndex, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -664,7 +664,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, aprs: cp.aprs,
       fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
-      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, sms: cp.sms,
+      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, sms: cp.sms, statusMsgs: cp.statusMsgs,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
@@ -685,6 +685,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   offsetFreqs?: number[];
   hotKeys?: AnytoneHotKey[];
   sms?: string[];
+  statusMsgs?: string[];
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -759,6 +760,13 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     smsBytemap = encodeSmsBytemap(list.length);
     smsIndex = encodeSmsIndex(list.length);
   }
+  let statusMsgRegion: Buffer | undefined, statusMsgBitmap: Buffer | undefined;
+  if (payload.statusMsgs) {
+    const sl = payload.statusMsgs.slice(0, STATUSMSG_COUNT);
+    const reg = encodeStatusMsgRegion(sl); const bm = encodeStatusMsgBitmap(sl.length);
+    statusMsgRegion = changed(reg, lp.rawStatusMsg) ? reg : undefined;
+    statusMsgBitmap = changed(bm, lp.rawStatusMsgBm.subarray(0, bm.length)) ? bm : undefined;
+  }
   // FM broadcast: dense rebuild — slot i = channel i's freq (BCD), remaining slots zeroed; bitmap = first N bits.
   let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined;
   if (payload.fm) {
@@ -773,7 +781,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
+    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -803,7 +811,9 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     if (offsetFreqRegion) lp.rawOffsetFreq = offsetFreqRegion;
     if (hotKeyRegion) lp.rawHotKey = hotKeyRegion;
     if (payload.sms) { lp.rawSms.clear(); payload.sms.slice(0, SMS_COUNT).forEach((t, i) => lp.rawSms.set(i, encodeSmsText(t))); }
-    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0);
+    if (statusMsgRegion) lp.rawStatusMsg = statusMsgRegion;
+    if (statusMsgBitmap) lp.rawStatusMsgBm = statusMsgBitmap;
+    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0);
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

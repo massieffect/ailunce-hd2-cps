@@ -677,6 +677,22 @@ export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer 
 // ================= ENCRYPTION (Digital) — qdmr d878uv_codeplug =================
 // ARC4 ("Normal", 40-bit) HW-confirmed empty-region @0x025C0C00. AES ("Enhanced") base is qdmr-SUMMARY
 // (unverified) — validate with a real AES key before trusting. Both: index byte @0 stored as idx+1 (0/0xff = unset).
+// Basic DMR "Encryption Code" list (OEM Digital > Encryption Code) — qdmr DMREncryptionKeyListElement @0x024C1700.
+// 32 slots × 2 bytes, each a 16-bit BIG-ENDIAN code (4 hex). No bitmap; factory default = FFFF per slot.
+// Channel reference: byte @0x22 = key index+1 (0=off) with type bit @0x21.6 (0=Basic→this list).
+export const BASICENC_BASE = 0x024c1700, BASICENC_COUNT = 32, BASICENC_LEN = 0x40;
+/** Return all 32 slots as 4-hex strings (for the fixed grid). */
+export function parseBasicEncCodes(region: Buffer): string[] {
+  const out: string[] = [];
+  for (let n = 0; n < BASICENC_COUNT; n++) out.push(region.readUInt16BE(n * 2).toString(16).padStart(4, '0').toUpperCase());
+  return out;
+}
+/** Rebuild the 64-byte region from the 32 codes (blank → 0x0000). */
+export function encodeBasicEncCodes(codes: string[]): Buffer {
+  const region = Buffer.alloc(BASICENC_LEN, 0x00);
+  for (let n = 0; n < BASICENC_COUNT; n++) { const v = parseInt((codes[n] || '').replace(/[^0-9a-fA-F]/g, ''), 16); region.writeUInt16BE(isNaN(v) ? 0 : (v & 0xffff), n * 2); }
+  return region;
+}
 export const ARC4_BASE = 0x025c0c00, ARC4_STRIDE = 0x10, ARC4_COUNT = 255, ARC4_BITMAP = 0x025c1c00;
 export const AES_BASE = 0x024c4000, AES_STRIDE = 0x40, AES_COUNT = 255, AES_BITMAP = 0x024c8000;
 export const ARC4_KEY_OFF = 0x01, ARC4_KEY_LEN = 5;         // 40-bit key, whole 5-byte field @0x01

@@ -166,7 +166,7 @@ declare global {
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -312,58 +312,76 @@ function renderAnytoneAprs(): void {
     anyAprsDirty = true;
   };
 }
-let anyEncKeys: any[] = [];
-const ENC_MAX = 255;                              // radio cap: 255 keys per type
-// Max hex length per type (ARC4 = 5 bytes; AES = 32 bytes / 256-bit).
-const encHexMax = (t: string) => (t === 'AES' ? 64 : 10);
-const encKeyOk = (k: any) => { const n = (k.key || '').length; return k.type === 'AES' ? (n === 32 || n === 64) : n === 10; };
+// Encryption, OEM-style: three screens (Encryption Code / AES / ARC4), each a FIXED numbered grid where
+// line No. = the Encryption ID a channel references. AES+ARC4 keys are sparse {type,id,key}; the basic
+// "Encryption Code" is 32 slots of a 16-bit (4-hex) value. No.(shown) = slot/id + 1 (matches the OEM).
+let anyEncKeys: any[] = [];            // AES + ARC4 keys
+let anyBasicCodes: string[] = [];      // basic "Encryption Code" — 32 slots, 4-hex each (factory FFFF)
+let anyBasicEncDirty = false;
+type EncView = 'BASIC' | 'AES' | 'ARC4';
+let anyEncView: EncView = 'AES';
+const ENC_MAX = 255, BASIC_COUNT = 32;
+const encHexMax = (v: EncView) => v === 'AES' ? 64 : v === 'ARC4' ? 10 : 4;
+const encKeyOk = (v: EncView, s: string) => { const n = (s || '').length; return v === 'AES' ? (n === 32 || n === 64) : v === 'ARC4' ? n === 10 : n === 4; };
+const encKeyAt = (v: EncView, id: number) => anyEncKeys.find((k) => k.type === v && k.id === id);
+function setEncKey(v: EncView, id: number, key: string) {
+  const i = anyEncKeys.findIndex((k) => k.type === v && k.id === id);
+  if (!key) { if (i >= 0) anyEncKeys.splice(i, 1); return; }   // empty = Off
+  if (i >= 0) anyEncKeys[i].key = key; else anyEncKeys.push({ type: v, id, key });
+}
 function renderAnytoneEnc(): void {
   const el = document.getElementById('anyEncRows'); if (!el) return;
-  // IDs are assigned automatically — you never pick them. The ID shown is what channels reference.
-  el.innerHTML = anyEncKeys.length ? anyEncKeys.map((k, i) => `<tr>
-    <td>${k.type === 'AES' ? 'Enhanced (AES)' : 'Normal (ARC4)'}</td>
-    <td style="text-align:center;font-variant-numeric:tabular-nums">${k.id}</td>
-    <td><input class="cell-in" data-ei="${i}" data-ef="key" value="${esc(k.key ?? '')}" maxlength="${encHexMax(k.type)}" spellcheck="false" style="font-family:monospace;width:100%;${k.key && !encKeyOk(k) ? 'outline:2px solid #e06666' : ''}" placeholder="${k.type === 'AES' ? '64 hex (AES-256) or 32 (AES-128)' : '10 hex digits'}"></td>
-    <td><button class="mini" data-edel="${i}" title="Delete key">✕</button></td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No keys yet — paste below, or click “Add AES key”.</td></tr>';
+  const v = anyEncView;
+  const seg = document.getElementById('anyEncType') as HTMLSelectElement | null; if (seg && seg.value !== v) seg.value = v;
+  const hint = document.getElementById('anyEncHint');
+  if (hint) hint.textContent = v === 'AES' ? 'AES — type/paste a 64-hex (AES-256) or 32-hex (AES-128) key on the line you want. Empty = Off.'
+    : v === 'ARC4' ? 'ARC4 — 10 hex digits per line. Empty = Off.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot. 32 slots.';
+  const bulk = document.getElementById('anyEncBulkWrap'); if (bulk) bulk.hidden = v === 'BASIC';
+  let html = '', set = 0;
+  if (v === 'BASIC') {
+    for (let s = 0; s < BASIC_COUNT; s++) {
+      const code = anyBasicCodes[s] ?? 'FFFF'; if (code && code.toUpperCase() !== 'FFFF' && code !== '0000') set++;
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
+        <td><input class="cell-in" data-bid="${s}" value="${esc(code)}" maxlength="4" spellcheck="false" style="font-family:monospace;width:140px;text-transform:uppercase"></td></tr>`;
+    }
+  } else {
+    const filled = anyEncKeys.filter((k) => k.type === v); set = filled.length;
+    const maxId = filled.reduce((m, k) => Math.max(m, k.id), -1);
+    const rows = Math.min(ENC_MAX, Math.max(20, maxId + 1 + 8));
+    for (let s = 0; s < rows; s++) {
+      const k = encKeyAt(v, s); const key = k ? k.key : ''; const bad = !!key && !encKeyOk(v, key);
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
+        <td><input class="cell-in" data-eid="${s}" value="${esc(key)}" maxlength="${encHexMax(v)}" spellcheck="false" style="font-family:monospace;width:100%;${bad ? 'outline:2px solid #e06666' : ''}" placeholder="Off"></td></tr>`;
+    }
+  }
+  el.innerHTML = html;
   el.oninput = (e) => {
-    const t = e.target as HTMLInputElement; const ei = (t as any).dataset.ei; if (ei == null) return;
-    anyEncKeys[+ei].key = t.value.replace(/[^0-9a-fA-F]/g, '').toLowerCase(); encDirty = true;
-    t.style.outline = anyEncKeys[+ei].key && !encKeyOk(anyEncKeys[+ei]) ? '2px solid #e06666' : '';
+    const t = e.target as HTMLInputElement; const bid = (t as any).dataset.bid, eid = (t as any).dataset.eid;
+    const val = t.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (bid != null) { anyBasicCodes[+bid] = val; anyBasicEncDirty = true; }
+    else if (eid != null) { setEncKey(v, +eid, val.toLowerCase()); encDirty = true; t.style.outline = val && !encKeyOk(v, val) ? '2px solid #e06666' : ''; }
   };
-  el.querySelectorAll<HTMLElement>('[data-edel]').forEach((b) => b.onclick = () => { anyEncKeys.splice(+b.dataset.edel!, 1); encDirty = true; renderAnytoneEnc(); });
   const cnt = document.getElementById('anyEncCount');
-  if (cnt) { const arc4 = anyEncKeys.filter((k) => k.type !== 'AES').length, aes = anyEncKeys.filter((k) => k.type === 'AES').length; cnt.textContent = `${aes}/${ENC_MAX} AES · ${arc4}/${ENC_MAX} ARC4`; }
+  if (cnt) cnt.textContent = v === 'BASIC' ? `${set}/32 codes set` : `${set}/${ENC_MAX} ${v} key(s) set`;
 }
-// Next free id for a type (fills gaps; keeps existing ids stable so channel references don't move).
-function nextEncId(type: 'ARC4' | 'AES'): number {
-  const used = new Set(anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).map((k) => k.id));
-  let id = 0; while (used.has(id)) id++; return id;
-}
-function addEncKey(type: 'ARC4' | 'AES') {
-  if (anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).length >= ENC_MAX) { setStatus('bad', `already at the ${ENC_MAX}-key limit for ${type}`); return; }
-  anyEncKeys.push({ type, id: nextEncId(type), key: '' }); encDirty = true; renderAnytoneEnc();
-  const rows = document.querySelectorAll('#anyEncRows tr');
-  (rows[rows.length - 1]?.querySelector('input[data-ef="key"]') as HTMLInputElement | null)?.focus();
-}
-// Bulk paste: one key per line → each becomes a key of `type` with the next auto-id. Stops at the 255 cap.
-function bulkAddEncKeys(text: string, type: 'ARC4' | 'AES') {
-  const lines = text.split(/[\r\n,;]+/).map((s) => s.replace(/[^0-9a-fA-F]/g, '').toLowerCase()).filter((s) => s.length > 0);
-  let added = 0, skipped = 0;
+// Bulk paste (AES/ARC4): one key per line → fills the LOWEST EMPTY lines in order (paste N => lines 1..N).
+function bulkAddEncKeys(text: string, v: EncView) {
+  if (v === 'BASIC') return;
+  const lines = text.split(/[\r\n,;\s]+/).map((s) => s.replace(/[^0-9a-fA-F]/g, '').toLowerCase()).filter((s) => s.length > 0);
+  let added = 0, skipped = 0, id = 0;
   for (const key of lines) {
-    if (anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).length >= ENC_MAX) break;
-    const ok = type === 'AES' ? (key.length === 32 || key.length === 64) : key.length === 10;
-    if (!ok) { skipped++; continue; }
-    anyEncKeys.push({ type, id: nextEncId(type), key }); added++;
+    if (!encKeyOk(v, key)) { skipped++; continue; }
+    while (id < ENC_MAX && encKeyAt(v, id)) id++;
+    if (id >= ENC_MAX) break;
+    setEncKey(v, id, key); id++; added++;
   }
   encDirty = added > 0; renderAnytoneEnc();
-  setStatus(skipped ? 'idle' : 'ok', `added ${added} ${type} key(s)${skipped ? `, skipped ${skipped} with the wrong length` : ''}`);
+  setStatus(skipped ? 'idle' : 'ok', `filled ${added} ${v} line(s)${skipped ? `, skipped ${skipped} wrong length` : ''}`);
 }
-document.getElementById('anyEnc-add-aes')?.addEventListener('click', () => addEncKey('AES'));
-document.getElementById('anyEnc-add')?.addEventListener('click', () => addEncKey('ARC4'));
+(document.getElementById('anyEncType') as HTMLSelectElement | null)?.addEventListener('change', (e) => { anyEncView = (e.target as HTMLSelectElement).value as EncView; renderAnytoneEnc(); });
 document.getElementById('anyEnc-bulk-btn')?.addEventListener('click', () => {
   const ta = document.getElementById('anyEnc-bulk') as HTMLTextAreaElement | null; if (!ta) return;
-  const type = (document.getElementById('anyEnc-bulk-type') as HTMLSelectElement | null)?.value === 'ARC4' ? 'ARC4' : 'AES';
-  bulkAddEncKeys(ta.value, type); ta.value = '';
+  bulkAddEncKeys(ta.value, anyEncView); ta.value = '';
 });
 // ---- FM broadcast presets ----
 let anyFmChannels: number[] = []; let anyFmVfo = 0; let anyFmDirty = false;
@@ -853,7 +871,7 @@ async function loadDM32Blank() {
 let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
-    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
+    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
     quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
@@ -878,7 +896,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   const m = card.dataset.model!;
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
-    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
+    rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
     quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
@@ -1300,7 +1318,7 @@ $('read').onclick = async () => {
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = false;
     renderAnytoneAnalog();
     anyRoamCh = (r.roamCh ?? []) as any[]; anyRoamZone = (r.roamZone ?? []) as any[]; anyRoamChDirty = false; renderAnytoneRoaming();
-    anyEncKeys = ((r.encKeys ?? []) as any[]).map((k) => ({ type: k.type, id: k.id, key: k.key })); encDirty = false; renderAnytoneEnc();
+    anyEncKeys = ((r.encKeys ?? []) as any[]).map((k) => ({ type: k.type, id: k.id, key: k.key })); anyBasicCodes = ((r.basicEncCodes ?? []) as string[]).slice(); encDirty = anyBasicEncDirty = false; renderAnytoneEnc();
     anyFmChannels = ((r.fmChannels ?? []) as any[]).map((c: any) => c.freqMHz); anyFmVfo = (r.fmVfoMHz as number) ?? 0; anyFmDirty = false; renderAnytoneFm();
     anyDtmfSet = r.dtmfSettings ? { ...(r.dtmfSettings as any) } : null; anyDtmfSetDirty = false; renderAnytoneDtmfSet();
     any2toneSet = r.twoToneSettings ? { ...(r.twoToneSettings as any) } : null; any2toneSetDirty = false; renderAny2toneSet();
@@ -2153,11 +2171,11 @@ $('write').onclick = async () => {
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty
-        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
+        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -2199,6 +2217,7 @@ $('write').onclick = async () => {
       if (new Set(ids).size !== ids.length) { setStatus('bad', 'encryption: two keys of the same type share an ID — each ID must be unique.'); btn.disabled = false; progressTarget = null; setBusy(false); return; }
       payload.encKeys = anyEncKeys.map((k) => ({ type: k.type, id: k.id, key: k.key }));
     }
+    if (anyBasicEncDirty) payload.basicEncCodes = anyBasicCodes.slice(0, 32);
     if (anyFmDirty) payload.fm = { channels: anyFmChannels.filter((f) => f > 0), vfo: anyFmVfo };
     if (anyDtmfSetDirty && anyDtmfSet) payload.dtmfSettings = anyDtmfSet;
     if (any2toneSetDirty && any2toneSet) payload.twoToneSettings = any2toneSet;
@@ -2211,7 +2230,7 @@ $('write').onclick = async () => {
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
@@ -2255,7 +2274,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

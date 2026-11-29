@@ -167,7 +167,7 @@ declare global {
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>> }>;
-      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       mapperDiff(): Promise<{ ok: boolean; error?: string; file1?: string; file2?: string; len1?: number; len2?: number; diffCount?: number; isPaged?: boolean; diffs?: Array<{ off: number; a: number; b: number; block?: number; inBlock?: number }> }>;
@@ -273,10 +273,17 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyDtmf', 'any2tone', 'any5tone']);
 const FIVETONE_STD_NAMES = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
-function renderAnytoneAnalog(dtmf: any[], twoTone: any[], fiveTone: any[]): void {
-  const dt = document.getElementById('anyDtmfRows'); if (dt) dt.innerHTML = dtmf.length ? dtmf.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d.name ?? '')}</td><td>${esc(d.number ?? '')}</td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No DTMF entries</td></tr>';
-  const tt = document.getElementById('any2toneRows'); if (tt) tt.innerHTML = twoTone.length ? twoTone.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.name ?? '')}</td><td>${(t.toneA ?? 0).toFixed(1)}</td><td>${(t.toneB ?? 0).toFixed(1)}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 2-Tone entries</td></tr>';
-  const ft = document.getElementById('any5toneRows'); if (ft) ft.innerHTML = fiveTone.length ? fiveTone.map((f, i) => `<tr><td>${i + 1}</td><td>${esc(f.name ?? '')}</td><td>${esc(FIVETONE_STD_NAMES[f.standard] ?? String(f.standard))}</td><td>${esc(f.id ?? '')}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 5-Tone entries</td></tr>';
+const tin = (v: any, i: number, f: string, extra = '') => `<input class="cell-in" data-i="${i}" data-f="${f}" value="${esc(String(v ?? ''))}" ${extra}>`;
+function renderAnytoneAnalog(): void {
+  const dt = document.getElementById('anyDtmfRows');
+  if (dt) { dt.innerHTML = anyDtmf.length ? anyDtmf.map((d: any, i) => `<tr><td>${i + 1}</td><td>${tin(d.name, i, 'name', 'maxlength="15"')}</td><td>${tin(d.number, i, 'number', 'maxlength="14"')}</td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No DTMF entries — read the radio</td></tr>';
+    dt.oninput = (e) => { const t = e.target as HTMLInputElement; if (!t.dataset.i) return; (anyDtmf[+t.dataset.i] as any)[t.dataset.f!] = t.value; anyDtmfDirty = true; }; }
+  const tt = document.getElementById('any2toneRows');
+  if (tt) { tt.innerHTML = anyTwoTone.length ? anyTwoTone.map((t: any, i) => `<tr><td>${i + 1}</td><td>${tin(t.name, i, 'name', 'maxlength="7"')}</td><td>${tin((t.toneA ?? 0).toFixed(1), i, 'toneA', 'type="number" step="0.1"')}</td><td>${tin((t.toneB ?? 0).toFixed(1), i, 'toneB', 'type="number" step="0.1"')}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 2-Tone entries — read the radio</td></tr>';
+    tt.oninput = (e) => { const t = e.target as HTMLInputElement; if (!t.dataset.i) return; const row = anyTwoTone[+t.dataset.i] as any; row[t.dataset.f!] = t.dataset.f === 'name' ? t.value : parseFloat(t.value) || 0; anyTwoToneDirty = true; }; }
+  const ft = document.getElementById('any5toneRows');
+  if (ft) { ft.innerHTML = anyFiveTone.length ? anyFiveTone.map((f: any, i) => `<tr><td>${i + 1}</td><td>${tin(f.name, i, 'name', 'maxlength="7"')}</td><td><select class="cell-in" data-i="${i}" data-f="standard">${FIVETONE_STD_NAMES.map((s, k) => `<option value="${k}" ${k === f.standard ? 'selected' : ''}>${s}</option>`).join('')}</select></td><td>${tin(f.id, i, 'id', 'maxlength="40"')}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 5-Tone entries — read the radio</td></tr>';
+    ft.oninput = (e) => { const t = e.target as HTMLInputElement | HTMLSelectElement; if (!(t as any).dataset.i) return; const row = anyFiveTone[+(t as any).dataset.i] as any; const f2 = (t as any).dataset.f; row[f2] = f2 === 'standard' ? +(t as HTMLSelectElement).value : (t as HTMLInputElement).value; anyFiveToneDirty = true; }; }
 }
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
@@ -368,6 +375,10 @@ let anyZones: Array<Record<string, unknown>> = [];
 let anyRadioIds: Array<Record<string, unknown>> = [];
 let anyGroupLists: Array<Record<string, unknown>> = [];
 let anyScanLists: Array<Record<string, unknown>> = [];
+let anyDtmf: Array<Record<string, unknown>> = [];
+let anyTwoTone: Array<Record<string, unknown>> = [];
+let anyFiveTone: Array<Record<string, unknown>> = [];
+let anyDtmfDirty = false, anyTwoToneDirty = false, anyFiveToneDirty = false;
 let v1FromRadio = false;    // true when the V1 channels came from a live radio read — Write goes to the radio
 let v1Settings: Record<string, number | string | boolean> = {};
 let v1SettingsSchema: V1SettingField[] = [];
@@ -503,7 +514,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -528,7 +539,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -947,7 +958,11 @@ $('read').onclick = async () => {
     anyRadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
     anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
     anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
-    renderAnytoneAnalog((r.dtmf ?? []) as any[], (r.twoTone ?? []) as any[], (r.fiveTone ?? []) as any[]);
+    anyDtmf = (r.dtmf ?? []) as Array<Record<string, unknown>>;
+    anyTwoTone = (r.twoTone ?? []) as Array<Record<string, unknown>>;
+    anyFiveTone = (r.fiveTone ?? []) as Array<Record<string, unknown>>;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = false;
+    renderAnytoneAnalog();
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
@@ -1689,7 +1704,7 @@ $('write').onclick = async () => {
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string> } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[] } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -1709,10 +1724,14 @@ $('write').onclick = async () => {
     if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
     if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any, i: number) => ({ ...(anyGroupLists[i] ?? {}), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
     if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(anyScanLists[i] ?? {}), name: s.name, members: mapDefined(s.channels as number[], numToChSlot) }));
+    if (anyDtmfDirty) payload.dtmf = anyDtmf;
+    if (anyTwoToneDirty) payload.twoTone = anyTwoTone;
+    if (anyFiveToneDirty) payload.fiveTone = anyFiveTone;
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = false;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = false;
     setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }
@@ -1755,7 +1774,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

@@ -27,8 +27,11 @@ import {
   parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
+  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone,
+  DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
+  type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
 } from '../codeplug/anytone.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
@@ -686,6 +689,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
+  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[];
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -706,11 +710,17 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawSl.get(e.index)));
   const cts = (payload.contacts ?? []).map((c) => ({ rec: encodeAnytoneContact(lp.rawCt.get(c.index) ?? Buffer.alloc(100, 0x00), c), addr: CONTACT_BASE + c.index * CONTACT_STRIDE, index: c.index }))
     .filter((e) => changed(e.rec, lp.rawCt.get(e.index)));
+  const dtmfW = (payload.dtmf ?? []).map((d) => ({ rec: encodeAnytoneDtmf(lp.rawDtmf.get(d.index) ?? Buffer.alloc(DTMF_STRIDE, 0x00), d), addr: DTMF_BASE + d.index * DTMF_STRIDE, index: d.index }))
+    .filter((e) => changed(e.rec, lp.rawDtmf.get(e.index)));
+  const ttW = (payload.twoTone ?? []).map((t) => ({ rec: encodeAnytoneTwoTone(lp.rawTwoTone.get(t.index) ?? Buffer.alloc(TWOTONE_STRIDE, 0x00), t), addr: TWOTONE_BASE + t.index * TWOTONE_STRIDE, index: t.index }))
+    .filter((e) => changed(e.rec, lp.rawTwoTone.get(e.index)));
+  const ftW = (payload.fiveTone ?? []).map((f) => ({ rec: encodeAnytoneFiveTone(lp.rawFiveTone.get(f.index) ?? Buffer.alloc(FIVETONE_STRIDE, 0x00), f), addr: FIVETONE_BASE + f.index * FIVETONE_STRIDE, index: f.index }))
+    .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, settingsRegion },
+    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -721,7 +731,10 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     for (const e of glists) lp.rawGl.set(e.index, e.rec);
     for (const e of slists) lp.rawSl.set(e.index, e.rec);
     for (const e of cts) lp.rawCt.set(e.index, e.rec);
-    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length;
+    for (const e of dtmfW) lp.rawDtmf.set(e.index, e.rec);
+    for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
+    for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
+    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length;
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

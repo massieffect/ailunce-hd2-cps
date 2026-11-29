@@ -272,6 +272,9 @@ export class AnytoneSession {
       groupLists?: Array<{ rec: Buffer; addr: number }>;
       scanLists?: Array<{ rec: Buffer; addr: number }>;
       contacts?: Array<{ rec: Buffer; addr: number }>;   // 100B — alignment-safe write
+      dtmf?: Array<{ rec: Buffer; addr: number }>;        // 0x18 — alignment-safe write
+      twoTone?: Array<{ rec: Buffer; addr: number }>;
+      fiveTone?: Array<{ rec: Buffer; addr: number }>;
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
     },
     progress?: (label: string, done: number, total: number) => void,
@@ -288,6 +291,12 @@ export class AnytoneSession {
     }
     const cts = edits.contacts ?? [];
     for (let k = 0; k < cts.length; k++) { await this.writeBytesAt(cts[k].addr, cts[k].rec); progress?.('Contacts', k + 1, cts.length); }
+    const analog: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
+      ['DTMF', edits.dtmf ?? []], ['2-Tone', edits.twoTone ?? []], ['5-Tone', edits.fiveTone ?? []],
+    ];
+    for (const [label, list] of analog) {
+      for (let k = 0; k < list.length; k++) { await this.writeBytesAt(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
+    }
     await this.end();
   }
 }

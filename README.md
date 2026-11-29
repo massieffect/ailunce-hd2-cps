@@ -10,6 +10,13 @@ Standalone **Electron / TypeScript** app, talking to the radio over USB with `no
 
 ## ⬇️ Download
 
+> ### ⚠️ Firmware patch: please wait for v1.0.2
+> The current release's **32-channels-per-zone firmware** has an on-radio **display bug** — after boot, after a
+> zone change, or in a non-active zone, the radio can show the **wrong zone's channel** until you turn the knob
+> once. Channels are **stored and transmit correctly**; only the on-screen name can be wrong. A fixed build
+> (**v1.0.2**) is in hardware testing. **Hold off on flashing firmware until then.** The **codeplug programming**
+> side of the app is unaffected and safe to use.
+
 Get the installer for your OS from the **[latest release](../../releases/latest)**:
 
 | OS | File |

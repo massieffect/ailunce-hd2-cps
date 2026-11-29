@@ -52,20 +52,51 @@ build, so it is always obvious (a) that the radio is modified and (b) which stoc
 | MassiOS | Base stock | Adds | Status |
 |---|---|---|---|
 | M0.x | HD2 V3.1.9 | Custom boot image, startup-chime off | Pre-release (cosmetic only) |
-| **M1.0** | HD2 V3.1.9 | **32 channels per zone** (was 16); max zones 64 → 38 | **Built, not yet hardware-tested** |
+| **M1.0** | HD2 V3.1.9 | **32 channels per zone** (was 16); max zones 64 → 38 | **✅ Hardware-tested — displays, selects & transmits all 32** |
 
 > **M1.0 note:** raising the per-zone channel limit also lowers the max number of zones from 64 to 38 (the
 > firmware's zone storage is a fixed size), and it must be paired with a matching CPS that writes the larger
 > zone records. **Never flash an M1.0 firmware without using the matching MassiOS-aware CPS, and vice-versa** —
 > a mismatch writes zone data the other side can't read and corrupts your codeplug.
 >
-> **How M1.0 is built (reproducible):** the firmware change is 17 byte-patches on stock V3.1.9 — the zone
-> record stride `0x30→0x50` (7 sites), the zone-index cap `0x3F→0x25` and max-count `0x40→0x26` (10 sites) —
-> which grow each zone record from 48 to 80 bytes. CPS zone-write is a bulk block-copy (verified against the
-> firmware), so no firmware *code* is rewritten. In the Massi CPS: build the image via Firmware → "Build
-> 32-channels-per-zone patch", flash it (the flasher checks the radio reports V3.1.9 first), then enable
-> "MassiOS 32-ch zones" on the Zone List screen before writing. On-radio keypad zone editing stays 16-channel
-> (the HD2 has no on-radio zone editor anyway).
+> **How M1.0 is built (reproducible):** two kinds of change, all against stock V3.1.9 and all reproduced by
+> `patchFirmware({zone32})`. (1) **Byte patches** grow each zone record 48→80 bytes and widen the seven zone-record
+> readers that pull a record onto the stack (record stride/length `0x30→0x50`, zone-index cap `0x3F→0x25`,
+> max-count `0x40→0x26`, and a stack-frame grow on each reader). (2) A small **code injection**: the on-screen
+> channel resolver reads a 16-slot cache that can't be widened in place, so MassiOS writes an 84-byte function
+> into unused flash that reads the full 32-channel record, and redirects the display path to it. CPS zone-write
+> is a bulk block-copy, so no *other* firmware code is rewritten. Result: all 32 channels display, select and
+> transmit on the radio. On-radio keypad zone *editing* still tops out at 16 (build zones in the CPS instead).
+
+---
+
+## How to install MassiOS M1.0 — step by step
+
+You need: an **Ailunce HD2 V3** on stock **V3.1.9**, the **Massi CPS** app, your **programming cable**, and your
+own **stock V3.1.9 `.bin`** (download Ailunce's official V3.1.9 firmware, or save your radio's current firmware).
+Keep that stock `.bin` — it is your recovery image.
+
+**1. Confirm your version.** On the radio: *Radio Information → Firmware Version*. It must read **V3.1.9**. If it
+doesn't, stop — this build is not for your stock (see the brick rule at the top).
+
+**2. Build the firmware.** In Massi CPS → **Firmware**: *Choose firmware* and pick your stock V3.1.9 `.bin`, then
+tick **"Build 32-channels-per-zone patch"** (and optionally a custom boot image / startup-chime off). The app will
+only build on a recognized V3.1.9 image — if it refuses, your base is wrong.
+
+**3. Put the radio in DFU (bootloader) mode.** Power the radio **off** → hold **PTT + PF1** together → power **on**.
+The screen stays dark — that's correct. Connect the cable and pick the port.
+
+**4. Flash.** Click **Flash to radio** and wait for it to finish, then let the radio boot.
+
+**5. Load your zones (required — this is what fills the extra channels).** The radio now *reads* 32-channel zones
+but still has your old 16-channel zone data. In Massi CPS → **Zone List**, tick **"MassiOS 32-ch zones"**, then
+**Open** your codeplug (or **Read** the radio), build/edit zones with up to 32 channels, and **Write** to the radio.
+
+**6. Power-cycle the radio.** Turn it off and on normally. Open a zone — you now have up to 32 channels per zone,
+and they display, select and transmit.
+
+**If anything goes wrong:** DFU again (off → PTT+PF1 → on) and flash your **stock `.bin`** back. The radio recovers
+every time. A clean power-cycle after any flash is what the programming handshake needs before the CPS will connect.
 
 ---
 

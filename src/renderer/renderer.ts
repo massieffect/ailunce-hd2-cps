@@ -166,7 +166,7 @@ declare global {
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>> }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; aprs?: Record<string, unknown> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -271,7 +271,23 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyDtmf', 'any2tone', 'any5tone', 'anyRoamCh', 'anyRoamZone', 'anyEnc']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyDtmf', 'any2tone', 'any5tone', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs']);
+const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
+function renderAnytoneAprs(a: any): void {
+  const el = document.getElementById('anyAprsBox'); if (!el) return;
+  if (!a) { el.innerHTML = '<div class="placeholder">Read the radio to load APRS settings</div>'; return; }
+  const row = (k: string, v: any) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${esc(String(v))}</div>`;
+  el.innerHTML = [
+    row('Your Call Sign', a.sourceCall || '—'), row('Your SSID', a.sourceSSID),
+    row('TOCALL (Destination)', a.destCall || '—'), row('TOCALL SSID', a.destSSID),
+    row('Digipeater Path', a.path || '—'),
+    row('APRS Symbol Table', String.fromCharCode(a.symbolTable || 32) + ` (0x${(a.symbolTable || 0).toString(16)})`),
+    row('APRS Map Icon', String.fromCharCode(a.symbol || 32) + ` (0x${(a.symbol || 0).toString(16)})`),
+    row('Manual TX Interval', a.manualTxInterval + ' s'), row('Auto TX Interval', a.autoTxInterval + ' s'),
+    row('APRS TX Tone', APRS_TONE[a.txTone] ?? a.txTone), row('TX Delay', a.txDelayMs + ' ms'),
+    row('Analog APRS Report Freq', (a.fmFreqsMHz ?? []).length ? a.fmFreqsMHz.map((f: number) => f.toFixed(5)).join(', ') + ' MHz' : '—'),
+  ].join('');
+}
 function renderAnytoneEnc(keys: any[]): void {
   const el = document.getElementById('anyEncRows'); if (!el) return;
   el.innerHTML = keys.length ? keys.map((k) => `<tr><td>${k.type === 'AES' ? 'Enhanced (AES)' : 'Normal (ARC4)'}</td><td>${k.id ?? ''}</td><td style="font-family:monospace">${esc(k.key ?? '')}</td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No encryption keys configured</td></tr>';
@@ -973,6 +989,7 @@ $('read').onclick = async () => {
     renderAnytoneAnalog();
     renderAnytoneRoaming((r.roamCh ?? []) as any[], (r.roamZone ?? []) as any[]);
     renderAnytoneEnc((r.encKeys ?? []) as any[]);
+    renderAnytoneAprs(r.aprs);
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',

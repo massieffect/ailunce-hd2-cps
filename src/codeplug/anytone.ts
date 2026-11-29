@@ -363,6 +363,25 @@ export function parseAnytoneRoamZone(rec: Buffer, index: number): AnytoneRoamZon
   return { index, members, name: asciiAt(rec, 0x40, 16) };
 }
 
+// ================= APRS (region @ radio 0x02501000, 0x100) — qdmr d878uv_codeplug; labels from OEM CPS =================
+export const APRS_BASE = 0x02501000, APRS_LEN = 0x100;
+export interface AnytoneAprs {
+  sourceCall: string; sourceSSID: number; destCall: string; destSSID: number; path: string;
+  symbolTable: number; symbol: number; manualTxInterval: number; autoTxInterval: number;
+  txTone: number; ctcss: number; txPowerCode: number; txDelayMs: number; fmFreqsMHz: number[];
+}
+export function parseAnytoneAprs(reg: Buffer): AnytoneAprs {
+  const txt = (o: number, n: number) => asciiAt(reg, o, n).replace(/[\s\0]+$/, '');
+  const freqs: number[] = [];
+  for (let n = 0; n < 8; n++) { const f = bcd8be(reg, 0xac + n * 4) * 10 / 1e6; if (f > 0) freqs.push(f); }
+  return {
+    destCall: txt(0x16, 6), destSSID: reg[0x1c], sourceCall: txt(0x1d, 6), sourceSSID: reg[0x23],
+    path: txt(0x24, 20), symbolTable: reg[0x39], symbol: reg[0x3a],
+    manualTxInterval: reg[0x0a], autoTxInterval: reg[0x0b] * 30, txTone: reg[0x06], ctcss: reg[0x07],
+    txPowerCode: reg[0x3b], txDelayMs: reg[0x05] * 20, fmFreqsMHz: freqs,
+  };
+}
+
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
 // Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct

@@ -33,6 +33,7 @@ import {
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
   parseAnytoneArc4, parseAnytoneAes, type AnytoneEncKey,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
+  parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -64,6 +65,7 @@ export interface AnytoneCodeplug {
   rawRoamCh: Map<number, Buffer>;
   roamZone: AnytoneRoamZone[];
   encKeys: AnytoneEncKey[];
+  aprs: AnytoneAprs;
 }
 
 export class AnytoneSession {
@@ -281,10 +283,13 @@ export class AnytoneSession {
     let aesScan = 0;
     for (let i = 0; i < AES_COUNT && aesScan < 64; i++) { if ((aesMap[i >> 3] >> (i & 7)) & 1) continue; aesScan++; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
 
+    // --- APRS settings (single 0x100 element) ---
+    const aprs = parseAnytoneAprs(await this.readRegion(APRS_BASE, APRS_LEN));
+
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys };
+    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys, aprs };
   }
 
   /**

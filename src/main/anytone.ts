@@ -28,6 +28,9 @@ import {
   DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP,
   TWOTONE_BASE, TWOTONE_STRIDE, TWOTONE_COUNT, TWOTONE_BITMAP,
   FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_COUNT, FIVETONE_BITMAP,
+  parseAnytoneRoamCh, parseAnytoneRoamZone, type AnytoneRoamCh, type AnytoneRoamZone,
+  ROAMCH_BASE, ROAMCH_STRIDE, ROAMCH_COUNT, ROAMCH_BITMAP,
+  ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +58,9 @@ export interface AnytoneCodeplug {
   rawTwoTone: Map<number, Buffer>;
   fiveTone: AnytoneFiveTone[];
   rawFiveTone: Map<number, Buffer>;
+  roamCh: AnytoneRoamCh[];
+  rawRoamCh: Map<number, Buffer>;
+  roamZone: AnytoneRoamZone[];
 }
 
 export class AnytoneSession {
@@ -256,10 +262,18 @@ export class AnytoneSession {
     const ftMap = await this.readRegion(FIVETONE_BITMAP, 16);
     for (let i = 0; i < FIVETONE_COUNT; i++) { if (!((ftMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(FIVETONE_BASE + i * FIVETONE_STRIDE, FIVETONE_STRIDE); rawFiveTone.set(i, rec); fiveTone.push(parseAnytoneFiveTone(rec, i)); }
 
+    // --- roaming (Digital): channels + zones (bit = valid) ---
+    const roamCh: AnytoneRoamCh[] = []; const rawRoamCh = new Map<number, Buffer>();
+    const rcMap = await this.readRegion(ROAMCH_BITMAP, 0x20);
+    for (let i = 0; i < ROAMCH_COUNT; i++) { if (!((rcMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMCH_BASE + i * ROAMCH_STRIDE, ROAMCH_STRIDE); rawRoamCh.set(i, rec); roamCh.push(parseAnytoneRoamCh(rec, i)); }
+    const roamZone: AnytoneRoamZone[] = [];
+    const rzMap = await this.readRegion(ROAMZONE_BITMAP, 0x10);
+    for (let i = 0; i < ROAMZONE_COUNT; i++) { if (!((rzMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMZONE_BASE + i * ROAMZONE_STRIDE, ROAMZONE_STRIDE); roamZone.push(parseAnytoneRoamZone(rec, i)); }
+
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone };
+    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone };
   }
 
   /**

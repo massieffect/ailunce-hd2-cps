@@ -326,6 +326,26 @@ export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer 
   writeAscii(rec, 0x18, 7, f.name || ''); return rec;
 }
 
+// ================= ROAMING (Digital) — qdmr d878uv_codeplug =================
+export const ROAMCH_BASE = 0x01040000, ROAMCH_STRIDE = 0x20, ROAMCH_COUNT = 250, ROAMCH_BITMAP = 0x01042000;
+export const ROAMZONE_BASE = 0x01043000, ROAMZONE_STRIDE = 0x80, ROAMZONE_COUNT = 64, ROAMZONE_BITMAP = 0x01042080;
+function bcd8be(b: Buffer, off: number): number { let v = 0; for (let i = 0; i < 4; i++) v = v * 100 + (b[off + i] >> 4) * 10 + (b[off + i] & 0xf); return v; }
+function toBcd8be(b: Buffer, off: number, n: number): void { for (let i = 3; i >= 0; i--) { const d = n % 100; b[off + i] = ((Math.floor(d / 10)) << 4) | (d % 10); n = Math.floor(n / 100); } }
+export interface AnytoneRoamCh { index: number; name: string; rxMHz: number; txMHz: number; colorCode: number; slot: number; }
+export function parseAnytoneRoamCh(rec: Buffer, index: number): AnytoneRoamCh {
+  return { index, rxMHz: bcd8be(rec, 0) * 10 / 1e6, txMHz: bcd8be(rec, 4) * 10 / 1e6, colorCode: Math.min(15, rec[8]), slot: rec[9], name: asciiAt(rec, 0x0a, 16) };
+}
+export function encodeAnytoneRoamCh(orig: Buffer, c: AnytoneRoamCh): Buffer {
+  const rec = Buffer.from(orig.subarray(0, ROAMCH_STRIDE));
+  toBcd8be(rec, 0, Math.round((c.rxMHz || 0) * 1e6 / 10)); toBcd8be(rec, 4, Math.round((c.txMHz || 0) * 1e6 / 10));
+  rec[8] = c.colorCode & 0xff; rec[9] = c.slot & 0xff; writeAscii(rec, 0x0a, 16, c.name || ''); return rec;
+}
+export interface AnytoneRoamZone { index: number; name: string; members: number[]; }
+export function parseAnytoneRoamZone(rec: Buffer, index: number): AnytoneRoamZone {
+  const members: number[] = []; for (let i = 0; i < 64; i++) if (rec[i] !== 0xff) members.push(rec[i]);
+  return { index, members, name: asciiAt(rec, 0x40, 16) };
+}
+
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
 // Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct

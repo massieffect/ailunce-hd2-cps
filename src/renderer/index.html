@@ -520,6 +520,8 @@
           <div class="navitem" data-view="radioids">Radio ID List</div>
           <div class="navitem" data-view="contacts">Contacts</div>
           <div class="navitem" data-view="rxgroups">RX Group List</div>
+          <div class="navitem" data-view="anyRoamCh">Roaming Channel</div>
+          <div class="navitem" data-view="anyRoamZone">Roaming Zone</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
         <div class="navsub collapsed" data-sub="anyAnalog">
@@ -1053,6 +1055,14 @@
       <section id="view-any5tone" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">5-Tone Encode</h2><span id="any5toneStatus" class="muted" style="font-size:12px"></span></div>
         <table class="grid"><thead><tr><th style="width:60px">#</th><th>Name</th><th>Standard</th><th>ID</th></tr></thead><tbody id="any5toneRows"></tbody></table>
+      </section>
+      <section id="view-anyRoamCh" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Roaming Channel</h2></div>
+        <table class="grid"><thead><tr><th style="width:50px">#</th><th>Name</th><th>RX (MHz)</th><th>TX (MHz)</th><th>CC</th><th>Slot</th></tr></thead><tbody id="anyRoamChRows"></tbody></table>
+      </section>
+      <section id="view-anyRoamZone" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Roaming Zone</h2></div>
+        <table class="grid"><thead><tr><th style="width:50px">#</th><th>Name</th><th>Channels</th></tr></thead><tbody id="anyRoamZoneRows"></tbody></table>
       </section>
     </main>
   </div>

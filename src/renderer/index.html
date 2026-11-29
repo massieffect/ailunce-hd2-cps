@@ -518,6 +518,7 @@
           <div class="navitem" data-view="anyRoamCh">Roaming Channel</div>
           <div class="navitem" data-view="anyRoamZone">Roaming Zone</div>
           <div class="navitem" data-view="anyEnc">Encryption</div>
+          <div class="navitem" data-view="anySms">Prefabricated SMS</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
         <div class="navsub collapsed" data-sub="anyAnalog">
@@ -1079,6 +1080,12 @@
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF Setting</h2>
           <span class="muted" style="font-size:12px">DTMF signaling, PTT-ID & remote kill/stun · IDs use 0-9 A-D * #</span></div>
         <div id="anyDtmfSetBody" class="form4" style="max-width:720px"></div>
+      </section>
+      <section id="view-anySms" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Prefabricated SMS</h2>
+          <span class="muted" style="font-size:12px">Pre-written messages (up to 100, max 99 characters each)</span></div>
+        <table class="grid"><thead><tr><th style="width:60px">No.</th><th>Message</th><th style="width:40px"></th></tr></thead><tbody id="anySmsRows"></tbody></table>
+        <div class="frow" style="margin-top:8px;gap:10px"><button id="anySms-add" class="mini">+ Add message</button></div>
       </section>
       <section id="view-anyHotKey" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Hot Key / One-Touch</h2>

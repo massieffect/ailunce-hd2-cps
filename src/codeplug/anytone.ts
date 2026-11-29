@@ -405,6 +405,26 @@ export function encodeAnytoneOffsetFreqs(freqs: number[]): Buffer {
 // digiCallType@3 (0xff=Off,0=Group,1=Private,2=All,3=HotText,4=CallTip,5=Status); contactIndex@4 u32-LE
 // (0xffffffff=unset); messageIndex@8 u8 (0xff=unset). A "none" entry is left all-0xFF (factory form).
 export const HOTKEY_BASE = 0x025c0500, HOTKEY_STRIDE = 0x30, HOTKEY_COUNT = 18, HOTKEY_LEN = 0x360;
+// Prefabricated SMS (Digital > Prefabricated SMS) — qdmr: 100 messages, 8 per bank, text in MessageElement (0x100,
+// ASCII @0). Banks @0x02140000, 0x40000 apart; presence bytemap @0x01640800. Address formula + bytemap polarity
+// confirmed from qdmr .cc before building parse/encode.
+export const SMS_BANKS = 0x02140000, SMS_BANK_STRIDE = 0x40000, SMS_PER_BANK = 8, SMS_MSG_STRIDE = 0x100;
+export const SMS_BYTEMAP = 0x01640800, SMS_BYTEMAP_LEN = 0x90, SMS_INDEX_BASE = 0x01640000, SMS_INDEX_STRIDE = 0x10, SMS_COUNT = 100, SMS_MAX_LEN = 99;
+// Verified from qdmr d868uv_codeplug.cc (commit fb9c96a): message N text @ banks+(N/8)*0x40000+(N%8)*0x100 (NO +0x800),
+// 99 ASCII + 0x00 term. Presence bytemap is INVERTED: 0x00 = present, 0xff = empty. Index list = display order only.
+export function smsMsgAddr(n: number): number { return SMS_BANKS + Math.floor(n / SMS_PER_BANK) * SMS_BANK_STRIDE + (n % SMS_PER_BANK) * SMS_MSG_STRIDE; }
+export interface AnytoneSms { index: number; text: string; }
+export function parseSmsText(block: Buffer): string { let s = ''; for (let i = 0; i < SMS_MAX_LEN; i++) { const b = block[i]; if (b === 0x00) break; if (b >= 0x20 && b < 0x7f) s += String.fromCharCode(b); } return s; }
+export function encodeSmsText(text: string): Buffer { const block = Buffer.alloc(SMS_MSG_STRIDE, 0x00); Buffer.from((text || '').replace(/[^\x20-\x7e]/g, '').slice(0, SMS_MAX_LEN), 'ascii').copy(block, 0); return block; }
+export function smsPresent(bytemap: Buffer, n: number): boolean { return bytemap[n] === 0x00; }   // inverted
+export function encodeSmsBytemap(count: number): Buffer { const bm = Buffer.alloc(SMS_BYTEMAP_LEN, 0xff); for (let i = 0; i < Math.min(count, SMS_COUNT); i++) bm[i] = 0x00; return bm; }
+// qdmr-exact message index list: each element cleared to next=0xff index=0xff, then present i gets index=i and i-1 also index=i.
+export function encodeSmsIndex(count: number): Buffer {
+  const idx = Buffer.alloc(SMS_COUNT * SMS_INDEX_STRIDE, 0x00);
+  for (let i = 0; i < SMS_COUNT; i++) { idx[i * SMS_INDEX_STRIDE + 0x02] = 0xff; idx[i * SMS_INDEX_STRIDE + 0x03] = 0xff; }
+  for (let i = 0; i < Math.min(count, SMS_COUNT); i++) { idx[i * SMS_INDEX_STRIDE + 0x03] = i & 0xff; if (i > 0) idx[(i - 1) * SMS_INDEX_STRIDE + 0x03] = i & 0xff; }
+  return idx;
+}
 export interface AnytoneHotKey { type: 'none' | 'call' | 'menu'; callType: number; digiCallType: number; contactIndex: number; messageIndex: number; menuItem: number; }
 function blankHotKey(): AnytoneHotKey { return { type: 'none', callType: 0, digiCallType: 0xff, contactIndex: -1, messageIndex: -1, menuItem: 1 }; }
 export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {

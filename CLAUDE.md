@@ -41,7 +41,7 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 ## Codeplug `.json` is self-contained (2026-11-28)
 Save embeds the exact bytes as `_rawBase64` + `_zoneFormat` INSIDE the `.json` (no `.bin` sibling). Open reads them straight from the `.json` — a lone `.json` opens with zero loss (legacy pre-embed `.json` falls back to a `.bin` sibling). `codeplug:open`/`codeplug:save` in `main.ts`. Always "Open the `.json`", never a `.bin`.
 
-## Pending UI (not yet done, 2026-11-28): (1) global read/write BUSY-LOCK — disable edit controls + nav during any transfer, ALL radios. (2) HD2 Zone List label "max 22" → "max 32".
+## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29 (`#busyLock` overlay blocks all clicks during read/write/flash, auto-cleared on terminal status). (2) HD2 Zone List label "max 22" → "max 32" — still TODO.
 
 ## Constraints
 - **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **shipped v1.0.2** (multi-zone display fix + in-app update checker + `.json` 32-ch auto-detect; v1.0.0/v1.0.1 have the zone-display bug and carry an "update to v1.0.2" banner) cross-platform via GitHub Actions (`.github/workflows/build.yml` — mac `.dmg`/Windows `.exe`/Linux `AppImage` on `vX.Y.Z` tag push, attaches MASSIOS.md + MassiOS-instructions.txt). It's public now, so keep source secret-free: No secrets/crypto keys; `src/firmware/patch.ts` is pure byte-patching + the derived 32-ch injection (no AES, no Retevis binary). `*.bin`/`*.data` stay gitignored (the bundled default codeplugs carry the owner's DMR ID — history was purged of `dm32-default.data`).

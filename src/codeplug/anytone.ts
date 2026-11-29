@@ -326,6 +326,23 @@ export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer 
   writeAscii(rec, 0x18, 7, f.name || ''); return rec;
 }
 
+// ================= ENCRYPTION (Digital) — qdmr d878uv_codeplug =================
+// ARC4 ("Normal", 40-bit) HW-confirmed empty-region @0x025C0C00. AES ("Enhanced") base is qdmr-SUMMARY
+// (unverified) — validate with a real AES key before trusting. Both: index byte @0 stored as idx+1 (0/0xff = unset).
+export const ARC4_BASE = 0x025c0c00, ARC4_STRIDE = 0x10, ARC4_COUNT = 255, ARC4_BITMAP = 0x025c1c00;
+export const AES_BASE = 0x024c4000, AES_STRIDE = 0x40, AES_COUNT = 255, AES_BITMAP = 0x024c8000;
+export interface AnytoneEncKey { slot: number; id: number; key: string; type: 'ARC4' | 'AES'; }
+function hexOf(b: Buffer): string { return [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+export function parseAnytoneArc4(rec: Buffer, slot: number): AnytoneEncKey | null {
+  const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
+  return { slot, id: idx - 1, key: hexOf(rec.subarray(1, 6)), type: 'ARC4' };
+}
+export function parseAnytoneAes(rec: Buffer, slot: number): AnytoneEncKey | null {
+  const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
+  const nbytes = Math.max(1, Math.min(32, Math.ceil((rec[0x22] || 0) / 2)));
+  return { slot, id: idx - 1, key: hexOf(rec.subarray(1, 1 + nbytes)), type: 'AES' };
+}
+
 // ================= ROAMING (Digital) — qdmr d878uv_codeplug =================
 export const ROAMCH_BASE = 0x01040000, ROAMCH_STRIDE = 0x20, ROAMCH_COUNT = 250, ROAMCH_BITMAP = 0x01042000;
 export const ROAMZONE_BASE = 0x01043000, ROAMZONE_STRIDE = 0x80, ROAMZONE_COUNT = 64, ROAMZONE_BITMAP = 0x01042080;

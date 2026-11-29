@@ -522,6 +522,7 @@
           <div class="navitem" data-view="rxgroups">RX Group List</div>
           <div class="navitem" data-view="anyRoamCh">Roaming Channel</div>
           <div class="navitem" data-view="anyRoamZone">Roaming Zone</div>
+          <div class="navitem" data-view="anyEnc">Encryption</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
         <div class="navsub collapsed" data-sub="anyAnalog">
@@ -1063,6 +1064,10 @@
       <section id="view-anyRoamZone" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Roaming Zone</h2></div>
         <table class="grid"><thead><tr><th style="width:50px">#</th><th>Name</th><th>Channels</th></tr></thead><tbody id="anyRoamZoneRows"></tbody></table>
+      </section>
+      <section id="view-anyEnc" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption Keys</h2><span class="muted" style="font-size:12px">Normal = ARC4 (40-bit) · Enhanced = AES</span></div>
+        <table class="grid"><thead><tr><th style="width:120px">Type</th><th style="width:80px">ID</th><th>Key (hex)</th></tr></thead><tbody id="anyEncRows"></tbody></table>
       </section>
     </main>
   </div>

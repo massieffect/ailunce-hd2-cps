@@ -31,6 +31,8 @@ import {
   parseAnytoneRoamCh, parseAnytoneRoamZone, type AnytoneRoamCh, type AnytoneRoamZone,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMCH_COUNT, ROAMCH_BITMAP,
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
+  parseAnytoneArc4, parseAnytoneAes, type AnytoneEncKey,
+  ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,6 +63,7 @@ export interface AnytoneCodeplug {
   roamCh: AnytoneRoamCh[];
   rawRoamCh: Map<number, Buffer>;
   roamZone: AnytoneRoamZone[];
+  encKeys: AnytoneEncKey[];
 }
 
 export class AnytoneSession {
@@ -270,10 +273,18 @@ export class AnytoneSession {
     const rzMap = await this.readRegion(ROAMZONE_BITMAP, 0x10);
     for (let i = 0; i < ROAMZONE_COUNT; i++) { if (!((rzMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMZONE_BASE + i * ROAMZONE_STRIDE, ROAMZONE_STRIDE); roamZone.push(parseAnytoneRoamZone(rec, i)); }
 
+    // --- encryption keys: ARC4 ("Normal") + AES ("Enhanced"); bitmap bit SET = empty slot ---
+    const encKeys: AnytoneEncKey[] = [];
+    const arc4Map = await this.readRegion(ARC4_BITMAP, 0x20);
+    for (let i = 0; i < ARC4_COUNT; i++) { if ((arc4Map[i >> 3] >> (i & 7)) & 1) continue; const rec = await this.readRegion(ARC4_BASE + i * ARC4_STRIDE, ARC4_STRIDE); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
+    const aesMap = await this.readRegion(AES_BITMAP, 0x20);
+    let aesScan = 0;
+    for (let i = 0; i < AES_COUNT && aesScan < 64; i++) { if ((aesMap[i >> 3] >> (i & 7)) & 1) continue; aesScan++; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone };
+    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys };
   }
 
   /**

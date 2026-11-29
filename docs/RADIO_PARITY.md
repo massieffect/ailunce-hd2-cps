@@ -20,8 +20,12 @@ re-verify on the radio.
 | **Baofeng DM-32UV** | `dm32.ts` | ✅ | ✅ full | ✅ | ✅ **1:1** |
 | **Retevis RT97S** | `rt97.ts` | ✅ | ✅ (small radio) | ⚠️ confirm | 🟡 near |
 | **Baofeng BF-F8HP** | `bff8hp.ts` | ✅ | ✅ | ❌ not on HW | 🟡 code-done, unverified |
-| **Anytone D878UVII+** | `anytone.ts` | ✅ ch/zone/contact/rID/GL/SL | 🟡 ~35 of ~100 fields, unvalidated | ❌ | 🔴 **beta** |
-| **Radioddity GD-AT10G** | `anytone.ts` (rebadge) | ✅ (shared) | 🟡 shared w/ D878 | ❌ | 🔴 **beta** |
+| **Anytone D878UVII+** | `anytone.ts` | ✅ ch/zone/contact/rID/GL/SL | ✅ 118 fields (HW-validated) | ✅ reads | 🟡 settings done; writes + analog pending |
+| **Radioddity GD-AT10G** | `anytone.ts` (shared) | ✅ (shared) | ✅ shared (same 0xF0 layout) | ✅ reads | 🟡 = D878 + UHF band limit |
+
+> **GD-AT10G identity (HW-read 2026-11-29):** idents as **"878S" fw V100** — an 878 *variant*, NOT an
+> Anytone 868. Settings element is 0xF0 (same as D878UVII), so the entire D878 map applies unchanged.
+> Only GD-AT10G-specific need: UHF-only channel band limit. D878UVII idents "878UV2" fw V101.
 | **Ailunce HD2 V1 (.tw)** | `hd2v1*.ts` | read-only | read-only | partial | ⛔ write protocol unknown (brick risk) — stays disabled |
 
 ## Per-radio plan

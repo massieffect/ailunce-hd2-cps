@@ -333,13 +333,22 @@ function renderAnytoneEnc(): void {
     encDirty = true;
   };
   el.querySelectorAll<HTMLElement>('[data-edel]').forEach((b) => b.onclick = () => { anyEncKeys.splice(+b.dataset.edel!, 1); encDirty = true; renderAnytoneEnc(); });
+  const cnt = document.getElementById('anyEncCount');
+  if (cnt) { const arc4 = anyEncKeys.filter((k) => k.type !== 'AES').length, aes = anyEncKeys.filter((k) => k.type === 'AES').length; cnt.textContent = `${arc4} ARC4 · ${aes} AES`; }
 }
-document.getElementById('anyEnc-add')?.addEventListener('click', () => {
-  // default a new key to the lowest free ARC4 id
-  const usedArc4 = new Set(anyEncKeys.filter((k) => k.type !== 'AES').map((k) => k.id));
-  let id = 0; while (usedArc4.has(id)) id++;
-  anyEncKeys.push({ type: 'ARC4', id, key: '' }); encDirty = true; renderAnytoneEnc();
-});
+let anyEncLastType: 'ARC4' | 'AES' = 'ARC4';   // new keys inherit the last type you used
+function addEncKey(type: 'ARC4' | 'AES') {
+  anyEncLastType = type;
+  // auto-number: lowest free id for this type (ids are per-type; byte stored is id+1, so 0..254 = up to 255 keys)
+  const used = new Set(anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).map((k) => k.id));
+  let id = 0; while (used.has(id) && id < 254) id++;
+  anyEncKeys.push({ type, id, key: '' }); encDirty = true; renderAnytoneEnc();
+  // focus the new row's key box so you can just paste/type
+  const rows = document.querySelectorAll('#anyEncRows tr');
+  (rows[rows.length - 1]?.querySelector('input[data-ef="key"]') as HTMLInputElement | null)?.focus();
+}
+document.getElementById('anyEnc-add')?.addEventListener('click', () => addEncKey(anyEncLastType));
+document.getElementById('anyEnc-add-aes')?.addEventListener('click', () => addEncKey('AES'));
 // ---- FM broadcast presets ----
 let anyFmChannels: number[] = []; let anyFmVfo = 0; let anyFmDirty = false;
 function renderAnytoneFm(): void {

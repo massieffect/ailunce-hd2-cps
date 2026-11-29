@@ -166,7 +166,7 @@ declare global {
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
-      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
+      readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -271,7 +271,13 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyDtmf', 'any2tone', 'any5tone']);
+const FIVETONE_STD_NAMES = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
+function renderAnytoneAnalog(dtmf: any[], twoTone: any[], fiveTone: any[]): void {
+  const dt = document.getElementById('anyDtmfRows'); if (dt) dt.innerHTML = dtmf.length ? dtmf.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d.name ?? '')}</td><td>${esc(d.number ?? '')}</td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No DTMF entries</td></tr>';
+  const tt = document.getElementById('any2toneRows'); if (tt) tt.innerHTML = twoTone.length ? twoTone.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.name ?? '')}</td><td>${(t.toneA ?? 0).toFixed(1)}</td><td>${(t.toneB ?? 0).toFixed(1)}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 2-Tone entries</td></tr>';
+  const ft = document.getElementById('any5toneRows'); if (ft) ft.innerHTML = fiveTone.length ? fiveTone.map((f, i) => `<tr><td>${i + 1}</td><td>${esc(f.name ?? '')}</td><td>${esc(FIVETONE_STD_NAMES[f.standard] ?? String(f.standard))}</td><td>${esc(f.id ?? '')}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 5-Tone entries</td></tr>';
+}
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
@@ -941,6 +947,7 @@ $('read').onclick = async () => {
     anyRadioIds = (r.radioIds ?? []) as Array<Record<string, unknown>>;
     anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
     anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
+    renderAnytoneAnalog((r.dtmf ?? []) as any[], (r.twoTone ?? []) as any[], (r.fiveTone ?? []) as any[]);
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',

@@ -675,6 +675,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
+      dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

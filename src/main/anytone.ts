@@ -23,6 +23,11 @@ import {
   radioIdAddr, NRADIOID, grouplistAddr, NGLIST, scanlistAddr, NSCANL,
   ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN, ZONE_BIT_OFF, SCANL_BIT_OFF,
   SETTINGS_ADDR, SETTINGS_LEN,
+  parseAnytoneDtmf, parseAnytoneTwoTone, parseAnytoneFiveTone,
+  type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
+  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP,
+  TWOTONE_BASE, TWOTONE_STRIDE, TWOTONE_COUNT, TWOTONE_BITMAP,
+  FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_COUNT, FIVETONE_BITMAP,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -43,6 +48,12 @@ export interface AnytoneCodeplug {
   scanLists: AnytoneScanList[];
   rawSl: Map<number, Buffer>;
   settings: Buffer;                    // raw general-settings region, preserved losslessly
+  dtmf: AnytoneDtmf[];
+  rawDtmf: Map<number, Buffer>;
+  twoTone: AnytoneTwoTone[];
+  rawTwoTone: Map<number, Buffer>;
+  fiveTone: AnytoneFiveTone[];
+  rawFiveTone: Map<number, Buffer>;
 }
 
 export class AnytoneSession {
@@ -231,10 +242,21 @@ export class AnytoneSession {
       progress?.('Contacts', k + 1, validCt.length);
     }
 
+    // --- analog signaling: DTMF (bytemap: 0xff = empty) / 2-Tone, 5-Tone (bit = valid) ---
+    const dtmf: AnytoneDtmf[] = []; const rawDtmf = new Map<number, Buffer>();
+    const dtmfMap = await this.readRegion(DTMF_BYTEMAP, DTMF_COUNT);
+    for (let i = 0; i < DTMF_COUNT; i++) { if (dtmfMap[i] === 0xff) continue; const rec = await this.readRegion(DTMF_BASE + i * DTMF_STRIDE, DTMF_STRIDE); rawDtmf.set(i, rec); dtmf.push(parseAnytoneDtmf(rec, i)); }
+    const twoTone: AnytoneTwoTone[] = []; const rawTwoTone = new Map<number, Buffer>();
+    const ttMap = await this.readRegion(TWOTONE_BITMAP, 8);
+    for (let i = 0; i < TWOTONE_COUNT; i++) { if (!((ttMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(TWOTONE_BASE + i * TWOTONE_STRIDE, TWOTONE_STRIDE); rawTwoTone.set(i, rec); twoTone.push(parseAnytoneTwoTone(rec, i)); }
+    const fiveTone: AnytoneFiveTone[] = []; const rawFiveTone = new Map<number, Buffer>();
+    const ftMap = await this.readRegion(FIVETONE_BITMAP, 16);
+    for (let i = 0; i < FIVETONE_COUNT; i++) { if (!((ftMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(FIVETONE_BASE + i * FIVETONE_STRIDE, FIVETONE_STRIDE); rawFiveTone.set(i, rec); fiveTone.push(parseAnytoneFiveTone(rec, i)); }
+
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings };
+    return { model, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone };
   }
 
   /**

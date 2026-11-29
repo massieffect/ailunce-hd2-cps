@@ -521,6 +521,12 @@
           <div class="navitem" data-view="contacts">Contacts</div>
           <div class="navitem" data-view="rxgroups">RX Group List</div>
         </div>
+        <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
+        <div class="navsub collapsed" data-sub="anyAnalog">
+          <div class="navitem" data-view="anyDtmf">DTMF</div>
+          <div class="navitem" data-view="any2tone">2-Tone</div>
+          <div class="navitem" data-view="any5tone">5-Tone</div>
+        </div>
       </div>
     </nav>
 
@@ -1036,6 +1042,18 @@
       <section id="view-dm-fivetone" hidden><h2>Five Tone</h2><div id="dmFiveTone"></div><h3 style="margin:12px 0 4px">Msg Code</h3><div id="dmFiveToneMsg" class="dm-wip"></div><h3 style="margin:12px 0 4px">Special Call</h3><div id="dmFiveToneSpecial" class="dm-wip"></div></section>
       <section id="view-dm-bdc1200" hidden><h2>BDC1200</h2><div id="dmBdc1200" class="dm-wip"></div></section>
       <section id="view-dm-analogcontacts" hidden><h2>Analog Contacts</h2><div id="dmAnalogContacts" class="dm-wip"></div></section>
+      <section id="view-anyDtmf" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF List</h2><span id="anyDtmfStatus" class="muted" style="font-size:12px"></span></div>
+        <table class="grid"><thead><tr><th style="width:60px">#</th><th>Name</th><th>Number</th></tr></thead><tbody id="anyDtmfRows"></tbody></table>
+      </section>
+      <section id="view-any2tone" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">2-Tone Encode</h2><span id="any2toneStatus" class="muted" style="font-size:12px"></span></div>
+        <table class="grid"><thead><tr><th style="width:60px">#</th><th>Name</th><th>Tone A (Hz)</th><th>Tone B (Hz)</th></tr></thead><tbody id="any2toneRows"></tbody></table>
+      </section>
+      <section id="view-any5tone" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">5-Tone Encode</h2><span id="any5toneStatus" class="muted" style="font-size:12px"></span></div>
+        <table class="grid"><thead><tr><th style="width:60px">#</th><th>Name</th><th>Standard</th><th>ID</th></tr></thead><tbody id="any5toneRows"></tbody></table>
+      </section>
     </main>
   </div>
 

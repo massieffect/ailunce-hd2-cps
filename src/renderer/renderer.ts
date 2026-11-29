@@ -271,7 +271,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyDtmf', 'any2tone', 'any5tone', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs']);
+const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'any2tone', 'any5tone', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 function renderAnytoneAprs(a: any): void {
   const el = document.getElementById('anyAprsBox'); if (!el) return;
@@ -1010,6 +1010,7 @@ $('read').onclick = async () => {
     scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
     v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    renderV1Settings(); renderDM32ScreenFields('anyKeyFuncHost', 'anyKeyFunc', 'Key Function');
     settingsRadioLabel = rn; settingsRadioHint = 'Edit a value, then click ⬆ Write. (Settings field map is from qdmr — verify on your radio after the first write.)';
     channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; rxGroupsDirty = false; scansDirty = false; settingsDirty = false; anytoneMode = true;
     if (r.fwTested === false && r.fwNote) setStatus('idle', 'read OK — ⚠ untested firmware (see Radio Information)');

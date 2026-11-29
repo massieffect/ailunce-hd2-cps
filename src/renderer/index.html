@@ -80,6 +80,7 @@
 
     main.content { flex: 1; overflow: auto; padding: 24px 26px; min-width: 0; background: var(--bg); }
     section[hidden] { display: none; }
+    [data-tool-radio][hidden] { display: none !important; }  /* radio-specific controls (e.g. MassiOS 32-ch) hide reliably even inside flex rows */
     h2 { font-size: 18px; font-weight: 680; margin: 0 0 16px; letter-spacing: -.01em; }
     h3 { font-size: 13px; font-weight: 650; color: var(--fg-muted); }
     table { border-collapse: collapse; width: 100%; }
@@ -508,6 +509,7 @@
         <div class="navgrp collapsed" data-grp="anyBasic">Basic Settings</div>
         <div class="navsub collapsed" data-sub="anyBasic">
           <div class="navitem" data-view="settings">General Settings</div>
+          <div class="navitem" data-view="anyKeyFunc">Key Function</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyChan">Channels</div>
         <div class="navsub collapsed" data-sub="anyChan">
@@ -1076,6 +1078,10 @@
       <section id="view-anyAprs" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">APRS</h2></div>
         <div id="anyAprsBox"></div>
+      </section>
+      <section id="view-anyKeyFunc" hidden>
+        <h2 style="margin-top:0">Key Function <span class="muted" style="font-weight:400;font-size:13px">— programmable key assignments</span></h2>
+        <div id="anyKeyFuncHost"></div>
       </section>
     </main>
   </div>

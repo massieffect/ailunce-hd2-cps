@@ -334,32 +334,34 @@ function renderAnytoneEnc(): void {
   const v = anyEncView;
   const seg = document.getElementById('anyEncType') as HTMLSelectElement | null; if (seg && seg.value !== v) seg.value = v;
   const hint = document.getElementById('anyEncHint');
-  if (hint) hint.textContent = v === 'AES' ? 'AES — type/paste a 64-hex (AES-256) or 32-hex (AES-128) key on the line you want. Empty = Off.'
-    : v === 'ARC4' ? 'ARC4 — 10 hex digits per line. Empty = Off.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot. 32 slots.';
+  if (hint) hint.textContent = v === 'AES' ? 'AES — type or paste a 64-hex (AES-256) or 32-hex (AES-128) key on any line. A channel references the line number. Blank line = off.'
+    : v === 'ARC4' ? 'ARC4 — 10 hex digits per line. A channel references the line number. Blank line = off.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot, 32 slots (factory FFFF).';
   const bulk = document.getElementById('anyEncBulkWrap'); if (bulk) bulk.hidden = v === 'BASIC';
+  // Full fixed grid like the OEM: EVERY slot is a numbered line (32 basic / 255 AES-ARC4). Scroll to any line.
+  const rows = v === 'BASIC' ? BASIC_COUNT : ENC_MAX;
   let html = '', set = 0;
-  if (v === 'BASIC') {
-    for (let s = 0; s < BASIC_COUNT; s++) {
-      const code = anyBasicCodes[s] ?? 'FFFF'; if (code && code.toUpperCase() !== 'FFFF' && code !== '0000') set++;
-      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
+  const idCell = (on: boolean, n: number) => `<td style="text-align:center;font-variant-numeric:tabular-nums">${on ? `<b>${n}</b>` : '<span style="color:var(--muted)">Off</span>'}</td>`;
+  for (let s = 0; s < rows; s++) {
+    if (v === 'BASIC') {
+      const code = (anyBasicCodes[s] ?? 'FFFF').toUpperCase(); const on = !!code && code !== 'FFFF' && code !== '0000'; if (on) set++;
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>${idCell(on, s + 1)}
         <td><input class="cell-in" data-bid="${s}" value="${esc(code)}" maxlength="4" spellcheck="false" style="font-family:monospace;width:140px;text-transform:uppercase"></td></tr>`;
-    }
-  } else {
-    const filled = anyEncKeys.filter((k) => k.type === v); set = filled.length;
-    const maxId = filled.reduce((m, k) => Math.max(m, k.id), -1);
-    const rows = Math.min(ENC_MAX, Math.max(20, maxId + 1 + 8));
-    for (let s = 0; s < rows; s++) {
-      const k = encKeyAt(v, s); const key = k ? k.key : ''; const bad = !!key && !encKeyOk(v, key);
-      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
-        <td><input class="cell-in" data-eid="${s}" value="${esc(key)}" maxlength="${encHexMax(v)}" spellcheck="false" style="font-family:monospace;width:100%;${bad ? 'outline:2px solid #e06666' : ''}" placeholder="Off"></td></tr>`;
+    } else {
+      const k = encKeyAt(v, s); const key = k ? k.key : ''; const bad = !!key && !encKeyOk(v, key); if (key) set++;
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>${idCell(!!key, s + 1)}
+        <td><input class="cell-in" data-eid="${s}" value="${esc(key)}" maxlength="${encHexMax(v)}" spellcheck="false" style="font-family:monospace;width:100%;${bad ? 'outline:2px solid #e06666' : ''}"></td></tr>`;
     }
   }
   el.innerHTML = html;
   el.oninput = (e) => {
     const t = e.target as HTMLInputElement; const bid = (t as any).dataset.bid, eid = (t as any).dataset.eid;
     const val = t.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    const slot = bid != null ? +bid : +eid;
     if (bid != null) { anyBasicCodes[+bid] = val; anyBasicEncDirty = true; }
     else if (eid != null) { setEncKey(v, +eid, val.toLowerCase()); encDirty = true; t.style.outline = val && !encKeyOk(v, val) ? '2px solid #e06666' : ''; }
+    // live-update the Encryption ID cell (Off ↔ number) for this row without a full re-render
+    const idTd = t.closest('tr')?.children[1] as HTMLElement | undefined;
+    if (idTd) { const on = bid != null ? (!!val && val !== 'FFFF' && val !== '0000') : !!val; idTd.innerHTML = on ? `<b>${slot + 1}</b>` : '<span style="color:var(--muted)">Off</span>'; }
   };
   const cnt = document.getElementById('anyEncCount');
   if (cnt) cnt.textContent = v === 'BASIC' ? `${set}/32 codes set` : `${set}/${ENC_MAX} ${v} key(s) set`;

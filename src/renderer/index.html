@@ -1080,15 +1080,18 @@
           </select>
           <span id="anyEncCount" class="muted" style="font-size:11px"></span></div>
         <div id="anyEncHint" class="muted" style="font-size:12px;margin-bottom:6px"></div>
-        <table class="grid"><thead><tr><th style="width:70px">No.</th><th>Encryption Key (hex)</th></tr></thead><tbody id="anyEncRows"></tbody></table>
-        <div id="anyEncBulkWrap" style="margin-top:14px">
-          <div class="muted" style="font-size:12px;margin-bottom:4px">Bulk fill — paste one key per line (or space/comma separated); they fill the lowest empty lines in order.</div>
+        <details id="anyEncBulkWrap" style="margin-bottom:10px;border:1px solid var(--border,#ccc);border-radius:8px;padding:8px 12px">
+          <summary style="cursor:pointer;font-size:12px;font-weight:600">Shortcut: paste many keys at once (optional)</summary>
+          <div class="muted" style="font-size:12px;margin:6px 0 4px">One key per line (or space/comma separated). They drop onto the lowest empty lines in order — or just type directly into the grid below.</div>
           <div class="frow" style="gap:8px;align-items:flex-start">
             <textarea id="anyEnc-bulk" rows="4" spellcheck="false" style="flex:1;font-family:monospace;font-size:12px;min-width:0" placeholder="0123...ef  (64 hex = AES-256)&#10;abcd...12&#10;..."></textarea>
             <button id="anyEnc-bulk-btn" class="mini primary">Fill lines</button>
           </div>
+        </details>
+        <div class="muted" style="font-size:11px;margin-bottom:4px">Line No. = the Encryption ID a channel references. Scroll to any line and type the key. ⚠️ After writing, verify under the radio's Digital ▸ Encryption.</div>
+        <div style="max-height:60vh;overflow:auto;border:1px solid var(--border,#ddd);border-radius:8px">
+          <table class="grid" style="margin:0"><thead style="position:sticky;top:0;background:var(--bg,#fff);z-index:1"><tr><th style="width:60px">No.</th><th style="width:90px">Encryption ID</th><th>Encryption Key (hex)</th></tr></thead><tbody id="anyEncRows"></tbody></table>
         </div>
-        <div class="muted" style="font-size:11px;margin-top:8px">Line No. = the Encryption ID a channel references. ⚠️ After writing, verify the keys appear on the radio under Digital ▸ Encryption.</div>
       </section>
       <section id="view-anyDtmfSet" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF Setting</h2>

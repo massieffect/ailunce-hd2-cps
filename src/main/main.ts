@@ -77,7 +77,7 @@ function sendAndCollect(frame: Uint8Array, quietMs = 300, maxMs = 2500): Promise
 }
 
 // --- IPC ---
-const RADIO_VIDS = ['1a86', '10c4', '0403', '067b']; // CH34x, CP210x, FTDI, Prolific
+const RADIO_VIDS = ['1a86', '10c4', '0403', '067b', '28e9']; // CH34x, CP210x, FTDI, Prolific, GD32/Anytone CDC (D878/GD-AT10G)
 ipcMain.handle('ports:list', async () => {
   const list = await SerialPort.list();
   return list

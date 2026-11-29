@@ -25,6 +25,12 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      # node-gyp (rebuilds the native @serialport module for Electron) needs Python distutils,
+      # which Python 3.12 removed — pin 3.11 and ensure setuptools provides it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --upgrade setuptools
       - run: npm ci
       - name: Build installers
         run: npm run dist

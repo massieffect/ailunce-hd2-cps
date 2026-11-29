@@ -34,6 +34,7 @@ import {
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
+  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -663,7 +664,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, aprs: cp.aprs,
       fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
-      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings,
+      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
@@ -681,6 +682,8 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   dtmfSettings?: AnytoneDtmfSettings;
   twoToneSettings?: AnytoneTwoToneSettings;
   fiveToneSettings?: AnytoneFiveToneSettings;
+  offsetFreqs?: number[];
+  hotKeys?: AnytoneHotKey[];
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -736,6 +739,8 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   const dtmfSetRegion = payload.dtmfSettings ? ((r) => changed(r, lp.rawDtmfSet) ? r : undefined)(encodeAnytoneDtmfSettings(lp.rawDtmfSet, payload.dtmfSettings)) : undefined;
   const twoToneSetRegion = payload.twoToneSettings ? ((r) => changed(r, lp.rawTwoToneSet) ? r : undefined)(encodeAnytoneTwoToneSettings(lp.rawTwoToneSet, payload.twoToneSettings)) : undefined;
   const fiveToneSetRegion = payload.fiveToneSettings ? ((r) => changed(r, lp.rawFiveToneSet) ? r : undefined)(encodeAnytoneFiveToneSettings(lp.rawFiveToneSet, payload.fiveToneSettings)) : undefined;
+  const offsetFreqRegion = payload.offsetFreqs ? ((r) => changed(r, lp.rawOffsetFreq) ? r : undefined)(encodeAnytoneOffsetFreqs(payload.offsetFreqs)) : undefined;
+  const hotKeyRegion = payload.hotKeys ? ((r) => changed(r, lp.rawHotKey) ? r : undefined)(encodeAnytoneHotKeys(payload.hotKeys)) : undefined;
   // FM broadcast: dense rebuild — slot i = channel i's freq (BCD), remaining slots zeroed; bitmap = first N bits.
   let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined;
   if (payload.fm) {
@@ -750,7 +755,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
+    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -777,7 +782,9 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     if (dtmfSetRegion) lp.rawDtmfSet = dtmfSetRegion;
     if (twoToneSetRegion) lp.rawTwoToneSet = twoToneSetRegion;
     if (fiveToneSetRegion) lp.rawFiveToneSet = fiveToneSetRegion;
-    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0);
+    if (offsetFreqRegion) lp.rawOffsetFreq = offsetFreqRegion;
+    if (hotKeyRegion) lp.rawHotKey = hotKeyRegion;
+    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0);
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

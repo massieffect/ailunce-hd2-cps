@@ -383,6 +383,60 @@ export const FIVETONE_BASE = 0x024c0000, FIVETONE_STRIDE = 0x20, FIVETONE_COUNT 
 // Signaling SETTINGS dialogs (single elements, factory-uninitialized=all-0xFF, qdmr clear()=0x00):
 export const TWOTONESET_BASE = 0x024c1290, TWOTONESET_LEN = 0x10;   // qdmr TwoToneSettingsElement
 export const FIVETONESET_BASE = 0x024c1000, FIVETONESET_LEN = 0x80; // qdmr FiveToneSettingsElement
+// Auto Repeater Offset Frequency list (Common > Auto Repeater Offset Frequency) — qdmr RepeaterOffsetListElement.
+// 250 entries × 4-byte frequency @0x024C2000; freq encoding filled from qdmr .cc. Empty entry = 0xFFFFFFFF.
+export const OFFSETFREQ_BASE = 0x024c2000, OFFSETFREQ_STRIDE = 4, OFFSETFREQ_COUNT = 250, OFFSETFREQ_LEN = 0x3f0;
+// qdmr RepeaterOffsetListElement (commit fb9c96a): each entry = LE uint32, value = Hz/10, so MHz = V/100000.
+// Empty entry = 0x00000000 (factory region may be 0xFFFFFFFF/uninitialized); write rebuilds the table densely.
+export function parseAnytoneOffsetFreqs(region: Buffer): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < OFFSETFREQ_COUNT; i++) { const v = region.readUInt32LE(i * OFFSETFREQ_STRIDE) >>> 0; if (v === 0 || v === 0xffffffff) continue; out.push(v / 100000); }
+  return out;
+}
+export function encodeAnytoneOffsetFreqs(freqs: number[]): Buffer {
+  const region = Buffer.alloc(OFFSETFREQ_LEN, 0x00);   // qdmr clear() = 0x00; dense rebuild
+  freqs.forEach((mhz, i) => { if (i < OFFSETFREQ_COUNT) region.writeUInt32LE((Math.round((mhz || 0) * 100000) >>> 0), i * OFFSETFREQ_STRIDE); });
+  return region;
+}
+
+// ---- Hot Key / One-Touch (Common > Hot Key) — qdmr HotKeySettingsElement @0x025C0500.
+// 18 entries × 0x30 (stride is HotKeyElement::size()=0x30; qdmr's betweenHotKeySettings is a known bug).
+// Per entry: type@0 (0=Call,1=Menu, 0xFF=factory/none); menuItem@1 (1..8); callType@2 (0=Analog,1=Digital);
+// digiCallType@3 (0xff=Off,0=Group,1=Private,2=All,3=HotText,4=CallTip,5=Status); contactIndex@4 u32-LE
+// (0xffffffff=unset); messageIndex@8 u8 (0xff=unset). A "none" entry is left all-0xFF (factory form).
+export const HOTKEY_BASE = 0x025c0500, HOTKEY_STRIDE = 0x30, HOTKEY_COUNT = 18, HOTKEY_LEN = 0x360;
+export interface AnytoneHotKey { type: 'none' | 'call' | 'menu'; callType: number; digiCallType: number; contactIndex: number; messageIndex: number; menuItem: number; }
+function blankHotKey(): AnytoneHotKey { return { type: 'none', callType: 0, digiCallType: 0xff, contactIndex: -1, messageIndex: -1, menuItem: 1 }; }
+export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {
+  const out: AnytoneHotKey[] = [];
+  for (let i = 0; i < HOTKEY_COUNT; i++) {
+    const o = i * HOTKEY_STRIDE; const t = region[o];
+    if (t === 0xff) { out.push(blankHotKey()); continue; }
+    const ci = region.readUInt32LE(o + 4) >>> 0; const mi = region[o + 8];
+    out.push({
+      type: t === 1 ? 'menu' : 'call', callType: region[o + 2], digiCallType: region[o + 3],
+      contactIndex: ci === 0xffffffff ? -1 : ci, messageIndex: mi === 0xff ? -1 : mi, menuItem: region[o + 1] || 1,
+    });
+  }
+  return out;
+}
+export function encodeAnytoneHotKeys(keys: AnytoneHotKey[]): Buffer {
+  const region = Buffer.alloc(HOTKEY_LEN, 0xff);   // default = every entry "none" (factory 0xFF)
+  keys.slice(0, HOTKEY_COUNT).forEach((k, i) => {
+    const o = i * HOTKEY_STRIDE;
+    if (k.type === 'none') return;                 // leave 0xFF
+    region.fill(0x00, o, o + HOTKEY_STRIDE);       // qdmr clear() form for a set entry
+    region.writeUInt32LE(0xffffffff, o + 4); region[o + 8] = 0xff;
+    if (k.type === 'menu') { region[o] = 1; region[o + 1] = k.menuItem & 0xff; }
+    else {
+      region[o] = 0; region[o + 2] = k.callType & 0xff;
+      if (k.callType === 1) { region[o + 3] = k.digiCallType & 0xff; if (k.contactIndex >= 0) region.writeUInt32LE(k.contactIndex >>> 0, o + 4); }
+      else if (k.contactIndex >= 0) region.writeUInt32LE(k.contactIndex >>> 0, o + 4);  // analog quick-call index
+      if (k.messageIndex >= 0) region[o + 8] = k.messageIndex & 0xff;
+    }
+  });
+  return region;
+}
 export const FIVETONE_STD = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
 
 export interface AnytoneDtmf { index: number; name: string; number: string; }

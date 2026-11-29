@@ -36,6 +36,8 @@ import {
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
   parseAnytoneArc4, parseAnytoneAes, encBitmapUninit, type AnytoneEncKey,
   FM_BASE, FM_BITMAP, FM_VFO, FM_COUNT, FM_STRIDE, fmBcdToMHz, type AnytoneFmChannel,
+  OFFSETFREQ_BASE, OFFSETFREQ_LEN, parseAnytoneOffsetFreqs,
+  HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
@@ -84,6 +86,10 @@ export interface AnytoneCodeplug {
   fmVfoMHz: number;
   rawFmRegion: Buffer;            // 0x200 FM channel region baseline
   rawFmVfo: Buffer;               // 4B FM VFO freq baseline
+  offsetFreqs: number[];         // auto-repeater offset frequencies (MHz)
+  rawOffsetFreq: Buffer;         // 0x3f0 offset-frequency table baseline
+  hotKeys: AnytoneHotKey[];      // 18 one-touch entries
+  rawHotKey: Buffer;             // 0x360 hot-key region baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
 }
@@ -325,6 +331,11 @@ export class AnytoneSession {
     const fmChannels: AnytoneFmChannel[] = [];
     if (!fmBitmap.every((b) => b === 0xff)) for (let i = 0; i < FM_COUNT; i++) { if (!((fmBitmap[i >> 3] >> (i & 7)) & 1)) continue; fmChannels.push({ index: i, freqMHz: fmBcdToMHz(rawFmRegion, i * FM_STRIDE) }); }
     const fmVfoMHz = fmBcdToMHz(rawFmVfo, 0);
+    // --- Auto Repeater Offset Frequency list (Common > Auto Repeater Offset Frequency) ---
+    const rawOffsetFreq = await this.readRegion(OFFSETFREQ_BASE, OFFSETFREQ_LEN);
+    const offsetFreqs = parseAnytoneOffsetFreqs(rawOffsetFreq);
+    const rawHotKey = await this.readRegion(HOTKEY_BASE, HOTKEY_LEN);   // Hot Key / One-Touch (18 × 0x30)
+    const hotKeys = parseAnytoneHotKeys(rawHotKey);
 
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
@@ -333,7 +344,7 @@ export class AnytoneSession {
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, aprs, rawAprs };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, aprs, rawAprs };
   }
 
   /**
@@ -365,6 +376,8 @@ export class AnytoneSession {
       fmRegion?: Buffer;                                  // whole 0x200 FM channel region (written at FM_BASE)
       fmBitmap?: Buffer;                                  // 16B FM presence bitmap (written at FM_BITMAP)
       fmVfo?: Buffer;                                     // 4B FM VFO freq (written at FM_VFO)
+      offsetFreqRegion?: Buffer;                          // whole 0x3f0 offset-frequency table (at OFFSETFREQ_BASE)
+      hotKeyRegion?: Buffer;                              // whole 0x360 hot-key region (at HOTKEY_BASE)
       aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
       zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
@@ -401,6 +414,8 @@ export class AnytoneSession {
     if (edits.fmRegion) { await this.writeAligned(FM_BASE, edits.fmRegion); progress?.('FM channels', 1, 1); }
     if (edits.fmBitmap) { await this.writeAligned(FM_BITMAP, edits.fmBitmap); progress?.('FM bitmap', 1, 1); }
     if (edits.fmVfo) { await this.writeBytesAt(FM_VFO, edits.fmVfo); progress?.('FM VFO', 1, 1); }
+    if (edits.offsetFreqRegion) { await this.writeAligned(OFFSETFREQ_BASE, edits.offsetFreqRegion); progress?.('Offset freqs', 1, 1); }
+    if (edits.hotKeyRegion) { await this.writeAligned(HOTKEY_BASE, edits.hotKeyRegion); progress?.('Hot keys', 1, 1); }
     await this.end();
   }
 }

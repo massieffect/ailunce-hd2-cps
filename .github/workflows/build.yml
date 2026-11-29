@@ -33,7 +33,8 @@ jobs:
       - run: python -m pip install --upgrade setuptools
       - run: npm ci
       - name: Build installers
-        run: npm run dist
+        # build the app, then package WITHOUT publishing (we upload artifacts instead)
+        run: npm run build && npx electron-builder --publish never
         env:
           # don't try to code-sign / notarize in CI
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

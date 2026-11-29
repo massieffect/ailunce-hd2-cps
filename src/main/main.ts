@@ -27,9 +27,9 @@ import {
   parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
-  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs,
+  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneRoamCh,
   DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
-  type AnytoneAprs,
+  ROAMCH_BASE, ROAMCH_STRIDE, type AnytoneAprs, type AnytoneRoamCh,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -699,7 +699,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
-  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs;
+  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; roamCh?: AnytoneRoamCh[];
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -728,10 +728,12 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   const aprsRegion = payload.aprs ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  const roamChW = (payload.roamCh ?? []).map((c) => ({ rec: encodeAnytoneRoamCh(lp.rawRoamCh.get(c.index) ?? Buffer.alloc(ROAMCH_STRIDE, 0x00), c), addr: ROAMCH_BASE + c.index * ROAMCH_STRIDE, index: c.index }))
+    .filter((e) => changed(e.rec, lp.rawRoamCh.get(e.index)));
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, aprsRegion, settingsRegion },
+    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, aprsRegion, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -746,7 +748,8 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
     for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
     if (aprsRegion) lp.rawAprs = aprsRegion;
-    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + (aprsRegion ? 1 : 0);
+    for (const e of roamChW) lp.rawRoamCh.set(e.index, e.rec);
+    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + (aprsRegion ? 1 : 0);
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

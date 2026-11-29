@@ -307,6 +307,7 @@ export class AnytoneSession {
       groupLists?: Array<{ rec: Buffer; addr: number }>;
       scanLists?: Array<{ rec: Buffer; addr: number }>;
       contacts?: Array<{ rec: Buffer; addr: number }>;   // 100B — alignment-safe write
+      roamCh?: Array<{ rec: Buffer; addr: number }>;      // 0x20 — 16-aligned
       dtmf?: Array<{ rec: Buffer; addr: number }>;        // 0x18 — alignment-safe write
       twoTone?: Array<{ rec: Buffer; addr: number }>;
       fiveTone?: Array<{ rec: Buffer; addr: number }>;
@@ -321,6 +322,7 @@ export class AnytoneSession {
       ['Channels', edits.channels ?? []], ['Radio IDs', edits.radioIds ?? []],
       ['Zone names', edits.zoneNames ?? []], ['Zone lists', edits.zoneLists ?? []],
       ['Talkgroup lists', edits.groupLists ?? []], ['Scan lists', edits.scanLists ?? []],
+      ['Roaming channels', edits.roamCh ?? []],
     ];
     for (const [label, list] of aligned) {
       for (let k = 0; k < list.length; k++) { await this.writeAligned(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }

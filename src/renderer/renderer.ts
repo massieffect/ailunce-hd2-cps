@@ -189,7 +189,17 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const setCount = (id: string, val: string | number) => { const e = document.getElementById(id); if (e) e.textContent = String(val); };
 const g = (id: string) => $<HTMLInputElement>(id);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; };
+// Global read/write BUSY-LOCK: a transparent full-screen overlay blocks ALL clicks (nav, buttons,
+// inputs, radio selector) during any serial transfer, for every radio. Cleared automatically whenever a
+// transfer resolves to a terminal status (ok/bad) — covers success AND every error/early-return path.
+let _busy = false;
+function setBusy(on: boolean): void {
+  _busy = on;
+  const el = document.getElementById('busyLock'); if (el) el.hidden = !on;
+  const rs = document.getElementById('radioModel') as HTMLSelectElement | null; if (rs) rs.disabled = on;
+}
+function isBusy(): boolean { return _busy; }
+const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; if (k !== 'idle') setBusy(false); };
 
 // ---- enum tables (match the Retevis CPS) ----
 const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
@@ -946,6 +956,7 @@ const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
   { group: 'Options', key: 'keylock', label: 'Key Lock', off: 0, kind: 'bool', editable: true },
 ];
 $('read').onclick = async () => {
+  if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
   // Retevis RT97S GMRS repeater: 16 channel presets + settings.
   if (currentRadioModel() === 'rt97') {
     const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -1721,17 +1732,18 @@ $('mNext').onclick = () => navModal(1);
 
 // ---- single Write: writes only the sections that changed ----
 $('write').onclick = async () => {
+  if (isBusy()) return;                                              // re-entry guard; lock engages at the actual transfer (below)
   const btn = $<HTMLButtonElement>('write');
   // RT97S: write edited repeater channels + settings back.
   if (rt97Mode) {
     if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the RT97 repeater?\n\nThis overwrites the repeater\'s channels/settings (the factory calibration curve is never touched).')) return;
-    btn.disabled = true; setStatus('idle', 'writing to RT97…'); progressTarget = { btn, label: '⬆ Writing…' };
+    btn.disabled = true; setStatus('idle', 'writing to RT97…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; settings?: any } = {};
     if (channelsDirty) payload.channels = channels.map((c) => ({ num: c.num, rxMHz: c.rxMHz, txMHz: c.txMHz, rxTone: c.rxTone, txTone: c.txTone, highPower: c.pwCode === 1, narrow: c.bwCode === 1 }));
     if (settingsDirty) payload.settings = { tail: !!v1Settings.tail, transit: !!v1Settings.transit, keylock: !!v1Settings.keylock, squelch: Number(v1Settings.squelch) || 0, relayDelay: Number(v1Settings.relayDelay) || 0 };
     const r = await window.radio.writeRT97(payload);
-    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = settingsDirty = false;
     setStatus('ok', `wrote the RT97 repeater ✓`);
@@ -1741,10 +1753,10 @@ $('write').onclick = async () => {
   if (dm32Mode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !scansDirty && !radioIdsDirty && !quickTextDirty && !rxGroupsDirty && !settingsDirty && !vfoDirty && !roamChannelsDirty && !Object.values(recDirty).some(Boolean)) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the DM-32?\n\nThis overwrites the matching pages on the radio. Make sure you have a backup codeplug saved from the CPS. (The calibration page is never touched.)')) return;
-    btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' };
+    btn.disabled = true; setStatus('idle', 'writing to DM-32…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload = buildDM32Payload();
     const r = await window.radio.writeDM32(payload);
-    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
     setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
@@ -1755,7 +1767,7 @@ $('write').onclick = async () => {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
-    btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' };
+    btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; roamCh?: any[] } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
@@ -1782,7 +1794,7 @@ $('write').onclick = async () => {
     if (anyAprsDirty) payload.aprs = anyAprs;
     if (anyRoamChDirty) payload.roamCh = anyRoamCh;
     const r = await window.radio.writeAnytone(payload);
-    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = false;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = false;
@@ -1793,7 +1805,7 @@ $('write').onclick = async () => {
   if (bffMode) {
     if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory and settings.')) return;
-    btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' };
+    btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; settings?: Record<string, number | boolean> } = {};
     if (channelsDirty) payload.channels = channels.map((c) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
@@ -1801,7 +1813,7 @@ $('write').onclick = async () => {
     }));
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
     const r = await window.radio.writeBFF8HP(payload);
-    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = settingsDirty = false;
     setStatus('ok', `wrote the BF-F8HP ✓`);
@@ -1811,7 +1823,7 @@ $('write').onclick = async () => {
   if (v1Mode && v1FromRadio) {
     if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
-    btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' };
+    btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
     if (channelsDirty) payload.channels = channels.map((c) => ({ name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: (c as any).scanAdd }));
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
@@ -1820,7 +1832,7 @@ $('write').onclick = async () => {
     if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
     if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
     const r = await window.radio.writeV1(payload);
-    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null;
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false;
     setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
@@ -1854,7 +1866,7 @@ $('write').onclick = async () => {
   if (oneTouchDirty) jobs.push('one touch');
   if (encDirty) jobs.push('keys');
   setStatus('idle', (reflash ? 're-flashing full codeplug: ' : 'writing ') + jobs.join(' + ') + '…');
-  progressTarget = { btn, label: '⬆ Writing…' };
+  progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
   try {
     if (settingsDirty) { const r = await window.radio.applySettings(buildSettingsEdit()); if (!r.ok) throw new Error('settings: ' + r.error); settingsDirty = false; }
     if (channelsDirty) { const r = await window.radio.writeChannels(channels); if (!r.ok) throw new Error('channels: ' + r.error); if (r.channels) channels = r.channels; channelsDirty = false; renderGrid(); }
@@ -1875,7 +1887,7 @@ $('write').onclick = async () => {
     if (encDirty) { const r = await window.radio.applyEncryption(encryption); if (!r.ok) throw new Error('keys: ' + r.error); if (r.encryption) encryption = r.encryption; encDirty = false; renderEnc(); }
     setStatus('ok', 'written ✓ — power-cycle the radio'); $('progress').textContent = '';
   } catch (e: any) { setStatus('bad', String(e?.message ?? e)); }
-  progressTarget = null;
+  progressTarget = null; setBusy(false);
   btn.textContent = '⬆ Write';
   btn.disabled = false;
 };
@@ -2712,9 +2724,11 @@ $('fw-flash').onclick = async () => {
   $('fwProbeStatus').textContent = 'opening port…'; $('fwProbeOut').textContent = '';
   const c = await window.radio.connect(path);
   if (!c.ok) { $('fwProbeStatus').textContent = 'could not open port: ' + (c.error ?? ''); btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; return; }
+  setBusy(true);                                                     // lock the whole app during the flash — interrupting a YMODEM flash can brick
   $('fwProbeStatus').textContent = 'flashing… do not unplug';
   const toneOn = $<HTMLInputElement>('fw-tone-on').checked;
   const r = await window.radio.fwFlash({ bootImage: fwImageRgb565 ?? undefined, powerOnTone: toneOn, zone32: $<HTMLInputElement>('fw-zone32').checked });
+  setBusy(false);
   btn.disabled = false; ($<HTMLButtonElement>('fw-probe')).disabled = false; $('progress').textContent = '';
   $('fwProbeStatus').textContent = r.ok ? 'flashed ✓ — radio will reboot' : 'flash stopped: ' + (r.error ?? '');
   if (r.log) $('fwProbeOut').textContent = r.log.join('\n');

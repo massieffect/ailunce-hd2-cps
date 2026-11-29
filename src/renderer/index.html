@@ -81,6 +81,9 @@
     main.content { flex: 1; overflow: auto; padding: 24px 26px; min-width: 0; background: var(--bg); }
     section[hidden] { display: none; }
     [data-tool-radio][hidden] { display: none !important; }  /* radio-specific controls (e.g. MassiOS 32-ch) hide reliably even inside flex rows */
+    #busyLock { position: fixed; inset: 0; z-index: 9999; cursor: progress; background: rgba(0,0,0,.06); }
+    #busyLock[hidden] { display: none; }
+    .busy-badge { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 20px; font-size: 13px; font-weight: 600; box-shadow: 0 10px 34px rgba(0,0,0,.25); }
     h2 { font-size: 18px; font-weight: 680; margin: 0 0 16px; letter-spacing: -.01em; }
     h3 { font-size: 13px; font-weight: 650; color: var(--fg-muted); }
     table { border-collapse: collapse; width: 100%; }
@@ -1187,6 +1190,7 @@
     </div>
   </div>
 
+  <div id="busyLock" hidden><div class="busy-badge">⏳ Transferring to/from the radio — please wait…</div></div>
   <script src="renderer.js"></script>
 </body>
 </html>

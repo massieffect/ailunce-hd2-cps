@@ -43,7 +43,7 @@ Save embeds the exact bytes as `_rawBase64` + `_zoneFormat` INSIDE the `.json` (
 ## Pending UI (not yet done, 2026-11-28): (1) global read/write BUSY-LOCK — disable edit controls + nav during any transfer, ALL radios. (2) HD2 Zone List label "max 22" → "max 32".
 
 ## Constraints
-- Private repo (`massieffect/ailunce-hd2-cps`). No secrets/crypto keys in source — `src/firmware/patch.ts` is pure byte-patching of the HD2 boot image/power-on-tone (no AES). Will be shared publicly once the app is done, so keep source secret-free.
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **shipped v1.0.1** cross-platform via GitHub Actions (`.github/workflows/build.yml` — mac `.dmg`/Windows `.exe`/Linux `AppImage` on `vX.Y.Z` tag push, attaches MASSIOS.md + MassiOS-instructions.txt). It's public now, so keep source secret-free: No secrets/crypto keys; `src/firmware/patch.ts` is pure byte-patching + the derived 32-ch injection (no AES, no Retevis binary). `*.bin`/`*.data` stay gitignored (the bundled default codeplugs carry the owner's DMR ID — history was purged of `dm32-default.data`).
 - `.gitignore` excludes real radio data + vendor binaries: `*.bin`, `*.data` (bundled default codeplugs `hd2-default.bin`/`dm32-default.data` carry the owner's DMR ID — local only), `*.exe`, `tools/capture.log*`, `release/`, `node_modules/`. Never commit decompiled vendor source (lives in the session scratchpad only).
 - NEVER commit decompiled vendor (Retevis) source, CPS binaries, or firmware `.bin` (see `.gitignore`). Decompile lives only in the session scratchpad.
 

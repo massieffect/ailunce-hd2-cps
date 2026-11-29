@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('radio', {
   fwDfuProbe: (): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }> => ipcRenderer.invoke('firmware:dfuProbe'),
   fwFlash: (patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }> => ipcRenderer.invoke('firmware:flash', patch),
   zoneSetFormat: (massiOS: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('zone:setFormat', massiOS),
+  checkUpdate: (): Promise<{ current: string; latest?: string; newer: boolean; url: string; error?: string }> => ipcRenderer.invoke('app:checkUpdate', true),
   dm32Info: (): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }> => ipcRenderer.invoke('radio:dm32Info'),
   picOpenBin: (): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }> => ipcRenderer.invoke('picture:openBin'),
   picSaveBin: (b64: string): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('picture:saveBin', b64),

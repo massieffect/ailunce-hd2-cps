@@ -151,7 +151,7 @@ declare global {
       writeOneTouch(items: OneTouch[]): Promise<{ ok: boolean; error?: string; oneTouch?: OneTouch[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
       writeChannels(edits: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
-      open(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      open(): Promise<{ ok: boolean; error?: string; zoneFormat?: 'massios' | 'stock'; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
@@ -174,6 +174,7 @@ declare global {
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
       zoneSetFormat(massiOS: boolean): Promise<{ ok: boolean }>;
+      checkUpdate(): Promise<{ current: string; latest?: string; newer: boolean; url: string; error?: string }>;
       fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
       fwFlash(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
@@ -553,6 +554,7 @@ function runMenuAction(act: string) {
     case 'fwview': case 'fwUpgrade': selectView('firmware'); setFwMode('flash'); break;
     case 'exit': window.close(); break;
     case 'about': setStatus('idle', 'Massi CPS v0.1 — a multi-radio codeplug programmer (HD2, BF-F8HP, Anytone, GD-AT10G, DM-32, RT97).'); break;
+    case 'checkUpdate': setStatus('idle', 'checking for updates…'); window.radio.checkUpdate().then((r) => setStatus('idle', r.error ? "couldn't check for updates" : r.newer ? `update available: ${r.latest} (you have ${r.current})` : `up to date (${r.current})`)); break;
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
     case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
   }
@@ -2522,6 +2524,12 @@ $('open').onclick = async () => {
   v1Mode = false;
   const r = await window.radio.open();
   if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
+  // Auto-detect zone format: a .json carries _zoneFormat and the backend already flipped to 80-byte zones
+  // before parsing. Sync the UI (checkbox + per-zone cap) to match — no confirm dialog, it's detected, not chosen.
+  const massios = r.zoneFormat === 'massios';
+  $<HTMLInputElement>('zn-massios').checked = massios;
+  zoneMaxCh = massios ? 32 : 16;
+  $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${massios ? ' · MassiOS (≤38 zones)' : ''}`;
   setStatus('ok', 'loaded file — click Write to flash it to the radio'); populate(r); ($('save') as HTMLButtonElement).disabled = false;
   codeplugLoaded = true;
   // Opened codeplugs are a full replacement: mark every section pending so one Write flashes the whole thing.

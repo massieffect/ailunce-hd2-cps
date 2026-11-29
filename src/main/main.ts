@@ -1059,6 +1059,64 @@ ipcMain.handle('firmware:savePatched', async (_e, patch: { bootImage?: string; p
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
-app.whenReady().then(createWindow);
+// --- update check: ask GitHub for the latest release tag, compare to our own version. No user data is
+//     sent (generic User-Agent only); fails silently offline. Only pops up when a NEWER version exists. ---
+const REPO_SLUG = 'massieffect/ailunce-hd2-cps';
+function fetchJson(url: string, depth = 0): Promise<any> {
+  return new Promise((resolve, reject) => {
+    if (depth > 4) return reject(new Error('too many redirects'));
+    const https = require('node:https');
+    https.get(url, { headers: { 'User-Agent': 'Massi-CPS-update-check', 'Accept': 'application/vnd.github+json' }, timeout: 8000 }, (res: any) => {
+      const sc = res.statusCode ?? 0;
+      if (sc >= 300 && sc < 400 && res.headers.location) { res.resume(); return fetchJson(res.headers.location, depth + 1).then(resolve, reject); }
+      if (sc !== 200) { res.resume(); return reject(new Error('HTTP ' + sc)); }
+      let data = ''; res.setEncoding('utf8'); res.on('data', (c: string) => (data += c));
+      res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
+    }).on('error', reject).on('timeout', function (this: any) { this.destroy(new Error('timeout')); });
+  });
+}
+function cmpVer(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split(/[.\-+]/).map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split(/[.\-+]/).map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
+}
+async function checkForUpdate(): Promise<{ current: string; latest?: string; newer: boolean; url: string; error?: string }> {
+  const current = app.getVersion();
+  const page = `https://github.com/${REPO_SLUG}/releases/latest`;
+  try {
+    const rel = await fetchJson(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`);
+    const latest = String(rel.tag_name ?? '').trim();
+    return { current, latest, newer: !!latest && cmpVer(latest, current) > 0, url: rel.html_url || page };
+  } catch (e: any) {
+    return { current, newer: false, url: page, error: String(e?.message ?? e) };
+  }
+}
+// Manual "Check for updates" (Help menu) — reports up-to-date / offline too.
+ipcMain.handle('app:checkUpdate', async (_e, manual?: boolean) => {
+  const r = await checkForUpdate();
+  if (win) {
+    const { dialog, shell } = await import('electron');
+    if (r.newer) {
+      const b = await dialog.showMessageBox(win, { type: 'info', title: 'Update available', message: `A newer version of Massi CPS is available: ${r.latest}`, detail: `You have ${r.current}. Open the download page?`, buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1 });
+      if (b.response === 0) shell.openExternal(r.url);
+    } else if (manual) {
+      dialog.showMessageBox(win, { type: 'info', title: 'Massi CPS', message: r.error ? "Couldn't check for updates" : `You're up to date (${r.current}).`, detail: r.error ? `Check your connection and try again.\n(${r.error})` : undefined, buttons: ['OK'] });
+    }
+  }
+  return r;
+});
+
+app.whenReady().then(() => {
+  createWindow();
+  // ~4s after launch, quietly check; only interrupts the user if a newer release exists.
+  setTimeout(() => { checkForUpdate().then(async (r) => {
+    if (r.newer && win) {
+      const { dialog, shell } = await import('electron');
+      const b = await dialog.showMessageBox(win, { type: 'info', title: 'Update available', message: `A newer version of Massi CPS is available: ${r.latest}`, detail: `You have ${r.current}. Open the download page?`, buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1 });
+      if (b.response === 0) shell.openExternal(r.url);
+    }
+  }).catch(() => {}); }, 4000);
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

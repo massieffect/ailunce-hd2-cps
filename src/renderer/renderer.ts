@@ -1338,7 +1338,7 @@ $('read').onclick = async () => {
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
-      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: c.autoScan,
+      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, scanListIndex: c.scanListIndex, autoScan: c.autoScan,
       // OEM channel-edit fields (flow through the write mapping below)
       radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
       talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
@@ -1346,7 +1346,7 @@ $('read').onclick = async () => {
       fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
       extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
       randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
-      txColorCode: c.txColorCode ?? c.colorCode,
+      txColorCode: c.txColorCode ?? c.colorCode, reverse: c.reverse, slotSuit: c.slotSuit, aprsReportFreq: c.aprsReportFreq, r5toneBot: c.r5toneBot, r5toneEot: c.r5toneEot,
     })) as unknown as Channel[];
     // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
     const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
@@ -1947,8 +1947,11 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('PTT Prohibit', chk('rxOnly', c.rxOnly))}
       ${fieldRow('Talk Around', chk('talkaround', c.talkaround))}
       ${fieldRow('Work Alone', chk('workAlone', c.workAlone))}
+      ${fieldRow('Reverse', chk('reverse', c.reverse))}
       ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
+      ${fieldRow('Scan List', sel('scanListIndex', [[255, 'None'] as [number, string], ...(anyScanLists as any[]).map((s: any, i) => [i, String(s.name || `Scan ${i + 1}`)] as [number, string])], c.scanListIndex ?? 255))}
       ${fieldRow('APRS RX', chk('rxAPRS', c.rxAPRS))}
+      ${fieldRow('Analog APRS Report Freq', numIn('aprsReportFreq', c.aprsReportFreq, 7))}
       ${fieldRow('Exclude from Roaming', chk('excludeRoaming', c.excludeRoaming))}
     </div>
     <div class="sec">Digital (DMR)</div>
@@ -1963,6 +1966,7 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('SMS Confirmation', chk('smsConfirm', c.smsConfirm))}
       ${fieldRow('Call Confirmation', chk('callConfirm', c.callConfirm))}
       ${fieldRow('Ranging', chk('ranging', c.ranging))}
+      ${fieldRow('Slot Suit', chk('slotSuit', c.slotSuit))}
       ${fieldRow('Send Talker Alias', chk('talkerAlias', c.talkerAlias))}
     </div>
     <div class="sec">Encryption</div>
@@ -1984,6 +1988,8 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('DTMF ID', numIn('dtmfID', c.dtmfID))}
       ${fieldRow('2Tone ID', numIn('twoToneID', c.twoToneID))}
       ${fieldRow('5Tone ID', numIn('fiveToneID', c.fiveToneID))}
+      ${fieldRow('Custom CTCSS BOT (5Tone)', numIn('r5toneBot', c.r5toneBot ?? 0))}
+      ${fieldRow('Custom CTCSS EOT (5Tone)', numIn('r5toneEot', c.r5toneEot ?? 0))}
     </div>`;
 }
 function openModal(i: number, isNew = false) {
@@ -2189,14 +2195,14 @@ $('write').onclick = async () => {
         name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
         rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
         contactIndex: x.txContact ? x.txContact : 0xffff,
-        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanAdd ? ((anytoneBase[i] as any)?.scanListIndex ?? 0) : 0xff,
+        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((anytoneBase[i] as any)?.scanListIndex ?? 0) : 0xff),
         rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
         rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
         dtmfID: x.dtmfID, twoToneID: x.twoToneID, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
         dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
         extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
         randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,
-        txColorCode: x.txColorCode,
+        txColorCode: x.txColorCode, reverse: x.reverse, slotSuit: x.slotSuit, aprsReportFreq: x.aprsReportFreq, r5toneBot: x.r5toneBot, r5toneEot: x.r5toneEot,
       }; });
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices

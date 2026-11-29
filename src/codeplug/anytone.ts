@@ -118,10 +118,16 @@ export interface AnytoneChannel {
   randomKey: boolean;     // @0x3b bit1
   smsForbid: boolean;     // SMS Forbid @0x3b bit2
   freqCorrection: number; // Correct Frequency [Hz]  @0x39 signed ×10
+  reverse: boolean;       // Reverse (swap RX/TX) @0x09 bit4
+  slotSuit: boolean;      // Slot Suit (simplex TDMA) @0x21 bit2
+  aprsReportFreq: number; // Analog APRS Report Freq index @0x3c
   txColorCode?: number;   // separate TX color code — lives in the channel EXTENSION element (ch+0x2000, @0x03)
+  r5toneBot?: number;     // Custom CTCSS R5toneBot — extension @0x00
+  r5toneEot?: number;     // Custom CTCSS R5ToneEot — extension @0x01
 }
 export const CHANNEL_EXT_OFFSET = 0x2000;   // extension element sits 0x2000 past the channel record
 export const CHANNEL_EXT_TXCC = 0x03;       // TX color code within the extension
+export const CHANNEL_EXT_R5BOT = 0x00, CHANNEL_EXT_R5EOT = 0x01;   // custom-CTCSS 5-tone bot/eot indices
 
 // 8-digit big-endian BCD, 10 Hz units: 145.5 MHz -> bytes 14 55 00 00.
 function bcdFreqToMHz(buf: Buffer, off: number): number {
@@ -204,6 +210,9 @@ export function parseAnytoneChannel(rec: Buffer, num: number, index: number): An
     randomKey: ((rec[0x3b] >> 1) & 1) === 1,
     smsForbid: ((rec[0x3b] >> 2) & 1) === 1,
     freqCorrection: (((rec[0x39] << 24) >> 24)) * 10,
+    reverse: ((rec[9] >> 4) & 1) === 1,
+    slotSuit: ((rec[0x21] >> 2) & 1) === 1,
+    aprsReportFreq: rec[0x3c],
   };
 }
 
@@ -219,8 +228,8 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   mhzToBcdFreq(txField).copy(rec, 4);
   // byte 8: mode / power / bandwidth / repeater-mode
   rec[8] = (c.mode & 0x03) | ((c.power & 0x03) << 2) | ((c.wide ? 1 : 0) << 4) | ((repMode & 3) << 6);
-  // byte 9: tone-enable bits (0x0f) + rx_only (0x20) + call_confirm (0x40) + talkaround (0x80); keep reverse (0x10).
-  let f9 = rec[9] & 0x10;
+  // byte 9: tone-enable bits (0x0f) + reverse (0x10) + rx_only (0x20) + call_confirm (0x40) + talkaround (0x80).
+  let f9 = c.reverse ? 0x10 : 0;
   if (c.rxTone.type === 'ctcss') { f9 |= 0x01; rec[11] = ctcssIndexForHz(c.rxTone.hz); }
   else if (c.rxTone.type === 'dcsN' || c.rxTone.type === 'dcsI') { f9 |= 0x02; rec.writeUInt16LE(encodeDcs(c.rxTone.code, c.rxTone.type === 'dcsI'), 14); }
   if (c.txTone.type === 'ctcss') { f9 |= 0x04; rec[10] = ctcssIndexForHz(c.txTone.hz); }
@@ -237,13 +246,14 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[28] = c.rxGroupIndex & 0xff;
   rec[0x1d] = c.twoToneID & 0xff; rec[0x1e] = c.fiveToneID & 0xff; rec[0x1f] = c.dtmfID & 0xff;
   rec[32] = (rec[32] & ~0x0f) | (c.colorCode & 0x0f);
-  rec[33] = (rec[33] & ~0xa3) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
+  rec[33] = (rec[33] & ~0xa7) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.slotSuit ? 0x04 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
   rec[0x34] = (rec[0x34] & ~0x1d) | (c.ranging ? 0x01 : 0) | (c.excludeRoaming ? 0x04 : 0) | (c.dataAckDisable ? 0x08 : 0) | (c.autoScan ? 0x10 : 0);
   // 0x3b: multipleKey(0) randomKey(1) sms(2) [mute@3 kept] talkerAlias(4) extendEncType(5)
   rec[0x3b] = (rec[0x3b] & ~0x37) | (c.multipleKey ? 0x01 : 0) | (c.randomKey ? 0x02 : 0) | (c.smsForbid ? 0x04 : 0) | (c.talkerAlias ? 0x10 : 0) | (c.extendEncType ? 0x20 : 0);
   rec[0x22] = c.aesKeyIndex & 0xff;                                     // AES key index
   rec[0x39] = Math.round((c.freqCorrection || 0) / 10) & 0xff;         // signed freq correction (×10 Hz)
   rec[0x3d] = c.arc4KeyIndex & 0xff;                                    // ARC4 key index
+  rec[0x3c] = c.aprsReportFreq & 0xff;                                  // Analog APRS Report Freq index
   // name[16] @35, zero-filled
   const nm = Buffer.alloc(16, 0x00);
   Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 16), 'ascii').copy(nm);
@@ -259,6 +269,8 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
 export function encodeAnytoneChannelExt(orig: Buffer, c: AnytoneChannel): Buffer {
   const rec = Buffer.from(orig.subarray(0, 64));
   rec[CHANNEL_EXT_TXCC] = (c.txColorCode ?? c.colorCode) & 0x0f;   // default TX CC = RX CC when unset
+  if (c.r5toneBot != null) rec[CHANNEL_EXT_R5BOT] = c.r5toneBot & 0xff;   // custom-CTCSS 5-tone bot/eot
+  if (c.r5toneEot != null) rec[CHANNEL_EXT_R5EOT] = c.r5toneEot & 0xff;
   return rec;
 }
 

@@ -13,7 +13,7 @@
 
 import { SerialPort } from 'serialport';
 import {
-  channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
+  channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, CHANNEL_EXT_R5BOT, CHANNEL_EXT_R5EOT, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
   parseAnytoneZoneList, parseAnytoneGroupList, parseAnytoneScanList,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
@@ -230,6 +230,8 @@ export class AnytoneSession {
       rawChExt.set(idx, ext);
       const ch = parseAnytoneChannel(rec, channels.length + 1, idx);
       ch.txColorCode = ext[CHANNEL_EXT_TXCC];
+      ch.r5toneBot = ext[CHANNEL_EXT_R5BOT];
+      ch.r5toneEot = ext[CHANNEL_EXT_R5EOT];
       channels.push(ch);
       progress?.('Channels', k + 1, validCh.length);
     }

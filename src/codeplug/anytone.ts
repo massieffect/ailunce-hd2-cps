@@ -91,6 +91,25 @@ export interface AnytoneChannel {
   slot2: boolean;         // true = time slot 2
   scanListIndex: number;  // 0xff = none
   rxGroupIndex: number;   // RX group list, 0xff = none
+  // --- OEM channel-edit fields (verified offsets) ---
+  radioId: number;        // radio-ID index @0x18
+  repeaterMode: number;   // DMR Mode: 0 Simplex / 1 Positive(+) / 2 Negative(−)  @0x08 bits6-7
+  talkaround: boolean;    // @0x09 bit7
+  callConfirm: boolean;   // Call Confirmation @0x09 bit6
+  workAlone: boolean;     // @0x21 bit7
+  rxAPRS: boolean;        // APRS RX @0x21 bit5
+  smsConfirm: boolean;    // SMS Confirmation @0x21 bit1
+  squelchMode: number;    // 0 Carrier / 1 CTCSS-DCS  @0x19 bit4
+  optSignal: number;      // 0 Off / 1 DTMF / 2 2Tone / 3 5Tone  @0x1a bits4-5
+  pttID: number;          // 0 Off / 1 Start / 2 End / 3 Both  @0x19 bits0-1
+  dtmfID: number;         // @0x1f
+  twoToneID: number;      // @0x1d
+  fiveToneID: number;     // @0x1e
+  autoScan: boolean;      // @0x34 bit4
+  excludeRoaming: boolean;// @0x34 bit2 (bit set = excluded)
+  dataAckDisable: boolean;// @0x34 bit3 (bit set = disabled)
+  ranging: boolean;       // @0x34 bit0
+  talkerAlias: boolean;   // Send Talker Alias @0x3b bit4
 }
 
 // 8-digit big-endian BCD, 10 Hz units: 145.5 MHz -> bytes 14 55 00 00.
@@ -149,36 +168,60 @@ export function parseAnytoneChannel(rec: Buffer, num: number, index: number): An
     slot2: (rec[33] & 0x01) === 1,
     scanListIndex: rec[27],
     rxGroupIndex: rec[28],
+    radioId: rec[0x18],
+    repeaterMode: repMode,
+    talkaround: ((rec[9] >> 7) & 1) === 1,
+    callConfirm: ((rec[9] >> 6) & 1) === 1,
+    workAlone: ((rec[0x21] >> 7) & 1) === 1,
+    rxAPRS: ((rec[0x21] >> 5) & 1) === 1,
+    smsConfirm: ((rec[0x21] >> 1) & 1) === 1,
+    squelchMode: (rec[0x19] >> 4) & 1,
+    optSignal: (rec[0x1a] >> 4) & 3,
+    pttID: rec[0x19] & 3,
+    dtmfID: rec[0x1f],
+    twoToneID: rec[0x1d],
+    fiveToneID: rec[0x1e],
+    autoScan: ((rec[0x34] >> 4) & 1) === 1,
+    excludeRoaming: ((rec[0x34] >> 2) & 1) === 1,
+    dataAckDisable: ((rec[0x34] >> 3) & 1) === 1,
+    ranging: ((rec[0x34] >> 0) & 1) === 1,
+    talkerAlias: ((rec[0x3b] >> 4) & 1) === 1,
   };
 }
 
 /** Overlay an edited channel onto its original 64-byte record (raw-baseline: unedited bytes pass through). */
 export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   const rec = Buffer.from(orig.subarray(0, 64));
-  // frequency: keep the record's repeater-mode; write rx, and tx as abs or offset to match.
-  const repMode = (rec[8] >> 6) & 3;
+  // frequency + DMR-mode (repeater offset direction, editable).
+  const repMode = (c.repeaterMode ?? ((rec[8] >> 6) & 3)) & 3;
   mhzToBcdFreq(c.rxMHz).copy(rec, 0);
-  let txField = c.txMHz;
-  if (repMode === 1) txField = Math.abs(c.txMHz - c.rxMHz);
-  else if (repMode === 2) txField = Math.abs(c.rxMHz - c.txMHz);
-  else if (Math.abs(c.txMHz - c.rxMHz) < 1e-6) txField = 0;  // simplex stored as 0 offset
+  let txField = c.txMHz;                                     // simplex (repMode 0): absolute TX frequency
+  if (repMode === 1) txField = Math.abs(c.txMHz - c.rxMHz);  // +offset
+  else if (repMode === 2) txField = Math.abs(c.rxMHz - c.txMHz);  // -offset
   mhzToBcdFreq(txField).copy(rec, 4);
-  // byte 8: mode / power / bandwidth / (keep repeater bits)
-  rec[8] = (rec[8] & 0xc0) | (c.mode & 0x03) | ((c.power & 0x03) << 2) | ((c.wide ? 1 : 0) << 4);
-  // byte 9: rewrite the 4 tone-enable bits (0x0f) + rx_only (0x20); keep reverse/call_confirm/talkaround.
-  let f9 = rec[9] & ~0x0f & ~0x20;
+  // byte 8: mode / power / bandwidth / repeater-mode
+  rec[8] = (c.mode & 0x03) | ((c.power & 0x03) << 2) | ((c.wide ? 1 : 0) << 4) | ((repMode & 3) << 6);
+  // byte 9: tone-enable bits (0x0f) + rx_only (0x20) + call_confirm (0x40) + talkaround (0x80); keep reverse (0x10).
+  let f9 = rec[9] & 0x10;
   if (c.rxTone.type === 'ctcss') { f9 |= 0x01; rec[11] = ctcssIndexForHz(c.rxTone.hz); }
   else if (c.rxTone.type === 'dcsN' || c.rxTone.type === 'dcsI') { f9 |= 0x02; rec.writeUInt16LE(encodeDcs(c.rxTone.code, c.rxTone.type === 'dcsI'), 14); }
   if (c.txTone.type === 'ctcss') { f9 |= 0x04; rec[10] = ctcssIndexForHz(c.txTone.hz); }
   else if (c.txTone.type === 'dcsN' || c.txTone.type === 'dcsI') { f9 |= 0x08; rec.writeUInt16LE(encodeDcs(c.txTone.code, c.txTone.type === 'dcsI'), 12); }
   if (c.rxOnly) f9 |= 0x20;
+  if (c.callConfirm) f9 |= 0x40;
+  if (c.talkaround) f9 |= 0x80;
   rec[9] = f9;
   rec.writeUInt16LE(c.contactIndex & 0xffff, 20);
-  rec[26] = (rec[26] & ~0x03) | (c.admit & 0x03);
+  rec[0x18] = c.radioId & 0xff;                                          // radio ID index
+  rec[0x19] = (rec[0x19] & ~0x13) | (c.pttID & 0x03) | (c.squelchMode ? 0x10 : 0);   // pttID bits0-1, squelch mode bit4
+  rec[26] = (rec[26] & ~0x33) | (c.admit & 0x03) | ((c.optSignal & 0x03) << 4);      // 0x1a: admit bits0-1, optional-signal bits4-5
   rec[27] = c.scanListIndex & 0xff;
   rec[28] = c.rxGroupIndex & 0xff;
+  rec[0x1d] = c.twoToneID & 0xff; rec[0x1e] = c.fiveToneID & 0xff; rec[0x1f] = c.dtmfID & 0xff;
   rec[32] = (rec[32] & ~0x0f) | (c.colorCode & 0x0f);
-  rec[33] = (rec[33] & ~0x01) | (c.slot2 ? 1 : 0);
+  rec[33] = (rec[33] & ~0xa3) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
+  rec[0x34] = (rec[0x34] & ~0x1d) | (c.ranging ? 0x01 : 0) | (c.excludeRoaming ? 0x04 : 0) | (c.dataAckDisable ? 0x08 : 0) | (c.autoScan ? 0x10 : 0);
+  rec[0x3b] = (rec[0x3b] & ~0x10) | (c.talkerAlias ? 0x10 : 0);
   // name[16] @35, zero-filled
   const nm = Buffer.alloc(16, 0x00);
   Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 16), 'ascii').copy(nm);

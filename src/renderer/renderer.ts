@@ -1025,7 +1025,12 @@ $('read').onclick = async () => {
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
-      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: false,
+      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, autoScan: c.autoScan,
+      // OEM channel-edit fields (flow through the write mapping below)
+      radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
+      talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
+      squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID,
+      fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
     })) as unknown as Channel[];
     // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
     const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
@@ -1600,9 +1605,17 @@ function openVfoModal(which: 'A' | 'B') {
 
 // Anytone D878UVII+ / GD-AT10G channel editor — fields match the anytone write mapping (name, rx/tx,
 // modeCode, pwCode, bwCode, rxTone/txTone, colorCode, slot, txContact, scanAdd).
+const ANY_ADMIT: [number, string][] = [[0, 'Always'], [1, 'Channel Free'], [2, 'Different CC'], [3, 'Same CC']];
+const ANY_DMRMODE: [number, string][] = [[0, 'Simplex'], [1, 'Positive (+)'], [2, 'Negative (−)']];
+const ANY_SQUELCH: [number, string][] = [[0, 'Carrier'], [1, 'CTCSS/DCS']];
+const ANY_OPTSIG: [number, string][] = [[0, 'Off'], [1, 'DTMF'], [2, '2Tone'], [3, '5Tone']];
+const ANY_PTTID: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End (EOT)'], [3, 'Both']];
 function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): string {
   const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
+  const numIn = (f: string, v: any, max = 255) => `<input type="number" min="0" max="${max}" data-f="${f}" value="${v ?? 0}" style="width:80px">`;
   const ctOpts: [number, string][] = [[0, 'None'], ...(anyContacts as any[]).map((ct: any) => [ct.index, String(ct.name || `Contact`)] as [number, string]).filter(([idx]) => idx !== 0)];
+  const ridOpts: [number, string][] = (anyRadioIds as any[]).length ? (anyRadioIds as any[]).map((r: any, i) => [i, String(r.name || r.alias || `Radio ${i + 1}`)] as [number, string]) : [[0, 'Radio 1']];
+  const rgOpts: [number, string][] = [[0xff, 'None'], ...(anyGroupLists as any[]).map((g: any, i) => [i, String(g.name || `RX Grp ${i + 1}`)] as [number, string])];
   return `
     <div class="sec">Common</div>
     <div class="form4">
@@ -1611,19 +1624,39 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
       ${fieldRow('TX Power', sel('pwCode', ANY_PWS, c.pwCode))}
-      ${fieldRow('Bandwidth', sel('bwCode', ANY_BWS, c.bwCode))}
-      ${fieldRow('Add to Scan', chk('scanAdd', c.scanAdd))}
+      ${fieldRow('Band Width', sel('bwCode', ANY_BWS, c.bwCode))}
+      ${fieldRow('TX Permit', sel('admit', ANY_ADMIT, c.admit))}
+      ${fieldRow('DMR Mode', sel('repeaterMode', ANY_DMRMODE, c.repeaterMode))}
+      ${fieldRow('PTT Prohibit', chk('rxOnly', c.rxOnly))}
+      ${fieldRow('Talk Around', chk('talkaround', c.talkaround))}
+      ${fieldRow('Work Alone', chk('workAlone', c.workAlone))}
+      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
+      ${fieldRow('APRS RX', chk('rxAPRS', c.rxAPRS))}
+      ${fieldRow('Exclude from Roaming', chk('excludeRoaming', c.excludeRoaming))}
     </div>
     <div class="sec">Digital (DMR)</div>
     <div class="form4">
-      ${fieldRow('Color Code', `<input type="number" min="0" max="15" data-f="colorCode" value="${c.colorCode ?? 0}">`)}
-      ${fieldRow('Time Slot', sel('slot', [[0, 'Slot 1'], [1, 'Slot 2']], c.slot))}
       ${fieldRow('Contact (TX)', sel('txContact', ctOpts, c.txContact))}
+      ${fieldRow('Radio ID', sel('radioId', ridOpts, c.radioId))}
+      ${fieldRow('Color Code', `<input type="number" min="0" max="15" data-f="colorCode" value="${c.colorCode ?? 0}" style="width:70px">`)}
+      ${fieldRow('Time Slot', sel('slot', [[0, 'Slot 1'], [1, 'Slot 2']], c.slot))}
+      ${fieldRow('Receive Group List', sel('rxGroupIndex', rgOpts, c.rxGroupIndex))}
+      ${fieldRow('DataACK Disable', chk('dataAckDisable', c.dataAckDisable))}
+      ${fieldRow('SMS Confirmation', chk('smsConfirm', c.smsConfirm))}
+      ${fieldRow('Call Confirmation', chk('callConfirm', c.callConfirm))}
+      ${fieldRow('Ranging', chk('ranging', c.ranging))}
+      ${fieldRow('Send Talker Alias', chk('talkerAlias', c.talkerAlias))}
     </div>
     <div class="sec">Analog (FM)</div>
     <div class="form4">
-      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('CTCSS/DCS Decode (RX)', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('CTCSS/DCS Encode (TX)', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('Squelch Mode', sel('squelchMode', ANY_SQUELCH, c.squelchMode))}
+      ${fieldRow('Optional Signal', sel('optSignal', ANY_OPTSIG, c.optSignal))}
+      ${fieldRow('PTT ID', sel('pttID', ANY_PTTID, c.pttID))}
+      ${fieldRow('DTMF ID', numIn('dtmfID', c.dtmfID))}
+      ${fieldRow('2Tone ID', numIn('twoToneID', c.twoToneID))}
+      ${fieldRow('5Tone ID', numIn('fiveToneID', c.fiveToneID))}
     </div>`;
 }
 function openModal(i: number, isNew = false) {
@@ -1800,12 +1833,17 @@ $('write').onclick = async () => {
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
-      payload.channels = channels.map((c, i) => ({
+      payload.channels = channels.map((c, i) => { const x = c as any; return {
         ...(anytoneBase[i] ?? {}),
         name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
         rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
-        contactIndex: (c as any).txContact ? (c as any).txContact : 0xffff,
-      }));
+        contactIndex: x.txContact ? x.txContact : 0xffff,
+        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanAdd ? ((anytoneBase[i] as any)?.scanListIndex ?? 0) : 0xff,
+        rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
+        rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
+        dtmfID: x.dtmfID, twoToneID: x.twoToneID, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
+        dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
+      }; });
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices
     const numToChSlot = (num: number) => (anytoneBase[num - 1] as any)?.index;

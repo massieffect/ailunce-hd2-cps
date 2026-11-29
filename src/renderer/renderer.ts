@@ -1598,6 +1598,34 @@ function openVfoModal(which: 'A' | 'B') {
   $('chModal').classList.add('show');
 }
 
+// Anytone D878UVII+ / GD-AT10G channel editor — fields match the anytone write mapping (name, rx/tx,
+// modeCode, pwCode, bwCode, rxTone/txTone, colorCode, slot, txContact, scanAdd).
+function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): string {
+  const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
+  const ctOpts: [number, string][] = [[0, 'None'], ...(anyContacts as any[]).map((ct: any) => [ct.index, String(ct.name || `Contact`)] as [number, string]).filter(([idx]) => idx !== 0)];
+  return `
+    <div class="sec">Common</div>
+    <div class="form4">
+      ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('Channel Type', sel('modeCode', ANY_MODES, c.modeCode))}
+      ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('TX Power', sel('pwCode', ANY_PWS, c.pwCode))}
+      ${fieldRow('Bandwidth', sel('bwCode', ANY_BWS, c.bwCode))}
+      ${fieldRow('Add to Scan', chk('scanAdd', c.scanAdd))}
+    </div>
+    <div class="sec">Digital (DMR)</div>
+    <div class="form4">
+      ${fieldRow('Color Code', `<input type="number" min="0" max="15" data-f="colorCode" value="${c.colorCode ?? 0}">`)}
+      ${fieldRow('Time Slot', sel('slot', [[0, 'Slot 1'], [1, 'Slot 2']], c.slot))}
+      ${fieldRow('Contact (TX)', sel('txContact', ctOpts, c.txContact))}
+    </div>
+    <div class="sec">Analog (FM)</div>
+    <div class="form4">
+      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+    </div>`;
+}
 function openModal(i: number, isNew = false) {
   // Contacts + RX-groups come from the default codeplug load or an explicit Read — the editor never
   // triggers its own radio read (that surprised the user). If empty, dropdowns fall back to numbers.
@@ -1606,7 +1634,7 @@ function openModal(i: number, isNew = false) {
   const c = draft!;
   $('mTitle').textContent = `Channel ${i + 1} — ${c.name || 'New'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
+  $('mBody').innerHTML = anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
     <div class="sec">Common</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}

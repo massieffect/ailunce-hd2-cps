@@ -324,44 +324,47 @@ const ENC_MAX = 255, BASIC_COUNT = 32;
 const encHexMax = (v: EncView) => v === 'AES' ? 64 : v === 'ARC4' ? 10 : 4;
 const encKeyOk = (v: EncView, s: string) => { const n = (s || '').length; return v === 'AES' ? (n === 32 || n === 64) : v === 'ARC4' ? n === 10 : n === 4; };
 const encKeyAt = (v: EncView, id: number) => anyEncKeys.find((k) => k.type === v && k.id === id);
-function setEncKey(v: EncView, id: number, key: string) {
+const encIsOn = (v: EncView, id: number) => !!encKeyAt(v, id);
+function setEncKeyVal(v: EncView, id: number, key: string) {   // update/create; keep the row even if key empty (= On, key pending)
   const i = anyEncKeys.findIndex((k) => k.type === v && k.id === id);
-  if (!key) { if (i >= 0) anyEncKeys.splice(i, 1); return; }   // empty = Off
   if (i >= 0) anyEncKeys[i].key = key; else anyEncKeys.push({ type: v, id, key });
+}
+function toggleEncOn(v: EncView, id: number, on: boolean) {
+  const i = anyEncKeys.findIndex((k) => k.type === v && k.id === id);
+  if (on && i < 0) anyEncKeys.push({ type: v, id, key: '' });
+  else if (!on && i >= 0) anyEncKeys.splice(i, 1);
 }
 function renderAnytoneEnc(): void {
   const el = document.getElementById('anyEncRows'); if (!el) return;
   const v = anyEncView;
   const seg = document.getElementById('anyEncType') as HTMLSelectElement | null; if (seg && seg.value !== v) seg.value = v;
   const hint = document.getElementById('anyEncHint');
-  if (hint) hint.textContent = v === 'AES' ? 'AES — type or paste a 64-hex (AES-256) or 32-hex (AES-128) key on any line. A channel references the line number. Blank line = off.'
-    : v === 'ARC4' ? 'ARC4 — 10 hex digits per line. A channel references the line number. Blank line = off.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot, 32 slots (factory FFFF).';
+  if (hint) hint.textContent = v === 'AES' ? 'AES — set a line to On, then type/paste a 64-hex (AES-256) or 32-hex (AES-128) key. A channel references the line number.'
+    : v === 'ARC4' ? 'ARC4 — set a line On, then enter 10 hex digits. A channel references the line number.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot, 32 slots (factory FFFF).';
   const bulk = document.getElementById('anyEncBulkWrap'); if (bulk) bulk.hidden = v === 'BASIC';
-  // Full fixed grid like the OEM: EVERY slot is a numbered line (32 basic / 255 AES-ARC4). Scroll to any line.
+  // Full fixed grid like the OEM: EVERY slot is a numbered line (32 basic / 255 AES-ARC4).
   const rows = v === 'BASIC' ? BASIC_COUNT : ENC_MAX;
   let html = '', set = 0;
-  const idCell = (on: boolean, n: number) => `<td style="text-align:center;font-variant-numeric:tabular-nums">${on ? `<b>${n}</b>` : '<span style="color:var(--muted)">Off</span>'}</td>`;
   for (let s = 0; s < rows; s++) {
     if (v === 'BASIC') {
       const code = (anyBasicCodes[s] ?? 'FFFF').toUpperCase(); const on = !!code && code !== 'FFFF' && code !== '0000'; if (on) set++;
-      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>${idCell(on, s + 1)}
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
+        <td style="text-align:center">${on ? `<b>${s + 1}</b>` : '<span style="color:var(--muted)">Off</span>'}</td>
         <td><input class="cell-in" data-bid="${s}" value="${esc(code)}" maxlength="4" spellcheck="false" style="font-family:monospace;width:140px;text-transform:uppercase"></td></tr>`;
     } else {
-      const k = encKeyAt(v, s); const key = k ? k.key : ''; const bad = !!key && !encKeyOk(v, key); if (key) set++;
-      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>${idCell(!!key, s + 1)}
-        <td><input class="cell-in" data-eid="${s}" value="${esc(key)}" maxlength="${encHexMax(v)}" spellcheck="false" style="font-family:monospace;width:100%;${bad ? 'outline:2px solid #e06666' : ''}"></td></tr>`;
+      const k = encKeyAt(v, s); const on = !!k; const key = k ? k.key : ''; const bad = !!key && !encKeyOk(v, key); if (on) set++;
+      html += `<tr><td style="text-align:center;color:var(--muted)">${s + 1}</td>
+        <td><select class="cell-in" data-etoggle="${s}" style="width:70px"><option value="off" ${on ? '' : 'selected'}>Off</option><option value="on" ${on ? 'selected' : ''}>${s + 1}</option></select></td>
+        <td><input class="cell-in" data-eid="${s}" value="${esc(key)}" maxlength="${encHexMax(v)}" spellcheck="false" ${on ? '' : 'disabled'} placeholder="${on ? (v === 'AES' ? '64 hex' : '10 hex') : ''}" style="font-family:monospace;width:100%;${on ? '' : 'background:#f3f3f3;'}${bad ? 'outline:2px solid #e06666' : ''}"></td></tr>`;
     }
   }
   el.innerHTML = html;
-  el.oninput = (e) => {
-    const t = e.target as HTMLInputElement; const bid = (t as any).dataset.bid, eid = (t as any).dataset.eid;
-    const val = t.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
-    const slot = bid != null ? +bid : +eid;
-    if (bid != null) { anyBasicCodes[+bid] = val; anyBasicEncDirty = true; }
-    else if (eid != null) { setEncKey(v, +eid, val.toLowerCase()); encDirty = true; t.style.outline = val && !encKeyOk(v, val) ? '2px solid #e06666' : ''; }
-    // live-update the Encryption ID cell (Off ↔ number) for this row without a full re-render
-    const idTd = t.closest('tr')?.children[1] as HTMLElement | undefined;
-    if (idTd) { const on = bid != null ? (!!val && val !== 'FFFF' && val !== '0000') : !!val; idTd.innerHTML = on ? `<b>${slot + 1}</b>` : '<span style="color:var(--muted)">Off</span>'; }
+  el.onchange = el.oninput = (e) => {
+    const t = e.target as HTMLInputElement | HTMLSelectElement; const tog = (t as any).dataset.etoggle, bid = (t as any).dataset.bid, eid = (t as any).dataset.eid;
+    if (tog != null) { toggleEncOn(v, +tog, (t as HTMLSelectElement).value === 'on'); encDirty = true; renderAnytoneEnc(); const fin = document.querySelector(`#anyEncRows input[data-eid="${tog}"]`) as HTMLInputElement | null; fin?.focus(); return; }
+    const val = (t as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (bid != null) { anyBasicCodes[+bid] = val; anyBasicEncDirty = true; const td = (t as HTMLElement).closest('tr')?.children[1] as HTMLElement | undefined; if (td) { const on = !!val && val !== 'FFFF' && val !== '0000'; td.innerHTML = on ? `<b>${+bid + 1}</b>` : '<span style="color:var(--muted)">Off</span>'; } }
+    else if (eid != null) { setEncKeyVal(v, +eid, val.toLowerCase()); encDirty = true; (t as HTMLElement).style.outline = val && !encKeyOk(v, val) ? '2px solid #e06666' : ''; }
   };
   const cnt = document.getElementById('anyEncCount');
   if (cnt) cnt.textContent = v === 'BASIC' ? `${set}/32 codes set` : `${set}/${ENC_MAX} ${v} key(s) set`;
@@ -375,7 +378,7 @@ function bulkAddEncKeys(text: string, v: EncView) {
     if (!encKeyOk(v, key)) { skipped++; continue; }
     while (id < ENC_MAX && encKeyAt(v, id)) id++;
     if (id >= ENC_MAX) break;
-    setEncKey(v, id, key); id++; added++;
+    setEncKeyVal(v, id, key); id++; added++;
   }
   encDirty = added > 0; renderAnytoneEnc();
   setStatus(skipped ? 'idle' : 'ok', `filled ${added} ${v} line(s)${skipped ? `, skipped ${skipped} wrong length` : ''}`);
@@ -2212,12 +2215,11 @@ $('write').onclick = async () => {
     if (anyRoamChDirty) payload.roamCh = anyRoamCh;
     if (anyRoamZoneDirty) payload.roamZone = anyRoamZone.map((z: any) => ({ index: z.index, name: z.name, members: z.members ?? [] }));
     if (encDirty) {
-      // Validate key hex length before writing: ARC4 = 10 hex (40-bit); AES = 32 (128-bit) or 64 (256-bit).
-      const bad = anyEncKeys.filter((k) => { const n = (k.key || '').length; return k.type === 'AES' ? (n !== 32 && n !== 64) : n !== 10; });
-      if (bad.length) { setStatus('bad', `encryption: ${bad.length} key(s) have the wrong length — ARC4 needs 10 hex digits, AES needs 32 or 64. Fix or delete them.`); btn.disabled = false; progressTarget = null; setBusy(false); return; }
-      const ids = anyEncKeys.map((k) => `${k.type}:${k.id}`);
-      if (new Set(ids).size !== ids.length) { setStatus('bad', 'encryption: two keys of the same type share an ID — each ID must be unique.'); btn.disabled = false; progressTarget = null; setBusy(false); return; }
-      payload.encKeys = anyEncKeys.map((k) => ({ type: k.type, id: k.id, key: k.key }));
+      // Only lines that are On AND have a key get written. On-but-empty lines are harmless (ignored).
+      const live = anyEncKeys.filter((k) => (k.key || '').length > 0);
+      const bad = live.filter((k) => { const n = k.key.length; return k.type === 'AES' ? (n !== 32 && n !== 64) : n !== 10; });
+      if (bad.length) { setStatus('bad', `encryption: ${bad.length} line(s) are On with the wrong key length — AES needs 32 or 64 hex, ARC4 needs 10. Fix them or turn the line Off.`); btn.disabled = false; progressTarget = null; setBusy(false); return; }
+      payload.encKeys = live.map((k) => ({ type: k.type, id: k.id, key: k.key }));
     }
     if (anyBasicEncDirty) payload.basicEncCodes = anyBasicCodes.slice(0, 32);
     if (anyFmDirty) payload.fm = { channels: anyFmChannels.filter((f) => f > 0), vfo: anyFmVfo };

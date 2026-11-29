@@ -63,20 +63,26 @@ jobs:
             MassiOS-instructions.txt
           fail_on_unmatched_files: false
           body: |
-            **Massi CPS** — cross-platform programming software for the Ailunce HD2 (V3) and friends,
-            and the **MassiOS M1.0** firmware patcher: **32 channels per zone** (stock is 16).
+            # Massi CPS + MassiOS M1.0 — 32 channels per zone for the Ailunce HD2 (V3)
 
-            ### Download the app
-            **macOS** `.dmg` · **Windows** `.exe` installer · **Linux** `AppImage` (attached below).
-            Unsigned community builds — expect an OS "unidentified developer" / SmartScreen prompt (that's normal).
+            ## ⚠️ There is NO separate "patch" or firmware file to download — the patch is **built into the app.**
 
-            ### How you get the 32-channel firmware
-            The patcher is **built into the app** — there's no firmware file to download (that would be Retevis's
-            copyright, and a wrong-version flash bricks the radio). Instead: in Massi CPS → **Firmware**, load
-            **your own** stock **V3.1.9** image, tick **"Build 32-channels-per-zone patch"**, and the app patches
-            and flashes it for *your* radio. It refuses any base that isn't V3.1.9.
+            You don't download a patch. You download **Massi CPS** (below) and **it patches your own firmware for
+            you.** There can't be a loose patch file: a patched firmware `.bin` is Retevis's copyright, and a loose
+            patch would brick any radio not on the exact stock version.
 
-            ### 📖 Read the instructions first — `MASSIOS.md` (attached, and in the repo)
-            Full step-by-step + the brick-safety rules. ⚠️ Custom firmware voids warranty; **V3.1.9 only**;
-            keep your own stock recovery `.bin` every time you flash.
-            → https://github.com/massieffect/ailunce-hd2-cps/blob/main/MASSIOS.md
+            ## ✅ How to get 32 channels per zone
+            1. **Download the app** for your computer (attached): macOS `.dmg` · Windows `.exe` · Linux `AppImage`.
+            2. Open **Massi CPS → Firmware**.
+            3. Load **your own** stock **V3.1.9** firmware image.
+            4. Tick **"Build 32-channels-per-zone patch"** → the app patches + flashes it to **your** radio
+               (it refuses any base that isn't V3.1.9).
+
+            ## 📖 Read the instructions first
+            **`MassiOS-instructions.txt`** (plain text) and **`MASSIOS.md`** are attached, and in the repo.
+
+            > ⚠️ Custom firmware **voids your warranty** and can **brick the radio**. **V3.1.9 only.** Keep your own
+            > stock recovery `.bin` every time you flash. Transmit only where licensed. Use entirely at your own risk.
+
+            Read the actual patch code: `src/firmware/patch.ts`. Unsigned builds — your OS will prompt
+            "unidentified developer" / SmartScreen; that's normal.

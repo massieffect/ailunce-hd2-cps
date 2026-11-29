@@ -21,6 +21,11 @@ Get the installer for your OS from the **[latest release](../../releases/latest)
 These are **unsigned community builds** — your OS will warn "unidentified developer" (macOS) or
 SmartScreen (Windows). That's expected; allow it to run.
 
+> ℹ️ **Looking for "the patch"?** There isn't a separate patch or firmware file — **the 32-channel
+> firmware patch is built into the app.** Download the installer above, open **Firmware**, load your
+> own stock V3.1.9, and it patches your firmware for you. (A loose firmware file would be Retevis's
+> copyright and would brick radios on the wrong version — so the app does it safely instead.)
+
 ---
 
 ## What it does

@@ -283,6 +283,49 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
   return rec;
 }
 
+// ================= ANALOG SIGNALING (DTMF / 2-Tone / 5-Tone) =================
+// Layouts + encodings HARDWARE-VALIDATED 2026-11-29 on a GD-AT10G (878S): DTMF "Maximus"=001 / "Heather"=002;
+// 2-Tone 321.7/928.1 Hz; 5-Tone ZVEI1 "123456789abcde". Encodings cross-checked vs qdmr anytone_codeplug.cc.
+const DTMF_TAB = '0123456789ABCD*#'; // nibble -> digit
+export const DTMF_BASE = 0x02940000, DTMF_STRIDE = 0x18, DTMF_COUNT = 128, DTMF_BYTEMAP = 0x02900100;
+export const TWOTONE_BASE = 0x024c1100, TWOTONE_STRIDE = 0x10, TWOTONE_COUNT = 24, TWOTONE_BITMAP = 0x024c1280;
+export const FIVETONE_BASE = 0x024c0000, FIVETONE_STRIDE = 0x20, FIVETONE_COUNT = 100, FIVETONE_BITMAP = 0x024c0c80;
+export const FIVETONE_STD = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
+
+export interface AnytoneDtmf { index: number; name: string; number: string; }
+export function parseAnytoneDtmf(rec: Buffer, index: number): AnytoneDtmf {
+  const n = rec[0x07]; let number = '';
+  for (let i = 0; i < n && i < 14; i++) { const b = rec[i >> 1]; number += DTMF_TAB[(i % 2 === 0 ? (b >> 4) : b) & 0xf]; }
+  return { index, name: asciiAt(rec, 0x08, 15), number };
+}
+export function encodeAnytoneDtmf(orig: Buffer, d: AnytoneDtmf): Buffer {
+  const rec = Buffer.from(orig.subarray(0, DTMF_STRIDE)); rec.fill(0, 0, 7);
+  const num = (d.number || '').toUpperCase(); const n = Math.min(num.length, 14); rec[0x07] = n;
+  for (let i = 0; i < n; i++) { const v = Math.max(0, DTMF_TAB.indexOf(num[i])); if (i % 2 === 0) rec[i >> 1] |= v << 4; else rec[i >> 1] |= v; }
+  writeAscii(rec, 0x08, 15, d.name || ''); return rec;
+}
+export interface AnytoneTwoTone { index: number; name: string; toneA: number; toneB: number; }
+export function parseAnytoneTwoTone(rec: Buffer, index: number): AnytoneTwoTone {
+  return { index, toneA: rec.readUInt16LE(0) / 10, toneB: rec.readUInt16LE(2) / 10, name: asciiAt(rec, 0x08, 7) };
+}
+export function encodeAnytoneTwoTone(orig: Buffer, t: AnytoneTwoTone): Buffer {
+  const rec = Buffer.from(orig.subarray(0, TWOTONE_STRIDE));
+  rec.writeUInt16LE(Math.round((t.toneA || 0) * 10) & 0xffff, 0); rec.writeUInt16LE(Math.round((t.toneB || 0) * 10) & 0xffff, 2);
+  writeAscii(rec, 0x08, 7, t.name || ''); return rec;
+}
+export interface AnytoneFiveTone { index: number; name: string; standard: number; id: string; }
+export function parseAnytoneFiveTone(rec: Buffer, index: number): AnytoneFiveTone {
+  const len = rec[0x02]; let id = '';
+  for (let i = 0; i < len && i < 40; i++) { const b = rec[0x04 + (i >> 1)]; id += ((i % 2 === 0 ? (b >> 4) : b) & 0xf).toString(16); }
+  return { index, standard: rec[0x01], id, name: asciiAt(rec, 0x18, 7) };
+}
+export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer {
+  const rec = Buffer.from(orig.subarray(0, FIVETONE_STRIDE)); rec.fill(0, 0x04, 0x04 + 20);
+  const id = (f.id || '').toLowerCase(); const len = Math.min(id.length, 40); rec[0x02] = len; rec[0x01] = f.standard & 0xff;
+  for (let i = 0; i < len; i++) { const v = parseInt(id[i], 16) || 0; if (i % 2 === 0) rec[0x04 + (i >> 1)] |= v << 4; else rec[0x04 + (i >> 1)] |= v; }
+  writeAscii(rec, 0x18, 7, f.name || ''); return rec;
+}
+
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
 // Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct

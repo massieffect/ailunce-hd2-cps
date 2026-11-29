@@ -76,7 +76,14 @@ jobs:
             2. Open **Massi CPS → Firmware**.
             3. Load **your own** stock **V3.1.9** firmware image.
             4. Tick **"Build 32-channels-per-zone patch"** → the app patches + flashes it to **your** radio
-               (it refuses any base that isn't V3.1.9).
+               (it refuses any base that isn't V3.1.9). You can also set a **custom boot image** and turn the
+               **startup chime off** on the same Firmware screen.
+
+            ## 📡 HD2 frequency (TX) unlock — on the radio, separate from the app
+            A built-in service code widens TX to **136–174 MHz** and **400–520 MHz**, and it **persists**. On the
+            radio: open the frequency-unlock entry (**PTT + 8**), then enter password **`777888`**.
+            > ⚠️ Only transmit where you are **licensed and authorized** — unlocking does not make out-of-band
+            > transmission legal. MARS/CAP / authorized operation only.
 
             ## 📖 Read the instructions first
             **`MassiOS-instructions.txt`** (plain text) and **`MASSIOS.md`** are attached, and in the repo.

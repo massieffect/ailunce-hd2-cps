@@ -12,6 +12,9 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: write   # needed to create/upload the Release on a tag
+
 jobs:
   build:
     strategy:
@@ -38,7 +41,7 @@ jobs:
         env:
           # don't try to code-sign / notarize in CI
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Upload build
+      - name: Upload build (artifacts — for manual runs)
         uses: actions/upload-artifact@v4
         with:
           name: massi-cps-${{ matrix.os }}
@@ -48,3 +51,31 @@ jobs:
             release/*.AppImage
             release/*.zip
           if-no-files-found: warn
+      - name: Attach installers to the Release (on a version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+            MASSIOS.md
+          fail_on_unmatched_files: false
+          body: |
+            **Massi CPS** — cross-platform programming software for the Ailunce HD2 (V3) and friends,
+            and the **MassiOS M1.0** firmware patcher: **32 channels per zone** (stock is 16).
+
+            ### Download the app
+            **macOS** `.dmg` · **Windows** `.exe` installer · **Linux** `AppImage` (attached below).
+            Unsigned community builds — expect an OS "unidentified developer" / SmartScreen prompt (that's normal).
+
+            ### How you get the 32-channel firmware
+            The patcher is **built into the app** — there's no firmware file to download (that would be Retevis's
+            copyright, and a wrong-version flash bricks the radio). Instead: in Massi CPS → **Firmware**, load
+            **your own** stock **V3.1.9** image, tick **"Build 32-channels-per-zone patch"**, and the app patches
+            and flashes it for *your* radio. It refuses any base that isn't V3.1.9.
+
+            ### 📖 Read the instructions first — `MASSIOS.md` (attached, and in the repo)
+            Full step-by-step + the brick-safety rules. ⚠️ Custom firmware voids warranty; **V3.1.9 only**;
+            keep your own stock recovery `.bin` every time you flash.
+            → https://github.com/massieffect/ailunce-hd2-cps/blob/main/MASSIOS.md

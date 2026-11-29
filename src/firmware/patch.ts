@@ -129,6 +129,30 @@ const Z32_READER_FRAMES: { off: number; from: [number, number]; to: [number, num
 ];
 export const ZONE32_CHANNELS = MASSIOS_CHANNELS, ZONE32_MAXZONES = 38, ZONE32_STRIDE_BYTES = 80;
 
+// ★★ ON-RADIO DISPLAY of channels 17-32 — CODE INJECTION (2026-11-29, HW-PROVEN: shows + transmits).
+// The stock resolver FUN_03031e2c reads a 48-byte/16-ch working CACHE (a fixed, size-coupled buffer inside the
+// shared context struct) and defaults slot ≥16 to channel 0. Byte-patching couldn't widen that cache without a
+// risky struct re-layout. Instead we INJECT a NEW resolver into free flash (0xD7B10, all-zero in stock) that
+// reads the FULL 80-byte zone record from storage via FUN_0303519c (zoneIdx = *(u16)(ctx+0x10e), ctx=*(0x30E36F4)),
+// count-clamps, and returns record[0x10+2*inx] for all 32 slots — then redirects the DISPLAY callers of
+// FUN_03031e2c to it. Found by enabling the firmware's own debug logger over the cable and watching inx→abs live.
+const Z32_INJ_OFF = 0xd7b10; // free flash, VA 0x030E4B10
+const Z32_INJ: number[] = [
+  0xce,0xe5,0x6f,0x10, 0x8e,0xdc,0x00,0x20, 0xae,0xdc,0x01,0x20, 0xee,0xdd,0x02,0x20,
+  0x4c,0x75, 0x24,0xea, 0x0e,0x03, 0x84,0xec, 0xf4,0x36, 0x80,0x94, 0x44,0xd8, 0x87,0x10,
+  0x00,0x30, 0x04,0x19, 0xfa,0xe3, 0x34,0x83, 0x6e,0xd8, 0x0f,0x10, 0xd4,0x64, 0x06,0x08,
+  0xa1,0x45, 0xc5,0xc5, 0x25,0x00, 0x10,0x8d, 0x02,0x04, 0x00,0x30, 0x8e,0xd8, 0x00,0x20,
+  0xae,0xd8, 0x01,0x20, 0xee,0xd9, 0x02,0x20, 0xce,0xe5, 0x6f,0x00, 0x3c,0x78, 0x00,0x00,
+  0x00,0x00, 0x00,0x00,
+]; // 84 bytes; the `ld.h r0,(r5,0x20)` at idx 54 reads record[0x10+2*inx] (0x10 here = off-by-8 bug, fixed).
+// Redirect the three DISPLAY callers of FUN_03031e2c to the injection (bsr 0x030E4B10). The 3 reverse-mode
+// callers (0x10C36/0x1677A/0x35E02) and the rest are LEFT ALONE — the resolver entry is NOT touched.
+const Z32_REDIR: { off: number; from: number[]; to: number[]; what: string }[] = [
+  { off: 0x25082, from: [0xff, 0xe3, 0xd5, 0xfe], to: [0x05, 0xe0, 0x47, 0x95], what: 'FUN_0303203c (list/HomeCfgUpdate)' },
+  { off: 0x5b652, from: [0xfe, 0xe3, 0xed, 0x4b], to: [0x03, 0xe0, 0x5f, 0xe2], what: '_iChnl Sw (knob)' },
+  { off: 0x5bc0a, from: [0xfe, 0xe3, 0x11, 0x49], to: [0x03, 0xe0, 0x83, 0xdf], what: '_iChnl Setting (display driver)' },
+];
+
 /** Apply the MassiOS M1.0 "32 channels per zone" byte patches in place. Throws if any site does not
  *  hold the expected stock value (wrong firmware version, or already patched). */
 export function applyZone32(fw: Buffer): void {
@@ -140,9 +164,25 @@ export function applyZone32(fw: Buffer): void {
   for (const o of Z32_RDCP) flip(o, 0x30, Z32_READLEN, 'zone read/copy length');
   for (const o of Z32_IDXCAP) flip(o, 0x3f, 0x25, 'zone index cap');
   for (const o of Z32_MAXCNT) flip(o, 0x40, 0x26, 'zone max count');
+  // ★ THE ON-SCREEN DISPLAY FIX (found 2026-11-29, caught LIVE). FUN_03031e2c ("RadioGetChannel Abs_index")
+  // resolves a zone's RELATIVE slot → ABSOLUTE channel. It hard-capped with `cmphsi inx,0x10` (if slot ≥ 16
+  // return 0), so on-screen slots 17-32 showed channel 0 (MURS1-1) even though the record stored them. We
+  // enabled the firmware's OWN debug logger over the programming cable and watched it: inx=0→abs=167 (FRS 1),
+  // inx=21→abs=0 (bug). Raise 16→32. A count-clamp right after (cmphs inx,count @0x03031e4a) bounds inx to the
+  // record's real count, so this is safe even on un-migrated 48-byte zones. ONE byte: 0x0f→0x1f (cmphsi 0x10→0x20).
+  flip(0x24e3a, 0x0f, 0x1f, 'abs-index resolver FUN_03031e2c cmphsi inx 0x10→0x20');
   for (const f of [...Z32_FRAME, ...Z32_DISPFRAME, ...Z32_READER_FRAMES]) {
     if (fw[f.off] !== f.from[0] || fw[f.off + 1] !== f.from[1]) throw new Error(`zone-32 patch aborted at 0x${f.off.toString(16)} (${f.what}): ${fw[f.off].toString(16)} ${fw[f.off + 1].toString(16)}, expected stock ${f.from[0].toString(16)} ${f.from[1].toString(16)}. Wrong version or already patched.`);
     fw[f.off] = f.to[0]; fw[f.off + 1] = f.to[1];
+  }
+  // Inject the full-record display resolver into free flash, then redirect the 3 display callers to it.
+  for (let i = 0; i < Z32_INJ.length; i++) {
+    if (fw[Z32_INJ_OFF + i] !== 0x00) throw new Error(`zone-32 injection aborted: free flash 0x${(Z32_INJ_OFF + i).toString(16)} holds 0x${fw[Z32_INJ_OFF + i].toString(16)}, expected 0x00. Wrong version or already patched.`);
+    fw[Z32_INJ_OFF + i] = Z32_INJ[i];
+  }
+  for (const r of Z32_REDIR) {
+    if (!r.from.every((b, i) => fw[r.off + i] === b)) throw new Error(`zone-32 redirect aborted at 0x${r.off.toString(16)} (${r.what}): ${r.from.map((_, i) => fw[r.off + i].toString(16)).join(' ')}, expected ${r.from.map(b => b.toString(16)).join(' ')}. Wrong version or already patched.`);
+    r.to.forEach((b, i) => { fw[r.off + i] = b; });
   }
 }
 

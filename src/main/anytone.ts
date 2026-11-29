@@ -40,6 +40,7 @@ import {
   HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey,
   SMS_BYTEMAP, SMS_BYTEMAP_LEN, SMS_INDEX_BASE, SMS_COUNT, SMS_MSG_STRIDE, smsMsgAddr, smsPresent, parseSmsText, type AnytoneSms,
   STATUSMSG_BASE, STATUSMSG_LEN, STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN, parseStatusMsgs,
+  ALARM_BASE, ALARM_LEN, ALARMEXT_BASE, ALARMEXT_LEN, parseAnytoneAlarm, type AnytoneAlarm,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
@@ -97,6 +98,9 @@ export interface AnytoneCodeplug {
   statusMsgs: string[];          // status messages (dense list)
   rawStatusMsg: Buffer;          // 0x400 status-message region baseline
   rawStatusMsgBm: Buffer;        // 0x10 status-message bitmap baseline
+  alarm: AnytoneAlarm;           // alarm setting (analog + digital + call target)
+  rawAlarm: Buffer;              // 0x20 alarm region baseline
+  rawAlarmExt: Buffer;           // 0x30 alarm extension baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
 }
@@ -357,6 +361,10 @@ export class AnytoneSession {
     const rawStatusMsg = await this.readRegion(STATUSMSG_BASE, STATUSMSG_LEN);
     const rawStatusMsgBm = await this.readRegion(STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN);
     const statusMsgs = parseStatusMsgs(rawStatusMsg, rawStatusMsgBm);
+    // --- Alarm Setting (container @0x024C1400 + call-target extension @0x024C1440) ---
+    const rawAlarm = await this.readRegion(ALARM_BASE, ALARM_LEN);
+    const rawAlarmExt = await this.readRegion(ALARMEXT_BASE, ALARMEXT_LEN);
+    const alarm = parseAnytoneAlarm(rawAlarm, rawAlarmExt);
 
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
@@ -365,7 +373,7 @@ export class AnytoneSession {
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, aprs, rawAprs };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs };
   }
 
   /**
@@ -404,6 +412,8 @@ export class AnytoneSession {
       smsIndex?: Buffer;                                  // 0x640 display-order index list (at SMS_INDEX_BASE)
       statusMsgRegion?: Buffer;                           // whole 0x400 status-message region (at STATUSMSG_BASE)
       statusMsgBitmap?: Buffer;                           // 0x10 status-message bitmap (at STATUSMSG_BITMAP)
+      alarmRegion?: Buffer;                               // whole 0x20 alarm container (at ALARM_BASE)
+      alarmExtRegion?: Buffer;                            // whole 0x30 alarm extension (at ALARMEXT_BASE)
       aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
       zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
@@ -448,6 +458,8 @@ export class AnytoneSession {
     if (edits.smsIndex) { await this.writeAligned(SMS_INDEX_BASE, edits.smsIndex); progress?.('SMS index', 1, 1); }
     if (edits.statusMsgRegion) { await this.writeAligned(STATUSMSG_BASE, edits.statusMsgRegion); progress?.('Status msgs', 1, 1); }
     if (edits.statusMsgBitmap) { await this.writeAligned(STATUSMSG_BITMAP, edits.statusMsgBitmap); progress?.('Status msg bitmap', 1, 1); }
+    if (edits.alarmRegion) { await this.writeAligned(ALARM_BASE, edits.alarmRegion); progress?.('Alarm', 1, 1); }
+    if (edits.alarmExtRegion) { await this.writeAligned(ALARMEXT_BASE, edits.alarmExtRegion); progress?.('Alarm ext', 1, 1); }
     await this.end();
   }
 }

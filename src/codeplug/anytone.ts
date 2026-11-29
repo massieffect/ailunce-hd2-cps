@@ -450,6 +450,53 @@ export function encodeStatusMsgBitmap(count: number): Buffer {
   for (let i = 0; i < Math.min(count, STATUSMSG_COUNT); i++) bm[i >> 3] |= 1 << (i & 7);
   return bm;
 }
+
+// ---- Alarm Setting (Common > Alarm Setting) — qdmr AlarmSettingElement @0x024C1400 (0x20) + extension @0x024C1440.
+// Container: AnalogAlarm @+0x00 (0x0a), DigitalAlarm @+0x0a (0x0c). Durations = raw seconds; digital voice/area
+// broadcast = minutes stored as (minutes-1); channelIsSelected 1=current channel / 0=use u16-le channelIndex.
+// qdmr clear() = sub-elements memset 0x00 then channelIsSelected=1. Factory region is all-0xFF (uninitialized).
+export const ALARM_BASE = 0x024c1400, ALARM_LEN = 0x20, ALARMEXT_BASE = 0x024c1440, ALARMEXT_LEN = 0x30;
+export interface AnytoneAlarm {
+  anAction: number; anEncType: number; anEmergencyIndex: number; anDurationSec: number; anTxSec: number; anRxSec: number;
+  anChannelSelected: boolean; anChannelIndex: number; anRepetitions: number;
+  digAction: number; digDurationSec: number; digTxSec: number; digRxSec: number; digChannelSelected: boolean; digChannelIndex: number;
+  digRepetitions: number; digVoiceMin: number; digAreaMin: number; digVox: boolean; digRxAlarm: boolean;
+  callType: number; destination: number;
+}
+function alarmDefaults(): AnytoneAlarm {
+  return { anAction: 0, anEncType: 0, anEmergencyIndex: 0, anDurationSec: 0, anTxSec: 0, anRxSec: 0, anChannelSelected: true, anChannelIndex: 0, anRepetitions: 0,
+    digAction: 0, digDurationSec: 0, digTxSec: 0, digRxSec: 0, digChannelSelected: true, digChannelIndex: 0, digRepetitions: 0, digVoiceMin: 1, digAreaMin: 1, digVox: false, digRxAlarm: false, callType: 0, destination: 0 };
+}
+export function alarmUninit(rec: Buffer): boolean { return rec.length >= ALARM_LEN && rec.subarray(0, ALARM_LEN).every((b) => b === 0xff); }
+function bcd8beId(buf: Buffer, off: number): number { let v = 0; for (let i = 0; i < 4; i++) { const hi = buf[off + i] >> 4, lo = buf[off + i] & 0xf; if (hi > 9 || lo > 9) return 0; v = v * 100 + hi * 10 + lo; } return v; }
+function writeBcd8beId(buf: Buffer, off: number, val: number): void { const s = Math.max(0, Math.min(99999999, val | 0)).toString().padStart(8, '0'); for (let i = 0; i < 4; i++) buf[off + i] = (parseInt(s[i * 2], 10) << 4) | parseInt(s[i * 2 + 1], 10); }
+export function parseAnytoneAlarm(rec: Buffer, ext: Buffer): AnytoneAlarm {
+  if (alarmUninit(rec)) { const d = alarmDefaults(); if (ext.length >= 0x24 && !ext.subarray(0, ALARMEXT_LEN).every((b) => b === 0xff)) { d.callType = ext[0]; d.destination = bcd8beId(ext, 0x23); } return d; }
+  const a = 0x00, g = 0x0a;
+  return {
+    anAction: rec[a + 0x00], anEncType: rec[a + 0x01], anEmergencyIndex: rec[a + 0x02], anDurationSec: rec[a + 0x03], anTxSec: rec[a + 0x04], anRxSec: rec[a + 0x05],
+    anChannelSelected: !!rec[a + 0x08], anChannelIndex: rec.readUInt16LE(a + 0x06), anRepetitions: rec[a + 0x09],
+    digAction: rec[g + 0x00], digDurationSec: rec[g + 0x01], digTxSec: rec[g + 0x02], digRxSec: rec[g + 0x03], digChannelSelected: !!rec[g + 0x06], digChannelIndex: rec.readUInt16LE(g + 0x04),
+    digRepetitions: rec[g + 0x07], digVoiceMin: (rec[g + 0x08] + 1), digAreaMin: (rec[g + 0x09] + 1), digVox: !!rec[g + 0x0a], digRxAlarm: !!rec[g + 0x0b],
+    callType: ext.length ? ext[0] : 0, destination: ext.length >= 0x24 ? bcd8beId(ext, 0x23) : 0,
+  };
+}
+export function encodeAnytoneAlarm(orig: Buffer, s: AnytoneAlarm): Buffer {
+  const rec = alarmUninit(orig) ? Buffer.alloc(ALARM_LEN, 0x00) : Buffer.from(orig.subarray(0, ALARM_LEN));
+  const a = 0x00, g = 0x0a;
+  rec[a + 0x00] = s.anAction & 0xff; rec[a + 0x01] = s.anEncType & 0xff; rec[a + 0x02] = s.anEmergencyIndex & 0xff;
+  rec[a + 0x03] = s.anDurationSec & 0xff; rec[a + 0x04] = s.anTxSec & 0xff; rec[a + 0x05] = s.anRxSec & 0xff;
+  rec.writeUInt16LE((s.anChannelIndex || 0) & 0xffff, a + 0x06); rec[a + 0x08] = s.anChannelSelected ? 1 : 0; rec[a + 0x09] = s.anRepetitions & 0xff;
+  rec[g + 0x00] = s.digAction & 0xff; rec[g + 0x01] = s.digDurationSec & 0xff; rec[g + 0x02] = s.digTxSec & 0xff; rec[g + 0x03] = s.digRxSec & 0xff;
+  rec.writeUInt16LE((s.digChannelIndex || 0) & 0xffff, g + 0x04); rec[g + 0x06] = s.digChannelSelected ? 1 : 0; rec[g + 0x07] = s.digRepetitions & 0xff;
+  rec[g + 0x08] = Math.max(0, (s.digVoiceMin || 1) - 1) & 0xff; rec[g + 0x09] = Math.max(0, (s.digAreaMin || 1) - 1) & 0xff; rec[g + 0x0a] = s.digVox ? 1 : 0; rec[g + 0x0b] = s.digRxAlarm ? 1 : 0;
+  return rec;
+}
+export function encodeAnytoneAlarmExt(orig: Buffer, s: AnytoneAlarm): Buffer {
+  const ext = (orig.length >= ALARMEXT_LEN && !orig.subarray(0, ALARMEXT_LEN).every((b) => b === 0xff)) ? Buffer.from(orig.subarray(0, ALARMEXT_LEN)) : Buffer.alloc(ALARMEXT_LEN, 0x00);
+  ext[0x00] = s.callType & 0xff; writeBcd8beId(ext, 0x23, s.destination || 0);
+  return ext;
+}
 export interface AnytoneHotKey { type: 'none' | 'call' | 'menu'; callType: number; digiCallType: number; contactIndex: number; messageIndex: number; menuItem: number; }
 function blankHotKey(): AnytoneHotKey { return { type: 'none', callType: 0, digiCallType: 0xff, contactIndex: -1, messageIndex: -1, menuItem: 1 }; }
 export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {

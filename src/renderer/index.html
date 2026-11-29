@@ -502,6 +502,7 @@
           <div class="navitem" data-view="settings">General Settings</div>
           <div class="navitem" data-view="anyKeyFunc">Key Function</div>
           <div class="navitem" data-view="anyHotKey">Hot Key</div>
+          <div class="navitem" data-view="anyAlarm">Alarm Setting</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyChan">Channels</div>
         <div class="navsub collapsed" data-sub="anyChan">
@@ -1087,6 +1088,14 @@
           <span class="muted" style="font-size:12px">Pre-written messages (up to 100, max 99 characters each)</span></div>
         <table class="grid"><thead><tr><th style="width:60px">No.</th><th>Message</th><th style="width:40px"></th></tr></thead><tbody id="anySmsRows"></tbody></table>
         <div class="frow" style="margin-top:8px;gap:10px"><button id="anySms-add" class="mini">+ Add message</button></div>
+      </section>
+      <section id="view-anyAlarm" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Alarm Setting</h2>
+          <span class="muted" style="font-size:12px">Emergency alarm — analog & digital</span></div>
+        <div class="sec">Analog Alarm</div>
+        <div id="anyAlarmAnalog" class="form4" style="max-width:720px"></div>
+        <div class="sec">Digital Alarm</div>
+        <div id="anyAlarmDigital" class="form4" style="max-width:720px"></div>
       </section>
       <section id="view-anyStatus" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Status Message</h2>

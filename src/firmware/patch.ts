@@ -109,8 +109,15 @@ const Z32_DISPFRAME: { off: number; from: [number, number]; to: [number, number]
 // FUN_030356b0 reads into sp+0x30 → needs 0xA0; FUN_03035854's dst is sp+0x00 → 0x80 is ample. 16-bit
 // subi/addi sp imm = imm/4 in 6 bits (max 0xFC), so these are clean in-place halfword patches.
 const Z32_READER_FRAMES: { off: number; from: [number, number]; to: [number, number]; what: string }[] = [
-  { off: 0x286b2, from: [0x38, 0x14], to: [0x28, 0x15], what: 'FUN_030356b0 subi sp 0x60→0xA0' },
-  { off: 0x286c8, from: [0x18, 0x14], to: [0x08, 0x15], what: 'FUN_030356b0 addi sp 0x60→0xA0' },
+  // ⚠ FUN_030356b0's frame must stay STOCK (0x60). It is the rebuild's zone-metadata reader; its stage-1
+  // lookup (FUN_0303a420) reads five UNINITIALISED stack slots (sp+0x18/0x1c/0x20/0x24/0x2c) supplied by
+  // frame-overlap at caller-fixed positions. Growing the frame 0x60→0xA0 moved sp down 0x40, so those reads
+  // landed 0x40 off → lookup returned 0xffff → the caller (cmpnei r0,0xffff @0x030237d0) SKIPPED the zone
+  // refresh, pinning the on-screen zone to the ACTIVE zone (count refreshed via a separate path). The buffer
+  // here is only metadata (record[0xe]=count, record[0x10]=first ch) copied `len`=r6 (≤0x30) bytes into
+  // sp+0x30 — NOT the 0x50 stride — so the stock 0x60 frame is sufficient and the grow was never needed.
+  // (Stride/maxcnt INSIDE this fn stay patched — they only address the widened record.) Root cause of the
+  // "every zone shows the active zone's channels, sliced to count" bug; 2026-11-29 static trace + HW.
   { off: 0x28856, from: [0x2c, 0x14], to: [0x20, 0x15], what: 'FUN_03035854 subi sp 0x30→0x80' },
   { off: 0x288da, from: [0x0c, 0x14], to: [0x00, 0x15], what: 'FUN_03035854 addi sp 0x30→0x80' },
   // FUN_030353e0 — the 3rd vtable-dispatched display/boot handler (Ghidra never auto-created it, so the
@@ -139,18 +146,53 @@ export const ZONE32_CHANNELS = MASSIOS_CHANNELS, ZONE32_MAXZONES = 38, ZONE32_ST
 const Z32_INJ_OFF = 0xd7b10; // free flash, VA 0x030E4B10
 const Z32_INJ: number[] = [
   0xce,0xe5,0x6f,0x10, 0x8e,0xdc,0x00,0x20, 0xae,0xdc,0x01,0x20, 0xee,0xdd,0x02,0x20,
-  0x4c,0x75, 0x24,0xea, 0x0e,0x03, 0x84,0xec, 0xf4,0x36, 0x80,0x94, 0x44,0xd8, 0x87,0x10,
+  0x4c,0x75, 0x24,0xea, 0x0e,0x03, 0x84,0xec, 0xf4,0x36, 0x80,0x94, 0x87,0x6c, 0x03,0x6c,
   0x00,0x30, 0x04,0x19, 0xfa,0xe3, 0x34,0x83, 0x6e,0xd8, 0x0f,0x10, 0xd4,0x64, 0x06,0x08,
   0xa1,0x45, 0xc5,0xc5, 0x25,0x00, 0x10,0x8d, 0x02,0x04, 0x00,0x30, 0x8e,0xd8, 0x00,0x20,
   0xae,0xd8, 0x01,0x20, 0xee,0xd9, 0x02,0x20, 0xce,0xe5, 0x6f,0x00, 0x3c,0x78, 0x00,0x00,
   0x00,0x00, 0x00,0x00,
-]; // 84 bytes; the `ld.h r0,(r5,0x20)` at idx 54 reads record[0x10+2*inx] (0x10 here = off-by-8 bug, fixed).
-// Redirect the three DISPLAY callers of FUN_03031e2c to the injection (bsr 0x030E4B10). The 3 reverse-mode
-// callers (0x10C36/0x1677A/0x35E02) and the rest are LEFT ALONE — the resolver entry is NOT touched.
+]; // 84 bytes. M1.4: idx 28-31 was `ld.h r2,(r4,0x10e)` (hardcoded band-0 zone) — now `mov16 r2,r1 ; nop`
+   // so the zone index comes from r1, which the trampolines (Z32_TRAMPS) preload with the FOCUSED band's
+   // zone. Everything else (the HW-proven FUN_0303519c record read + member return) is byte-for-byte unchanged.
+// ★★ MULTI-ZONE DISPLAY FIX (M1.4, 2026-11-29 — PROVEN by live logger capture, then instruction-level RE).
+// The base injection read the zone from ctx+0x10e = PER-VFO SLOT 0 (band 0 / VFO A). The logger proved it:
+// any zone selected on VFO B showed band-A's channels. First M1.4 attempt read the focused 16-ch cache (r2)
+// for slot<16 — that FIXED ≤16-ch zones (confirmed on HW: "band 1 and 2 hold different zones now"), but >16-ch
+// zones (FRS 22ch, GMRS) still showed channel 0 ("murs1-1") past slot 16 because the ≥16 fallback still used
+// ctx+0x10e (band 0) and count-clamped to 0. Measured again: z=2(FRS,22ch) → ichnl 38/39/40 for <16 (correct)
+// then = 0 for ≥16. Root cause confirmed at instruction level: the per-VFO zone table is ctx+0x14*band+0x10e
+// (driver reads it verbatim at VA 0x030685f8). So the COMPLETE fix: compute the focused zone index with the
+// right band and feed the proven storage-reread path for ALL slots. band is live in a known reg at each call
+// site (r8 at the Setting driver 0x5bc0a, r4 at the Sw driver 0x5b652 — both verified in the disassembly), so
+// each redirect points at its own 22-byte trampoline that loads zoneIdx = *(u16)(ctx + 0x14*band + 0x10e) into
+// r1, then br's into the base injection (whose zone-read line is now `mov r2,r1`). One path, all 32 slots, all
+// bands. Opcodes assembled + verified by disassembling the built image against stock's own encodings.
+const Z32_TRAMP_OFF = 0xd7b70; // two trampolines in free flash past the 84-byte base injection
+const Z32_TRAMP_A_VA = 0x030e4b70; // Setting driver (band in r8)
+const Z32_TRAMP_B_VA = 0x030e4b86; // Sw driver (band in r4)
+const Z32_TRAMPS: number[] = [
+  // --- Trampoline A @0xD7B70 (Setting driver, band = r8) ---
+  0x21,0xea,0x0e,0x03, // movih32 r1, 0x030e0000
+  0x21,0xec,0xf4,0x36, // ori32   r1, r1, 0x36f4        ; r1 = &ctxptr (0x030E36F4)
+  0x20,0x91,           // ld16.w  r1, (r1, 0)           ; r1 = ctx
+  0x14,0x30,           // movi16  r0, 0x14              ; per-VFO stride
+  0x20,0x7c,           // mult16  r0, r8                ; r0 = 0x14 * band(r8)
+  0x40,0x60,           // addu16  r1, r0                ; r1 = ctx + 0x14*band
+  0x21,0xd8,0x87,0x10, // ld.h    r1, (r1, 0x10e)       ; r1 = focused zone index
+  0xc6,0x07,           // br16    0x030E4B10            ; -> base injection (reads r1 as zone)
+  // --- Trampoline B @0xD7B86 (Sw driver, band = r4) ---
+  0x21,0xea,0x0e,0x03, // movih32 r1, 0x030e0000
+  0x21,0xec,0xf4,0x36, // ori32   r1, r1, 0x36f4
+  0x20,0x91,           // ld16.w  r1, (r1, 0)           ; r1 = ctx
+  0x14,0x30,           // movi16  r0, 0x14
+  0x10,0x7c,           // mult16  r0, r4                ; r0 = 0x14 * band(r4)
+  0x40,0x60,           // addu16  r1, r0
+  0x21,0xd8,0x87,0x10, // ld.h    r1, (r1, 0x10e)       ; r1 = focused zone index
+  0xbb,0x07,           // br16    0x030E4B10            ; -> base injection
+]; // 44 bytes (2 x 22)
 const Z32_REDIR: { off: number; from: number[]; to: number[]; what: string }[] = [
-  { off: 0x25082, from: [0xff, 0xe3, 0xd5, 0xfe], to: [0x05, 0xe0, 0x47, 0x95], what: 'FUN_0303203c (list/HomeCfgUpdate)' },
-  { off: 0x5b652, from: [0xfe, 0xe3, 0xed, 0x4b], to: [0x03, 0xe0, 0x5f, 0xe2], what: '_iChnl Sw (knob)' },
-  { off: 0x5bc0a, from: [0xfe, 0xe3, 0x11, 0x49], to: [0x03, 0xe0, 0x83, 0xdf], what: '_iChnl Setting (display driver)' },
+  { off: 0x5b652, from: [0xfe, 0xe3, 0xed, 0x4b], to: [0x03, 0xe0, 0x9a, 0xe2], what: '_iChnl Sw (knob, band=r4) → trampoline B 0xD7B86' },
+  { off: 0x5bc0a, from: [0xfe, 0xe3, 0x11, 0x49], to: [0x03, 0xe0, 0xb3, 0xdf], what: '_iChnl Setting (knob, band=r8) → trampoline A 0xD7B70' },
 ];
 
 /** Apply the MassiOS M1.0 "32 channels per zone" byte patches in place. Throws if any site does not
@@ -180,6 +222,12 @@ export function applyZone32(fw: Buffer): void {
     if (fw[Z32_INJ_OFF + i] !== 0x00) throw new Error(`zone-32 injection aborted: free flash 0x${(Z32_INJ_OFF + i).toString(16)} holds 0x${fw[Z32_INJ_OFF + i].toString(16)}, expected 0x00. Wrong version or already patched.`);
     fw[Z32_INJ_OFF + i] = Z32_INJ[i];
   }
+  // Write the two focused-zone trampolines (M1.4 multi-zone display fix).
+  for (let i = 0; i < Z32_TRAMPS.length; i++) {
+    if (fw[Z32_TRAMP_OFF + i] !== 0x00) throw new Error(`zone-32 trampoline aborted: free flash 0x${(Z32_TRAMP_OFF + i).toString(16)} holds 0x${fw[Z32_TRAMP_OFF + i].toString(16)}, expected 0x00. Wrong version or already patched.`);
+    fw[Z32_TRAMP_OFF + i] = Z32_TRAMPS[i];
+  }
+  void Z32_TRAMP_A_VA; void Z32_TRAMP_B_VA;
   for (const r of Z32_REDIR) {
     if (!r.from.every((b, i) => fw[r.off + i] === b)) throw new Error(`zone-32 redirect aborted at 0x${r.off.toString(16)} (${r.what}): ${r.from.map((_, i) => fw[r.off + i].toString(16)).join(' ')}, expected ${r.from.map(b => b.toString(16)).join(' ')}. Wrong version or already patched.`);
     r.to.forEach((b, i) => { fw[r.off + i] = b; });

@@ -1,6 +1,6 @@
 {
   "name": "ailunce-hd2-cps",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open-source cross-platform programming software (CPS) for the Ailunce HD2 DMR radio",
   "license": "MIT",
   "main": "dist/main.js",

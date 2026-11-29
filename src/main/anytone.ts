@@ -66,6 +66,7 @@ export interface AnytoneCodeplug {
   roamZone: AnytoneRoamZone[];
   encKeys: AnytoneEncKey[];
   aprs: AnytoneAprs;
+  rawAprs: Buffer;
 }
 
 export class AnytoneSession {
@@ -284,12 +285,13 @@ export class AnytoneSession {
     for (let i = 0; i < AES_COUNT && aesScan < 64; i++) { if ((aesMap[i >> 3] >> (i & 7)) & 1) continue; aesScan++; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
 
     // --- APRS settings (single 0x100 element) ---
-    const aprs = parseAnytoneAprs(await this.readRegion(APRS_BASE, APRS_LEN));
+    const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
+    const aprs = parseAnytoneAprs(rawAprs);
 
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys, aprs };
+    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys, aprs, rawAprs };
   }
 
   /**
@@ -308,6 +310,7 @@ export class AnytoneSession {
       dtmf?: Array<{ rec: Buffer; addr: number }>;        // 0x18 — alignment-safe write
       twoTone?: Array<{ rec: Buffer; addr: number }>;
       fiveTone?: Array<{ rec: Buffer; addr: number }>;
+      aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
     },
     progress?: (label: string, done: number, total: number) => void,
@@ -330,6 +333,7 @@ export class AnytoneSession {
     for (const [label, list] of analog) {
       for (let k = 0; k < list.length; k++) { await this.writeBytesAt(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
     }
+    if (edits.aprsRegion) { const r = edits.aprsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(APRS_BASE + o, r.subarray(o, o + 16)); progress?.('APRS', o + 16, r.length); } }
     await this.end();
   }
 }

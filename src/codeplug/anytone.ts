@@ -382,6 +382,18 @@ export function parseAnytoneAprs(reg: Buffer): AnytoneAprs {
   };
 }
 
+export function encodeAnytoneAprs(orig: Buffer, a: AnytoneAprs): Buffer {
+  const reg = Buffer.from(orig.subarray(0, APRS_LEN));
+  const call = (off: number, s: string) => { const b = Buffer.alloc(6, 0x20); const up = (s || '').toUpperCase().slice(0, 6); for (let i = 0; i < up.length; i++) b[i] = up.charCodeAt(i) & 0x7f; b.copy(reg, off); };
+  call(0x16, a.destCall); reg[0x1c] = a.destSSID & 0xff;
+  call(0x1d, a.sourceCall); reg[0x23] = a.sourceSSID & 0xff;
+  const p = Buffer.alloc(20, 0x00); const ps = (a.path || '').slice(0, 20); for (let i = 0; i < ps.length; i++) p[i] = ps.charCodeAt(i) & 0x7f; p.copy(reg, 0x24);
+  reg[0x39] = a.symbolTable & 0xff; reg[0x3a] = a.symbol & 0xff;
+  reg[0x0a] = a.manualTxInterval & 0xff; reg[0x0b] = Math.round((a.autoTxInterval || 0) / 30) & 0xff;
+  reg[0x06] = a.txTone & 0xff; reg[0x07] = a.ctcss & 0xff; reg[0x05] = Math.round((a.txDelayMs || 0) / 20) & 0xff;
+  return reg;
+}
+
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
 // Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct

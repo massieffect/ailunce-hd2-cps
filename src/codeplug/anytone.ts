@@ -692,11 +692,11 @@ export function hexToBytes(hex: string): Buffer {
   return out;
 }
 export function parseAnytoneArc4(rec: Buffer, slot: number): AnytoneEncKey | null {
-  const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
+  const idx = rec[0]; if (idx === 0x00) return null;   // byte 0=empty; byte 255(0xff)=id 254 is a VALID key (the bitmap gates presence)
   return { slot, id: idx - 1, key: hexOf(rec.subarray(ARC4_KEY_OFF, ARC4_KEY_OFF + ARC4_KEY_LEN)), type: 'ARC4' };
 }
 export function parseAnytoneAes(rec: Buffer, slot: number): AnytoneEncKey | null {
-  const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
+  const idx = rec[0]; if (idx === 0x00) return null;   // byte 0=empty; byte 255(0xff)=id 254 is a VALID key (the bitmap gates presence)
   const nbytes = Math.max(1, Math.min(AES_KEY_FIELD, Math.ceil((rec[AES_LEN_OFF] || 0) / 2)));
   // qdmr: key is stored RIGHT-aligned in the 32-byte field (offset = fieldLen - size)
   const o = AES_KEY_OFF + (AES_KEY_FIELD - nbytes);

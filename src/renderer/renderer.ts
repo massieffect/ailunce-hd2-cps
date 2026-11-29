@@ -313,42 +313,58 @@ function renderAnytoneAprs(): void {
   };
 }
 let anyEncKeys: any[] = [];
+const ENC_MAX = 255;                              // radio cap: 255 keys per type
 // Max hex length per type (ARC4 = 5 bytes; AES = 32 bytes / 256-bit).
 const encHexMax = (t: string) => (t === 'AES' ? 64 : 10);
+const encKeyOk = (k: any) => { const n = (k.key || '').length; return k.type === 'AES' ? (n === 32 || n === 64) : n === 10; };
 function renderAnytoneEnc(): void {
   const el = document.getElementById('anyEncRows'); if (!el) return;
+  // IDs are assigned automatically — you never pick them. The ID shown is what channels reference.
   el.innerHTML = anyEncKeys.length ? anyEncKeys.map((k, i) => `<tr>
-    <td><select class="cell-in" data-ei="${i}" data-ef="type">
-      <option value="ARC4" ${k.type !== 'AES' ? 'selected' : ''}>Normal (ARC4)</option>
-      <option value="AES" ${k.type === 'AES' ? 'selected' : ''}>Enhanced (AES)</option></select></td>
-    <td><input class="cell-in" data-ei="${i}" data-ef="id" type="number" min="0" max="254" value="${k.id ?? 0}" style="width:60px"></td>
-    <td><input class="cell-in" data-ei="${i}" data-ef="key" value="${esc(k.key ?? '')}" maxlength="${encHexMax(k.type)}" spellcheck="false" style="font-family:monospace;width:100%" placeholder="${k.type === 'AES' ? '32 or 64 hex digits' : '10 hex digits'}"></td>
-    <td><button class="mini" data-edel="${i}" title="Delete key">✕</button></td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No encryption keys — click “Add key”.</td></tr>';
-  el.oninput = el.onchange = (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement; const ei = (t as any).dataset.ei; const ef = (t as any).dataset.ef; if (ei == null || !ef) return;
-    const k = anyEncKeys[+ei];
-    if (ef === 'id') k.id = Math.max(0, Math.min(254, parseInt((t as HTMLInputElement).value, 10) || 0));
-    else if (ef === 'type') { k.type = (t as HTMLSelectElement).value; renderAnytoneEnc(); }   // re-render for maxlength/placeholder
-    else k.key = (t as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
-    encDirty = true;
+    <td>${k.type === 'AES' ? 'Enhanced (AES)' : 'Normal (ARC4)'}</td>
+    <td style="text-align:center;font-variant-numeric:tabular-nums">${k.id}</td>
+    <td><input class="cell-in" data-ei="${i}" data-ef="key" value="${esc(k.key ?? '')}" maxlength="${encHexMax(k.type)}" spellcheck="false" style="font-family:monospace;width:100%;${k.key && !encKeyOk(k) ? 'outline:2px solid #e06666' : ''}" placeholder="${k.type === 'AES' ? '64 hex (AES-256) or 32 (AES-128)' : '10 hex digits'}"></td>
+    <td><button class="mini" data-edel="${i}" title="Delete key">✕</button></td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No keys yet — paste below, or click “Add AES key”.</td></tr>';
+  el.oninput = (e) => {
+    const t = e.target as HTMLInputElement; const ei = (t as any).dataset.ei; if (ei == null) return;
+    anyEncKeys[+ei].key = t.value.replace(/[^0-9a-fA-F]/g, '').toLowerCase(); encDirty = true;
+    t.style.outline = anyEncKeys[+ei].key && !encKeyOk(anyEncKeys[+ei]) ? '2px solid #e06666' : '';
   };
   el.querySelectorAll<HTMLElement>('[data-edel]').forEach((b) => b.onclick = () => { anyEncKeys.splice(+b.dataset.edel!, 1); encDirty = true; renderAnytoneEnc(); });
   const cnt = document.getElementById('anyEncCount');
-  if (cnt) { const arc4 = anyEncKeys.filter((k) => k.type !== 'AES').length, aes = anyEncKeys.filter((k) => k.type === 'AES').length; cnt.textContent = `${arc4} ARC4 · ${aes} AES`; }
+  if (cnt) { const arc4 = anyEncKeys.filter((k) => k.type !== 'AES').length, aes = anyEncKeys.filter((k) => k.type === 'AES').length; cnt.textContent = `${aes}/${ENC_MAX} AES · ${arc4}/${ENC_MAX} ARC4`; }
 }
-let anyEncLastType: 'ARC4' | 'AES' = 'ARC4';   // new keys inherit the last type you used
-function addEncKey(type: 'ARC4' | 'AES') {
-  anyEncLastType = type;
-  // auto-number: lowest free id for this type (ids are per-type; byte stored is id+1, so 0..254 = up to 255 keys)
+// Next free id for a type (fills gaps; keeps existing ids stable so channel references don't move).
+function nextEncId(type: 'ARC4' | 'AES'): number {
   const used = new Set(anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).map((k) => k.id));
-  let id = 0; while (used.has(id) && id < 254) id++;
-  anyEncKeys.push({ type, id, key: '' }); encDirty = true; renderAnytoneEnc();
-  // focus the new row's key box so you can just paste/type
+  let id = 0; while (used.has(id)) id++; return id;
+}
+function addEncKey(type: 'ARC4' | 'AES') {
+  if (anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).length >= ENC_MAX) { setStatus('bad', `already at the ${ENC_MAX}-key limit for ${type}`); return; }
+  anyEncKeys.push({ type, id: nextEncId(type), key: '' }); encDirty = true; renderAnytoneEnc();
   const rows = document.querySelectorAll('#anyEncRows tr');
   (rows[rows.length - 1]?.querySelector('input[data-ef="key"]') as HTMLInputElement | null)?.focus();
 }
-document.getElementById('anyEnc-add')?.addEventListener('click', () => addEncKey(anyEncLastType));
+// Bulk paste: one key per line → each becomes a key of `type` with the next auto-id. Stops at the 255 cap.
+function bulkAddEncKeys(text: string, type: 'ARC4' | 'AES') {
+  const lines = text.split(/[\r\n,;]+/).map((s) => s.replace(/[^0-9a-fA-F]/g, '').toLowerCase()).filter((s) => s.length > 0);
+  let added = 0, skipped = 0;
+  for (const key of lines) {
+    if (anyEncKeys.filter((k) => (k.type === 'AES') === (type === 'AES')).length >= ENC_MAX) break;
+    const ok = type === 'AES' ? (key.length === 32 || key.length === 64) : key.length === 10;
+    if (!ok) { skipped++; continue; }
+    anyEncKeys.push({ type, id: nextEncId(type), key }); added++;
+  }
+  encDirty = added > 0; renderAnytoneEnc();
+  setStatus(skipped ? 'idle' : 'ok', `added ${added} ${type} key(s)${skipped ? `, skipped ${skipped} with the wrong length` : ''}`);
+}
 document.getElementById('anyEnc-add-aes')?.addEventListener('click', () => addEncKey('AES'));
+document.getElementById('anyEnc-add')?.addEventListener('click', () => addEncKey('ARC4'));
+document.getElementById('anyEnc-bulk-btn')?.addEventListener('click', () => {
+  const ta = document.getElementById('anyEnc-bulk') as HTMLTextAreaElement | null; if (!ta) return;
+  const type = (document.getElementById('anyEnc-bulk-type') as HTMLSelectElement | null)?.value === 'ARC4' ? 'ARC4' : 'AES';
+  bulkAddEncKeys(ta.value, type); ta.value = '';
+});
 // ---- FM broadcast presets ----
 let anyFmChannels: number[] = []; let anyFmVfo = 0; let anyFmDirty = false;
 function renderAnytoneFm(): void {

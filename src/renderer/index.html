@@ -1074,12 +1074,23 @@
       <section id="view-anyEnc" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption Keys</h2>
           <span class="muted" style="font-size:12px">Normal = ARC4 (40-bit, 10 hex) · Enhanced = AES (128-bit = 32 hex, or 256-bit = 64 hex)</span></div>
-        <table class="grid"><thead><tr><th style="width:150px">Type</th><th style="width:70px">ID</th><th>Key (hex)</th><th style="width:40px"></th></tr></thead><tbody id="anyEncRows"></tbody></table>
+        <table class="grid"><thead><tr><th style="width:150px">Type</th><th style="width:60px">ID</th><th>Key (hex)</th><th style="width:40px"></th></tr></thead><tbody id="anyEncRows"></tbody></table>
         <div class="frow" style="margin-top:8px;gap:10px;align-items:center">
+          <button id="anyEnc-add-aes" class="mini primary">+ Add AES key</button>
           <button id="anyEnc-add" class="mini">+ Add ARC4 key</button>
-          <button id="anyEnc-add-aes" class="mini">+ Add AES key</button>
           <span id="anyEncCount" class="muted" style="font-size:11px"></span></div>
-        <div class="muted" style="font-size:11px;margin-top:4px">IDs auto-number (next free per type, up to 255 each). ⚠️ After writing, verify the key appears on the radio under Digital ▸ Encryption. Channels reference a key by its ID.</div>
+        <div class="muted" style="font-size:11px;margin-top:4px"><b>IDs are assigned automatically</b> — you never pick one. The ID shown is what a channel references (Channel ▸ AES Digital Encryption).</div>
+        <div style="margin-top:14px">
+          <div class="muted" style="font-size:12px;margin-bottom:4px">Bulk add — paste one key per line (or comma/semicolon separated), then Add. Up to 255 per type.</div>
+          <div class="frow" style="gap:8px;align-items:flex-start">
+            <textarea id="anyEnc-bulk" rows="4" spellcheck="false" style="flex:1;font-family:monospace;font-size:12px;min-width:0" placeholder="0123...ef  (64 hex = AES-256)&#10;abcd...12&#10;..."></textarea>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <select id="anyEnc-bulk-type"><option value="AES">as AES</option><option value="ARC4">as ARC4</option></select>
+              <button id="anyEnc-bulk-btn" class="mini primary">Add pasted</button>
+            </div>
+          </div>
+        </div>
+        <div class="muted" style="font-size:11px;margin-top:8px">⚠️ After writing, verify the keys appear on the radio under Digital ▸ Encryption.</div>
       </section>
       <section id="view-anyDtmfSet" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF Setting</h2>

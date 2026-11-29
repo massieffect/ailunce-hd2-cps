@@ -10,11 +10,12 @@ Standalone **Electron / TypeScript** app, talking to the radio over USB with `no
 
 ## ⬇️ Download
 
-> ### ✅ v1.0.2 — multi-zone display fixed
-> The earlier on-radio **display bug** (a zone could show another zone's channels, and zones past channel 16
-> showed the wrong name) is **fixed in v1.0.2**, verified on hardware: every zone now shows its own channels for
-> all slots, on both VFOs. If you flashed **v1.0.0 or v1.0.1**, re-open **Firmware** and re-flash with v1.0.2.
-> (Channels always **stored and transmitted** correctly — this only ever affected the on-screen name.)
+> ### ✅ v1.0.2 — zone display fixed
+> In v1.0.0 / v1.0.1 the radio could show the **wrong channel names** after you switched zones, and zones with
+> **more than 16 channels** showed wrong names past channel 16. **v1.0.2 fixes this** (tested on a real radio) —
+> every zone now shows its own channels correctly. **If you installed v1.0.0 or v1.0.1, download v1.0.2, open
+> Firmware, and flash your radio again.** Your channels were never actually wrong — they always transmitted
+> fine; only the name shown on the screen was off.
 
 Get the installer for your OS from the **[latest release](../../releases/latest)**:
 

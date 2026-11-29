@@ -110,6 +110,14 @@ export interface AnytoneChannel {
   dataAckDisable: boolean;// @0x34 bit3 (bit set = disabled)
   ranging: boolean;       // @0x34 bit0
   talkerAlias: boolean;   // Send Talker Alias @0x3b bit4
+  // --- encryption + correction (main record) ---
+  extendEncType: number;  // Extend Encryption: 0 AES / 1 ARC4  @0x3b bit5
+  aesKeyIndex: number;    // AES Digital Encryption key (0 = Off)  @0x22
+  arc4KeyIndex: number;   // ARC4 Encryption Code key (0 = Off)  @0x3d
+  multipleKey: boolean;   // @0x3b bit0
+  randomKey: boolean;     // @0x3b bit1
+  smsForbid: boolean;     // SMS Forbid @0x3b bit2
+  freqCorrection: number; // Correct Frequency [Hz]  @0x39 signed ×10
 }
 
 // 8-digit big-endian BCD, 10 Hz units: 145.5 MHz -> bytes 14 55 00 00.
@@ -186,6 +194,13 @@ export function parseAnytoneChannel(rec: Buffer, num: number, index: number): An
     dataAckDisable: ((rec[0x34] >> 3) & 1) === 1,
     ranging: ((rec[0x34] >> 0) & 1) === 1,
     talkerAlias: ((rec[0x3b] >> 4) & 1) === 1,
+    extendEncType: (rec[0x3b] >> 5) & 1,
+    aesKeyIndex: rec[0x22],
+    arc4KeyIndex: rec[0x3d],
+    multipleKey: ((rec[0x3b] >> 0) & 1) === 1,
+    randomKey: ((rec[0x3b] >> 1) & 1) === 1,
+    smsForbid: ((rec[0x3b] >> 2) & 1) === 1,
+    freqCorrection: (((rec[0x39] << 24) >> 24)) * 10,
   };
 }
 
@@ -221,7 +236,11 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[32] = (rec[32] & ~0x0f) | (c.colorCode & 0x0f);
   rec[33] = (rec[33] & ~0xa3) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
   rec[0x34] = (rec[0x34] & ~0x1d) | (c.ranging ? 0x01 : 0) | (c.excludeRoaming ? 0x04 : 0) | (c.dataAckDisable ? 0x08 : 0) | (c.autoScan ? 0x10 : 0);
-  rec[0x3b] = (rec[0x3b] & ~0x10) | (c.talkerAlias ? 0x10 : 0);
+  // 0x3b: multipleKey(0) randomKey(1) sms(2) [mute@3 kept] talkerAlias(4) extendEncType(5)
+  rec[0x3b] = (rec[0x3b] & ~0x37) | (c.multipleKey ? 0x01 : 0) | (c.randomKey ? 0x02 : 0) | (c.smsForbid ? 0x04 : 0) | (c.talkerAlias ? 0x10 : 0) | (c.extendEncType ? 0x20 : 0);
+  rec[0x22] = c.aesKeyIndex & 0xff;                                     // AES key index
+  rec[0x39] = Math.round((c.freqCorrection || 0) / 10) & 0xff;         // signed freq correction (×10 Hz)
+  rec[0x3d] = c.arc4KeyIndex & 0xff;                                    // ARC4 key index
   // name[16] @35, zero-filled
   const nm = Buffer.alloc(16, 0x00);
   Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 16), 'ascii').copy(nm);

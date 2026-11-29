@@ -1031,6 +1031,8 @@ $('read').onclick = async () => {
       talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
       squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID,
       fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
+      extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
+      randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
     })) as unknown as Channel[];
     // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
     const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
@@ -1623,6 +1625,7 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('Channel Type', sel('modeCode', ANY_MODES, c.modeCode))}
       ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Correct Frequency [Hz]', `<input type="number" step="10" data-f="freqCorrection" value="${c.freqCorrection ?? 0}" style="width:90px">`)}
       ${fieldRow('TX Power', sel('pwCode', ANY_PWS, c.pwCode))}
       ${fieldRow('Band Width', sel('bwCode', ANY_BWS, c.bwCode))}
       ${fieldRow('TX Permit', sel('admit', ANY_ADMIT, c.admit))}
@@ -1646,6 +1649,15 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('Call Confirmation', chk('callConfirm', c.callConfirm))}
       ${fieldRow('Ranging', chk('ranging', c.ranging))}
       ${fieldRow('Send Talker Alias', chk('talkerAlias', c.talkerAlias))}
+    </div>
+    <div class="sec">Encryption</div>
+    <div class="form4">
+      ${fieldRow('Extend Encryption', sel('extendEncType', [[0, 'AES'], [1, 'ARC4']], c.extendEncType))}
+      ${fieldRow('AES Digital Encryption', numIn('aesKeyIndex', c.aesKeyIndex))}
+      ${fieldRow('ARC4 Encryption Code', numIn('arc4KeyIndex', c.arc4KeyIndex))}
+      ${fieldRow('Multiple Key', chk('multipleKey', c.multipleKey))}
+      ${fieldRow('Random Key', chk('randomKey', c.randomKey))}
+      ${fieldRow('SMS Forbid', chk('smsForbid', c.smsForbid))}
     </div>
     <div class="sec">Analog (FM)</div>
     <div class="form4">
@@ -1843,6 +1855,8 @@ $('write').onclick = async () => {
         rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
         dtmfID: x.dtmfID, twoToneID: x.twoToneID, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
         dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
+        extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
+        randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,
       }; });
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices

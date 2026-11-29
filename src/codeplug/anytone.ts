@@ -118,7 +118,10 @@ export interface AnytoneChannel {
   randomKey: boolean;     // @0x3b bit1
   smsForbid: boolean;     // SMS Forbid @0x3b bit2
   freqCorrection: number; // Correct Frequency [Hz]  @0x39 signed ×10
+  txColorCode?: number;   // separate TX color code — lives in the channel EXTENSION element (ch+0x2000, @0x03)
 }
+export const CHANNEL_EXT_OFFSET = 0x2000;   // extension element sits 0x2000 past the channel record
+export const CHANNEL_EXT_TXCC = 0x03;       // TX color code within the extension
 
 // 8-digit big-endian BCD, 10 Hz units: 145.5 MHz -> bytes 14 55 00 00.
 function bcdFreqToMHz(buf: Buffer, off: number): number {
@@ -248,6 +251,17 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   return rec;
 }
 
+/**
+ * Encode the per-channel EXTENSION element (ch + 0x2000): currently only the separate TX color
+ * code at 0x03. Raw-baseline — every other extension byte (5-tone bot/eot etc.) passes through
+ * untouched. `orig` must be the 64-byte extension record read from the radio.
+ */
+export function encodeAnytoneChannelExt(orig: Buffer, c: AnytoneChannel): Buffer {
+  const rec = Buffer.from(orig.subarray(0, 64));
+  rec[CHANNEL_EXT_TXCC] = (c.txColorCode ?? c.colorCode) & 0x0f;   // default TX CC = RX CC when unset
+  return rec;
+}
+
 // ---- shared helpers for the structured record types ----
 function asciiAt(buf: Buffer, off: number, len: number): string {
   let s = '';
@@ -294,7 +308,18 @@ export const ZONE_BIT_OFF = 0x00;
 export const SCANL_BIT_OFF = 0x40;
 export function zoneNameAddr(i: number): number { return ZONE_NAME_BASE + i * ZONE_NAME_STRIDE; }
 export function zoneListAddr(i: number): number { return ZONE_LIST_BASE + i * ZONE_LIST_STRIDE; }
-export interface AnytoneZone { index: number; name: string; members: number[]; }  // members = 0-based channel indices
+// Zone-hide bitmap (Tool > Zone Hide Operation): one bit per zone, SET = hidden on the radio's zone menu.
+// Verified on HW (GD-AT10G): offset from qdmr D878 (hiddenZoneBitmap), all-zero = every zone visible.
+export const ZONE_HIDDEN_BITMAP = 0x024c1360;
+export const ZONE_HIDDEN_LEN = 0x20;   // 250 zones -> 32 bytes
+export function isZoneHidden(bm: Buffer, i: number): boolean { return ((bm[i >> 3] ?? 0) >> (i & 7) & 1) === 1; }
+/** Rebuild the 32-byte hidden-zone bitmap over the raw baseline; only flips the bit for each given zone. */
+export function encodeZoneHidden(orig: Buffer, zones: Array<{ index: number; hidden?: boolean }>): Buffer {
+  const bm = Buffer.from(orig.subarray(0, ZONE_HIDDEN_LEN));
+  for (const z of zones) { const byte = z.index >> 3, bit = 1 << (z.index & 7); if (z.hidden) bm[byte] |= bit; else bm[byte] &= ~bit; }
+  return bm;
+}
+export interface AnytoneZone { index: number; name: string; members: number[]; hidden?: boolean; }  // members = 0-based channel indices
 export function parseAnytoneZoneList(listRec: Buffer): number[] {
   const out: number[] = [];
   for (let i = 0; i < 256; i++) { const v = listRec.readUInt16LE(i * 2); if (v === 0xffff) break; out.push(v); }
@@ -350,8 +375,14 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
 // 2-Tone 321.7/928.1 Hz; 5-Tone ZVEI1 "123456789abcde". Encodings cross-checked vs qdmr anytone_codeplug.cc.
 const DTMF_TAB = '0123456789ABCD*#'; // nibble -> digit
 export const DTMF_BASE = 0x02940000, DTMF_STRIDE = 0x18, DTMF_COUNT = 128, DTMF_BYTEMAP = 0x02900100;
+// DTMF Settings (Analog > DTMF Setting dialog) — single 0x50 element @0x024C1080 (qdmr DTMFSettingsElement).
+// Field byte offsets from qdmr; enum/interval encodings + defaults filled from qdmr .cc (see dtmfSettings codec below).
+export const DTMFSET_BASE = 0x024c1080, DTMFSET_LEN = 0x50;
 export const TWOTONE_BASE = 0x024c1100, TWOTONE_STRIDE = 0x10, TWOTONE_COUNT = 24, TWOTONE_BITMAP = 0x024c1280;
 export const FIVETONE_BASE = 0x024c0000, FIVETONE_STRIDE = 0x20, FIVETONE_COUNT = 100, FIVETONE_BITMAP = 0x024c0c80;
+// Signaling SETTINGS dialogs (single elements, factory-uninitialized=all-0xFF, qdmr clear()=0x00):
+export const TWOTONESET_BASE = 0x024c1290, TWOTONESET_LEN = 0x10;   // qdmr TwoToneSettingsElement
+export const FIVETONESET_BASE = 0x024c1000, FIVETONESET_LEN = 0x80; // qdmr FiveToneSettingsElement
 export const FIVETONE_STD = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
 
 export interface AnytoneDtmf { index: number; name: string; number: string; }
@@ -366,6 +397,115 @@ export function encodeAnytoneDtmf(orig: Buffer, d: AnytoneDtmf): Buffer {
   for (let i = 0; i < n; i++) { const v = Math.max(0, DTMF_TAB.indexOf(num[i])); if (i % 2 === 0) rec[i >> 1] |= v << 4; else rec[i >> 1] |= v; }
   writeAscii(rec, 0x08, 15, d.name || ''); return rec;
 }
+
+// ---- DTMF Settings (Analog > DTMF Setting dialog) — qdmr DTMFSettingsElement @0x024C1080, size 0x50.
+// Byte encodings verified from qdmr lib/anytone_codeplug.cc (commit fb9c96a): symbol fields = DTMF table
+// index; ms intervals = byte×10; dCodePause = byte×1; sec intervals = byte×10; bools = 0/1; each DTMF ID
+// string is ONE BYTE PER DIGIT (byte = DTMF table index 0..15), 0xFF-terminated. clear() = whole block 0x00.
+export interface AnytoneDtmfSettings {
+  intervalSymbol: number; groupCode: number; response: number;   // response 0=None 1=Tone 2=Tone+Respond
+  preTimeMs: number; firstDigitMs: number; autoResetSec: number;
+  selfId: string; postEncodeMs: number; pttIdPauseSec: number;
+  pttIdEnabled: boolean; dCodePauseSec: number; sidetone: boolean;
+  botId: string; eotId: string; killId: string; stunId: string;
+}
+function parseDtmfDigits(buf: Buffer, off: number, maxLen: number): string {
+  let s = ''; for (let i = 0; i < maxLen; i++) { const b = buf[off + i]; if (b === 0xff) break; if (b <= 0x0f) s += DTMF_TAB[b]; else break; } return s;
+}
+function encodeDtmfDigits(rec: Buffer, off: number, maxLen: number, str: string): void {
+  const s = (str || '').toUpperCase(); let i = 0;
+  for (; i < Math.min(s.length, maxLen); i++) { const v = DTMF_TAB.indexOf(s[i]); rec[off + i] = v < 0 ? 0 : v; }
+  for (; i < maxLen; i++) rec[off + i] = 0xff;   // 0xFF-terminate / pad (empty field => first byte 0xFF)
+}
+export function dtmfSettingsUninit(rec: Buffer): boolean { return rec.length >= DTMFSET_LEN && rec.subarray(0, DTMFSET_LEN).every((b) => b === 0xff); }
+export function parseAnytoneDtmfSettings(rec: Buffer): AnytoneDtmfSettings {
+  if (dtmfSettingsUninit(rec)) return { intervalSymbol: 14, groupCode: 0, response: 0, preTimeMs: 100, firstDigitMs: 100, autoResetSec: 10, selfId: '', postEncodeMs: 100, pttIdPauseSec: 10, pttIdEnabled: false, dCodePauseSec: 10, sidetone: false, botId: '', eotId: '', killId: '', stunId: '' };
+  return {
+    intervalSymbol: rec[0x00] & 0x0f, groupCode: rec[0x01] & 0x0f, response: rec[0x02],
+    preTimeMs: rec[0x03] * 10, firstDigitMs: rec[0x04] * 10, autoResetSec: rec[0x05] * 10,
+    selfId: parseDtmfDigits(rec, 0x06, 3), postEncodeMs: rec[0x09] * 10, pttIdPauseSec: rec[0x0a] * 10,
+    pttIdEnabled: !!rec[0x0b], dCodePauseSec: rec[0x0c], sidetone: !!rec[0x0d],
+    botId: parseDtmfDigits(rec, 0x10, 16), eotId: parseDtmfDigits(rec, 0x20, 16),
+    killId: parseDtmfDigits(rec, 0x30, 16), stunId: parseDtmfDigits(rec, 0x40, 16),
+  };
+}
+export function encodeAnytoneDtmfSettings(orig: Buffer, s: AnytoneDtmfSettings): Buffer {
+  // Uninitialized (all-0xFF) region: start from a 0x00-cleared block like qdmr clear(); else preserve baseline.
+  const rec = dtmfSettingsUninit(orig) ? Buffer.alloc(DTMFSET_LEN, 0x00) : Buffer.from(orig.subarray(0, DTMFSET_LEN));
+  rec[0x00] = s.intervalSymbol & 0x0f; rec[0x01] = s.groupCode & 0x0f; rec[0x02] = s.response & 0xff;
+  rec[0x03] = Math.round((s.preTimeMs || 0) / 10) & 0xff; rec[0x04] = Math.round((s.firstDigitMs || 0) / 10) & 0xff;
+  rec[0x05] = Math.round((s.autoResetSec || 0) / 10) & 0xff;
+  encodeDtmfDigits(rec, 0x06, 3, s.selfId);
+  rec[0x09] = Math.round((s.postEncodeMs || 0) / 10) & 0xff; rec[0x0a] = Math.round((s.pttIdPauseSec || 0) / 10) & 0xff;
+  rec[0x0b] = s.pttIdEnabled ? 1 : 0; rec[0x0c] = Math.round(s.dCodePauseSec || 0) & 0xff; rec[0x0d] = s.sidetone ? 1 : 0;
+  encodeDtmfDigits(rec, 0x10, 16, s.botId); encodeDtmfDigits(rec, 0x20, 16, s.eotId);
+  encodeDtmfDigits(rec, 0x30, 16, s.killId); encodeDtmfDigits(rec, 0x40, 16, s.stunId);
+  return rec;
+}
+
+// ---- 2-Tone Settings (Analog > 2Tone Setting > Encode) — qdmr TwoToneSettingsElement @0x024C1290 size 0x10.
+// Verified qdmr .cc (commit fb9c96a): tone durations = byte×100 ms; autoReset = byte×10 s; sidetone 0/1. clear()=0x00.
+export interface AnytoneTwoToneSettings { firstToneMs: number; secondToneMs: number; longToneMs: number; gapMs: number; autoResetSec: number; sidetone: boolean; }
+export function twoToneSettingsUninit(rec: Buffer): boolean { return rec.length >= TWOTONESET_LEN && rec.subarray(0, TWOTONESET_LEN).every((b) => b === 0xff); }
+export function parseAnytoneTwoToneSettings(rec: Buffer): AnytoneTwoToneSettings {
+  if (twoToneSettingsUninit(rec)) return { firstToneMs: 500, secondToneMs: 500, longToneMs: 1000, gapMs: 0, autoResetSec: 10, sidetone: false };
+  return { firstToneMs: rec[0x09] * 100, secondToneMs: rec[0x0a] * 100, longToneMs: rec[0x0b] * 100, gapMs: rec[0x0c] * 100, autoResetSec: rec[0x0d] * 10, sidetone: !!rec[0x0e] };
+}
+export function encodeAnytoneTwoToneSettings(orig: Buffer, s: AnytoneTwoToneSettings): Buffer {
+  const rec = twoToneSettingsUninit(orig) ? Buffer.alloc(TWOTONESET_LEN, 0x00) : Buffer.from(orig.subarray(0, TWOTONESET_LEN));
+  rec[0x09] = Math.round((s.firstToneMs || 0) / 100) & 0xff; rec[0x0a] = Math.round((s.secondToneMs || 0) / 100) & 0xff;
+  rec[0x0b] = Math.round((s.longToneMs || 0) / 100) & 0xff; rec[0x0c] = Math.round((s.gapMs || 0) / 100) & 0xff;
+  rec[0x0d] = Math.round((s.autoResetSec || 0) / 10) & 0xff; rec[0x0e] = s.sidetone ? 1 : 0;
+  return rec;
+}
+
+// ---- 5-Tone Settings (Analog > 5Tone Setting) — qdmr FiveToneSettingsElement @0x024C1000 size 0x80.
+// Verified qdmr .cc: tone durations (decoding/bot/eot) = byte×1 ms; other ms intervals = byte×10; autoReset/firstDelay
+// = byte×10 s; response 0/1/2; standards index FIVETONE_STD; pttId/stopCode plain bytes; IDs nibble-hex, len=digits. clear()=0x00.
+const FIVETONE_ID_RANGES: Record<string, [number, number, number]> = { // name -> [idOff, lenOff, maxDigits]
+  decode: [0x25, 0x23, 14], bot: [0x44, 0x42, 24], eot: [0x64, 0x62, 24],
+};
+function parse5ToneId(buf: Buffer, idOff: number, lenOff: number, maxDigits: number): string {
+  const len = Math.min(buf[lenOff], maxDigits); let s = '';
+  for (let i = 0; i < len; i++) { const b = buf[idOff + (i >> 1)]; s += ((i % 2 === 0 ? (b >> 4) : b) & 0xf).toString(16); }
+  return s.toUpperCase();
+}
+function encode5ToneId(rec: Buffer, idOff: number, lenOff: number, maxDigits: number, str: string): void {
+  const s = (str || '').replace(/[^0-9a-fA-F]/g, ''); const len = Math.min(s.length, maxDigits);
+  rec.fill(0, idOff, idOff + Math.ceil(maxDigits / 2));
+  for (let i = 0; i < len; i++) { const v = parseInt(s[i], 16) & 0xf; if (i % 2 === 0) rec[idOff + (i >> 1)] |= v << 4; else rec[idOff + (i >> 1)] |= v; }
+  rec[lenOff] = len;
+}
+export interface AnytoneFiveToneSettings {
+  decodingResponse: number; decodingStandard: number; decodingToneMs: number; decodeId: string;
+  postDecodeMs: number; pttId: number; autoResetSec: number; firstDelaySec: number; sidetone: boolean;
+  stopCode: number; stopTimeMs: number; decodeTimeMs: number; delayAfterStopMs: number; preTimeMs: number;
+  botStandard: number; botToneMs: number; botId: string; eotStandard: number; eotToneMs: number; eotId: string;
+}
+export function fiveToneSettingsUninit(rec: Buffer): boolean { return rec.length >= FIVETONESET_LEN && rec.subarray(0, FIVETONESET_LEN).every((b) => b === 0xff); }
+export function parseAnytoneFiveToneSettings(rec: Buffer): AnytoneFiveToneSettings {
+  if (fiveToneSettingsUninit(rec)) return { decodingResponse: 0, decodingStandard: 0, decodingToneMs: 70, decodeId: '', postDecodeMs: 200, pttId: 0, autoResetSec: 10, firstDelaySec: 0, sidetone: false, stopCode: 0, stopTimeMs: 0, decodeTimeMs: 20, delayAfterStopMs: 0, preTimeMs: 200, botStandard: 0, botToneMs: 70, botId: '', eotStandard: 0, eotToneMs: 70, eotId: '' };
+  return {
+    decodingResponse: rec[0x21], decodingStandard: rec[0x22], decodingToneMs: rec[0x24], decodeId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.decode),
+    postDecodeMs: rec[0x2c] * 10, pttId: rec[0x2d], autoResetSec: rec[0x2e] * 10, firstDelaySec: rec[0x2f] * 10, sidetone: !!rec[0x30],
+    stopCode: rec[0x32], stopTimeMs: rec[0x33] * 10, decodeTimeMs: rec[0x34] * 10, delayAfterStopMs: rec[0x35] * 10, preTimeMs: rec[0x36] * 10,
+    botStandard: rec[0x41], botToneMs: rec[0x43], botId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.bot),
+    eotStandard: rec[0x61], eotToneMs: rec[0x63], eotId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.eot),
+  };
+}
+export function encodeAnytoneFiveToneSettings(orig: Buffer, s: AnytoneFiveToneSettings): Buffer {
+  const rec = fiveToneSettingsUninit(orig) ? Buffer.alloc(FIVETONESET_LEN, 0x00) : Buffer.from(orig.subarray(0, FIVETONESET_LEN));
+  rec[0x21] = s.decodingResponse & 0xff; rec[0x22] = s.decodingStandard & 0xff; rec[0x24] = (s.decodingToneMs || 0) & 0xff;
+  encode5ToneId(rec, ...FIVETONE_ID_RANGES.decode, s.decodeId);
+  rec[0x2c] = Math.round((s.postDecodeMs || 0) / 10) & 0xff; rec[0x2d] = s.pttId & 0xff; rec[0x2e] = Math.round((s.autoResetSec || 0) / 10) & 0xff;
+  rec[0x2f] = Math.round((s.firstDelaySec || 0) / 10) & 0xff; rec[0x30] = s.sidetone ? 1 : 0; rec[0x32] = s.stopCode & 0xff;
+  rec[0x33] = Math.round((s.stopTimeMs || 0) / 10) & 0xff; rec[0x34] = Math.round((s.decodeTimeMs || 0) / 10) & 0xff;
+  rec[0x35] = Math.round((s.delayAfterStopMs || 0) / 10) & 0xff; rec[0x36] = Math.round((s.preTimeMs || 0) / 10) & 0xff;
+  rec[0x41] = s.botStandard & 0xff; rec[0x43] = (s.botToneMs || 0) & 0xff; encode5ToneId(rec, ...FIVETONE_ID_RANGES.bot, s.botId);
+  rec[0x61] = s.eotStandard & 0xff; rec[0x63] = (s.eotToneMs || 0) & 0xff; encode5ToneId(rec, ...FIVETONE_ID_RANGES.eot, s.eotId);
+  return rec;
+}
+
 export interface AnytoneTwoTone { index: number; name: string; toneA: number; toneB: number; }
 export function parseAnytoneTwoTone(rec: Buffer, index: number): AnytoneTwoTone {
   return { index, toneA: rec.readUInt16LE(0) / 10, toneB: rec.readUInt16LE(2) / 10, name: asciiAt(rec, 0x08, 7) };
@@ -393,17 +533,55 @@ export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer 
 // (unverified) — validate with a real AES key before trusting. Both: index byte @0 stored as idx+1 (0/0xff = unset).
 export const ARC4_BASE = 0x025c0c00, ARC4_STRIDE = 0x10, ARC4_COUNT = 255, ARC4_BITMAP = 0x025c1c00;
 export const AES_BASE = 0x024c4000, AES_STRIDE = 0x40, AES_COUNT = 255, AES_BITMAP = 0x024c8000;
+export const ARC4_KEY_OFF = 0x01, ARC4_KEY_LEN = 5;         // 40-bit key, whole 5-byte field @0x01
+export const AES_KEY_OFF = 0x01, AES_KEY_FIELD = 32, AES_LEN_OFF = 0x22;  // key right-aligned in 32B field; len@0x22 in NIBBLES
 export interface AnytoneEncKey { slot: number; id: number; key: string; type: 'ARC4' | 'AES'; }
 function hexOf(b: Buffer): string { return [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+// hex string -> bytes (ignores non-hex, pads an odd trailing nibble on the right)
+export function hexToBytes(hex: string): Buffer {
+  const clean = (hex || '').replace(/[^0-9a-fA-F]/g, '');
+  const even = clean.length % 2 ? clean + '0' : clean;
+  const out = Buffer.alloc(even.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(even.substr(i * 2, 2), 16);
+  return out;
+}
 export function parseAnytoneArc4(rec: Buffer, slot: number): AnytoneEncKey | null {
   const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
-  return { slot, id: idx - 1, key: hexOf(rec.subarray(1, 6)), type: 'ARC4' };
+  return { slot, id: idx - 1, key: hexOf(rec.subarray(ARC4_KEY_OFF, ARC4_KEY_OFF + ARC4_KEY_LEN)), type: 'ARC4' };
 }
 export function parseAnytoneAes(rec: Buffer, slot: number): AnytoneEncKey | null {
   const idx = rec[0]; if (idx === 0x00 || idx === 0xff) return null;
-  const nbytes = Math.max(1, Math.min(32, Math.ceil((rec[0x22] || 0) / 2)));
-  return { slot, id: idx - 1, key: hexOf(rec.subarray(1, 1 + nbytes)), type: 'AES' };
+  const nbytes = Math.max(1, Math.min(AES_KEY_FIELD, Math.ceil((rec[AES_LEN_OFF] || 0) / 2)));
+  // qdmr: key is stored RIGHT-aligned in the 32-byte field (offset = fieldLen - size)
+  const o = AES_KEY_OFF + (AES_KEY_FIELD - nbytes);
+  return { slot, id: idx - 1, key: hexOf(rec.subarray(o, o + nbytes)), type: 'AES' };
 }
+/** Encode an ARC4 ("Normal", 40-bit) key record over its raw baseline. */
+export function encodeAnytoneArc4(orig: Buffer, k: { id: number; key: string }): Buffer {
+  const rec = Buffer.from(orig.subarray(0, ARC4_STRIDE));
+  rec[0] = (k.id + 1) & 0xff;                                   // index = id+1 (0 = empty)
+  const kb = hexToBytes(k.key); rec.fill(0, ARC4_KEY_OFF, ARC4_KEY_OFF + ARC4_KEY_LEN);
+  kb.subarray(0, ARC4_KEY_LEN).copy(rec, ARC4_KEY_OFF);         // 5-byte field = whole key, left in field
+  return rec;
+}
+/** Encode an AES ("Enhanced", 128/256-bit) key record over its raw baseline — key RIGHT-aligned, len@0x22 in nibbles. */
+export function encodeAnytoneAes(orig: Buffer, k: { id: number; key: string }): Buffer {
+  const rec = Buffer.from(orig.subarray(0, AES_STRIDE));
+  rec[0] = (k.id + 1) & 0xff;
+  const kb = hexToBytes(k.key).subarray(0, AES_KEY_FIELD);
+  rec.fill(0, AES_KEY_OFF, AES_KEY_OFF + AES_KEY_FIELD);
+  kb.copy(rec, AES_KEY_OFF + (AES_KEY_FIELD - kb.length));      // right-aligned
+  rec[AES_LEN_OFF] = (kb.length * 2) & 0xff;                    // length in nibbles
+  return rec;
+}
+/** Build a key-store bitmap (SET bit = slot in use) for the given present slot indices. `len` bytes. */
+export function encodeEncBitmap(presentSlots: number[], len: number): Buffer {
+  const bm = Buffer.alloc(len, 0x00);
+  for (const s of presentSlots) if (s >= 0 && (s >> 3) < len) bm[s >> 3] |= 1 << (s & 7);
+  return bm;
+}
+/** True when a key-store bitmap is uninitialized factory flash (all 0xFF) — treat as zero keys. */
+export function encBitmapUninit(bm: Buffer): boolean { return bm.length > 0 && bm.every((b) => b === 0xff); }
 
 // ================= ROAMING (Digital) — qdmr d878uv_codeplug =================
 export const ROAMCH_BASE = 0x01040000, ROAMCH_STRIDE = 0x20, ROAMCH_COUNT = 250, ROAMCH_BITMAP = 0x01042000;
@@ -423,6 +601,33 @@ export interface AnytoneRoamZone { index: number; name: string; members: number[
 export function parseAnytoneRoamZone(rec: Buffer, index: number): AnytoneRoamZone {
   const members: number[] = []; for (let i = 0; i < 64; i++) if (rec[i] !== 0xff) members.push(rec[i]);
   return { index, members, name: asciiAt(rec, 0x40, 16) };
+}
+/** Raw-baseline encode of a roaming zone: member roam-channel indices (0..63, 0xff-padded) + name @0x40.
+ * Every other byte of the 0x80 record passes through untouched. */
+export function encodeAnytoneRoamZone(orig: Buffer, z: { members: number[]; name: string }): Buffer {
+  const rec = Buffer.from(orig.subarray(0, ROAMZONE_STRIDE));
+  for (let i = 0; i < 64; i++) rec[i] = i < z.members.length ? (z.members[i] & 0xff) : 0xff;
+  writeAscii(rec, 0x40, 16, z.name || '');
+  return rec;
+}
+
+// ================= FM broadcast channels (Common > FM) — qdmr wfmChannels =================
+// 4-byte BCD frequency per slot (freq MHz = 8-digit BCD / 10000, e.g. 01 08 00 00 = 108.0000 MHz);
+// 128 slots, presence bitmap @0x02480210 (SET = valid). The VFO's FM frequency sits at 0x02480200.
+export const FM_BASE = 0x02480000, FM_STRIDE = 4, FM_COUNT = 128, FM_BITMAP = 0x02480210, FM_VFO = 0x02480200;
+export function fmBcdToMHz(buf: Buffer, off: number): number { return bcd8be(buf, off) / 10000; }
+export function mhzToFmBcd(mhz: number): Buffer {
+  const s = Math.max(0, Math.round((mhz || 0) * 10000)).toString().padStart(8, '0').slice(-8);
+  const out = Buffer.alloc(4);
+  for (let i = 0; i < 4; i++) out[i] = (parseInt(s[i * 2], 10) << 4) | parseInt(s[i * 2 + 1], 10);
+  return out;
+}
+export interface AnytoneFmChannel { index: number; freqMHz: number; }
+/** Build the 16-byte FM presence bitmap (SET = valid) for the given 0-based slot indices. */
+export function encodeFmBitmap(slots: number[]): Buffer {
+  const bm = Buffer.alloc(16, 0x00);
+  for (const s of slots) if (s >= 0 && s < FM_COUNT) bm[s >> 3] |= 1 << (s & 7);
+  return bm;
 }
 
 // ================= APRS (region @ radio 0x02501000, 0x100) — qdmr d878uv_codeplug; labels from OEM CPS =================

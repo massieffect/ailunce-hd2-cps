@@ -13,7 +13,7 @@
 
 import { SerialPort } from 'serialport';
 import {
-  channelAddr, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
+  channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
   parseAnytoneZoneList, parseAnytoneGroupList, parseAnytoneScanList,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
@@ -22,16 +22,20 @@ import {
   ZONE_NAME_BASE, ZONE_NAME_STRIDE, NZONES, zoneNameAddr, zoneListAddr,
   radioIdAddr, NRADIOID, grouplistAddr, NGLIST, scanlistAddr, NSCANL,
   ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN, ZONE_BIT_OFF, SCANL_BIT_OFF,
+  ZONE_HIDDEN_BITMAP, ZONE_HIDDEN_LEN, isZoneHidden,
   SETTINGS_ADDR, SETTINGS_LEN,
   parseAnytoneDtmf, parseAnytoneTwoTone, parseAnytoneFiveTone,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
-  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP,
+  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, DTMFSET_BASE, DTMFSET_LEN, parseAnytoneDtmfSettings, type AnytoneDtmfSettings,
+  TWOTONESET_BASE, TWOTONESET_LEN, parseAnytoneTwoToneSettings, type AnytoneTwoToneSettings,
+  FIVETONESET_BASE, FIVETONESET_LEN, parseAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
   TWOTONE_BASE, TWOTONE_STRIDE, TWOTONE_COUNT, TWOTONE_BITMAP,
   FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_COUNT, FIVETONE_BITMAP,
   parseAnytoneRoamCh, parseAnytoneRoamZone, type AnytoneRoamCh, type AnytoneRoamZone,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMCH_COUNT, ROAMCH_BITMAP,
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
-  parseAnytoneArc4, parseAnytoneAes, type AnytoneEncKey,
+  parseAnytoneArc4, parseAnytoneAes, encBitmapUninit, type AnytoneEncKey,
+  FM_BASE, FM_BITMAP, FM_VFO, FM_COUNT, FM_STRIDE, fmBcdToMHz, type AnytoneFmChannel,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
@@ -44,12 +48,14 @@ export interface AnytoneCodeplug {
   firmware: string;                    // ident firmware string, e.g. "V101"
   channels: AnytoneChannel[];
   rawCh: Map<number, Buffer>;          // 0-based slot -> original 64B record (raw-baseline write)
+  rawChExt: Map<number, Buffer>;       // 0-based slot -> original 64B channel-extension record (ch+0x2000)
   contacts: AnytoneContact[];
   rawCt: Map<number, Buffer>;
   radioIds: AnytoneRadioId[];
   rawRid: Map<number, Buffer>;
   zones: AnytoneZone[];
   rawZname: Map<number, Buffer>;
+  rawZoneHidden: Buffer;               // 32B hidden-zone bitmap baseline (Tool > Zone Hide)
   groupLists: AnytoneGroupList[];
   rawGl: Map<number, Buffer>;
   scanLists: AnytoneScanList[];
@@ -57,6 +63,12 @@ export interface AnytoneCodeplug {
   settings: Buffer;                    // raw general-settings region, preserved losslessly
   dtmf: AnytoneDtmf[];
   rawDtmf: Map<number, Buffer>;
+  dtmfSettings: AnytoneDtmfSettings;
+  rawDtmfSet: Buffer;              // 0x50 DTMF Setting element baseline
+  twoToneSettings: AnytoneTwoToneSettings;
+  rawTwoToneSet: Buffer;          // 0x10 2Tone Setting element baseline
+  fiveToneSettings: AnytoneFiveToneSettings;
+  rawFiveToneSet: Buffer;         // 0x80 5Tone Setting element baseline
   twoTone: AnytoneTwoTone[];
   rawTwoTone: Map<number, Buffer>;
   fiveTone: AnytoneFiveTone[];
@@ -64,7 +76,14 @@ export interface AnytoneCodeplug {
   roamCh: AnytoneRoamCh[];
   rawRoamCh: Map<number, Buffer>;
   roamZone: AnytoneRoamZone[];
+  rawRoamZone: Map<number, Buffer>;
   encKeys: AnytoneEncKey[];
+  rawArc4: Map<number, Buffer>;   // 0-based ARC4 slot -> raw 16B record baseline
+  rawAes: Map<number, Buffer>;    // 0-based AES slot -> raw 64B record baseline
+  fmChannels: AnytoneFmChannel[]; // FM broadcast presets
+  fmVfoMHz: number;
+  rawFmRegion: Buffer;            // 0x200 FM channel region baseline
+  rawFmVfo: Buffer;               // 4B FM VFO freq baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
 }
@@ -183,16 +202,22 @@ export class AnytoneSession {
     const validCh = setBits(await this.readRegion(CH_BITMAP_ADDR, CH_BITMAP_LEN), NCHAN);
     const channels: AnytoneChannel[] = [];
     const rawCh = new Map<number, Buffer>();
+    const rawChExt = new Map<number, Buffer>();
     for (let k = 0; k < validCh.length; k++) {
       const idx = validCh[k];
       const rec = await this.readBlock(channelAddr(idx));
       rawCh.set(idx, rec);
-      channels.push(parseAnytoneChannel(rec, channels.length + 1, idx));
+      const ext = await this.readBlock(channelAddr(idx) + CHANNEL_EXT_OFFSET);  // extension: TX color code, 5-tone bot/eot
+      rawChExt.set(idx, ext);
+      const ch = parseAnytoneChannel(rec, channels.length + 1, idx);
+      ch.txColorCode = ext[CHANNEL_EXT_TXCC];
+      channels.push(ch);
       progress?.('Channels', k + 1, validCh.length);
     }
 
     // --- zones (bitmap: SET = valid); name 32B + member list 512B ---
     const zslMap = await this.readRegion(ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN);
+    const zoneHiddenBm = await this.readRegion(ZONE_HIDDEN_BITMAP, ZONE_HIDDEN_LEN);  // Tool>Zone Hide (SET bit = hidden)
     const zones: AnytoneZone[] = [];
     const rawZname = new Map<number, Buffer>();
     const validZ: number[] = [];
@@ -203,7 +228,7 @@ export class AnytoneSession {
       const listRec = await this.readRegion(zoneListAddr(i), 512);
       rawZname.set(i, nameRec);
       let name = ''; for (let j = 0; j < 16; j++) { const c = nameRec[j]; if (c === 0 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) name += String.fromCharCode(c); }
-      zones.push({ index: i, name: name.trim(), members: parseAnytoneZoneList(listRec) });
+      zones.push({ index: i, name: name.trim(), members: parseAnytoneZoneList(listRec), hidden: isZoneHidden(zoneHiddenBm, i) });
       progress?.('Zones', k + 1, validZ.length);
     }
 
@@ -261,28 +286,45 @@ export class AnytoneSession {
     const dtmf: AnytoneDtmf[] = []; const rawDtmf = new Map<number, Buffer>();
     const dtmfMap = await this.readRegion(DTMF_BYTEMAP, DTMF_COUNT);
     for (let i = 0; i < DTMF_COUNT; i++) { if (dtmfMap[i] === 0xff) continue; const rec = await this.readRegion(DTMF_BASE + i * DTMF_STRIDE, DTMF_STRIDE); rawDtmf.set(i, rec); dtmf.push(parseAnytoneDtmf(rec, i)); }
+    const rawDtmfSet = await this.readRegion(DTMFSET_BASE, DTMFSET_LEN);   // DTMF Setting dialog (single 0x50 element)
+    const dtmfSettings = parseAnytoneDtmfSettings(rawDtmfSet);
     const twoTone: AnytoneTwoTone[] = []; const rawTwoTone = new Map<number, Buffer>();
     const ttMap = await this.readRegion(TWOTONE_BITMAP, 8);
     for (let i = 0; i < TWOTONE_COUNT; i++) { if (!((ttMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(TWOTONE_BASE + i * TWOTONE_STRIDE, TWOTONE_STRIDE); rawTwoTone.set(i, rec); twoTone.push(parseAnytoneTwoTone(rec, i)); }
     const fiveTone: AnytoneFiveTone[] = []; const rawFiveTone = new Map<number, Buffer>();
     const ftMap = await this.readRegion(FIVETONE_BITMAP, 16);
     for (let i = 0; i < FIVETONE_COUNT; i++) { if (!((ftMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(FIVETONE_BASE + i * FIVETONE_STRIDE, FIVETONE_STRIDE); rawFiveTone.set(i, rec); fiveTone.push(parseAnytoneFiveTone(rec, i)); }
+    const rawTwoToneSet = await this.readRegion(TWOTONESET_BASE, TWOTONESET_LEN);    // 2Tone Setting dialog (0x10)
+    const twoToneSettings = parseAnytoneTwoToneSettings(rawTwoToneSet);
+    const rawFiveToneSet = await this.readRegion(FIVETONESET_BASE, FIVETONESET_LEN); // 5Tone Setting dialog (0x80)
+    const fiveToneSettings = parseAnytoneFiveToneSettings(rawFiveToneSet);
 
     // --- roaming (Digital): channels + zones (bit = valid) ---
     const roamCh: AnytoneRoamCh[] = []; const rawRoamCh = new Map<number, Buffer>();
     const rcMap = await this.readRegion(ROAMCH_BITMAP, 0x20);
     for (let i = 0; i < ROAMCH_COUNT; i++) { if (!((rcMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMCH_BASE + i * ROAMCH_STRIDE, ROAMCH_STRIDE); rawRoamCh.set(i, rec); roamCh.push(parseAnytoneRoamCh(rec, i)); }
     const roamZone: AnytoneRoamZone[] = [];
+    const rawRoamZone = new Map<number, Buffer>();
     const rzMap = await this.readRegion(ROAMZONE_BITMAP, 0x10);
-    for (let i = 0; i < ROAMZONE_COUNT; i++) { if (!((rzMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMZONE_BASE + i * ROAMZONE_STRIDE, ROAMZONE_STRIDE); roamZone.push(parseAnytoneRoamZone(rec, i)); }
+    for (let i = 0; i < ROAMZONE_COUNT; i++) { if (!((rzMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ROAMZONE_BASE + i * ROAMZONE_STRIDE, ROAMZONE_STRIDE); rawRoamZone.set(i, rec); roamZone.push(parseAnytoneRoamZone(rec, i)); }
 
-    // --- encryption keys: ARC4 ("Normal") + AES ("Enhanced"); bitmap bit SET = empty slot ---
+    // --- encryption keys: ARC4 ("Normal") + AES ("Enhanced"); bitmap bit SET = slot in use (qdmr).
+    //     A factory-fresh bitmap is all-0xFF (uninitialized) = zero keys; any CPS write normalizes it. ---
     const encKeys: AnytoneEncKey[] = [];
+    const rawArc4 = new Map<number, Buffer>();
+    const rawAes = new Map<number, Buffer>();
     const arc4Map = await this.readRegion(ARC4_BITMAP, 0x20);
-    for (let i = 0; i < ARC4_COUNT; i++) { if ((arc4Map[i >> 3] >> (i & 7)) & 1) continue; const rec = await this.readRegion(ARC4_BASE + i * ARC4_STRIDE, ARC4_STRIDE); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
+    if (!encBitmapUninit(arc4Map)) for (let i = 0; i < ARC4_COUNT; i++) { if (!((arc4Map[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ARC4_BASE + i * ARC4_STRIDE, ARC4_STRIDE); rawArc4.set(i, rec); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
     const aesMap = await this.readRegion(AES_BITMAP, 0x20);
-    let aesScan = 0;
-    for (let i = 0; i < AES_COUNT && aesScan < 64; i++) { if ((aesMap[i >> 3] >> (i & 7)) & 1) continue; aesScan++; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+    if (!encBitmapUninit(aesMap)) for (let i = 0; i < AES_COUNT; i++) { if (!((aesMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); rawAes.set(i, rec); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+
+    // --- FM broadcast channels (Common > FM): 4B BCD freq per slot, bitmap SET=valid, + VFO freq ---
+    const rawFmRegion = await this.readRegion(FM_BASE, FM_COUNT * FM_STRIDE);  // 0x200
+    const fmBitmap = await this.readRegion(FM_BITMAP, 0x10);
+    const rawFmVfo = await this.readRegion(FM_VFO, FM_STRIDE);
+    const fmChannels: AnytoneFmChannel[] = [];
+    if (!fmBitmap.every((b) => b === 0xff)) for (let i = 0; i < FM_COUNT; i++) { if (!((fmBitmap[i >> 3] >> (i & 7)) & 1)) continue; fmChannels.push({ index: i, freqMHz: fmBcdToMHz(rawFmRegion, i * FM_STRIDE) }); }
+    const fmVfoMHz = fmBcdToMHz(rawFmVfo, 0);
 
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
@@ -291,7 +333,7 @@ export class AnytoneSession {
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, contacts, rawCt, radioIds, rawRid, zones, rawZname, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, twoTone, rawTwoTone, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, encKeys, aprs, rawAprs };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, aprs, rawAprs };
   }
 
   /**
@@ -301,6 +343,7 @@ export class AnytoneSession {
   async upload(
     edits: {
       channels?: Array<{ rec: Buffer; addr: number }>;
+      chExt?: Array<{ rec: Buffer; addr: number }>;       // per-channel extension (ch+0x2000): TX color code etc.
       radioIds?: Array<{ rec: Buffer; addr: number }>;
       zoneNames?: Array<{ rec: Buffer; addr: number }>;
       zoneLists?: Array<{ rec: Buffer; addr: number }>;
@@ -308,10 +351,22 @@ export class AnytoneSession {
       scanLists?: Array<{ rec: Buffer; addr: number }>;
       contacts?: Array<{ rec: Buffer; addr: number }>;   // 100B — alignment-safe write
       roamCh?: Array<{ rec: Buffer; addr: number }>;      // 0x20 — 16-aligned
+      roamZone?: Array<{ rec: Buffer; addr: number }>;    // 0x80 — 16-aligned
       dtmf?: Array<{ rec: Buffer; addr: number }>;        // 0x18 — alignment-safe write
       twoTone?: Array<{ rec: Buffer; addr: number }>;
       fiveTone?: Array<{ rec: Buffer; addr: number }>;
+      arc4?: Array<{ rec: Buffer; addr: number }>;        // 0x10 — 16-aligned ARC4 key records
+      aes?: Array<{ rec: Buffer; addr: number }>;         // 0x40 — 16-aligned AES key records
+      arc4Bitmap?: { addr: number; bm: Buffer };          // whole ARC4 key bitmap (normalized on any key edit)
+      aesBitmap?: { addr: number; bm: Buffer };           // whole AES key bitmap
+      dtmfSetRegion?: Buffer;                             // whole 0x50 DTMF Setting element (written at DTMFSET_BASE)
+      twoToneSetRegion?: Buffer;                          // whole 0x10 2Tone Setting element (at TWOTONESET_BASE)
+      fiveToneSetRegion?: Buffer;                         // whole 0x80 5Tone Setting element (at FIVETONESET_BASE)
+      fmRegion?: Buffer;                                  // whole 0x200 FM channel region (written at FM_BASE)
+      fmBitmap?: Buffer;                                  // 16B FM presence bitmap (written at FM_BITMAP)
+      fmVfo?: Buffer;                                     // 4B FM VFO freq (written at FM_VFO)
       aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
+      zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
     },
     progress?: (label: string, done: number, total: number) => void,
@@ -319,10 +374,11 @@ export class AnytoneSession {
     await this.ident();
     if (edits.settingsRegion) { const r = edits.settingsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(SETTINGS_ADDR + o, r.subarray(o, o + 16)); progress?.('Settings', o + 16, r.length); } }
     const aligned: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
-      ['Channels', edits.channels ?? []], ['Radio IDs', edits.radioIds ?? []],
+      ['Channels', edits.channels ?? []], ['Channel ext', edits.chExt ?? []], ['Radio IDs', edits.radioIds ?? []],
       ['Zone names', edits.zoneNames ?? []], ['Zone lists', edits.zoneLists ?? []],
       ['Talkgroup lists', edits.groupLists ?? []], ['Scan lists', edits.scanLists ?? []],
-      ['Roaming channels', edits.roamCh ?? []],
+      ['Roaming channels', edits.roamCh ?? []], ['Roaming zones', edits.roamZone ?? []],
+      ['ARC4 keys', edits.arc4 ?? []], ['AES keys', edits.aes ?? []],
     ];
     for (const [label, list] of aligned) {
       for (let k = 0; k < list.length; k++) { await this.writeAligned(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
@@ -336,6 +392,15 @@ export class AnytoneSession {
       for (let k = 0; k < list.length; k++) { await this.writeBytesAt(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
     }
     if (edits.aprsRegion) { const r = edits.aprsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(APRS_BASE + o, r.subarray(o, o + 16)); progress?.('APRS', o + 16, r.length); } }
+    if (edits.zoneHidden) { await this.writeAligned(ZONE_HIDDEN_BITMAP, edits.zoneHidden); progress?.('Zone hide', 1, 1); }
+    if (edits.arc4Bitmap) { await this.writeAligned(edits.arc4Bitmap.addr, edits.arc4Bitmap.bm); progress?.('ARC4 bitmap', 1, 1); }
+    if (edits.aesBitmap) { await this.writeAligned(edits.aesBitmap.addr, edits.aesBitmap.bm); progress?.('AES bitmap', 1, 1); }
+    if (edits.dtmfSetRegion) { await this.writeAligned(DTMFSET_BASE, edits.dtmfSetRegion); progress?.('DTMF settings', 1, 1); }
+    if (edits.twoToneSetRegion) { await this.writeAligned(TWOTONESET_BASE, edits.twoToneSetRegion); progress?.('2Tone settings', 1, 1); }
+    if (edits.fiveToneSetRegion) { await this.writeAligned(FIVETONESET_BASE, edits.fiveToneSetRegion); progress?.('5Tone settings', 1, 1); }
+    if (edits.fmRegion) { await this.writeAligned(FM_BASE, edits.fmRegion); progress?.('FM channels', 1, 1); }
+    if (edits.fmBitmap) { await this.writeAligned(FM_BITMAP, edits.fmBitmap); progress?.('FM bitmap', 1, 1); }
+    if (edits.fmVfo) { await this.writeBytesAt(FM_VFO, edits.fmVfo); progress?.('FM VFO', 1, 1); }
     await this.end();
   }
 }

@@ -222,10 +222,10 @@
       <div class="mitem" data-act="write">Write data<span class="mkey">⌘W</span></div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
-      <div class="mitem" data-act="mapper">Settings Mapper…</div>
       <!-- Consistent Tool order across radios: shared items (Power On Picture first, Firmware Upgrade last)
-           sit in the same slots; each radio shows only the tools it has. #toolSep auto-hides when none. -->
-      <div class="msep" id="toolSep"></div>
+           sit in the same slots; each radio shows only the tools it has. -->
+      <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
+      <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="dm32" data-act="powerpic">Power On Picture</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwChime">Startup Chime</div>
@@ -259,7 +259,6 @@
       <button id="open"></button>
       <button id="save" disabled></button>
       <button id="openRadios"></button>
-      <button id="mapper"></button>
     </div>
   </header>
 
@@ -348,17 +347,6 @@
     </div>
   </div>
 
-  <div id="mapperPanel" class="radiosel" hidden>
-    <div class="radiosel-inner" style="max-width:760px">
-      <h2>Settings Mapper</h2>
-      <p class="sub">Crack any unmapped setting: in the radio's CPS, change <b>one</b> setting and export the codeplug twice (before &amp; after). Massi diffs them and shows exactly which byte changed — that byte <i>is</i> the setting.</p>
-      <div class="frow" style="gap:10px;margin:10px 0">
-        <button id="mapperRun" class="primary">Choose the two exports &amp; diff</button>
-        <button id="mapperClose">Close</button>
-      </div>
-      <div id="mapperResult" class="muted" style="font-size:13px">Pick a <b>before</b> file, then an <b>after</b> file with one setting changed.</div>
-    </div>
-  </div>
 
   <div class="body">
     <nav class="sidebar">
@@ -532,8 +520,12 @@
         <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
         <div class="navsub collapsed" data-sub="anyAnalog">
           <div class="navitem" data-view="anyDtmf">DTMF</div>
+          <div class="navitem" data-view="anyDtmfSet">DTMF Setting</div>
           <div class="navitem" data-view="any2tone">2-Tone</div>
+          <div class="navitem" data-view="any2toneSet">2-Tone Setting</div>
           <div class="navitem" data-view="any5tone">5-Tone</div>
+          <div class="navitem" data-view="any5toneSet">5-Tone Setting</div>
+          <div class="navitem" data-view="anyFm">FM Broadcast</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyAprs">APRS</div>
         <div class="navsub collapsed" data-sub="anyAprs">
@@ -1075,8 +1067,37 @@
         <table class="grid"><thead><tr><th style="width:50px">#</th><th>Name</th><th>Channels</th></tr></thead><tbody id="anyRoamZoneRows"></tbody></table>
       </section>
       <section id="view-anyEnc" hidden>
-        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption Keys</h2><span class="muted" style="font-size:12px">Normal = ARC4 (40-bit) · Enhanced = AES</span></div>
-        <table class="grid"><thead><tr><th style="width:120px">Type</th><th style="width:80px">ID</th><th>Key (hex)</th></tr></thead><tbody id="anyEncRows"></tbody></table>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption Keys</h2>
+          <span class="muted" style="font-size:12px">Normal = ARC4 (40-bit, 10 hex) · Enhanced = AES (128-bit = 32 hex, or 256-bit = 64 hex)</span></div>
+        <table class="grid"><thead><tr><th style="width:150px">Type</th><th style="width:70px">ID</th><th>Key (hex)</th><th style="width:40px"></th></tr></thead><tbody id="anyEncRows"></tbody></table>
+        <div class="frow" style="margin-top:8px;gap:10px"><button id="anyEnc-add" class="mini">+ Add key</button>
+          <span class="muted" style="font-size:11px">⚠️ After writing, verify the key appears on the radio under Digital ▸ Encryption. Channels reference a key by its ID.</span></div>
+      </section>
+      <section id="view-anyDtmfSet" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">DTMF Setting</h2>
+          <span class="muted" style="font-size:12px">DTMF signaling, PTT-ID & remote kill/stun · IDs use 0-9 A-D * #</span></div>
+        <div id="anyDtmfSetBody" class="form4" style="max-width:720px"></div>
+      </section>
+      <section id="view-any2toneSet" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">2-Tone Setting</h2>
+          <span class="muted" style="font-size:12px">2-Tone encode timing</span></div>
+        <div id="any2toneSetBody" class="form4" style="max-width:720px"></div>
+      </section>
+      <section id="view-any5toneSet" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">5-Tone Setting</h2>
+          <span class="muted" style="font-size:12px">5-Tone decode/encode · IDs are hex digits (0-9 A-F)</span></div>
+        <div id="any5toneSetBody" class="form4" style="max-width:860px"></div>
+      </section>
+      <section id="view-anyFm" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">FM Broadcast</h2>
+          <span class="muted" style="font-size:12px">Commercial FM radio presets (64–108 MHz)</span></div>
+        <div class="frow" style="margin-bottom:10px;gap:8px;align-items:center">
+          <label style="font-size:13px">VFO frequency (MHz)</label>
+          <input id="anyFmVfo" type="number" step="0.1" min="64" max="108" style="width:100px">
+        </div>
+        <table class="grid"><thead><tr><th style="width:70px">No.</th><th>Frequency (MHz)</th><th style="width:40px"></th></tr></thead><tbody id="anyFmRows"></tbody></table>
+        <div class="frow" style="margin-top:8px;gap:10px"><button id="anyFm-add" class="mini">+ Add station</button>
+          <span class="muted" style="font-size:11px">e.g. 101.5 · up to 128 presets</span></div>
       </section>
       <section id="view-anyAprs" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">APRS</h2></div>

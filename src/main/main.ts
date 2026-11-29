@@ -22,14 +22,18 @@ import {
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import {
-  encodeAnytoneChannel, encodeAnytoneContact, encodeAnytoneRadioId,
-  encodeAnytoneZoneName, encodeAnytoneZoneList, encodeAnytoneGroupList, encodeAnytoneScanList,
+  encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
+  encodeAnytoneZoneName, encodeAnytoneZoneList, encodeZoneHidden, encodeAnytoneGroupList, encodeAnytoneScanList,
   parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
-  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneRoamCh,
+  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
   DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
-  ROAMCH_BASE, ROAMCH_STRIDE, type AnytoneAprs, type AnytoneRoamCh,
+  ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneRoamCh,
+  encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP,
+  mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
+  encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
+  encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -441,37 +445,6 @@ ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]
   }
 });
 
-// ---- Settings Mapper: diff two codeplug exports to find which byte a setting lives at ----
-ipcMain.handle('mapper:diff', async () => {
-  const { dialog } = await import('electron');
-  const fs = await import('node:fs');
-  const pick = async (title: string) => {
-    const res = await dialog.showOpenDialog(win!, { title, properties: ['openFile'], filters: [{ name: 'Codeplug / export', extensions: ['data', 'bin', 'rdt', 'tw', 'dat', 'cp', 'dcf', '*'] }] });
-    return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
-  };
-  const p1 = await pick('BEFORE — the original codeplug export');
-  if (!p1) return { ok: false, error: 'canceled' };
-  const p2 = await pick('AFTER — export again with ONE setting changed');
-  if (!p2) return { ok: false, error: 'canceled' };
-  try {
-    const a = fs.readFileSync(p1), b = fs.readFileSync(p2);
-    // DM-32-style raw-page file? (each 4 KB page ends in a logical-block id at +0xFFF)
-    const pageMap = (buf: Buffer) => { const m = new Map<number, number>(); for (let p = 0; p < Math.floor(buf.length / 0x1000); p++) { const lid = buf[p * 0x1000 + 0xfff]; if (lid !== 0 && lid !== 0xff && !m.has(lid)) m.set(lid, p * 0x1000); } return m; };
-    const pm = (a.length % 0x1000 === 0 && a.length >= 0x1000) ? pageMap(a) : null;
-    const blockAt = (off: number): { block: number; inBlock: number } | null => {
-      if (!pm) return null;
-      for (const [lid, base] of pm) if (off >= base && off < base + 0x1000) return { block: lid, inBlock: off - base };
-      return null;
-    };
-    const diffs: Array<{ off: number; a: number; b: number; block?: number; inBlock?: number }> = [];
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n && diffs.length < 400; i++) if (a[i] !== b[i]) { const bl = blockAt(i); diffs.push({ off: i, a: a[i], b: b[i], ...(bl ? { block: bl.block, inBlock: bl.inBlock } : {}) }); }
-    return { ok: true, file1: path.basename(p1), file2: path.basename(p2), len1: a.length, len2: b.length, diffCount: diffs.length, diffs, isPaged: !!pm };
-  } catch (e: any) {
-    return { ok: false, error: String(e?.message ?? e) };
-  }
-});
-
 // ---- Baofeng DM-32UV (DP570UV) ----
 // Extract printable name runs from a logical block (for the read-only CPS screens not yet fully parsed).
 function dm32BlockNames(pages: Map<number, { addr: number; data: Buffer }>, lid: number, min = 3): string[] {
@@ -689,6 +662,8 @@ ipcMain.handle('radio:readAnytone', async () => {
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, aprs: cp.aprs,
+      fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
+      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
@@ -700,6 +675,12 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
   dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; roamCh?: AnytoneRoamCh[];
+  roamZone?: Array<{ index: number; name: string; members: number[] }>;
+  encKeys?: Array<{ type: 'ARC4' | 'AES'; id: number; key: string }>;
+  fm?: { channels: number[]; vfo: number };
+  dtmfSettings?: AnytoneDtmfSettings;
+  twoToneSettings?: AnytoneTwoToneSettings;
+  fiveToneSettings?: AnytoneFiveToneSettings;
 }) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
@@ -709,6 +690,10 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   const changed = (rec: Buffer, base: Buffer | undefined) => !base || Buffer.compare(rec, base.subarray(0, rec.length)) !== 0;
   const chan = (payload.channels ?? []).map((c) => ({ rec: encodeAnytoneChannel(lp.rawCh.get(c.index) ?? Buffer.alloc(64, 0xff), c), addr: channelAddr(c.index), index: c.index }))
     .filter((e) => changed(e.rec, lp.rawCh.get(e.index)));
+  // Per-channel extension (ch+0x2000): separate TX color code. Only write when the extension exists in the baseline.
+  const chExt = (payload.channels ?? []).filter((c) => lp.rawChExt.has(c.index))
+    .map((c) => ({ rec: encodeAnytoneChannelExt(lp.rawChExt.get(c.index)!, c), addr: channelAddr(c.index) + CHANNEL_EXT_OFFSET, index: c.index }))
+    .filter((e) => changed(e.rec, lp.rawChExt.get(e.index)));
   const rids = (payload.radioIds ?? []).map((r) => ({ rec: encodeAnytoneRadioId(lp.rawRid.get(r.index) ?? Buffer.alloc(32, 0x00), r), addr: radioIdAddr(r.index), index: r.index }))
     .filter((e) => changed(e.rec, lp.rawRid.get(e.index)));
   const znames = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneName(lp.rawZname.get(z.index) ?? Buffer.alloc(32, 0x00), z.name), addr: zoneNameAddr(z.index), index: z.index }))
@@ -728,12 +713,44 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   const aprsRegion = payload.aprs ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
+  const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
+  const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;
   const roamChW = (payload.roamCh ?? []).map((c) => ({ rec: encodeAnytoneRoamCh(lp.rawRoamCh.get(c.index) ?? Buffer.alloc(ROAMCH_STRIDE, 0x00), c), addr: ROAMCH_BASE + c.index * ROAMCH_STRIDE, index: c.index }))
     .filter((e) => changed(e.rec, lp.rawRoamCh.get(e.index)));
+  const roamZoneW = (payload.roamZone ?? []).map((z) => ({ rec: encodeAnytoneRoamZone(lp.rawRoamZone.get(z.index) ?? Buffer.alloc(ROAMZONE_STRIDE, 0xff), z), addr: ROAMZONE_BASE + z.index * ROAMZONE_STRIDE, index: z.index }))
+    .filter((e) => changed(e.rec, lp.rawRoamZone.get(e.index)));
+  // Encryption keys: slot = key id (ARC4 id 0 → slot 0). Records written over their baseline (new slots
+  // start zero-filled, matching qdmr); both key bitmaps are REBUILT (SET=present) so the factory all-0xFF
+  // normalizes and deleted keys drop out. A type's bitmap is only touched when that type is in play.
+  const encIn = payload.encKeys ?? [];
+  const arc4In = encIn.filter((k) => k.type === 'ARC4');
+  const aesIn = encIn.filter((k) => k.type === 'AES');
+  const arc4W = arc4In.map((k) => ({ rec: encodeAnytoneArc4(lp.rawArc4.get(k.id) ?? Buffer.alloc(ARC4_STRIDE, 0x00), k), addr: ARC4_BASE + k.id * ARC4_STRIDE, index: k.id }))
+    .filter((e) => changed(e.rec, lp.rawArc4.get(e.index)));
+  const aesW = aesIn.map((k) => ({ rec: encodeAnytoneAes(lp.rawAes.get(k.id) ?? Buffer.alloc(AES_STRIDE, 0x00), k), addr: AES_BASE + k.id * AES_STRIDE, index: k.id }))
+    .filter((e) => changed(e.rec, lp.rawAes.get(e.index)));
+  const encEdited = payload.encKeys !== undefined;
+  const arc4Bitmap = encEdited && (arc4In.length > 0 || lp.rawArc4.size > 0) ? { addr: ARC4_BITMAP, bm: encodeEncBitmap(arc4In.map((k) => k.id), 0x20) } : undefined;
+  const aesBitmap = encEdited && (aesIn.length > 0 || lp.rawAes.size > 0) ? { addr: AES_BITMAP, bm: encodeEncBitmap(aesIn.map((k) => k.id), 0x20) } : undefined;
+  const dtmfSetRegion = payload.dtmfSettings ? ((r) => changed(r, lp.rawDtmfSet) ? r : undefined)(encodeAnytoneDtmfSettings(lp.rawDtmfSet, payload.dtmfSettings)) : undefined;
+  const twoToneSetRegion = payload.twoToneSettings ? ((r) => changed(r, lp.rawTwoToneSet) ? r : undefined)(encodeAnytoneTwoToneSettings(lp.rawTwoToneSet, payload.twoToneSettings)) : undefined;
+  const fiveToneSetRegion = payload.fiveToneSettings ? ((r) => changed(r, lp.rawFiveToneSet) ? r : undefined)(encodeAnytoneFiveToneSettings(lp.rawFiveToneSet, payload.fiveToneSettings)) : undefined;
+  // FM broadcast: dense rebuild — slot i = channel i's freq (BCD), remaining slots zeroed; bitmap = first N bits.
+  let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined;
+  if (payload.fm) {
+    const chs = payload.fm.channels ?? [];
+    const region = Buffer.alloc(FM_COUNT * FM_STRIDE, 0x00);
+    chs.forEach((mhz, i) => { if (i < FM_COUNT) mhzToFmBcd(mhz).copy(region, i * FM_STRIDE); });
+    fmRegion = changed(region, lp.rawFmRegion) ? region : undefined;
+    fmBitmap = encodeFmBitmap(chs.map((_, i) => i));              // first N slots valid
+    const vfo = mhzToFmBcd(payload.fm.vfo ?? 0);
+    fmVfo = changed(vfo, lp.rawFmVfo) ? vfo : undefined;
+  }
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, aprsRegion, settingsRegion },
+    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -748,8 +765,19 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
     for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
     if (aprsRegion) lp.rawAprs = aprsRegion;
+    if (zoneHidden) lp.rawZoneHidden = zoneHidden;
+    for (const e of chExt) lp.rawChExt.set(e.index, e.rec);
     for (const e of roamChW) lp.rawRoamCh.set(e.index, e.rec);
-    const wrote = chan.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + (aprsRegion ? 1 : 0);
+    for (const e of roamZoneW) lp.rawRoamZone.set(e.index, e.rec);
+    for (const e of arc4W) lp.rawArc4.set(e.index, e.rec);
+    for (const e of aesW) lp.rawAes.set(e.index, e.rec);
+    if (encEdited) { lp.encKeys = encIn.map((k) => ({ slot: k.id, id: k.id, key: k.key, type: k.type })); }  // refresh baseline key set (slot=id)
+    if (fmRegion) lp.rawFmRegion = fmRegion;
+    if (fmVfo) lp.rawFmVfo = fmVfo;
+    if (dtmfSetRegion) lp.rawDtmfSet = dtmfSetRegion;
+    if (twoToneSetRegion) lp.rawTwoToneSet = twoToneSetRegion;
+    if (fiveToneSetRegion) lp.rawFiveToneSet = fiveToneSetRegion;
+    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0);
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
@@ -1134,6 +1162,27 @@ ipcMain.handle('app:checkUpdate', async (_e, manual?: boolean) => {
     }
   }
   return r;
+});
+
+// Help > About Massi CPS — native dialog; version comes from app.getVersion() so it's never stale.
+ipcMain.handle('app:about', async () => {
+  if (!win) return { ok: false };
+  const { dialog, shell } = await import('electron');
+  const v = app.getVersion();
+  const detail =
+    'A free, open-source multi-radio codeplug programmer.\n\n' +
+    'Radios: Ailunce HD2 (V3 & V1), Baofeng DM-32UV, Baofeng BF-F8HP,\n' +
+    'Anytone D878UVII+, Radioddity GD-AT10G, Retevis RT97S.\n\n' +
+    'Includes MassiOS — optional open custom firmware for the Ailunce HD2\n' +
+    '(32 channels per zone, multi-zone display).\n\n' +
+    `github.com/${REPO_SLUG}\n` +
+    'MIT License · No warranty — always keep a backup codeplug.\n\n' +
+    'Not affiliated with or endorsed by Ailunce, Retevis, Anytone, Baofeng,\n' +
+    'or Radioddity. All product names and trademarks are the property of\n' +
+    'their respective owners.';
+  const b = await dialog.showMessageBox(win, { type: 'info', title: 'About Massi CPS', message: `Massi CPS ${v}`, detail, buttons: ['OK', 'Project page (GitHub)'], defaultId: 0, cancelId: 0 });
+  if (b.response === 1) shell.openExternal(`https://github.com/${REPO_SLUG}`);
+  return { ok: true };
 });
 
 app.whenReady().then(() => {

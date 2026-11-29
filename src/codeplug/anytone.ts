@@ -285,13 +285,35 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
 
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
-// NOTE: ported from qdmr, NOT yet validated against the user's data (his .rdt is a different layout) —
-// first hardware read is the real check. ascii intro lines are from dmrconfig (region +0x600/+0x610).
+// Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct
+// (element 0xF0). HARDWARE-VALIDATED 2026-11-29: read a real AT-D878UVII (ident "878UV2", fw V101) — the
+// 0xF0 element bound is confirmed (0xff padding after), and every pre-existing field's offset matched the
+// map. Upper-region fields (>=0xb0) use D878 offsets (they differ from D868). ⚠️ Enum LABELS and the exact
+// vendor-exposed field SET still need an OEM Anytone CPS cross-check (change a setting in the OEM CPS, re-read,
+// confirm the byte) before calling this strict 1:1. ascii intro lines are from dmrconfig (region +0x600/+0x610).
 const BL_DUR: [number, string][] = [[0, 'Always On'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min'], [12, '15 min'], [13, '30 min'], [14, '45 min'], [15, '1 h']];
 const NAME_COLOR: [number, string][] = [[0, 'Orange'], [1, 'Red'], [2, 'Yellow'], [3, 'Green'], [4, 'Turquoise'], [5, 'Blue'], [6, 'White']];
 const FREQ_STEP: [number, string][] = [[0, '2.5 kHz'], [1, '5 kHz'], [2, '6.25 kHz'], [3, '8.33 kHz'], [4, '10 kHz'], [5, '12.5 kHz'], [6, '20 kHz'], [7, '25 kHz'], [8, '50 kHz']];
 const DTMF_DUR: [number, string][] = [[0, '50 ms'], [1, '100 ms'], [2, '200 ms'], [3, '300 ms'], [4, '500 ms']];
 const TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 Hz'], [3, '2100 Hz']];
+const LANGUAGE: [number, string][] = [[0, 'English'], [1, 'Chinese']];
+const TEXT_COLOR: [number, string][] = [[0, 'White'], [1, 'Black'], [2, 'Orange'], [3, 'Red'], [4, 'Yellow'], [5, 'Green'], [6, 'Turquoise'], [7, 'Blue']];
+const BG_IMG: [number, string][] = [[0, 'Default'], [1, 'Custom 1'], [2, 'Custom 2']];
+const SMS_FMT: [number, string][] = [[0, 'Motorola'], [1, 'Hytera'], [2, 'DMR Standard']];
+const REP_DIR: [number, string][] = [[0, 'Off'], [1, 'Positive (+)'], [2, 'Negative (−)']];
+// KeyFunction codes — D878UV variant (qdmr d878uv_codeplug); values for the programmable PF keys.
+const KEYFUNC: [number, string][] = [
+  [0x00, 'Off'], [0x01, 'Voltage'], [0x02, 'Power'], [0x03, 'Repeater'], [0x04, 'Reverse'], [0x05, 'Encryption'],
+  [0x06, 'Call'], [0x07, 'VOX'], [0x08, 'Toggle VFO'], [0x09, 'Sub PTT'], [0x0a, 'Scan'], [0x0b, 'WFM Radio'],
+  [0x0c, 'Alarm'], [0x0d, 'Record Switch'], [0x0e, 'Record'], [0x0f, 'SMS'], [0x10, 'Dial'], [0x12, 'Monitor'],
+  [0x13, 'Toggle Main Channel'], [0x14, 'Hot Key 1'], [0x15, 'Hot Key 2'], [0x16, 'Hot Key 3'], [0x17, 'Hot Key 4'],
+  [0x18, 'Hot Key 5'], [0x19, 'Hot Key 6'], [0x1a, 'Work Alone'], [0x1b, 'Skip Channel'], [0x1c, 'DMR Monitor'],
+  [0x1d, 'Sub Channel'], [0x1e, 'Priority Zone'], [0x1f, 'VFO Scan'], [0x20, 'Mic Sound Quality'], [0x21, 'Last Call Reply'],
+  [0x22, 'Channel Type'], [0x24, 'Roaming'], [0x25, 'Channel Ranging'], [0x26, 'Max Volume'], [0x27, 'Slot'],
+  [0x28, 'APRS Type'], [0x29, 'Zone Select'], [0x2a, 'Roaming Set'], [0x2b, 'APRS Set'], [0x2c, 'Mute'],
+  [0x2d, 'CTCSS/DCS Set'], [0x2e, 'TBST Send'], [0x2f, 'Bluetooth'], [0x30, 'GPS'], [0x31, 'Channel Name'],
+  [0x32, 'CDT Scan'], [0x33, 'APRS Send'], [0x34, 'APRS Info'],
+];
 export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Audio & Tones', key: 'keyTone', label: 'Key Tone', off: 0x0000, kind: 'bool', editable: true },
   { group: 'Common', key: 'tot', label: 'Transmit Timeout', off: 0x0004, kind: 'byte', min: 0, max: 39, editable: true, unit: '×30 s (0 = off)' },
@@ -327,6 +349,37 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Display', key: 'keepLastCaller', label: 'Keep Last Caller', off: 0x00e3, kind: 'bool', editable: true },
   { group: 'Common', key: 'roaming', label: 'Roaming', off: 0x00e7, kind: 'bool', editable: true },
   { group: 'Common', key: 'bootReset', label: 'Boot Reset', off: 0x00ec, kind: 'bool', editable: true },
+  { group: 'Common', key: 'forceKeyLock', label: 'Force Key Lock', off: 0x00be, kind: 'bits', bit: 2, editable: true },
+  { group: 'Common', key: 'language', label: 'Menu Language', off: 0x0005, kind: 'byte', options: LANGUAGE, editable: true },
+  { group: 'Common', key: 'maintainCallCh', label: 'Maintain Call Channel', off: 0x006e, kind: 'bool', editable: true },
+  { group: 'Common', key: 'priorityZoneA', label: 'Priority Zone A', off: 0x006f, kind: 'byte', min: 0, max: 250, editable: true, unit: 'zone #' },
+  { group: 'Common', key: 'priorityZoneB', label: 'Priority Zone B', off: 0x0070, kind: 'byte', min: 0, max: 250, editable: true, unit: 'zone #' },
+  { group: 'Common', key: 'poZoneA', label: 'Power-on Zone A', off: 0x00d8, kind: 'byte', min: 0, max: 249, editable: true, unit: 'zone #' },
+  { group: 'Common', key: 'poZoneB', label: 'Power-on Zone B', off: 0x00d9, kind: 'byte', min: 0, max: 249, editable: true, unit: 'zone #' },
+  { group: 'DMR', key: 'callEndPrompt', label: 'Call End Prompt', off: 0x003a, kind: 'bool', editable: true },
+  { group: 'Messaging', key: 'smsFormat', label: 'SMS Format', off: 0x00c3, kind: 'byte', options: SMS_FMT, editable: true },
+  { group: 'Display', key: 'standbyTextColor', label: 'Standby Text Color', off: 0x00c0, kind: 'byte', options: TEXT_COLOR, editable: true },
+  { group: 'Display', key: 'standbyBackground', label: 'Standby Background', off: 0x00c1, kind: 'byte', options: BG_IMG, editable: true },
+  { group: 'Display', key: 'showLastHeard', label: 'Show Last Heard', off: 0x00c2, kind: 'bool', editable: true },
+  { group: 'Display', key: 'channelNameColor', label: 'Channel Name Color', off: 0x00e4, kind: 'byte', options: NAME_COLOR, editable: true },
+  { group: 'Display', key: 'txBacklight', label: 'TX Backlight Duration', off: 0x00e1, kind: 'byte', options: BL_DUR, editable: true },
+  { group: 'Display', key: 'rxBacklight', label: 'RX Backlight Duration', off: 0x00e6, kind: 'byte', options: BL_DUR, editable: true },
+  { group: 'GPS', key: 'bootGpsCheck', label: 'Boot GPS Check', off: 0x00eb, kind: 'bool', editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepDirA', label: 'Auto-Repeater A Offset', off: 0x0048, kind: 'byte', options: REP_DIR, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepDirB', label: 'Auto-Repeater B Offset', off: 0x00d4, kind: 'byte', options: REP_DIR, editable: true },
+  { group: 'Bluetooth', key: 'bluetooth', label: 'Bluetooth', off: 0x00b1, kind: 'bool', editable: true },
+  { group: 'Bluetooth', key: 'btMicGain', label: 'BT Mic Gain', off: 0x00b6, kind: 'byte', min: 0, max: 4, editable: true },
+  { group: 'Bluetooth', key: 'btSpeakerGain', label: 'BT Speaker Gain', off: 0x00b7, kind: 'byte', min: 0, max: 4, editable: true },
+  { group: 'Key Functions', key: 'pfKeyAShort', label: 'PF1 · Short press', off: 0x0010, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKeyALong', label: 'PF1 · Long press', off: 0x0041, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKeyBShort', label: 'PF2 · Short press', off: 0x0011, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKeyBLong', label: 'PF2 · Long press', off: 0x0042, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKeyCShort', label: 'PF3 · Short press', off: 0x0012, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKeyCLong', label: 'PF3 · Long press', off: 0x0043, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKey1Short', label: 'P1 · Short press', off: 0x0013, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKey1Long', label: 'P1 · Long press', off: 0x0044, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKey2Short', label: 'P2 · Short press', off: 0x0014, kind: 'byte', options: KEYFUNC, editable: true },
+  { group: 'Key Functions', key: 'pfKey2Long', label: 'P2 · Long press', off: 0x0045, kind: 'byte', options: KEYFUNC, editable: true },
   { group: 'Boot Display', key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
   { group: 'Boot Display', key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },
 ] as const;

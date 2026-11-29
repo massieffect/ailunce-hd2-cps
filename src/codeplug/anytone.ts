@@ -301,6 +301,7 @@ const TEXT_COLOR: [number, string][] = [[0, 'White'], [1, 'Black'], [2, 'Orange'
 const BG_IMG: [number, string][] = [[0, 'Default'], [1, 'Custom 1'], [2, 'Custom 2']];
 const SMS_FMT: [number, string][] = [[0, 'Motorola'], [1, 'Hytera'], [2, 'DMR Standard']];
 const REP_DIR: [number, string][] = [[0, 'Off'], [1, 'Positive (+)'], [2, 'Negative (−)']];
+const STE_FREQ: [number, string][] = [[0, 'Off'], [1, '55.2 Hz'], [2, '259.2 Hz']];
 // KeyFunction codes — D878UV variant (qdmr d878uv_codeplug); values for the programmable PF keys.
 const KEYFUNC: [number, string][] = [
   [0x00, 'Off'], [0x01, 'Voltage'], [0x02, 'Power'], [0x03, 'Repeater'], [0x04, 'Reverse'], [0x05, 'Encryption'],
@@ -380,6 +381,67 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Key Functions', key: 'pfKey1Long', label: 'P1 · Long press', off: 0x0044, kind: 'byte', options: KEYFUNC, editable: true },
   { group: 'Key Functions', key: 'pfKey2Short', label: 'P2 · Short press', off: 0x0014, kind: 'byte', options: KEYFUNC, editable: true },
   { group: 'Key Functions', key: 'pfKey2Long', label: 'P2 · Long press', off: 0x0045, kind: 'byte', options: KEYFUNC, editable: true },
+  // --- Work mode ---
+  { group: 'Work Mode', key: 'vfoModeA', label: 'Channel Mode A (VFO)', off: 0x0015, kind: 'bool', editable: true },
+  { group: 'Work Mode', key: 'vfoModeB', label: 'Channel Mode B (VFO)', off: 0x0016, kind: 'bool', editable: true },
+  { group: 'Work Mode', key: 'memZoneA', label: 'Memory Zone A', off: 0x001f, kind: 'byte', min: 0, max: 249, editable: true, unit: 'zone #' },
+  { group: 'Work Mode', key: 'memZoneB', label: 'Memory Zone B', off: 0x0020, kind: 'byte', min: 0, max: 249, editable: true, unit: 'zone #' },
+  { group: 'Work Mode', key: 'channelBActive', label: 'Channel B Active', off: 0x002c, kind: 'bool', editable: true },
+  { group: 'Work Mode', key: 'subChannel', label: 'Sub Channel (Dual Watch)', off: 0x002d, kind: 'bool', editable: true },
+  { group: 'Work Mode', key: 'poChannelsOn', label: 'Enable Power-on Channel', off: 0x00d7, kind: 'bool', editable: true },
+  { group: 'Work Mode', key: 'poChannelA', label: 'Power-on Channel A', off: 0x00da, kind: 'byte', min: 0, max: 255, editable: true, unit: 'ch #' },
+  { group: 'Work Mode', key: 'poChannelB', label: 'Power-on Channel B', off: 0x00db, kind: 'byte', min: 0, max: 255, editable: true, unit: 'ch #' },
+  // --- Common ---
+  { group: 'Common', key: 'proMode', label: 'Professional Mode', off: 0x0034, kind: 'bool', editable: true },
+  { group: 'Common', key: 'recording', label: 'Recording', off: 0x0022, kind: 'bool', editable: true },
+  { group: 'Common', key: 'manDown', label: 'Man Down', off: 0x0024, kind: 'bool', editable: true },
+  { group: 'Common', key: 'manDownDelay', label: 'Man Down Delay', off: 0x004f, kind: 'byte', min: 0, max: 255, editable: true, unit: 's' },
+  { group: 'Common', key: 'longPressDur', label: 'Long-press Duration', off: 0x0046, kind: 'byte', min: 0, max: 50, editable: true, unit: '×100 ms' },
+  { group: 'Common', key: 'muteDelay', label: 'Mute Delay', off: 0x00e9, kind: 'byte', min: 0, max: 255, editable: true, unit: 'min' },
+  // --- DMR services ---
+  { group: 'DMR', key: 'dmrResetTone', label: 'DMR Reset Tone', off: 0x0032, kind: 'bool', editable: true },
+  { group: 'DMR', key: 'filterOwnID', label: 'Filter Own ID', off: 0x0038, kind: 'bool', editable: true },
+  { group: 'DMR', key: 'remoteStunKill', label: 'Remote Stun / Kill', off: 0x003c, kind: 'bool', editable: true },
+  { group: 'DMR', key: 'remoteMonitor', label: 'Remote Monitor', off: 0x003e, kind: 'bool', editable: true },
+  // --- Digital monitor ---
+  { group: 'Digital Monitor', key: 'monCCMatch', label: 'Monitor · Color Code Match', off: 0x004a, kind: 'bool', editable: true },
+  { group: 'Digital Monitor', key: 'monIDMatch', label: 'Monitor · ID Match', off: 0x004b, kind: 'bool', editable: true },
+  { group: 'Digital Monitor', key: 'monTSHold', label: 'Monitor · Time-Slot Hold', off: 0x004c, kind: 'bool', editable: true },
+  { group: 'Digital Monitor', key: 'monSlotMatch', label: 'Monitor · Slot Match', off: 0x0049, kind: 'byte', min: 0, max: 2, editable: true },
+  // --- Audio & Tones (more) ---
+  { group: 'Audio & Tones', key: 'smsAlert', label: 'SMS Alert Tone', off: 0x0029, kind: 'bool', editable: true },
+  { group: 'Audio & Tones', key: 'callAlert', label: 'Call Alert Tone', off: 0x002f, kind: 'bool', editable: true },
+  { group: 'Audio & Tones', key: 'enhanceAudio', label: 'Enhanced Audio', off: 0x0057, kind: 'bool', editable: true },
+  { group: 'Audio & Tones', key: 'steType', label: 'STE Type', off: 0x0017, kind: 'byte', min: 0, max: 4, editable: true },
+  { group: 'Audio & Tones', key: 'steFreq', label: 'STE Frequency', off: 0x0018, kind: 'byte', options: STE_FREQ, editable: true },
+  { group: 'Audio & Tones', key: 'vfoScanType', label: 'VFO Scan Type', off: 0x000e, kind: 'byte', min: 0, max: 2, editable: true },
+  { group: 'Audio & Tones', key: 'lastCallerDisplay', label: 'Last Caller Display', off: 0x004d, kind: 'byte', min: 0, max: 3, editable: true },
+  // --- FM broadcast radio ---
+  { group: 'FM Radio', key: 'wfmVFO', label: 'FM Radio VFO', off: 0x001e, kind: 'bool', editable: true },
+  { group: 'FM Radio', key: 'wfmMonitor', label: 'FM Radio Monitor', off: 0x002b, kind: 'bool', editable: true },
+  { group: 'FM Radio', key: 'wfmChannel', label: 'FM Radio Channel', off: 0x001d, kind: 'byte', min: 0, max: 99, editable: true },
+  // --- GPS (more) ---
+  { group: 'GPS', key: 'gpsTimeZone', label: 'GPS Time Zone', off: 0x0030, kind: 'byte', min: 0, max: 31, editable: true },
+  { group: 'GPS', key: 'getGpsPosition', label: 'Get GPS Position', off: 0x003f, kind: 'bool', editable: true },
+  { group: 'GPS', key: 'gpsMessage', label: 'Send GPS Message', off: 0x0053, kind: 'bool', editable: true },
+  { group: 'GPS', key: 'gpsRangingIntvl', label: 'GPS Ranging Interval', off: 0x00b5, kind: 'byte', min: 0, max: 255, editable: true, unit: 's' },
+  // --- Bluetooth (more) ---
+  { group: 'Bluetooth', key: 'btAndIntMic', label: 'BT + Internal Mic', off: 0x00b2, kind: 'bool', editable: true },
+  { group: 'Bluetooth', key: 'btAndIntSpk', label: 'BT + Internal Speaker', off: 0x00b3, kind: 'bool', editable: true },
+  { group: 'Bluetooth', key: 'pluginRecTone', label: 'Plugin Record Tone', off: 0x00b4, kind: 'bool', editable: true },
+  { group: 'Bluetooth', key: 'btHoldTime', label: 'BT Hold Time', off: 0x00ed, kind: 'byte', min: 0, max: 255, editable: true, unit: 's' },
+  { group: 'Bluetooth', key: 'btRxDelay', label: 'BT RX Delay', off: 0x00ee, kind: 'byte', min: 0, max: 50, editable: true, unit: '×10 ms' },
+  // --- Roaming ---
+  { group: 'Roaming', key: 'roamStartCond', label: 'Roaming Start Condition', off: 0x00e0, kind: 'byte', min: 0, max: 2, editable: true },
+  { group: 'Roaming', key: 'defaultRoamZone', label: 'Default Roaming Zone', off: 0x00dc, kind: 'byte', min: 0, max: 249, editable: true, unit: 'zone #' },
+  { group: 'Roaming', key: 'autoRoamPeriod', label: 'Auto-Roam Period', off: 0x00ba, kind: 'byte', min: 0, max: 255, editable: true, unit: 'min' },
+  { group: 'Roaming', key: 'autoRoamDelay', label: 'Auto-Roam Delay', off: 0x00bf, kind: 'byte', min: 0, max: 255, editable: true, unit: 's' },
+  // --- Repeater check ---
+  { group: 'Repeater Check', key: 'repRangeCheck', label: 'Repeater Range Check', off: 0x00dd, kind: 'bool', editable: true },
+  { group: 'Repeater Check', key: 'rangeCheckIntvl', label: 'Range Check Interval', off: 0x00de, kind: 'byte', min: 0, max: 255, editable: true, unit: 's' },
+  { group: 'Repeater Check', key: 'rangeCheckCount', label: 'Range Check Count', off: 0x00df, kind: 'byte', min: 1, max: 10, editable: true },
+  { group: 'Repeater Check', key: 'repCheckNotify', label: 'Range Check Notify', off: 0x00e5, kind: 'bool', editable: true },
+  { group: 'Repeater Check', key: 'repCheckNumNotify', label: 'Range Check Notify Count', off: 0x00ea, kind: 'byte', min: 1, max: 10, editable: true },
   { group: 'Boot Display', key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
   { group: 'Boot Display', key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },
 ] as const;

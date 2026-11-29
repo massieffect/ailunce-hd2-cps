@@ -1,0 +1,118 @@
+===============================================================================
+  MassiOS for the Ailunce HD2 (V3) - Install Instructions
+  32 channels per zone (stock is 16)  |  via the Massi CPS app
+===============================================================================
+
+-------------------------------------------------------------------------------
+  READ THIS FIRST - how NOT to brick your radio
+-------------------------------------------------------------------------------
+
+MassiOS is byte-patches applied on top of Retevis's official HD2 stock firmware.
+The patches are locked to ONE exact stock version. Flashing onto a different
+stock version lands the patches on the wrong code and can brick the radio.
+
+  1. Check your radio's firmware version:
+     Radio Information -> Firmware Version.   It MUST read  V3.1.9.
+     If it is not V3.1.9, STOP - this build is not for your radio.
+
+  2. Get your own stock V3.1.9 firmware .bin (Ailunce's official V3.1.9
+     download, or a dump of your radio). KEEP IT - it is your recovery image.
+     Do not rely on anyone else's file.
+
+  3. You flash at your own risk. It voids your warranty and can brick the
+     radio. Only continue if you accept that.
+
+
+-------------------------------------------------------------------------------
+  WHAT YOU NEED
+-------------------------------------------------------------------------------
+
+  - Ailunce HD2 V3 on stock firmware V3.1.9
+  - The Massi CPS app (download for Mac / Windows / Linux from the Releases page)
+  - Your USB programming cable
+  - Your own stock V3.1.9 .bin  (= your recovery image)
+
+
+-------------------------------------------------------------------------------
+  INSTALL - STEP BY STEP
+-------------------------------------------------------------------------------
+
+  STEP 1.  Confirm your version is V3.1.9 (see above). If not, stop.
+
+  STEP 2.  BUILD THE FIRMWARE.
+           In Massi CPS -> Firmware:
+             - "Choose firmware" and pick your stock V3.1.9 .bin
+             - tick "Build 32-channels-per-zone patch"
+               (optionally also a custom boot image / startup-chime off)
+           The app only builds on a recognized V3.1.9 image. If it refuses,
+           your base version is wrong - do not force it.
+
+  STEP 3.  PUT THE RADIO IN DFU (BOOTLOADER) MODE.
+             - Power the radio OFF
+             - Hold PTT + PF1 together
+             - While holding them, power the radio ON
+           The screen stays dark - that is correct (DFU mode).
+           Connect the cable and pick the port in the app.
+
+  STEP 4.  FLASH.
+           Click "Flash to radio". Wait for it to finish, then let it boot.
+
+  STEP 5.  LOAD YOUR ZONES  (required - this is what fills the extra channels).
+           The radio can now READ 32-channel zones but still has your old
+           16-channel zone data. In Massi CPS -> Zone List:
+             - tick "MassiOS 32-ch zones"
+             - Open your codeplug (or Read the radio)
+             - build/edit zones with up to 32 channels
+             - Write to the radio
+
+  STEP 6.  POWER-CYCLE THE RADIO (off, then on, normally).
+           Open a zone - you now have up to 32 channels per zone, and they
+           display, select, and transmit.
+
+
+-------------------------------------------------------------------------------
+  IF SOMETHING GOES WRONG  (recovery)
+-------------------------------------------------------------------------------
+
+  The bootloader can always be re-entered, so a bad flash is recoverable:
+
+    1. Power the radio OFF.
+    2. Hold PTT + PF1, then power ON (dark screen = DFU mode).
+    3. Reflash your STOCK .bin. The radio comes back.
+
+  A clean power-cycle after any flash is what the programming handshake needs
+  before the app will connect again.
+
+  Keep your stock recovery .bin on hand EVERY time you flash.
+
+
+-------------------------------------------------------------------------------
+  NOTES
+-------------------------------------------------------------------------------
+
+  - Build zones in the app, not on the radio keypad: on-radio keypad zone
+    editing still tops out at 16 channels.
+  - Raising the per-zone limit lowers the max number of zones from 64 to 38
+    (the firmware's zone storage is a fixed size).
+  - There is NO firmware file to download by itself - the app patches YOUR
+    stock image. Distributing the patched firmware would be Retevis's
+    copyright, and a wrong-version file bricks radios.
+
+
+-------------------------------------------------------------------------------
+  DISCLAIMER - USE ENTIRELY AT YOUR OWN RISK
+-------------------------------------------------------------------------------
+
+  Provided AS IS, with NO WARRANTY. You, the owner/operator, are solely
+  responsible for your radio, your computer, and your license. Custom firmware
+  can brick the radio and voids your warranty. Unlocking transmit range does
+  NOT make out-of-band transmission legal - transmit only where you are
+  licensed. The authors and contributors are NOT liable for any damage, loss,
+  bricked hardware, fines, or legal consequences. Proceed only if you accept
+  all of this.
+
+  Independent community project. Not affiliated with or endorsed by
+  Retevis / Ailunce.
+
+  Full project + source: https://github.com/massieffect/ailunce-hd2-cps
+===============================================================================

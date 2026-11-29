@@ -60,6 +60,7 @@ jobs:
             release/*.exe
             release/*.AppImage
             MASSIOS.md
+            MassiOS-instructions.txt
           fail_on_unmatched_files: false
           body: |
             **Massi CPS** — cross-platform programming software for the Ailunce HD2 (V3) and friends,

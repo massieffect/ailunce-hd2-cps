@@ -84,7 +84,7 @@ export const DCS_CODES = [
 // type 0=off, 1=CTCSS (value = Hz×10), 2=DCS-N, 3=DCS-I (value = octal code as decimal).
 export type Tone =
   | { type: 'off' }
-  | { type: 'ctcss'; hz: number }
+  | { type: 'ctcss'; hz: number; custom?: boolean }  // custom: Anytone non-standard CTCSS (byte index 51, freq stored separately)
   | { type: 'dcsN'; code: number }  // code is the octal DCS code, e.g. 23 means D023
   | { type: 'dcsI'; code: number };
 

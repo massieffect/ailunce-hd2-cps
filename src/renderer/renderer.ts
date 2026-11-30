@@ -1403,7 +1403,7 @@ $('read').onclick = async () => {
       // OEM channel-edit fields (flow through the write mapping below)
       radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
       talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
-      squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID,
+      squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID, twoToneDecode: c.twoToneDecode,
       fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
       extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
       randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
@@ -2048,6 +2048,7 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('PTT ID', sel('pttID', ANY_PTTID, c.pttID))}
       ${fieldRow('DTMF ID', numIn('dtmfID', c.dtmfID))}
       ${fieldRow('2Tone ID', numIn('twoToneID', c.twoToneID))}
+      ${fieldRow('2Tone Decode', numIn('twoToneDecode', c.twoToneDecode))}
       ${fieldRow('5Tone ID', numIn('fiveToneID', c.fiveToneID))}
       ${fieldRow('Custom CTCSS BOT (5Tone)', numIn('r5toneBot', c.r5toneBot ?? 0))}
       ${fieldRow('Custom CTCSS EOT (5Tone)', numIn('r5toneEot', c.r5toneEot ?? 0))}
@@ -2259,7 +2260,7 @@ $('write').onclick = async () => {
         radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((anytoneBase[i] as any)?.scanListIndex ?? 0) : 0xff),
         rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
         rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
-        dtmfID: x.dtmfID, twoToneID: x.twoToneID, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
+        dtmfID: x.dtmfID, twoToneID: x.twoToneID, twoToneDecode: x.twoToneDecode, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
         dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
         extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
         randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,

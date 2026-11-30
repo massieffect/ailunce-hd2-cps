@@ -56,6 +56,8 @@ export const CTCSS_HZ = [62.5, 67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 8
   156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6,
   199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
 
+const CUSTOM_CTCSS_IDX = 51;      // Anytone CTCSS byte value meaning "custom frequency" (qdmr CTCSS::customIndex)
+const CUSTOM_CTCSS_OFF = 0x10;    // uint16 LE custom CTCSS freq ×10 (deci-Hz), shared by tx/rx
 function ctcssIndexForHz(hz: number): number {
   let best = 0, bestErr = Infinity;
   for (let i = 0; i < CTCSS_HZ.length; i++) { const e = Math.abs(CTCSS_HZ[i] - hz); if (e < bestErr) { bestErr = e; best = i; } }
@@ -103,7 +105,8 @@ export interface AnytoneChannel {
   optSignal: number;      // 0 Off / 1 DTMF / 2 2Tone / 3 5Tone  @0x1a bits4-5
   pttID: number;          // 0 Off / 1 Start / 2 End / 3 Both  @0x19 bits0-1
   dtmfID: number;         // @0x1f
-  twoToneID: number;      // @0x1d
+  twoToneID: number;      // @0x1d (2-Tone encode / ID index)
+  twoToneDecode: number;  // @0x12 (2-Tone decode index)
   fiveToneID: number;     // @0x1e
   autoScan: boolean;      // @0x34 bit4
   excludeRoaming: boolean;// @0x34 bit2 (bit set = excluded)
@@ -145,13 +148,17 @@ function mhzToBcdFreq(mhz: number): Buffer {
 
 function decodeRxTone(rec: Buffer): Tone {
   const flags = rec[9];
-  if (flags & 0x01) return { type: 'ctcss', hz: CTCSS_HZ[rec[11]] ?? 67.0 };       // rx_ctcss (index rec[11])
+  if (flags & 0x01) return rec[11] === CUSTOM_CTCSS_IDX                              // rx_ctcss (index rec[11]; 51 = custom freq @0x10)
+    ? { type: 'ctcss', hz: rec.readUInt16LE(CUSTOM_CTCSS_OFF) / 10, custom: true }
+    : { type: 'ctcss', hz: CTCSS_HZ[rec[11]] ?? 67.0 };
   if (flags & 0x02) return decodeDcs(rec.readUInt16LE(14));                         // rx_dcs (dcs_receive @14)
   return { type: 'off' };
 }
 function decodeTxTone(rec: Buffer): Tone {
   const flags = rec[9];
-  if (flags & 0x04) return { type: 'ctcss', hz: CTCSS_HZ[rec[10]] ?? 67.0 };        // tx_ctcss (index rec[10])
+  if (flags & 0x04) return rec[10] === CUSTOM_CTCSS_IDX                              // tx_ctcss (index rec[10]; 51 = custom freq @0x10)
+    ? { type: 'ctcss', hz: rec.readUInt16LE(CUSTOM_CTCSS_OFF) / 10, custom: true }
+    : { type: 'ctcss', hz: CTCSS_HZ[rec[10]] ?? 67.0 };
   if (flags & 0x08) return decodeDcs(rec.readUInt16LE(12));                         // tx_dcs (dcs_transmit @12)
   return { type: 'off' };
 }
@@ -197,6 +204,7 @@ export function parseAnytoneChannel(rec: Buffer, num: number, index: number): An
     pttID: rec[0x19] & 3,
     dtmfID: rec[0x1f],
     twoToneID: rec[0x1d],
+    twoToneDecode: rec[0x12],
     fiveToneID: rec[0x1e],
     autoScan: ((rec[0x34] >> 4) & 1) === 1,
     excludeRoaming: ((rec[0x34] >> 2) & 1) === 1,
@@ -230,9 +238,9 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[8] = (c.mode & 0x03) | ((c.power & 0x03) << 2) | ((c.wide ? 1 : 0) << 4) | ((repMode & 3) << 6);
   // byte 9: tone-enable bits (0x0f) + reverse (0x10) + rx_only (0x20) + call_confirm (0x40) + talkaround (0x80).
   let f9 = c.reverse ? 0x10 : 0;
-  if (c.rxTone.type === 'ctcss') { f9 |= 0x01; rec[11] = ctcssIndexForHz(c.rxTone.hz); }
+  if (c.rxTone.type === 'ctcss') { f9 |= 0x01; if (c.rxTone.custom) { rec[11] = CUSTOM_CTCSS_IDX; rec.writeUInt16LE(Math.round(c.rxTone.hz * 10) & 0xffff, CUSTOM_CTCSS_OFF); } else rec[11] = ctcssIndexForHz(c.rxTone.hz); }
   else if (c.rxTone.type === 'dcsN' || c.rxTone.type === 'dcsI') { f9 |= 0x02; rec.writeUInt16LE(encodeDcs(c.rxTone.code, c.rxTone.type === 'dcsI'), 14); }
-  if (c.txTone.type === 'ctcss') { f9 |= 0x04; rec[10] = ctcssIndexForHz(c.txTone.hz); }
+  if (c.txTone.type === 'ctcss') { f9 |= 0x04; if (c.txTone.custom) { rec[10] = CUSTOM_CTCSS_IDX; rec.writeUInt16LE(Math.round(c.txTone.hz * 10) & 0xffff, CUSTOM_CTCSS_OFF); } else rec[10] = ctcssIndexForHz(c.txTone.hz); }
   else if (c.txTone.type === 'dcsN' || c.txTone.type === 'dcsI') { f9 |= 0x08; rec.writeUInt16LE(encodeDcs(c.txTone.code, c.txTone.type === 'dcsI'), 12); }
   if (c.rxOnly) f9 |= 0x20;
   if (c.callConfirm) f9 |= 0x40;
@@ -245,6 +253,7 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[27] = c.scanListIndex & 0xff;
   rec[28] = c.rxGroupIndex & 0xff;
   rec[0x1d] = c.twoToneID & 0xff; rec[0x1e] = c.fiveToneID & 0xff; rec[0x1f] = c.dtmfID & 0xff;
+  rec[0x12] = c.twoToneDecode & 0xff;   // 2-Tone decode index
   rec[32] = (rec[32] & ~0x0f) | (c.colorCode & 0x0f);
   rec[33] = (rec[33] & ~0xa7) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.slotSuit ? 0x04 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
   rec[0x34] = (rec[0x34] & ~0x1d) | (c.ranging ? 0x01 : 0) | (c.excludeRoaming ? 0x04 : 0) | (c.dataAckDisable ? 0x08 : 0) | (c.autoScan ? 0x10 : 0);

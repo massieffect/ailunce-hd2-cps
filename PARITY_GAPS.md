@@ -55,7 +55,8 @@ contact sub-screens (need capture-based RE, low value).**
 - Settings: GPS Switch/Distance/Speed, Menu Exit Time, Digital Private/Group Call Match + Call Hold/Active Wait/Pre-Carrier (editable, block 0x04 round-trips byte-identical).
 - Scan list: CTC Scan Mode, TX Mode, Designated TX, Priority 2 (codec + editor, 5/5 scans round-trip 0-diff).
 - Reliability: readPage now retries transient CH340 byte-drops.
-- Still open: channel Scramble (0x1D b6, mode-aware — his analog chans have it =0); whole ⚠️DERIVED screens (Analog Emergency/BDC1200/Two-Tone Decode) need careful capture-based verification before writes.
+- Channel **Scramble / Compander / VOX** (mode-aware 0x1D) — DONE + HW-CONFIRMED (84/84 of his channels round-trip 0-diff, 64 analog + 20 digital).
+- Remaining = low-value / unverifiable on his radio: **Analog Emergency** system is EMPTY on his radio (0x0AC all-zero) so the spec's ⚠️DERIVED layout can't be verified — skip until someone has analog-emergency data; **Revert Channel** (digital emergency @0x0c u16) reads 0=None on his one record so the offset/semantics can't be disambiguated (needs a record with a revert channel set, or a new u16 record-field kind); BDC1200-settings / Two-Tone-DECODE tables are niche DMR-paging features (his are empty) in unmapped regions. **DM-32 is now 1:1 for every field his radio actually uses and has data for.**
 
 **✅ OFFSETS NOW SOURCED** (online, 2026-11-30) — see `docs/DM32_OFFSETS.md`. The infamy DM32-Protocol-Spec has HW-captured offsets, and our dm32.ts channel/settings offsets were verified to MATCH it byte-for-byte → high confidence. Ready to implement, but ⚠️ his CPS is a different fw than the spec captures, so **verify each offset against HIS DM-32 (read→change in OEM→re-read→diff) before enabling writes.** The analog-emergency/BDC1200/two-tone-decode layouts are ⚠️DERIVED/"probably wrong" even in the spec → need a fresh capture of his radio.
 

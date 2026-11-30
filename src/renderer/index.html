@@ -110,6 +110,8 @@
     .toolbar button { padding: 5px 12px; }
     .gridwrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); max-height: calc(100vh - 185px); background: var(--surface); box-shadow: var(--shadow-md); }
     table.grid td { white-space: nowrap; }
+    /* RT97S is an analog GMRS repeater — hide the DMR/name columns (Name/Type/CC/Slot/Contact/Enc). */
+    #chGrid.rt97 .col-dmr { display: none; }
     table.grid td.pencil { text-align: center; cursor: pointer; font-size: 15px; }
     table.grid td.pencil:hover { color: var(--accent); }
     .badge { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); }
@@ -228,6 +230,7 @@
     <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
       <!-- Consistent Tool order across radios: shared items (Power On Picture first, Firmware Upgrade last)
            sit in the same slots; each radio shows only the tools it has. -->
+      <div class="mitem" data-tool-radio="rt97" data-act="rt97Factory">Reset to Factory GMRS Channels</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
@@ -560,11 +563,11 @@
           <span class="muted" style="font-size:12px">— double-click a row (or ✎) to edit every field</span>
         </div>
         <div class="gridwrap">
-          <table class="grid">
+          <table class="grid" id="chGrid">
             <thead><tr>
-              <th class="num">#</th><th>RX (MHz)</th><th>TX (MHz)</th><th>Name</th><th>Type</th>
+              <th class="num">#</th><th>RX (MHz)</th><th>TX (MHz)</th><th class="col-dmr">Name</th><th class="col-dmr">Type</th>
               <th>Bandwidth</th><th>Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th>
-              <th>CC</th><th>Slot</th><th>Contact</th><th>Enc</th><th></th>
+              <th class="col-dmr">CC</th><th class="col-dmr">Slot</th><th class="col-dmr">Contact</th><th class="col-dmr">Enc</th><th></th>
             </tr></thead>
             <tbody id="rows"><tr><td colspan="14" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
           </table>

@@ -8,6 +8,31 @@ label/option resource (`~/Desktop/BAOFENG_DM-32UV_CPS_v1.60.../extracted/10`).
 programmable gaps). DM-32 has substantial gaps (several entire screens). Fix order: data
 bugs → programmable gaps (verify flash region first) → new screens.
 
+**RT97S = ✅ FULLY 1:1 (2026-11-30, audited vs decompiled OEM RetevisCps RT97Cps).**
+
+---
+
+## Retevis RT97S — ✅ 1:1 COMPLETE
+Audited against the decompiled OEM CPS (`RetevisCps_Client_V1.4.3`, `Pages.RT97.*`). The OEM has
+exactly **3 pages**: Channel, Setting, Info. Every stored field reads/edits/writes 1:1.
+- **Channel page (1:1):** OEM `RT97_Channel` = RxFreq, TxFreq, BandWidth, ChannelPower,
+  ReciverValueIndex (RX tone), LaunchValueIndex (TX tone) — the 6 fields in our `rt97ModalBody`.
+  No name/CHType/CC/slot/contact/encryption on the RT97 (the CHType selector is the *RT97P* variant,
+  a different radio). The grid hides those DMR columns for RT97 (`#chGrid.rt97 .col-dmr{display:none}`).
+  **RX/TX are GMRS-only dropdowns** (467.550–467.725 in / 462.550–462.725 out) per Maximus's request —
+  stricter than the OEM's free-entry+validation, intentional.
+- **Setting page (1:1):** TransitFunction, RelayTailDelay (OFF/1–9), SquelchLevel (0–9),
+  KeyLock (Manual/Auto), TailToneEliminate, EmbeddedText_1, EmbeddedText_2 (7/7, exact OEM option lists).
+  Renders up front before Read (rule) via `applyRadioModel()` — was previously showing the HD2 V3
+  static form (fixed 2026-11-30).
+- **Info page:** `MachineCode` (RadioType) comes from the radio-identity handshake
+  (`radioInfo.ModelNumber`), NOT the 0x03C0 codeplug — we show it as the model name. The **"Fre"**
+  band selector regenerates channels from a factory plan → implemented as **Tool ▸ Reset to Factory
+  GMRS Channels** (TWO-step confirm, rebuilds 16 ch from the 8 GMRS pairs, no-tone/Wide/High; does
+  NOT write to the radio — you review then ⬆ Write).
+- Codec (`src/codeplug/rt97.ts`) offsets confirmed against OEM + his real radio; all edits round-trip
+  byte-identical (channels + settings + embedded text verified).
+
 ---
 
 ## ⚠️ Verify flash region before adding ANY Anytone field

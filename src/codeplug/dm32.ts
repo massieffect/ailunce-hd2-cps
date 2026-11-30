@@ -537,6 +537,7 @@ const DM_PSAVE: [number, string][] = [[0, 'Off'], [1, '50%'], [2, '66%'], [3, '7
 const DM_TAILNOISE: [number, string][] = [[0, 'Off'], [1, '120°'], [2, '180°'], [3, '55 Hz']];
 const DM_TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 Hz'], [3, '2100 Hz']];
 const DM_ROGER: [number, string][] = [[0, 'Off'], [1, 'Beep'], [2, 'BDC']];
+const DM_ANALOG_TX_END: [number, string][] = [[0, 'Off'], [1, 'Tone'], [2, '1200 Hz']];  // HW-captured: 0x21 bits5-4
 const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
 const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
 const DM_DISTUNIT: [number, string][] = [[0, 'Metric (km)'], [1, 'British (mile)']];
@@ -592,7 +593,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Alert Tone', key: 'talkPermitTone', label: 'Talk Permit Tone', off: 0x20, kind: 'bits', bit: 1, editable: true },
   { group: 'Alert Tone', key: 'startupSound', label: 'StartUp Sound', off: 0x20, kind: 'bits', bit: 0, editable: true },
   { group: 'Alert Tone', key: 'voicePrompt', label: 'Voice Prompt', off: 0x21, kind: 'bits', bit: 7, editable: true },
-  { group: 'Alert Tone', key: 'analogTxEndTone', label: 'Analog TX End Tone', off: 0x21, kind: 'bits', bit: 4, editable: true },
+  { group: 'Alert Tone', key: 'analogTxEndTone', label: 'Analog TX End Tone', off: 0x21, kind: 'bits', shift: 4, mask: 0x03, options: DM_ANALOG_TX_END, editable: true },  // 3-way: Off/Tone/1200 (bits5-4)
   // --- Display ---
   { group: 'Display', key: 'showVolumeChange', label: 'Volume Change Prompt', off: 0x33, kind: 'bits', bit: 4, editable: true },
   { group: 'Display', key: 'showClock', label: 'Time Display', off: 0x33, kind: 'bits', bit: 0, editable: true },

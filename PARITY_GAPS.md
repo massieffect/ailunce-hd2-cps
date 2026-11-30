@@ -23,20 +23,18 @@ Agc (atpc @ext 0x3c), B/zone name colors + display-on-screen toggles + Date Disp
 needs its qdmr offset confirmed in the 0x02500000 (general) region, the channel record, or a
 dedicated list block before adding.**
 
-## Anytone/GD — programmable gaps (close these, after region check)
-- [ ] **Channel · Basic "Digital Encryption" selector** + Basic/Enhanced type bit (channel
-  record @0x22 key index when type-bit @0x21.6 = Basic). We have aesKeyIndex/arc4KeyIndex/
-  extendEncType but no Basic digital-encryption selector. **HIGH VALUE, channel-record = safe.**
-- [ ] Optional>Other · **Encryption Type** (Common / Extend Encryption global selector) — confirm offset.
-- [ ] Optional>Other · **TOT Predict** — confirm offset.
-- [ ] Optional>Work Mode · **Main Channel Set** (A/B) — confirm offset.
-- [ ] Optional>Power-on · **Power-on Password Char** (the actual password digits; we have the enable bool only) — confirm offset/len.
-- [ ] 5-Tone Setting · **Dec Units** checkboxes, **Disp AnyID** checkbox, and the **Information-Code Function** sub-panel (ID NO. / Function Option / Decoding Response / Information ID / Function Name).
-- [ ] Digital · **Master Id** screen (Mastid ID / Name / Used) — separate block from Radio ID List.
-- [ ] Digital · **Friends List** screen (DMR ID / Name / Call Sign list).
-- [ ] Hot Key · **Analog Quick Call** tab (4-row Operation Type / Call ID table).
-- [ ] (low) Digital Contact grid **City / Callsign / State** columns.
-- Note: our channel "DMR Mode" (Simplex/+/−) vs OEM "DMO/Repeater/DCDM/DCDM-TS" — field present (repeaterMode + slotSuit + slot), option labels diverge; folding into one dropdown is cosmetic.
+## Anytone/GD — programmable gaps
+General-region gaps are now CLOSED; what remains needs HW/OEM verification or niche-block RE.
+- [x] **Power-on Password Char** — DONE (added `bootPasswordChars` @0x620, qdmr BootSettingsElement; GD-safe; no-op byte-identical verified).
+- [x] ~~Optional>Work Mode · Main Channel Set~~ — FALSE POSITIVE: qdmr has no separate field; it is our `channelBActive`@0x2c (activeChannelB). Covered.
+- [x] ~~Encryption Type / TOT Predict~~ — ext-sector or not in qdmr general → NOT programmable on GD (see ext list above).
+- [ ] **Channel · Basic "Digital Encryption" selector** — ⚠️ NEEDS HW/OEM VERIFICATION. qdmr's D878 channel encryption (@0x21.6 AES/ARC4, shared key @0x22, encryptionType @0x3a) differs from our layout (aesKeyIndex@0x22 + separate arc4KeyIndex@0x3d + extendEncType@0x3b.5); our model may already diverge. Verify against OEM CPS + radio before touching — a wrong guess mis-encrypts channels. HIGH VALUE but do NOT rush.
+- [ ] (niche, need block RE / capture) 5-Tone **Information-Code Function** sub-panel + Dec Units/Disp AnyID; Digital **Master Id** screen; Digital **Friends List** screen; Hot Key **Analog Quick Call** tab; Digital-contact City/Callsign/State columns.
+- Note: channel "DMR Mode" (Simplex/+/−) vs OEM "DMO/Repeater/DCDM/DCDM-TS" — field present (repeaterMode + slotSuit + slot); folding into one dropdown is cosmetic.
+
+**Anytone/GD state: effectively 1:1 for every GD-programmable general-settings and channel
+field, EXCEPT the channel Basic-encryption selector (HW/OEM-gated) and a few niche paging/
+contact sub-screens (need capture-based RE, low value).**
 
 ## DM-32 — gaps (bigger; from the CPS resource audit)
 **Data/correctness (CROSS-RADIO — affects HD2 too; fix carefully, not a one-liner):**
@@ -45,7 +43,8 @@ dedicated list block before adding.**
 **⚠️ Channel encryption model needs OEM/HW verification before changes:** qdmr's D878 channel encryption uses @0x21.6 (AES=0/ARC4=1), a shared key index @0x22, and encryptionType @0x3a — our code uses a different layout (aesKeyIndex@0x22 + separate arc4KeyIndex@0x3d + extendEncType@0x3b.5). These MAY already diverge. Do NOT add the Basic "Digital Encryption" selector or touch channel-encryption bytes without verifying against the OEM CPS + a real radio (set a key in OEM → read back → confirm byte) — a wrong guess mis-encrypts channels.
 
 **Missing editable controls (codec already preserves via raw-baseline — not data loss, just not editable):**
-- [ ] Channel: **Auto Scan** (0x19 bit6, codec has scanAdd, no DM-32 modal control), **Scramble**, **Analog/Digital APRS PTT Mode**, editable **APRS Report Channel** (currently disabled).
+- [x] Channel: **Auto Scan** — DONE (added checkbox in dm32ModalBody; codec already round-tripped scanAdd).
+- [ ] Channel: **Scramble**, **Analog/Digital APRS PTT Mode**, editable **APRS Report Channel** (currently disabled) — need offset RE/capture.
 - [ ] Scan Information: codec persists only name/members/priCh1 — add controls for CTC Scan Mode, Scan TX Mode, Hang Time, Priority Ch2, Designated Tx Ch, Priority Sweep Time, Talkback, Channel Mark, PriCh1/2 Type.
 
 **Missing fields (need offsets from CPS/capture):**

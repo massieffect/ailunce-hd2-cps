@@ -1034,6 +1034,8 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Repeater Check', key: 'repCheckNumNotify', label: 'Range Check Notify Count', off: 0x00ea, kind: 'byte', min: 1, max: 10, editable: true },
   { group: 'Boot Display', key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
   { group: 'Boot Display', key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },
+  // Boot password value (qdmr BootSettingsElement @0x02500600, password @+0x20 = region 0x620; ASCII digits, max 8). GD-safe general region. Pairs with the bootPassword enable @0x07.
+  { group: 'Common', key: 'bootPasswordChars', label: 'Power-on Password', off: 0x0620, kind: 'ascii', len: 8, editable: true, note: 'digits only, up to 8' },
   // --- General-settings additions (qdmr D878/D868 GeneralSettingsElement @0x02500000; HW-verified encodings 2026-11-30) ---
   { group: 'Work Mode', key: 'displayMode', label: 'Channel / Frequency Display', off: 0x0001, kind: 'byte', options: DISP_MODE, editable: true },
   { group: 'Common', key: 'autoKeyLock', label: 'Auto Key Lock', off: 0x0002, kind: 'bool', editable: true },

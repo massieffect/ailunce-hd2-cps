@@ -583,6 +583,16 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Alert Tone', key: 'fmRogerTone', label: 'Analog Roger Tone', off: 0x21, kind: 'bits', shift: 1, mask: 0x03, options: DM_ROGER, editable: true },
   { group: 'Alert Tone', key: 'groupCallTone', label: 'Group Call Tone', off: 0x20, kind: 'bits', bit: 4, editable: true },
   { group: 'Alert Tone', key: 'lowBatteryTone', label: 'Battery Low', off: 0x21, kind: 'bits', bit: 6, editable: true },
+  // Alert tones HW-CAPTURED via radio-menu capture-diff on his DP570UV (2026-11-30) — corrects the old DERIVED map.
+  { group: 'Alert Tone', key: 'radioSilent', label: 'Radio Silent', off: 0x20, kind: 'bits', bit: 7, editable: true },
+  { group: 'Alert Tone', key: 'keyTone', label: 'Key Tone', off: 0x20, kind: 'bits', bit: 6, editable: true },
+  { group: 'Alert Tone', key: 'smsAlert', label: 'SMS Alert', off: 0x20, kind: 'bits', bit: 5, editable: true },
+  { group: 'Alert Tone', key: 'privateCallTone', label: 'Private Call Tone', off: 0x20, kind: 'bits', bit: 3, editable: true },
+  { group: 'Alert Tone', key: 'callEndTone', label: 'Call End Tone', off: 0x20, kind: 'bits', bit: 2, editable: true },
+  { group: 'Alert Tone', key: 'talkPermitTone', label: 'Talk Permit Tone', off: 0x20, kind: 'bits', bit: 1, editable: true },
+  { group: 'Alert Tone', key: 'startupSound', label: 'StartUp Sound', off: 0x20, kind: 'bits', bit: 0, editable: true },
+  { group: 'Alert Tone', key: 'voicePrompt', label: 'Voice Prompt', off: 0x21, kind: 'bits', bit: 7, editable: true },
+  { group: 'Alert Tone', key: 'analogTxEndTone', label: 'Analog TX End Tone', off: 0x21, kind: 'bits', bit: 4, editable: true },
   // --- Display ---
   { group: 'Display', key: 'showVolumeChange', label: 'Volume Change Prompt', off: 0x33, kind: 'bits', bit: 4, editable: true },
   { group: 'Display', key: 'showClock', label: 'Time Display', off: 0x33, kind: 'bits', bit: 0, editable: true },

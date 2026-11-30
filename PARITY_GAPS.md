@@ -17,6 +17,18 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 
 Only RT97S has passed. Every other card is Beta until its gaps close.
 
+### Closed this session (each round-trip-verified, typecheck/verify/build clean, pushed)
+- DM-32 channel: **Scramble + Compander** added, **VOX** fixed (was wired to encryption). Scan: **Priority CH 1/2 Type**. Optional>Digital: **SMS Format, Name Data Format, Send TX Name, Name Display Priority** (0x066/0x067).
+- HD2 V3 channel: **0.5W Power, Scan List, Scan Add** (codec decoded them; no UI before).
+- Anytone: the whole **Scan Information screen** (priorities were silently dropped on save) — codec extended with priSelect/lookBackA/B/dropout/dwell/revert (offsets verified vs qdmr + dmrconfig).
+- BF-F8HP: **own channel editor** (power/bandwidth labels were wrong), + per-channel **PTT-ID/S-CODE/BCL**, + settings **RESET Menu / All Menus / MR A-B Channel** (CHIRP offsets).
+
+### Genuinely blocked (need a HW capture of HIS radio, or OEM-CPS RE — NOT guessable)
+- **Anytone optional-settings** (Screen Direction, Auto Power On, RX Way Select, Speaker Switch, Hand-Mic Key Brightness, Save Channel Parameter, TRF Enable, Scan Recovery Time): **confirmed ABSENT from qdmr** — need OEM-CPS RE or a radio capture.
+- **DM-32 Digital Emergency record:** our codec offsets CONFLICT with the confirmed spec (our HOT MIC @0x10 vs spec @0x0F; RX Dur / Auto-Emergency-Timer shifted). Needs HIS DM-32 connected to resolve before adding Revert Channel / Polite Retries / Auto Emergency Call.
+- **DM-32 Alert Tones / Analog Emergency / BDC1200 / Man Down / Bluetooth:** offsets DERIVED/"probably wrong"/unknown in the spec — need a fresh capture of his radio.
+- **BF-F8HP Power-On Message** text is at image 0x1828 (UV-5R aux block); our 0x1808 read doesn't include it — needs an aux-block read.
+
 ---
 
 ## RT97S — ✅ 1:1 COMPLETE

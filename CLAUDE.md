@@ -1,7 +1,7 @@
 # Massi CPS — Ailunce HD2 codeplug programming software
 
 Cross-platform Electron CPS to replace the vendor CPS for several radios. Started as the Ailunce HD2 (V3)
-programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (.tw, read-only), Baofeng DM-32UV
+programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (C7000 protocol — live read + write of channels/radio-IDs/contacts HW-verified; settings READ-ONLY (radio write-protects that region); no add/delete channels; also a .tw file editor — radio-select card = "Ready" as of 2026-11-30, was greyed "Soon"), Baofeng DM-32UV
 (full 1:1, HW-verified R/W), BF-F8HP, **Anytone D878UVII+ / Radioddity GD-AT10G** (shared `anytone.ts`
 dmrconfig/qdmr codec, GD32-CDC VID 28e9, HW-verified R/W — GD-AT10G idents "878S", an 878 variant so it
 shares the full D878 map; built: 143 settings (incl. 3 alert-tone melody tables — `melody` kind, "freq:dur,…" strings at 0x72/0x86/0x9a, qdmr-only extra, HW-verified; bool encode preserves the radio's existing non-1 "on" code e.g. repCheckNotify=2 so settings re-encode byte-identical), Key Function, Analog DTMF/2T/5T+APRS editable, Roaming,

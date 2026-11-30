@@ -216,6 +216,8 @@ const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3
 // BF-F8HP (UV-5R) tri-power + simple analog bandwidth.
 const BF_PWS: [number, string][] = [[0, 'High'], [1, 'Mid'], [2, 'Low']];
 const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
+const BF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];  // uv5r.py PTTID_LIST
+const BF_SCODE: [number, string][] = Array.from({ length: 15 }, (_, i) => [i, String(i + 1)]);  // S-CODE 1-15 (field 0→code 1)
 // Baofeng DM-32UV: power 0 Low/1 Mid/2 High; bandwidth narrow/wide.
 const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High']];
 const DM32_BWS: [number, string][] = [[0, 'Narrow (12.5k)'], [1, 'Wide (25k)']];
@@ -1491,7 +1493,7 @@ $('read').onclick = async () => {
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
-      scanAdd: c.scan, autoScan: c.scan,
+      scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl,
     })) as unknown as Channel[];
     selIdx = channels.length ? 0 : -1;
     channelsDirty = false; settingsDirty = false; bffMode = true;
@@ -2137,6 +2139,9 @@ function bffModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('TX Power', `<select data-f="pwCode">${opts(BF_PWS, c.pwCode)}</select>`)}
       ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BF_BWS, c.bwCode)}</select>`)}
       ${fieldRow('Scan Add', chk('scanAdd', c.scanAdd))}
+      ${fieldRow('PTT-ID', `<select data-f="pttid">${opts(BF_PTTID, c.pttid ?? 0)}</select>`)}
+      ${fieldRow('PTT-ID Code (S-CODE)', `<select data-f="scode">${opts(BF_SCODE, c.scode ?? 0)}</select>`)}
+      ${fieldRow('Busy Channel Lockout', chk('bcl', !!c.bcl))}
     </div>`;
 }
 function rt97ModalBody(c: Channel): string {
@@ -2421,6 +2426,7 @@ $('write').onclick = async () => {
     if (channelsDirty) payload.channels = channels.map((c) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
+      scode: (c as any).scode, pttid: (c as any).pttid, bcl: !!(c as any).bcl,
     }));
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
     const r = await window.radio.writeBFF8HP(payload);

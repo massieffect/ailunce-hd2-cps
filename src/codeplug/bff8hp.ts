@@ -31,7 +31,9 @@ const UV5R_DTCS = [...DTCS_CODES, 645].sort((a, b) => a - b);
 export interface BFChannel {
   num: number; name: string; rxMHz: number; txMHz: number;
   rxTone: Tone; txTone: Tone; powerCode: number; wideCode: number; scan: boolean;
+  scode?: number; pttid?: number; bcl?: boolean;   // CHIRP uv5r.py: scode@byte12 low-nibble, pttid@byte15 b1-0, bcl@byte15 b3
 }
+export const BF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];  // uv5r.py PTTID_LIST
 
 // ---- frequency (little-endian packed BCD, 10 Hz units) ----
 function lbcdToMHz(b: Buffer): number {
@@ -87,6 +89,9 @@ export function parseBFF8HP(img: Buffer): BFChannel[] {
       powerCode: img[o + 0x0e] & 0x03,             // lowpower (bits 1:0)
       wideCode: (b0f >> 6) & 1,                    // wide bit
       scan: ((b0f >> 2) & 1) === 1,                // scan (0 = skip)
+      scode: img[o + 0x0c] & 0x0f,                 // PTT-ID / S-CODE (0-14 → code 1-15)
+      pttid: b0f & 0x03,                           // Off/BOT/EOT/Both
+      bcl: ((b0f >> 3) & 1) === 1,                 // busy channel lockout
     });
   }
   return out;
@@ -139,6 +144,11 @@ export const BFF8HP_SETTINGS_SCHEMA = [
   { group: 'Work Mode', key: 'displayab', label: 'Display', off: BF_SET + 0x2a, kind: 'bits', bit: 7, options: L_AB, editable: true },
   { group: 'Work Mode', key: 'workmode', label: 'VFO/MR Mode', off: BF_SET + 0x2c, kind: 'byte', options: L_WORKMODE, editable: true },
   { group: 'Work Mode', key: 'keylock', label: 'Keypad Lock', off: BF_SET + 0x2d, kind: 'bool', editable: true },
+  // CHIRP uv5r.py: reset/menu bits share the fmradio/displayab byte (settings+0x2a = 0x0E52); wmchannel @0x0E7E/7F.
+  { group: 'Advanced', key: 'reset', label: 'RESET Menu', off: BF_SET + 0x2a, kind: 'bits', bit: 1, editable: true },
+  { group: 'Advanced', key: 'menu', label: 'All Menus', off: BF_SET + 0x2a, kind: 'bits', bit: 0, editable: true },
+  { group: 'Work Mode', key: 'mrcha', label: 'MR A Channel', off: BF_SET + 0x56, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
+  { group: 'Work Mode', key: 'mrchb', label: 'MR B Channel', off: BF_SET + 0x57, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
 ] as const;
 
 type SettingVal = number | boolean;
@@ -178,6 +188,9 @@ export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
     img[o + 0x0e] = (img[o + 0x0e] & ~0x03) | (c.powerCode & 0x03);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x40) | ((c.wideCode & 1) << 6);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x04) | ((c.scan ? 1 : 0) << 2);
+    if (c.scode != null) img[o + 0x0c] = (img[o + 0x0c] & ~0x0f) | (c.scode & 0x0f);
+    if (c.pttid != null) img[o + 0x0f] = (img[o + 0x0f] & ~0x03) | (c.pttid & 0x03);
+    if (c.bcl != null) img[o + 0x0f] = (img[o + 0x0f] & ~0x08) | ((c.bcl ? 1 : 0) << 3);
     // name (7 chars, 0x00-padded within the 7; CHIRP pads with 0x00)
     const nm = Buffer.alloc(7, 0x00);
     Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 7), 'ascii').copy(nm);

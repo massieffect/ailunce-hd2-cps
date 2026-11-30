@@ -51,6 +51,12 @@ contact sub-screens (need capture-based RE, low value).**
 - [ ] Channel: **Scramble**, **Analog/Digital APRS PTT Mode**, editable **APRS Report Channel** (currently disabled) — need offset RE/capture.
 - [ ] Scan Information: codec persists only name/members/priCh1 — add controls for CTC Scan Mode, Scan TX Mode, Hang Time, Priority Ch2, Designated Tx Ch, Priority Sweep Time, Talkback, Channel Mark, PriCh1/2 Type.
 
+**✅ IMPLEMENTED + HW-VERIFIED on his DP570UV (2026-11-30, DM-32 connected):**
+- Settings: GPS Switch/Distance/Speed, Menu Exit Time, Digital Private/Group Call Match + Call Hold/Active Wait/Pre-Carrier (editable, block 0x04 round-trips byte-identical).
+- Scan list: CTC Scan Mode, TX Mode, Designated TX, Priority 2 (codec + editor, 5/5 scans round-trip 0-diff).
+- Reliability: readPage now retries transient CH340 byte-drops.
+- Still open: channel Scramble (0x1D b6, mode-aware — his analog chans have it =0); whole ⚠️DERIVED screens (Analog Emergency/BDC1200/Two-Tone Decode) need careful capture-based verification before writes.
+
 **✅ OFFSETS NOW SOURCED** (online, 2026-11-30) — see `docs/DM32_OFFSETS.md`. The infamy DM32-Protocol-Spec has HW-captured offsets, and our dm32.ts channel/settings offsets were verified to MATCH it byte-for-byte → high confidence. Ready to implement, but ⚠️ his CPS is a different fw than the spec captures, so **verify each offset against HIS DM-32 (read→change in OEM→re-read→diff) before enabling writes.** The analog-emergency/BDC1200/two-tone-decode layouts are ⚠️DERIVED/"probably wrong" even in the spec → need a fresh capture of his radio.
 
 **Missing fields (offsets in docs/DM32_OFFSETS.md; implement + HW-verify when DM-32 connected):**

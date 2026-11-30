@@ -328,6 +328,18 @@ let anyEncView: EncView = 'AES';
 const ENC_MAX = 255, BASIC_COUNT = 32;
 const encHexMax = (v: EncView) => v === 'AES' ? 64 : v === 'ARC4' ? 10 : 4;
 const encKeyOk = (v: EncView, s: string) => { const n = (s || '').length; return v === 'AES' ? (n === 32 || n === 64) : v === 'ARC4' ? n === 10 : n === 4; };
+// The Anytone/Radioddity OEM CPS "AES Encryption Code" shows keys as a base64-looking string, but it's NOT
+// encryption — HW-cracked 2026-11-30: the OEM parses the typed string 2 chars at a time as hex, stopping at
+// the first non-hex char (e.g. "s43Lej…" → bytes 00 03 0e …; "CF"→0xCF, "3L"→0x03, "s4"→0x00). So pasting the
+// OEM string here yields the byte-identical radio key. For a pure-hex key it's the identity (round-trips).
+function oemAesToHex(s: string): string {
+  const isHex = (c: string) => c !== undefined && /[0-9a-fA-F]/.test(c);
+  let out = ''; const pairs = Math.floor(s.length / 2);
+  for (let i = 0; i < pairs; i++) { const c1 = s[2 * i], c2 = s[2 * i + 1]; let h = '';
+    if (isHex(c1)) { h += c1; if (isHex(c2)) h += c2; }
+    out += (h ? parseInt(h, 16) : 0).toString(16).padStart(2, '0'); }
+  return out;
+}
 const encKeyAt = (v: EncView, id: number) => anyEncKeys.find((k) => k.type === v && k.id === id);
 const encIsOn = (v: EncView, id: number) => !!encKeyAt(v, id);
 function setEncKeyVal(v: EncView, id: number, key: string) {   // update/create; keep the row even if key empty (= On, key pending)
@@ -344,7 +356,7 @@ function renderAnytoneEnc(): void {
   const v = anyEncView;
   const seg = document.getElementById('anyEncType') as HTMLSelectElement | null; if (seg && seg.value !== v) seg.value = v;
   const hint = document.getElementById('anyEncHint');
-  if (hint) hint.textContent = v === 'AES' ? 'AES — set a line to On, then type/paste a 64-hex (AES-256) or 32-hex (AES-128) key. A channel references the line number.'
+  if (hint) hint.textContent = v === 'AES' ? 'AES — set a line On, then type a hex key OR paste the OEM CPS key string (e.g. "s43Lej…"); Massi converts it to the real radio key automatically. A channel references the line number.'
     : v === 'ARC4' ? 'ARC4 — set a line On, then enter 10 hex digits. A channel references the line number.' : 'Basic Encryption Code — a 4-hex (16-bit) code per slot, 32 slots (factory FFFF).';
   const bulk = document.getElementById('anyEncBulkWrap'); if (bulk) bulk.hidden = v === 'BASIC';
   // Full fixed grid like the OEM: EVERY slot is a numbered line (32 basic / 255 AES-ARC4).
@@ -367,9 +379,14 @@ function renderAnytoneEnc(): void {
   el.onchange = el.oninput = (e) => {
     const t = e.target as HTMLInputElement | HTMLSelectElement; const tog = (t as any).dataset.etoggle, bid = (t as any).dataset.bid, eid = (t as any).dataset.eid;
     if (tog != null) { toggleEncOn(v, +tog, (t as HTMLSelectElement).value === 'on'); encDirty = true; renderAnytoneEnc(); const fin = document.querySelector(`#anyEncRows input[data-eid="${tog}"]`) as HTMLInputElement | null; fin?.focus(); return; }
-    const val = (t as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
-    if (bid != null) { anyBasicCodes[+bid] = val; anyBasicEncDirty = true; const td = (t as HTMLElement).closest('tr')?.children[1] as HTMLElement | undefined; if (td) { const on = !!val && val !== 'FFFF' && val !== '0000'; td.innerHTML = on ? `<b>${+bid + 1}</b>` : '<span style="color:var(--muted)">Off</span>'; } }
-    else if (eid != null) { setEncKeyVal(v, +eid, val.toLowerCase()); encDirty = true; (t as HTMLElement).style.outline = val && !encKeyOk(v, val) ? '2px solid #e06666' : ''; }
+    if (bid != null) { const val = (t as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '').toUpperCase(); anyBasicCodes[+bid] = val; anyBasicEncDirty = true; const td = (t as HTMLElement).closest('tr')?.children[1] as HTMLElement | undefined; if (td) { const on = !!val && val !== 'FFFF' && val !== '0000'; td.innerHTML = on ? `<b>${+bid + 1}</b>` : '<span style="color:var(--muted)">Off</span>'; } }
+    else if (eid != null) {
+      const raw = (t as HTMLInputElement).value;
+      let hex: string;
+      if (v === 'AES' && /[^0-9a-fA-F]/.test(raw)) { hex = oemAesToHex(raw); (t as HTMLInputElement).value = hex; } // pasted OEM base64 key → real hex key
+      else hex = raw.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+      setEncKeyVal(v, +eid, hex); encDirty = true; (t as HTMLElement).style.outline = hex && !encKeyOk(v, hex) ? '2px solid #e06666' : '';
+    }
   };
   const cnt = document.getElementById('anyEncCount');
   if (cnt) cnt.textContent = v === 'BASIC' ? `${set}/32 codes set` : `${set}/${ENC_MAX} ${v} key(s) set`;
@@ -377,7 +394,8 @@ function renderAnytoneEnc(): void {
 // Bulk paste (AES/ARC4): one key per line → fills the LOWEST EMPTY lines in order (paste N => lines 1..N).
 function bulkAddEncKeys(text: string, v: EncView) {
   if (v === 'BASIC') return;
-  const lines = text.split(/[\r\n,;\s]+/).map((s) => s.replace(/[^0-9a-fA-F]/g, '').toLowerCase()).filter((s) => s.length > 0);
+  const lines = text.split(/[\r\n,;\s]+/).map((s) => s.trim()).filter((s) => s.length > 0)
+    .map((s) => (v === 'AES' && /[^0-9a-fA-F]/.test(s)) ? oemAesToHex(s) : s.replace(/[^0-9a-fA-F]/g, '').toLowerCase());  // OEM base64 keys → real hex
   let added = 0, skipped = 0, id = 0;
   for (const key of lines) {
     if (!encKeyOk(v, key)) { skipped++; continue; }
@@ -1125,7 +1143,7 @@ let dm32Records: Record<string, any[]> = {};
 const recDirty: Record<string, boolean> = {};
 function recFieldControl(f: any, v: any, ri: number): string {
   const a = `data-ri="${ri}" data-rf="${f.key}"`;
-  if (f.kind === 'hexkey') return `<input type="text" ${a} maxlength="${(f.len || 32) * 2}" value="${esc(String(v ?? ''))}" placeholder="hex key" style="width:220px;font-family:monospace">`;
+  if (f.kind === 'hexkey') return `<input type="text" ${a} maxlength="${(f.len || 32) * 2}" value="${esc(String(v ?? ''))}" placeholder="hex, or paste the OEM key string" style="width:220px;font-family:monospace">`;
   if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16' || f.kind === 'hex16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:110px">`;
   if (f.kind === 'chlist') return `<input type="text" ${a} value="${esc(String(v ?? ''))}" placeholder="e.g. 1,2,3" style="width:140px">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" ${a} value="${v ?? 0}" style="width:80px">`;
@@ -1145,7 +1163,11 @@ function renderDM32RecScreens() {
     host.innerHTML = `<table class="grid"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${sc.fields.length + 2}" class="placeholder">No records. Click + Add.</td></tr>`}</tbody></table>${fixed ? '' : '<button class="mini" data-recadd="1" style="margin-top:8px">+ Add</button>'}`;
     host.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.getAttribute('data-ri')), k = el.getAttribute('data-rf')!; const f = sc.fields.find((x: any) => x.key === k); const inp = el as HTMLInputElement;
-      let val: any; if (inp.type === 'checkbox') val = inp.checked; else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16' || f.kind === 'hex16' || f.kind === 'hexkey') val = inp.value; else val = parseFloat(inp.value) || 0;
+      let val: any;
+      if (inp.type === 'checkbox') val = inp.checked;
+      else if (f.kind === 'hexkey') { const raw = inp.value; val = /[^0-9a-fA-F]/.test(raw) ? oemAesToHex(raw).toUpperCase() : raw; if (val !== raw) inp.value = val; }  // paste OEM key string → real hex
+      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'chlist' || f.kind === 'utf16' || f.kind === 'hex16') val = inp.value;
+      else val = parseFloat(inp.value) || 0;
       dm32Records[sc.key][i][k] = val; recDirty[sc.key] = true;
     }));
     host.querySelectorAll<HTMLElement>('[data-recdel]').forEach((el) => el.addEventListener('click', () => { dm32Records[sc.key].splice(Number(el.getAttribute('data-recdel')), 1); recDirty[sc.key] = true; renderDM32RecScreens(); }));
@@ -2372,14 +2394,18 @@ function renderEnc() {
   $('encRows').innerHTML = rows.map((k) => `<tr data-ki="${k.index}">
     <td class="num">${k.index + 1}</td>
     <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td>
-    <td><input type="text" class="e-key" value="${esc(k.keyHex)}" placeholder="paste key as hex" style="width:360px;font-family:ui-monospace,monospace"></td>
+    <td><input type="text" class="e-key" value="${esc(k.keyHex)}" placeholder="hex, or paste the OEM key string" style="width:360px;font-family:ui-monospace,monospace"></td>
     <td class="num e-len">${k.length}</td></tr>`).join('') ||
     '<tr><td colspan="4" class="placeholder">No slots.</td></tr>';
   $('encRows').querySelectorAll<HTMLTableRowElement>('tr[data-ki]').forEach((tr) => {
     const k = encryption.find((x) => x.keyType === encType && x.index === parseInt(tr.dataset.ki!, 10))!;
     tr.querySelector<HTMLInputElement>('.e-alias')!.addEventListener('input', (e) => { k.alias = (e.target as HTMLInputElement).value; k.dirty = true; encDirty = true; });
     tr.querySelector<HTMLInputElement>('.e-key')!.addEventListener('input', (e) => {
-      const hex = (e.target as HTMLInputElement).value.replace(/[^0-9a-fA-F]/g, '');
+      const raw = (e.target as HTMLInputElement).value;
+      // Paste the OEM CPS key string (same base64-style format as the Anytone family) → real hex key.
+      let hex: string;
+      if (/[^0-9a-fA-F]/.test(raw)) { hex = oemAesToHex(raw); (e.target as HTMLInputElement).value = hex; }
+      else hex = raw.replace(/[^0-9a-fA-F]/g, '');
       k.keyHex = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true;
       k.enabled = hex.length > 0;
       tr.querySelector('.e-len')!.textContent = String(k.length);

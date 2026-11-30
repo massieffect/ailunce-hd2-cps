@@ -1219,6 +1219,7 @@ function populateDM32(r: any, verb: string) {
     dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
     dmAprsMode: c.aprsMode, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
     dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
+    dmScramble: c.scramble, dmCompander: c.compander, dmVox: c.vox,   // analog 0x1d aliases (mode-aware)
     dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
     dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
     dmMode: c.mode, dmTxAdmit: c.txAdmit,
@@ -1293,6 +1294,7 @@ function buildDM32Payload() {
     loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, txAdmit: x.dmTxAdmit ?? 0, aprsReceive: !!x.dmAprsReceive,
     aprsMode: x.dmAprsMode ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
     encryption: !!x.dmEncryption, shortDataConfirm: !!x.dmShortData, tdmaDirect: !!x.dmTdmaDirect, privateConfirm: !!x.dmPrivateConfirm,
+    scramble: !!x.dmScramble, compander: !!x.dmCompander, vox: !!x.dmVox,
     rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,
     signalingType: x.dmSignaling ?? 0, pttIdType: x.dmPttIdType ?? 0, encryptionId: x.dmEncId ?? 0, dmrId: x.dmDmrId ?? 0, scanListId: x.dmScanListId ?? 0,
   }; });
@@ -1922,6 +1924,9 @@ function dm32VfoBody(c: any): string {
       ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
       ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}
       ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
+      ${fieldRow('Scramble', chk('dmScramble', c.dmScramble))}
+      ${fieldRow('Compander', chk('dmCompander', c.dmCompander))}
+      ${fieldRow('VOX', chk('dmVox', c.dmVox))}
     </div>`;
 }
 function applyVfoMode(host: HTMLElement, mode: number) {

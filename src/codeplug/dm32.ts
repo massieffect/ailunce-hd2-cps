@@ -80,8 +80,12 @@ export interface DM32Channel {
   emergencyAck: boolean;     // 0x1b bit6
   emergencySystem: number;   // 0x1b bits4-0 (0 = None)
   encryption: boolean;       // 0x1d bit7 (digital) — same bit = VOX in analog mode
-  shortDataConfirm: boolean; // 0x1d bit6
-  tdmaDirect: boolean;       // 0x1d bit5
+  shortDataConfirm: boolean; // 0x1d bit6 (digital) — same bit = Scramble in analog mode
+  tdmaDirect: boolean;       // 0x1d bit5 (digital) — same bit = Compander in analog mode
+  // analog aliases of the same 0x1d bits (encode writes the pair that matches the channel's mode)
+  vox: boolean;              // 0x1d bit7 (analog)
+  scramble: boolean;         // 0x1d bit6 (analog)
+  compander: boolean;        // 0x1d bit5 (analog)
   privateConfirm: boolean;   // 0x1f bit6
   rxSquelchMode: number;     // 0x26 bits6-4 (0 = Carrier/CTC)
   pttIdDisplay: boolean;     // 0x26 bit7
@@ -126,6 +130,9 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     encryption: ((b1d >> 7) & 1) === 1,
     shortDataConfirm: ((b1d >> 6) & 1) === 1,
     tdmaDirect: ((b1d >> 5) & 1) === 1,
+    vox: ((b1d >> 7) & 1) === 1,        // analog aliases of the same bits
+    scramble: ((b1d >> 6) & 1) === 1,
+    compander: ((b1d >> 5) & 1) === 1,
     privateConfirm: ((rec[0x1f] >> 6) & 1) === 1,
     rxSquelchMode: (rec[0x26] >> 4) & 0x07,
     pttIdDisplay: ((rec[0x26] >> 7) & 1) === 1,
@@ -158,7 +165,12 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   // 0x1c: squelch(b7-4) | aprs-mode(b3-2) | keep b1-0
   rec[0x1c] = (rec[0x1c] & 0x03) | ((c.squelch & 0x0f) << 4) | ((c.aprsMode & 0x03) << 2);
   // 0x1d: enc/vox(b7) | short-data(b6) | tdma(b5) | TS(b4) | color code(b3-0)
-  rec[0x1d] = ((c.encryption ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f);
+  // 0x1d is dual-purpose by mode. DIGITAL (mode 1/3): enc b7, short-data b6, tdma b5, TS b4, CC b0-3.
+  // ANALOG (mode 0/2): VOX b7, Scramble b6, Compander b5, and bits4-0 are not CC/TS → preserve the original.
+  const digital1d = c.mode === 1 || c.mode === 3;
+  rec[0x1d] = digital1d
+    ? ((c.encryption ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f)
+    : ((c.vox ? 1 : 0) << 7) | ((c.scramble ? 1 : 0) << 6) | ((c.compander ? 1 : 0) << 5) | (orig[0x1d] & 0x1f);
   // 0x1f: private-confirm(b6) | rx-group id(b5-0) | keep b7
   rec[0x1f] = (rec[0x1f] & 0x80) | ((c.privateConfirm ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);
   // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | keep b3-0

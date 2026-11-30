@@ -62,8 +62,19 @@ export function parseRT97(img: Buffer): RT97Channel[] {
   return out;
 }
 
-// ---- settings block @ 0x0330 ----
-export interface RT97Settings { tail: boolean; transit: boolean; keylock: boolean; squelch: number; relayDelay: number; }
+// ---- settings block @ 0x0330, embedded text @ 0x0300/0x0310 (confirmed vs OEM RetevisCps RT97Cps).
+// OEM offsets: TailToneEliminate=816&1, TransitFunction=817&0x40, KeyLock=817&0x10, SquelchLevel=820,
+// RelayTailDelay=822, EmbeddedText_1=768(16B), EmbeddedText_2=784(16B). (816=0x330, 768=0x300.) ----
+export const RT97_EMBED1 = 0x0300, RT97_EMBED2 = 0x0310, RT97_EMBED_LEN = 16;
+function readAscii(img: Buffer, o: number, len: number): string {
+  let s = ''; for (let i = 0; i < len; i++) { const c = img[o + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
+  return s;
+}
+function writeEmbed(img: Buffer, o: number, text: string): void {
+  const t = (text || '').replace(/[^\x20-\x7e]/g, '').slice(0, RT97_EMBED_LEN);  // OEM pads unused with 0xff
+  for (let i = 0; i < RT97_EMBED_LEN; i++) img[o + i] = i < t.length ? t.charCodeAt(i) : 0xff;
+}
+export interface RT97Settings { tail: boolean; transit: boolean; keylock: boolean; squelch: number; relayDelay: number; embed1: string; embed2: string; }
 export function parseRT97Settings(img: Buffer): RT97Settings {
   const b0 = img[RT97_SETTINGS], b1 = img[RT97_SETTINGS + 1];
   return {
@@ -72,6 +83,8 @@ export function parseRT97Settings(img: Buffer): RT97Settings {
     keylock: ((b1 >> 4) & 1) === 1,
     squelch: img[RT97_SETTINGS + 4],
     relayDelay: img[RT97_SETTINGS + 6],
+    embed1: readAscii(img, RT97_EMBED1, RT97_EMBED_LEN),
+    embed2: readAscii(img, RT97_EMBED2, RT97_EMBED_LEN),
   };
 }
 
@@ -94,6 +107,8 @@ export function encodeRT97(orig: Buffer, channels: RT97Channel[], settings?: RT9
     img[RT97_SETTINGS + 1] = (img[RT97_SETTINGS + 1] & ~0x50) | ((settings.transit ? 1 : 0) << 6) | ((settings.keylock ? 1 : 0) << 4);
     img[RT97_SETTINGS + 4] = settings.squelch & 0xff;
     img[RT97_SETTINGS + 6] = settings.relayDelay & 0xff;
+    if (settings.embed1 != null) writeEmbed(img, RT97_EMBED1, settings.embed1);
+    if (settings.embed2 != null) writeEmbed(img, RT97_EMBED2, settings.embed2);
   }
   return img;
 }

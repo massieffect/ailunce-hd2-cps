@@ -1322,6 +1322,8 @@ const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
   { group: 'Repeater', key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
   { group: 'Options', key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', min: 0, max: 9, editable: true },
   { group: 'Options', key: 'keylock', label: 'Key Lock', off: 0, kind: 'bool', editable: true },
+  { group: 'Embedded Message', key: 'embed1', label: 'Embedded Text 1', off: 0, kind: 'ascii', len: 16, editable: true },
+  { group: 'Embedded Message', key: 'embed2', label: 'Embedded Text 2', off: 0, kind: 'ascii', len: 16, editable: true },
 ];
 $('read').onclick = async () => {
   if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer

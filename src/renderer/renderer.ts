@@ -288,11 +288,10 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
-let anyAprs: any = null; let anyAprsDirty = false;
+let anyAprs: any = {}; let anyAprsDirty = false;
 function renderAnytoneAprs(): void {
   const el = document.getElementById('anyAprsBox'); if (!el) return;
-  const a = anyAprs;
-  if (!a) { el.innerHTML = '<div class="placeholder">Read the radio to load APRS settings</div>'; return; }
+  const a = anyAprs ?? {} as any;
   const ti = (f: string, v: any, extra = '') => `<input class="cell-in" data-af="${f}" value="${esc(String(v ?? ''))}" ${extra}>`;
   const row = (k: string, ctrl: string) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${ctrl}</div>`;
   const ro = (v: string) => `${v} <span class="muted">read-only</span>`;
@@ -481,7 +480,7 @@ function renderAnyStatus(): void {
 }
 document.getElementById('anyStatus-add')?.addEventListener('click', () => { anyStatus.push(''); anyStatusDirty = true; renderAnyStatus(); });
 // ---- Alarm Setting ----
-let anyAlarm: any = null; let anyAlarmDirty = false;
+let anyAlarm: any = {}; let anyAlarmDirty = false;
 const AL_ANACTION: [number, string][] = [[0, 'None'], [1, 'Background'], [2, 'TX Alarm'], [3, 'Both']];
 const AL_ENC: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '5-Tone']];
 const AL_DIGACTION: [number, string][] = [[0, 'None'], [1, 'Background'], [2, 'Non-Local'], [3, 'Local']];
@@ -560,12 +559,12 @@ function renderAnyHotKey(): void {
   };
 }
 // ---- DTMF Setting (signaling) ----
-let anyDtmfSet: any = null; let anyDtmfSetDirty = false;
+let anyDtmfSet: any = {}; let anyDtmfSetDirty = false;
 const DTMF_SYMS: [number, string][] = '0123456789ABCD*#'.split('').map((c, i) => [i, c]);
 const DTMF_RESP: [number, string][] = [[0, 'None'], [1, 'Tone'], [2, 'Tone + Respond']];
 function renderAnytoneDtmfSet(): void {
-  const el = document.getElementById('anyDtmfSetBody'); if (!el || !anyDtmfSet) { if (el) el.innerHTML = '<div class="placeholder">Read the radio to load DTMF settings.</div>'; return; }
-  const s = anyDtmfSet;
+  const el = document.getElementById('anyDtmfSetBody'); if (!el) return;
+  const s = anyDtmfSet ?? {} as any;
   const sel = (f: string, opts: [number, string][], v: any) => `<select data-ds="${f}">${opts.map(([val, lab]) => `<option value="${val}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
   const num = (f: string, v: any, step = 10, max = 2550) => `<input type="number" min="0" max="${max}" step="${step}" data-ds="${f}" value="${v ?? 0}" style="width:90px">`;
   const txt = (f: string, v: any, ml: number) => `<input type="text" data-ds="${f}" value="${esc(v ?? '')}" maxlength="${ml}" spellcheck="false" style="font-family:monospace;width:150px" placeholder="0-9 A-D * #">`;
@@ -597,11 +596,10 @@ function renderAnytoneDtmfSet(): void {
   };
 }
 // ---- 2-Tone Setting ----
-let any2toneSet: any = null; let any2toneSetDirty = false;
+let any2toneSet: any = {}; let any2toneSetDirty = false;
 function renderAny2toneSet(): void {
   const el = document.getElementById('any2toneSetBody'); if (!el) return;
-  if (!any2toneSet) { el.innerHTML = '<div class="placeholder">Read the radio to load 2-Tone settings.</div>'; return; }
-  const s = any2toneSet;
+  const s = any2toneSet ?? {} as any;
   const num = (f: string, v: any, step: number, max: number) => `<input type="number" min="0" max="${max}" step="${step}" data-ts="${f}" value="${v ?? 0}" style="width:90px">`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-ts="${f}"${v ? ' checked' : ''}></span>`;
   el.innerHTML = [
@@ -615,13 +613,12 @@ function renderAny2toneSet(): void {
   el.oninput = el.onchange = (e) => { const t = e.target as HTMLInputElement; const f = t.dataset.ts; if (!f) return; s[f] = t.type === 'checkbox' ? t.checked : (Number(t.value) || 0); any2toneSetDirty = true; };
 }
 // ---- 5-Tone Setting ----
-let any5toneSet: any = null; let any5toneSetDirty = false;
+let any5toneSet: any = {}; let any5toneSetDirty = false;
 const FT_STD: [number, string][] = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'].map((n, i) => [i, n]);
 const FT_RESP: [number, string][] = [[0, 'None'], [1, 'Tone'], [2, 'Tone + Respond']];
 function renderAny5toneSet(): void {
   const el = document.getElementById('any5toneSetBody'); if (!el) return;
-  if (!any5toneSet) { el.innerHTML = '<div class="placeholder">Read the radio to load 5-Tone settings.</div>'; return; }
-  const s = any5toneSet;
+  const s = any5toneSet ?? {} as any;
   const sel = (f: string, opts: [number, string][], v: any) => `<select data-fs="${f}">${opts.map(([val, lab]) => `<option value="${val}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
   const num = (f: string, v: any, step: number, max: number) => `<input type="number" min="0" max="${max}" step="${step}" data-fs="${f}" value="${v ?? 0}" style="width:90px">`;
   const txt = (f: string, v: any, ml: number) => `<input type="text" data-fs="${f}" value="${esc(v ?? '')}" maxlength="${ml}" spellcheck="false" style="font-family:monospace;width:150px" placeholder="hex 0-9 A-F">`;
@@ -944,6 +941,7 @@ $('radioModel').addEventListener('change', () => {
 });
 try { const sm = localStorage.getItem('massi.radioModel'); if (sm) { $<HTMLSelectElement>('radioModel').value = sm; prevRadioModel = sm; } } catch { /* ignore */ }
 applyRadioModel();
+renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm();  // settings screens visible before a read (rule)
 
 // ---- Radio select screen: a card grid so it's obvious which of the 6 radios you're on ----
 function updateCurRadio() { const s = document.getElementById('curRadio'); if (s) s.textContent = RADIO_NAMES[currentRadioModel()] ?? 'Radio'; }
@@ -1385,15 +1383,15 @@ $('read').onclick = async () => {
     anyRoamCh = (r.roamCh ?? []) as any[]; anyRoamZone = (r.roamZone ?? []) as any[]; anyRoamChDirty = false; renderAnytoneRoaming();
     anyEncKeys = ((r.encKeys ?? []) as any[]).map((k) => ({ type: k.type, id: k.id, key: k.key })); anyBasicCodes = ((r.basicEncCodes ?? []) as string[]).slice(); encDirty = anyBasicEncDirty = false; renderAnytoneEnc();
     anyFmChannels = ((r.fmChannels ?? []) as any[]).map((c: any) => c.freqMHz); anyFmVfo = (r.fmVfoMHz as number) ?? 0; anyFmDirty = false; renderAnytoneFm();
-    anyDtmfSet = r.dtmfSettings ? { ...(r.dtmfSettings as any) } : null; anyDtmfSetDirty = false; renderAnytoneDtmfSet();
-    any2toneSet = r.twoToneSettings ? { ...(r.twoToneSettings as any) } : null; any2toneSetDirty = false; renderAny2toneSet();
-    any5toneSet = r.fiveToneSettings ? { ...(r.fiveToneSettings as any) } : null; any5toneSetDirty = false; renderAny5toneSet();
+    anyDtmfSet = r.dtmfSettings ? { ...(r.dtmfSettings as any) } : {}; anyDtmfSetDirty = false; renderAnytoneDtmfSet();
+    any2toneSet = r.twoToneSettings ? { ...(r.twoToneSettings as any) } : {}; any2toneSetDirty = false; renderAny2toneSet();
+    any5toneSet = r.fiveToneSettings ? { ...(r.fiveToneSettings as any) } : {}; any5toneSetDirty = false; renderAny5toneSet();
     anyOffsetFreqs = ((r.offsetFreqs ?? []) as number[]).slice(); anyOffsetDirty = false; renderAnyOffset();
     anyHotKeys = ((r.hotKeys ?? []) as any[]).map((k) => ({ ...k })); anyHotKeyDirty = false; renderAnyHotKey();
     anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsDirty = false; renderAnySms();
     anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false; renderAnyStatus();
-    anyAlarm = r.alarm ? { ...(r.alarm as any) } : null; anyAlarmDirty = false; renderAnyAlarm();
-    anyAprs = r.aprs ?? null; anyAprsDirty = false; renderAnytoneAprs();
+    anyAlarm = r.alarm ? { ...(r.alarm as any) } : {}; anyAlarmDirty = false; renderAnyAlarm();
+    anyAprs = r.aprs ?? {}; anyAprsDirty = false; renderAnytoneAprs();
     anyTalkAlias = (r as any).talkAlias ?? talkAliasDefaults(); anyTalkAliasDirty = false; renderAnytoneTalkAlias();
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,

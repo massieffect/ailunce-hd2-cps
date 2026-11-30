@@ -515,6 +515,8 @@ const DM_TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 H
 const DM_ROGER: [number, string][] = [[0, 'Off'], [1, 'Beep'], [2, 'BDC']];
 const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
 const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
+const DM_DISTUNIT: [number, string][] = [[0, 'Metric (km)'], [1, 'British (mile)']];
+const DM_SPEEDUNIT: [number, string][] = [[0, 'Kph'], [1, 'Mph'], [2, 'Kts']];
 const DM_POSFMT: [number, string][] = [[0, 'Decimal Degrees'], [1, 'Deg/Min/Sec']];
 const DM_RECMODE: [number, string][] = [[0, 'Receive'], [1, 'Transmit'], [2, 'Both']];
 const DM_MIC: [number, string][] = [[0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5']];
@@ -563,6 +565,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Display', key: 'dateFormat', label: 'Date Display Format', off: 0x33, kind: 'bits', bit: 3, options: DM_DATEFMT, editable: true },
   { group: 'Display', key: 'backlightBrightness', label: 'Backlight Brightness', off: 0x30, kind: 'byte', min: 0, max: 5, editable: true },
   { group: 'Display', key: 'backlightDuration', label: 'Auto Backlight Duration', off: 0x31, kind: 'byte', options: DM_BL, editable: true },
+  { group: 'Display', key: 'menuExitTime', label: 'Menu Exit Time', off: 0x36, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
   { group: 'Display', key: 'callColor', label: 'Call Display Color', off: 0x34, kind: 'byte', options: COLOR8, editable: true },
   { group: 'Display', key: 'standbyColor', label: 'Standby Character Color', off: 0x35, kind: 'byte', options: COLOR8, editable: true },
   { group: 'Display', key: 'channelNameAColor', label: 'A Channel Name Color', off: 0x38, kind: 'byte', options: COLOR8, editable: true },
@@ -574,10 +577,20 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'GPS', key: 'utcOffset', label: 'Time Zone', off: 0x41, kind: 'byte', min: 0, max: 25, editable: true, unit: 'UTC = value − 12' },
   { group: 'GPS', key: 'gpsIntervalSeconds', label: 'Measure Period Interval', off: 0x42, kind: 'byte', min: 5, max: 255, editable: true, unit: 's' },
   { group: 'GPS', key: 'positionFormat', label: 'GPS Display Format', off: 0x40, kind: 'bits', bit: 6, options: DM_POSFMT, editable: true },
+  // added 2026-11-30 (infamy spec 0x040, CONFIRMED; read-verified on his DP570UV)
+  { group: 'GPS', key: 'gpsSwitch', label: 'GPS Switch', off: 0x40, kind: 'bits', bit: 0, editable: true },
+  { group: 'GPS', key: 'distanceUnit', label: 'Distance Unit', off: 0x40, kind: 'bits', bit: 1, options: DM_DISTUNIT, editable: true },
+  { group: 'GPS', key: 'speedUnit', label: 'Speed Unit', off: 0x40, kind: 'bits', shift: 4, mask: 0x03, options: DM_SPEEDUNIT, editable: true },
   // --- Record ---
   { group: 'Record', key: 'recordingEnabled', label: 'Record Switch', off: 0x45, kind: 'bits', bit: 0, editable: true },
   { group: 'Record', key: 'recordMode', label: 'Record Type', off: 0x43, kind: 'bits', shift: 2, mask: 0x03, options: DM_RECMODE, editable: true },
   // --- Digital ---
+  // added 2026-11-30 (infamy spec 0x060-0x064, CONFIRMED; read-verified on his DP570UV)
+  { group: 'Digital', key: 'privateCallMatch', label: 'Private Call Match', off: 0x60, kind: 'bits', bit: 0, editable: true },
+  { group: 'Digital', key: 'groupCallMatch', label: 'Group Call Match', off: 0x60, kind: 'bits', bit: 1, editable: true },
+  { group: 'Digital', key: 'callHoldTime', label: 'Call Hold Time', off: 0x61, kind: 'byte', min: 0, max: 61, editable: true, unit: 's' },
+  { group: 'Digital', key: 'activeWaitTime', label: 'Active Wait Time', off: 0x62, kind: 'byte', min: 0, max: 255, editable: true, note: 'ms = (raw−1)×30 + 300' },
+  { group: 'Digital', key: 'preCarrierTime', label: 'Pre-Carrier Time', off: 0x64, kind: 'byte', min: 0, max: 255, editable: true, note: 'ms = (raw+1)×120' },
   { group: 'Digital', key: 'activeRetries', label: 'Active Retries Time', off: 0x63, kind: 'byte', min: 1, max: 8, editable: true },
   { group: 'Digital', key: 'radioDisableDecode', label: 'Radio Disable Decode', off: 0x65, kind: 'bits', bit: 6, editable: true },
   { group: 'Digital', key: 'remoteMonitorDecode', label: 'Remote Monitor Decode', off: 0x65, kind: 'bits', bit: 7, editable: true },

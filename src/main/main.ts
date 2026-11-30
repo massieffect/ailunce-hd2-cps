@@ -27,9 +27,9 @@ import {
   parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
-  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
+  encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneTalkAlias, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
   DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
-  ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneRoamCh,
+  ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneTalkAlias, type AnytoneRoamCh,
   encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
@@ -663,7 +663,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
       settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
-      dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs,
+      dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,
       fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
       twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm,
     };
@@ -676,7 +676,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
-  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; roamCh?: AnytoneRoamCh[];
+  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; talkAlias?: AnytoneTalkAlias; roamCh?: AnytoneRoamCh[];
   roamZone?: Array<{ index: number; name: string; members: number[] }>;
   encKeys?: Array<{ type: 'ARC4' | 'AES'; id: number; key: string }>;
   basicEncCodes?: string[];
@@ -721,6 +721,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   const aprsRegion = payload.aprs ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  const talkAliasRegion = payload.talkAlias ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
   const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
   const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;
@@ -806,7 +807,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
+    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, talkAliasRegion, zoneHidden, settingsRegion },
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
@@ -821,6 +822,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
     for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
     if (aprsRegion) lp.rawAprs = aprsRegion;
+    if (talkAliasRegion) lp.rawTalkAlias = talkAliasRegion;
     if (zoneHidden) lp.rawZoneHidden = zoneHidden;
     for (const e of chExt) lp.rawChExt.set(e.index, e.rec);
     for (const e of roamChW) lp.rawRoamCh.set(e.index, e.rec);
@@ -842,7 +844,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     if (statusMsgBitmap) lp.rawStatusMsgBm = statusMsgBitmap;
     if (alarmRegion) lp.rawAlarm = alarmRegion;
     if (alarmExtRegion) lp.rawAlarmExt = alarmExtRegion;
-    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
+    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
     const warnings: string[] = [];
     if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);
     return { ok: true, wrote, warnings };

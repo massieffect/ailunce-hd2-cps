@@ -43,6 +43,7 @@ import {
   ALARM_BASE, ALARM_LEN, ALARMEXT_BASE, ALARMEXT_LEN, parseAnytoneAlarm, type AnytoneAlarm,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP, GD_AES_BASE,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
+  parseAnytoneTalkAlias, encodeAnytoneTalkAlias, type AnytoneTalkAlias, TALKALIAS_BASE, TALKALIAS_LEN,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -105,6 +106,8 @@ export interface AnytoneCodeplug {
   rawAlarmExt: Buffer;           // 0x30 alarm extension baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
+  talkAlias: AnytoneTalkAlias;
+  rawTalkAlias: Buffer;
 }
 
 export class AnytoneSession {
@@ -385,11 +388,13 @@ export class AnytoneSession {
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
     const aprs = parseAnytoneAprs(rawAprs);
+    const rawTalkAlias = await this.readRegion(TALKALIAS_BASE, TALKALIAS_LEN);
+    const talkAlias = parseAnytoneTalkAlias(rawTalkAlias);
 
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias };
   }
 
   /**
@@ -432,6 +437,7 @@ export class AnytoneSession {
       alarmRegion?: Buffer;                               // whole 0x20 alarm container (at ALARM_BASE)
       alarmExtRegion?: Buffer;                            // whole 0x30 alarm extension (at ALARMEXT_BASE)
       aprsRegion?: Buffer;                                // whole APRS element (written at APRS_BASE)
+      talkAliasRegion?: Buffer;                           // Talk Alias settings (written at TALKALIAS_BASE)
       zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
     },
@@ -458,6 +464,7 @@ export class AnytoneSession {
       for (let k = 0; k < list.length; k++) { await this.writeBytesAt(list[k].addr, list[k].rec); progress?.(label, k + 1, list.length); }
     }
     if (edits.aprsRegion) { const r = edits.aprsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(APRS_BASE + o, r.subarray(o, o + 16)); progress?.('APRS', o + 16, r.length); } }
+    if (edits.talkAliasRegion) { const r = edits.talkAliasRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(TALKALIAS_BASE + o, r.subarray(o, o + 16)); progress?.('Talk Alias', o + 16, r.length); } }
     if (edits.zoneHidden) { await this.writeAligned(ZONE_HIDDEN_BITMAP, edits.zoneHidden); progress?.('Zone hide', 1, 1); }
     if (edits.basicEncRegion) { await this.writeAligned(BASICENC_BASE, edits.basicEncRegion); progress?.('Basic encryption codes', 1, 1); }
     if (edits.arc4Bitmap) { await this.writeAligned(edits.arc4Bitmap.addr, edits.arc4Bitmap.bm); progress?.('ARC4 bitmap', 1, 1); }

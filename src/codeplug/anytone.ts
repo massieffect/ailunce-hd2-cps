@@ -844,6 +844,21 @@ export function encodeAnytoneAprs(orig: Buffer, a: AnytoneAprs): Buffer {
   return reg;
 }
 
+// ========= Talk Alias Settings (Digital > Talk Alias Settings) — qdmr D878 ExtendedSettingsElement @0x02501400 =========
+// send @0x00 bit0; display-priority @0x1e (TalkerAliasSource: Off/UserDB/Air); data-format @0x1f (ISO8/ISO7/Unicode).
+export const TALKALIAS_BASE = 0x02501400, TALKALIAS_LEN = 0x20;
+export interface AnytoneTalkAlias { send: boolean; display: number; encoding: number; }
+export function parseAnytoneTalkAlias(reg: Buffer): AnytoneTalkAlias {
+  return { send: (reg[0x00] & 0x01) === 0x01, display: reg[0x1e], encoding: reg[0x1f] };
+}
+export function encodeAnytoneTalkAlias(orig: Buffer, t: AnytoneTalkAlias): Buffer {
+  const reg = Buffer.from(orig.subarray(0, TALKALIAS_LEN));   // raw-baseline: only the 3 fields change
+  reg[0x00] = (reg[0x00] & ~0x01) | (t.send ? 0x01 : 0);
+  reg[0x1e] = t.display & 0xff;
+  reg[0x1f] = t.encoding & 0xff;
+  return reg;
+}
+
 // ================= GENERAL SETTINGS (region @ radio 0x02500000) — from qdmr d878uv_codeplug =================
 // Offsets are relative to the settings region base (the Buffer the session reads at SETTINGS_ADDR).
 // Offsets merge the qdmr D868UV base GeneralSettingsElement (0xD0) with the D878UV override struct

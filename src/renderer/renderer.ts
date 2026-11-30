@@ -2123,6 +2123,22 @@ function rt97FreqOpts(list: number[], sel: number): string {
     : !inList(sel) ? `<option value="${sel}" selected>${sel.toFixed(4)} (non-GMRS)</option>` : '';
   return head + list.map((f) => `<option value="${f}"${sel && Math.abs(f - sel) < 1e-5 ? ' selected' : ''}>${f.toFixed(4)}</option>`).join('');
 }
+// BF-F8HP (UV-5R family) channel editor — analog only, correct BF power/bandwidth lists + Scan Add.
+// Was falling through to the HD2 DMR modal (wrong PWS/BWS labels, phantom DMR/GPS sections).
+function bffModalBody(c: any, chk: (f: string, v: boolean) => string): string {
+  return `
+    <div class="sec">Channel</div>
+    <div class="form4">
+      ${fieldRow('Channel Name', `<input type="text" maxlength="7" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('RX Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(BF_PWS, c.pwCode)}</select>`)}
+      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BF_BWS, c.bwCode)}</select>`)}
+      ${fieldRow('Scan Add', chk('scanAdd', c.scanAdd))}
+    </div>`;
+}
 function rt97ModalBody(c: Channel): string {
   return `
     <div class="sec">Repeater Channel</div>
@@ -2143,7 +2159,7 @@ function openModal(i: number, isNew = false) {
   const c = draft!;
   $('mTitle').textContent = rt97Mode ? `RT97 Channel ${i + 1}` : `Channel ${i + 1} — ${c.name || 'New'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = rt97Mode ? rt97ModalBody(c) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
+  $('mBody').innerHTML = rt97Mode ? rt97ModalBody(c) : bffMode ? bffModalBody(c, chk) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
     <div class="sec">Common</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}

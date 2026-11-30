@@ -1227,7 +1227,8 @@ function populateDM32(r: any, verb: string) {
   // DM-32 byte 0=Private/1=Group/2=All → canonical callType (CALL_TYPES: 0=Group/1=Private/2=All, matches HD2).
   contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
   zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
-  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: s.priCh1 ?? 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
+  // DM-32 scan record fields → shared ScanList slots: scanMode=ctcMode, txMode=scanTxMode, txChannel=designatedTx (infamy spec 0x0C/0x11).
+  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, talkback: false })) as unknown as typeof scans;
   radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
   quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
   rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: [] })) as unknown as typeof rxGroups;
@@ -1297,7 +1298,7 @@ function buildDM32Payload() {
   }; });
   if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 0 ? 1 : c.callType === 1 ? 0 : 2 }));   // canonical → DM-32 byte
   if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
-  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1 }));
+  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel }));
   if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
   return payload;
 }
@@ -2743,6 +2744,9 @@ function buildDtmfSetting(): DtmfSetting {
 const VFO_SPECIFYTX: [number, string][] = [[0, 'Selected channel'], [1, 'Last active channel'], [2, 'Designated channel']];
 const VFO_SCANCOND: [number, string][] = [[0, 'Carrier'], [1, 'CTC / CDC']];
 const VFO_SCANMODE: [number, string][] = [[0, 'Carrier Wave'], [1, 'Time'], [2, 'Search']];
+// DM-32 scan-list record enums (infamy spec 0x0C) — ⚠️ labels DERIVED; values round-trip exact.
+const DM_CTCMODE: [number, string][] = [[0, 'Not Detection'], [1, 'Detection Non-Priority'], [2, 'Detection Priority'], [3, 'Detection CTC']];
+const DM_SCANTXMODE: [number, string][] = [[0, 'Current Channel'], [1, 'Last Active'], [2, 'Designated']];
 const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
 function renderVfoScan() {
   const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
@@ -2986,7 +2990,10 @@ function renderScanDetail() {
     <div class="frow"><label class="name">Scan list name</label>
       <input id="sc-name-input" type="text" maxlength="14" value="${esc(s.name)}" style="width:220px"></div>
     <div class="form4" style="margin:4px 0 10px">
-      ${anytoneMode ? '' : `
+      ${anytoneMode ? '' : dm32Mode ? `
+      <label>CTC Scan Mode</label><select id="sc-mode">${opts(DM_CTCMODE, s.scanMode)}</select>
+      <label>TX Mode</label><select id="sc-txmode">${opts(DM_SCANTXMODE, s.txMode)}</select>
+      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>` : `
       <label>Scan mode</label><select id="sc-mode">${opts(VFO_SCANMODE, s.scanMode)}</select>
       <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
       <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>

@@ -1811,7 +1811,7 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
       ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
       ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
-      ${fieldRow('', '<span></span>')}
+      ${fieldRow('Auto Scan', chk('scanAdd', c.scanAdd))}
       ${fieldRow('Forbid TX', chk('dmForbidTX', c.dmForbidTX))}
       ${fieldRow('Forbid Talkaround', chk('dmForbidTalkaround', c.dmForbidTalkaround))}
       ${fieldRow('Lone Work', chk('dmLoneWorker', c.dmLoneWorker))}

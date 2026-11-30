@@ -417,16 +417,28 @@ export const DM32_SCAN_LEN = 57;
 export const DM32_SCAN_BLOCK = 0x11;
 export const DM32_SCAN_FIRST = 0x001;
 export const DM32_SCAN_MAX_CH = 15;
-export interface DM32ScanList { index: number; name: string; members: number[]; priCh1: number; }
+// Extra scan fields from infamy spec (0x0C CTC/TX mode, 0x0E priority types, 0x11/0x13 pri2/designated as raw u16).
+// ctcMode/scanTxMode enums are ⚠️DERIVED in the spec; priCh2/designatedTx kept RAW (the "stored = actual−2" rule is DERIVED
+// and 0=None is ambiguous) so they round-trip exactly. All read-verified non-corrupting on his DP570UV.
+export interface DM32ScanList { index: number; name: string; members: number[]; priCh1: number; ctcMode: number; scanTxMode: number; priType1: number; priType2: number; priCh2: number; designatedTx: number; }
 export function parseDM32ScanList(rec: Buffer, index: number): DM32ScanList {
   const members: number[] = [];
   for (let i = 0; i < DM32_SCAN_MAX_CH; i++) { const v = rec.readUInt16LE(0x1a + i * 2); if (v === 0x0000 || v === 0xffff) break; members.push(v); }
-  return { index, name: readName(rec, 0, 11), members, priCh1: rec.readUInt16LE(0x0f) };
+  return {
+    index, name: readName(rec, 0, 11), members, priCh1: rec.readUInt16LE(0x0f),
+    ctcMode: rec[0x0c] & 0x03, scanTxMode: (rec[0x0c] >> 2) & 0x03,
+    priType1: rec[0x0e] & 0x0f, priType2: (rec[0x0e] >> 4) & 0x0f,
+    designatedTx: rec.readUInt16LE(0x11), priCh2: rec.readUInt16LE(0x13),
+  };
 }
 export function encodeDM32ScanList(orig: Buffer, s: DM32ScanList): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_SCAN_LEN));
   writeName(rec, 0, 11, s.name);
   rec.writeUInt16LE(s.priCh1 & 0xffff, 0x0f);
+  if (s.ctcMode != null) rec[0x0c] = (rec[0x0c] & ~0x0f) | (s.ctcMode & 0x03) | ((s.scanTxMode & 0x03) << 2);
+  if (s.priType1 != null) rec[0x0e] = (s.priType1 & 0x0f) | ((s.priType2 & 0x0f) << 4);
+  if (s.designatedTx != null) rec.writeUInt16LE(s.designatedTx & 0xffff, 0x11);
+  if (s.priCh2 != null) rec.writeUInt16LE(s.priCh2 & 0xffff, 0x13);
   const n = Math.min(s.members.length, DM32_SCAN_MAX_CH);
   for (let i = 0; i < n; i++) rec.writeUInt16LE(s.members[i] & 0xffff, 0x1a + i * 2);
   for (let i = n; i < DM32_SCAN_MAX_CH; i++) rec.writeUInt16LE(0x0000, 0x1a + i * 2);

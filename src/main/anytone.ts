@@ -41,7 +41,7 @@ import {
   SMS_BYTEMAP, SMS_BYTEMAP_LEN, SMS_INDEX_BASE, SMS_COUNT, SMS_MSG_STRIDE, smsMsgAddr, smsPresent, parseSmsText, type AnytoneSms,
   STATUSMSG_BASE, STATUSMSG_LEN, STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN, parseStatusMsgs,
   ALARM_BASE, ALARM_LEN, ALARMEXT_BASE, ALARMEXT_LEN, parseAnytoneAlarm, type AnytoneAlarm,
-  ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP,
+  ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP, GD_AES_BASE,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
 } from '../codeplug/anytone.js';
 
@@ -111,6 +111,7 @@ export class AnytoneSession {
   private port: SerialPort;
   private buf: Buffer = Buffer.alloc(0);
   firmware = ''; // firmware string from ident bytes 9-15, e.g. "V101"
+  model = '';    // model string from ident bytes 1-9, e.g. "878UV2" / "878S"
 
   private constructor(port: SerialPort) {
     this.port = port;
@@ -152,7 +153,8 @@ export class AnytoneSession {
         const id = await this.readN(16, 1000);
         if (id[0] !== 0x49 /* 'I' */ || id[15] !== 0x06) throw new Error(`bad ident: ${id.toString('hex')}`);
         this.firmware = id.subarray(9, 15).toString('latin1').replace(/[\0\s]+/g, '').trim();
-        return id.subarray(1, 9).toString('latin1').replace(/\0+$/, '').trim();
+        this.model = id.subarray(1, 9).toString('latin1').replace(/\0+$/, '').trim();
+        return this.model;
       } catch (e) { lastErr = e; await sleep(500); }
     }
     throw new Error(`Anytone not detected — powered on, in PROGRAM mode, cable seated? (${(lastErr as Error)?.message ?? ''})`);
@@ -336,8 +338,16 @@ export class AnytoneSession {
     const rawAes = new Map<number, Buffer>();
     const arc4Map = await this.readRegion(ARC4_BITMAP, 0x20);
     if (!encBitmapUninit(arc4Map)) for (let i = 0; i < ARC4_COUNT; i++) { if (!((arc4Map[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ARC4_BASE + i * ARC4_STRIDE, ARC4_STRIDE); rawArc4.set(i, rec); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
-    const aesMap = await this.readRegion(AES_BITMAP, 0x20);
-    if (!encBitmapUninit(aesMap)) for (let i = 0; i < AES_COUNT; i++) { if (!((aesMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); rawAes.set(i, rec); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+    if (model.includes('878S')) {   // GD-AT10G idents "D878S" (bytes 1-9)
+      // GD-AT10G: AES bank at 0x024c8000, NO bitmap — presence = id byte (i+1). Keys are contiguous from slot 0;
+      // read until a run of empty slots (cap at 64 — the vendor CPS exposes 32).
+      let gaps = 0;
+      for (let i = 0; i < 64 && gaps < 4; i++) { const rec = await this.readRegion(GD_AES_BASE + i * AES_STRIDE, AES_STRIDE);
+        if (rec[0] === 0x00 || rec[0] === 0xff) { gaps++; continue; } gaps = 0; rawAes.set(i, rec); const k = parseAnytoneAes(rec, i, true); if (k) encKeys.push(k); }
+    } else {
+      const aesMap = await this.readRegion(AES_BITMAP, 0x20);
+      if (!encBitmapUninit(aesMap)) for (let i = 0; i < AES_COUNT; i++) { if (!((aesMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); rawAes.set(i, rec); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+    }
     const rawBasicEnc = await this.readRegion(BASICENC_BASE, BASICENC_LEN);
     const basicEncCodes = parseBasicEncCodes(rawBasicEnc);
 

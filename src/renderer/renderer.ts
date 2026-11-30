@@ -167,7 +167,7 @@ declare global {
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
-      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
@@ -197,6 +197,11 @@ function setBusy(on: boolean): void {
   _busy = on;
   const el = document.getElementById('busyLock'); if (el) el.hidden = !on;
   const rs = document.getElementById('radioModel') as HTMLSelectElement | null; if (rs) rs.disabled = on;
+  if (on) {  // reset the overlay message/bar at the start of each transfer
+    const bm = document.getElementById('busyMsg'); if (bm) bm.textContent = '⏳ Transferring to/from the radio…';
+    const bar = document.getElementById('busyBar'); if (bar) bar.hidden = true;
+    const fill = document.getElementById('busyBarFill'); if (fill) (fill as HTMLElement).style.width = '0%';
+  }
 }
 function isBusy(): boolean { return _busy; }
 const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; if (k !== 'idle') setBusy(false); };
@@ -823,8 +828,15 @@ function renderDM32ScreenFields(hostId: string, screen: string, legend: string) 
 }
 window.radio.onProgress((p) => {
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-  $('progress').textContent = `${p.phase}… ${pct}%`;
   if (progressTarget) progressTarget.btn.textContent = `${progressTarget.label} ${pct}%`;
+  // GLOBAL: any progress event (any radio, any read/write) shows the overlay with live progress.
+  if (!_busy) setBusy(true);
+  const lock = document.getElementById('busyLock'); if (lock) lock.hidden = false;
+  // live phase + progress in the transfer overlay
+  const bm = document.getElementById('busyMsg');
+  if (bm) bm.textContent = `⏳ ${p.phase}${p.total ? ` — ${pct}% (${p.done}/${p.total})` : '…'}`;
+  const bar = document.getElementById('busyBar'), fill = document.getElementById('busyBarFill');
+  if (bar && fill) { bar.hidden = !p.total; (fill as HTMLElement).style.width = `${pct}%`; }
 });
 function markAllDirty() {
   channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty =
@@ -843,6 +855,9 @@ function applyRadioModel() {
   const model = currentRadioModel();
   const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97';
   v1Mode = v1; bffMode = bf; anytoneMode = any; dm32Mode = dm; rt97Mode = rt;
+  // the d878 nav group is shared by the Anytone D878UVII+ and the Radioddity GD-AT10G — label it with the
+  // actual selected radio instead of a hardcoded brand.
+  if (any) { const h = document.getElementById('navhdrD878'); if (h) h.textContent = RADIO_NAMES[model] ?? 'D878'; }
   applyPageVisibility(model);                                        // show only this radio's pages
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
@@ -2242,7 +2257,9 @@ $('write').onclick = async () => {
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
-    setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
+    const warns = (r as { warnings?: string[] }).warnings ?? [];
+    if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
+    else setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
     return;
   }
   // BF-F8HP: write the 128-channel image back over the UV-5R protocol.

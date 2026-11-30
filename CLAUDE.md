@@ -5,14 +5,18 @@ programmer; now **multi-radio**: HD2 V3 (RDTP, HW-verified R/W), HD2 V1 (.tw, re
 (full 1:1, HW-verified R/W), BF-F8HP, **Anytone D878UVII+ / Radioddity GD-AT10G** (shared `anytone.ts`
 dmrconfig/qdmr codec, GD32-CDC VID 28e9, HW-verified R/W — GD-AT10G idents "878S", an 878 variant so it
 shares the full D878 map; built: 118 settings, Key Function, Analog DTMF/2T/5T+APRS editable, Roaming,
-Encryption (editable ARC4/AES — write path HW-proven; qdmr-modeled bitmap, pending radio-menu confirm),
+Encryption (ARC4/basic — write HW-proven at 0x025c0c00; **AES-256 write HW-PROVEN on the GD-AT10G "878S"** at its real bank **0x024c8000** (GD_AES_BASE) — NOT the Anytone 0x024c4000; same [id+1][key@1][len-nibbles@0x22] record, NO bitmap (presence=id byte), keys are raw hex. ⚠ writing the region PAGE-ERASES the whole 0x1000 page so the app rewrites EVERY present key in one session when the AES set changes (`isGd` branch in main.ts). AES write stays disabled+warns on other models (Anytone 878UV2 unverified). Full read→page-safe-write→restore verified on HW 2026-11-29; see memory `project_ailunce_hd2_cps`. ⚠ model ident = **"D878S"** (leading D) so match `model.includes('878S')`, not `=== '878S'`. GD LEFT-aligns the key (`encodeAnytoneAes`/`parseAnytoneAes` `leftAlign` param); 32-byte keys unaffected, only matters for AES-128. OEM CPS shows keys as encrypted base64 (uncrackable); Massi shows RAW hex = the real key — compare hex to match radios),
 Roaming Zone (editable), FM broadcast presets + DTMF/2-Tone/5-Tone Settings + Auto Repeater Offset + Hot Key + Prefab SMS + Status Messages + Alarm Setting (all HW-proven), full 1:1 channel editor (35 fields incl. separate TX Color Code in the ch+0x2000
 extension), Zone Hide (bitmap 0x024c1360, HW-proven write+restore) and Default Channel Information (Tool menu,
 app-local template applied on channel add); see Claude memory `project_ailunce_hd2_cps` + `reference_anytone_oem_cps`), Retevis RT97S.
 Goal per radio: 100% feature parity with that radio's vendor CPS. Each radio = its own `src/codeplug/<radio>.ts`
 driver + a nav tree behind the Radio selector; Tool-menu items are radio-specific (`data-tool-radio`).
 **Consistency (2026-11-29):** every radio starts EMPTY on Channel List (Read/Open/File>New to populate) and a
-global `#busyLock` overlay blocks all input during read/write/flash. The dev-only **Settings Mapper** RE tool
+global `#busyLock` overlay blocks all input during read/write/flash. **The overlay is a GLOBAL progress bar
+(2026-11-30):** `onProgress` forces it visible on any `read:progress` event and shows live phase + % + count +
+bar for EVERY radio's read/write (all radios already emit progress). No per-radio brand in progress labels
+(`reading ${label}`); the shared d878 nav header (`#navhdrD878`) shows the actual selected radio. Maximus's
+rule: make as much GLOBAL/shared across radios as possible. The dev-only **Settings Mapper** RE tool
 was removed from the shipped UI (it diffed two dumps to find a setting's byte — how the 118 offsets were cracked;
 no vendor CPS has it). The OEM Anytone CPS is on disk + extracted
 (english.ini = the 1:1 label/option/menu reference — `reference_anytone_oem_cps`).

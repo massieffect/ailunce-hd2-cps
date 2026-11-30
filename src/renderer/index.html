@@ -83,6 +83,10 @@
     [data-tool-radio][hidden] { display: none !important; }  /* radio-specific controls (e.g. MassiOS 32-ch) hide reliably even inside flex rows */
     #busyLock { position: fixed; inset: 0; z-index: 9999; cursor: progress; background: rgba(0,0,0,.06); }
     #busyLock[hidden] { display: none; }
+    #busyMsg { font-variant-numeric: tabular-nums; }
+    .busy-bar { margin-top: 10px; height: 6px; border-radius: 4px; background: rgba(0,0,0,.12); overflow: hidden; }
+    .busy-bar[hidden] { display: none; }
+    #busyBarFill { height: 100%; width: 0%; background: #2b6cb0; border-radius: 4px; transition: width .15s ease; }
     .busy-badge { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 20px; font-size: 13px; font-weight: 600; box-shadow: 0 10px 34px rgba(0,0,0,.25); }
     h2 { font-size: 18px; font-weight: 680; margin: 0 0 16px; letter-spacing: -.01em; }
     h3 { font-size: 13px; font-weight: 650; color: var(--fg-muted); }
@@ -495,7 +499,7 @@
 
       <!-- Anytone D878UVII+ / Radioddity GD-AT10G -->
       <div id="navAny" hidden>
-        <div class="navhdr">Anytone D878</div>
+        <div class="navhdr" id="navhdrD878">Anytone D878</div>
         <div class="navitem" data-view="info">Radio Information</div>
         <div class="navgrp collapsed" data-grp="anyBasic">Basic Settings</div>
         <div class="navsub collapsed" data-sub="anyBasic">
@@ -1263,7 +1267,7 @@
     </div>
   </div>
 
-  <div id="busyLock" hidden><div class="busy-badge">⏳ Transferring to/from the radio — please wait…</div></div>
+  <div id="busyLock" hidden><div class="busy-badge"><div id="busyMsg">⏳ Transferring to/from the radio — please wait…</div><div id="busyBar" class="busy-bar" hidden><div id="busyBarFill"></div></div></div></div>
   <script src="renderer.js"></script>
 </body>
 </html>

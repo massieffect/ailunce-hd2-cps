@@ -30,7 +30,7 @@ import {
   encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
   DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneRoamCh,
-  encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP,
+  encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
@@ -645,14 +645,15 @@ ipcMain.handle('radio:readAnytone', async () => {
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `reading Anytone ${label}`, done, total }));
+    const cp = await s.download((label, done, total) => win?.webContents.send('read:progress', { phase: `reading ${label}`, done, total }));
     await s.close(); s = null;
     lastAnytone = cp;
     // Firmware-version guard: codeplug offsets are validated against these exact (model, firmware) pairs.
     // An untested/newer firmware still reads (layouts rarely move + raw-baseline writes preserve unknown
     // bytes), but we warn so the user verifies a round-trip before trusting writes.
+    // Model idents carry a leading "D" (e.g. "D878UV2", "D878S"), so match by substring.
     const TESTED_ANYTONE: Record<string, string[]> = { '878UV2': ['V101'], '878S': ['V100'] };
-    const known = TESTED_ANYTONE[cp.model];
+    const known = Object.entries(TESTED_ANYTONE).find(([m]) => cp.model.includes(m))?.[1];
     const fwTested = !!known && known.includes(cp.firmware);
     const fwNote = fwTested ? '' :
       !known ? `This radio reports model "${cp.model}" (fw ${cp.firmware || '?'}), which this app hasn't been tested against. Reads should be fine; verify a read→write→read round-trip before trusting writes.`
@@ -735,12 +736,31 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   const aesIn = encIn.filter((k) => k.type === 'AES');
   const arc4W = arc4In.map((k) => ({ rec: encodeAnytoneArc4(lp.rawArc4.get(k.id) ?? Buffer.alloc(ARC4_STRIDE, 0x00), k), addr: ARC4_BASE + k.id * ARC4_STRIDE, index: k.id }))
     .filter((e) => changed(e.rec, lp.rawArc4.get(e.index)));
-  const aesW = aesIn.map((k) => ({ rec: encodeAnytoneAes(lp.rawAes.get(k.id) ?? Buffer.alloc(AES_STRIDE, 0x00), k), addr: AES_BASE + k.id * AES_STRIDE, index: k.id }))
-    .filter((e) => changed(e.rec, lp.rawAes.get(e.index)));
   const encEdited = payload.encKeys !== undefined;
+  // AES key write is model-specific:
+  //  • GD-AT10G ("878S"): HW-proven 2026-11-29 — bank at GD_AES_BASE (0x024c8000), NO bitmap, and writing the
+  //    region PAGE-ERASES the whole 0x1000 page, so we must rewrite EVERY present key in one session whenever
+  //    the key set changes (else the others are wiped). Keys are raw hex, same [id+1][key][len@0x22] record.
+  //  • Other models (Anytone 878UV2 etc.): AES write not yet HW-verified — stay disabled and warn, so a write
+  //    can't silently fail or corrupt (on the Anytone 0x024c4000 is the real bank, but it's unproven here).
+  const isGd = (lp.model ?? '').includes('878S');   // GD-AT10G idents "D878S"
+  type AesEdit = { rec: Buffer; addr: number; index: number };
+  const aesRec = (k: { id: number; key: string }, base: number): AesEdit =>
+    ({ rec: encodeAnytoneAes(lp.rawAes.get(k.id) ?? Buffer.alloc(AES_STRIDE, 0x00), k, isGd), addr: base + k.id * AES_STRIDE, index: k.id });  // GD left-aligns the key
+  // Did the AES key set change vs the baseline on the radio?
+  const aesChanged = encEdited && (aesIn.length !== lp.rawAes.size
+    || aesIn.some((k) => changed(aesRec(k, 0).rec, lp.rawAes.get(k.id))));
+  let aesW: AesEdit[] = [];
+  let aesBlocked = false;
+  const aesBitmap = undefined;                                    // GD has no bitmap; non-GD write is disabled
+  if (isGd) {
+    if (aesChanged) aesW = aesIn.map((k) => aesRec(k, GD_AES_BASE));  // page-safe: ALL present keys together
+  } else {
+    aesBlocked = encEdited && aesIn.some((k) => changed(aesRec(k, AES_BASE).rec, lp.rawAes.get(k.id)));
+    void AES_BITMAP;
+  }
   const basicEncRegion = payload.basicEncCodes ? ((r) => changed(r, lp.rawBasicEnc) ? r : undefined)(encodeBasicEncCodes(payload.basicEncCodes)) : undefined;
   const arc4Bitmap = encEdited && (arc4In.length > 0 || lp.rawArc4.size > 0) ? { addr: ARC4_BITMAP, bm: encodeEncBitmap(arc4In.map((k) => k.id), 0x20) } : undefined;
-  const aesBitmap = encEdited && (aesIn.length > 0 || lp.rawAes.size > 0) ? { addr: AES_BITMAP, bm: encodeEncBitmap(aesIn.map((k) => k.id), 0x20) } : undefined;
   const dtmfSetRegion = payload.dtmfSettings ? ((r) => changed(r, lp.rawDtmfSet) ? r : undefined)(encodeAnytoneDtmfSettings(lp.rawDtmfSet, payload.dtmfSettings)) : undefined;
   const twoToneSetRegion = payload.twoToneSettings ? ((r) => changed(r, lp.rawTwoToneSet) ? r : undefined)(encodeAnytoneTwoToneSettings(lp.rawTwoToneSet, payload.twoToneSettings)) : undefined;
   const fiveToneSetRegion = payload.fiveToneSettings ? ((r) => changed(r, lp.rawFiveToneSet) ? r : undefined)(encodeAnytoneFiveToneSettings(lp.rawFiveToneSet, payload.fiveToneSettings)) : undefined;
@@ -787,7 +807,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   try {
     s = await AnytoneSession.open(toCu(hit.path));
     await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, zoneHidden, settingsRegion },
-      (label, done, total) => win?.webContents.send('read:progress', { phase: `writing Anytone ${label}`, done, total }));
+      (label, done, total) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total }));
     await s.close(); s = null;
     if (settingsRegion) lp.settings = settingsRegion;
     // refresh baselines so a second write diffs against what's now on the radio
@@ -806,7 +826,8 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     for (const e of roamChW) lp.rawRoamCh.set(e.index, e.rec);
     for (const e of roamZoneW) lp.rawRoamZone.set(e.index, e.rec);
     for (const e of arc4W) lp.rawArc4.set(e.index, e.rec);
-    for (const e of aesW) lp.rawAes.set(e.index, e.rec);
+    if (isGd && aesW.length) { lp.rawAes.clear(); for (const e of aesW) lp.rawAes.set(e.index, e.rec); }  // GD page-safe: baseline = exactly what we wrote
+    else for (const e of aesW) lp.rawAes.set(e.index, e.rec);
     if (basicEncRegion) lp.rawBasicEnc = basicEncRegion;
     if (encEdited) { lp.encKeys = encIn.map((k) => ({ slot: k.id, id: k.id, key: k.key, type: k.type })); }  // refresh baseline key set (slot=id)
     if (fmRegion) lp.rawFmRegion = fmRegion;
@@ -822,7 +843,9 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     if (alarmRegion) lp.rawAlarm = alarmRegion;
     if (alarmExtRegion) lp.rawAlarmExt = alarmExtRegion;
     const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
-    return { ok: true, wrote };
+    const warnings: string[] = [];
+    if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);
+    return { ok: true, wrote, warnings };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };

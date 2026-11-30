@@ -707,6 +707,11 @@ export function encodeBasicEncCodes(codes: string[]): Buffer {
 }
 export const ARC4_BASE = 0x025c0c00, ARC4_STRIDE = 0x10, ARC4_COUNT = 255, ARC4_BITMAP = 0x025c1c00;
 export const AES_BASE = 0x024c4000, AES_STRIDE = 0x40, AES_COUNT = 255, AES_BITMAP = 0x024c8000;
+// Radioddity GD-AT10G ("878S") keeps its AES key bank at 0x024c8000 (where the Anytone keeps the AES BITMAP),
+// with the SAME record layout [id+1 @0][key @1][len-nibbles @0x22] and NO separate bitmap (presence = id byte).
+// HW-proven 2026-11-29 (write→read-back). ⚠ Writing this region PAGE-ERASES the whole 0x1000 page, so a write
+// MUST include every present key in one session or the others are wiped (like the Prefab SMS bank).
+export const GD_AES_BASE = 0x024c8000;
 export const ARC4_KEY_OFF = 0x01, ARC4_KEY_LEN = 5;         // 40-bit key, whole 5-byte field @0x01
 export const AES_KEY_OFF = 0x01, AES_KEY_FIELD = 32, AES_LEN_OFF = 0x22;  // key right-aligned in 32B field; len@0x22 in NIBBLES
 export interface AnytoneEncKey { slot: number; id: number; key: string; type: 'ARC4' | 'AES'; }
@@ -723,11 +728,12 @@ export function parseAnytoneArc4(rec: Buffer, slot: number): AnytoneEncKey | nul
   const idx = rec[0]; if (idx === 0x00) return null;   // byte 0=empty; byte 255(0xff)=id 254 is a VALID key (the bitmap gates presence)
   return { slot, id: idx - 1, key: hexOf(rec.subarray(ARC4_KEY_OFF, ARC4_KEY_OFF + ARC4_KEY_LEN)), type: 'ARC4' };
 }
-export function parseAnytoneAes(rec: Buffer, slot: number): AnytoneEncKey | null {
+export function parseAnytoneAes(rec: Buffer, slot: number, leftAlign = false): AnytoneEncKey | null {
   const idx = rec[0]; if (idx === 0x00) return null;   // byte 0=empty; byte 255(0xff)=id 254 is a VALID key (the bitmap gates presence)
   const nbytes = Math.max(1, Math.min(AES_KEY_FIELD, Math.ceil((rec[AES_LEN_OFF] || 0) / 2)));
-  // qdmr: key is stored RIGHT-aligned in the 32-byte field (offset = fieldLen - size)
-  const o = AES_KEY_OFF + (AES_KEY_FIELD - nbytes);
+  // qdmr Anytone: key RIGHT-aligned in the 32-byte field. GD-AT10G ("878S"): LEFT-aligned (HW-proven). For a
+  // full 32-byte key the two coincide; alignment only matters for shorter (e.g. AES-128) keys.
+  const o = leftAlign ? AES_KEY_OFF : AES_KEY_OFF + (AES_KEY_FIELD - nbytes);
   return { slot, id: idx - 1, key: hexOf(rec.subarray(o, o + nbytes)), type: 'AES' };
 }
 /** Encode an ARC4 ("Normal", 40-bit) key record over its raw baseline. */
@@ -738,13 +744,16 @@ export function encodeAnytoneArc4(orig: Buffer, k: { id: number; key: string }):
   kb.subarray(0, ARC4_KEY_LEN).copy(rec, ARC4_KEY_OFF);         // 5-byte field = whole key, left in field
   return rec;
 }
-/** Encode an AES ("Enhanced", 128/256-bit) key record over its raw baseline — key RIGHT-aligned, len@0x22 in nibbles. */
-export function encodeAnytoneAes(orig: Buffer, k: { id: number; key: string }): Buffer {
+/** Encode an AES ("Enhanced", 128/256-bit) key record over its raw baseline — len@0x22 in nibbles.
+ *  leftAlign=true (GD-AT10G "878S", HW-proven) stores the key at offset 1 padded right; the default
+ *  RIGHT-aligns (qdmr Anytone). For a full 32-byte key the two are identical, so this only affects
+ *  shorter keys (e.g. AES-128) — where it makes Massi byte-identical to the vendor CPS. */
+export function encodeAnytoneAes(orig: Buffer, k: { id: number; key: string }, leftAlign = false): Buffer {
   const rec = Buffer.from(orig.subarray(0, AES_STRIDE));
   rec[0] = (k.id + 1) & 0xff;
   const kb = hexToBytes(k.key).subarray(0, AES_KEY_FIELD);
   rec.fill(0, AES_KEY_OFF, AES_KEY_OFF + AES_KEY_FIELD);
-  kb.copy(rec, AES_KEY_OFF + (AES_KEY_FIELD - kb.length));      // right-aligned
+  kb.copy(rec, leftAlign ? AES_KEY_OFF : AES_KEY_OFF + (AES_KEY_FIELD - kb.length));
   rec[AES_LEN_OFF] = (kb.length * 2) & 0xff;                    // length in nibbles
   return rec;
 }

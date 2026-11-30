@@ -878,6 +878,11 @@ const BG_IMG: [number, string][] = [[0, 'Default'], [1, 'Custom 1'], [2, 'Custom
 const SMS_FMT: [number, string][] = [[0, 'Motorola'], [1, 'Hytera'], [2, 'DMR Standard']];
 const REP_DIR: [number, string][] = [[0, 'Off'], [1, 'Positive (+)'], [2, 'Negative (−)']];
 const STE_FREQ: [number, string][] = [[0, 'Off'], [1, '55.2 Hz'], [2, '259.2 Hz']];
+const AUTO_SHUTDOWN: [number, string][] = [[0, 'Off'], [1, '10 min'], [2, '30 min'], [3, '60 min'], [4, '120 min']];
+const BOOT_DISPLAY: [number, string][] = [[0, 'Default'], [1, 'Custom Text'], [2, 'Custom Image']];
+const VOX_SOURCE: [number, string][] = [[0, 'Internal'], [1, 'External'], [2, 'Both']];
+const DISP_MODE: [number, string][] = [[0, 'Channel'], [1, 'Frequency']];
+const CALL_DISP_MODE: [number, string][] = [[0, 'Name'], [1, 'Call Sign']];
 // KeyFunction codes — D878UV variant (qdmr d878uv_codeplug); values for the programmable PF keys.
 const KEYFUNC: [number, string][] = [
   [0x00, 'Off'], [0x01, 'Voltage'], [0x02, 'Power'], [0x03, 'Repeater'], [0x04, 'Reverse'], [0x05, 'Encryption'],
@@ -1020,6 +1025,30 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Repeater Check', key: 'repCheckNumNotify', label: 'Range Check Notify Count', off: 0x00ea, kind: 'byte', min: 1, max: 10, editable: true },
   { group: 'Boot Display', key: 'introLine1', label: 'Intro Line 1', off: 0x0600, kind: 'ascii', len: 16, editable: true },
   { group: 'Boot Display', key: 'introLine2', label: 'Intro Line 2', off: 0x0610, kind: 'ascii', len: 16, editable: true },
+  // --- General-settings additions (qdmr D878/D868 GeneralSettingsElement @0x02500000; HW-verified encodings 2026-11-30) ---
+  { group: 'Work Mode', key: 'displayMode', label: 'Channel / Frequency Display', off: 0x0001, kind: 'byte', options: DISP_MODE, editable: true },
+  { group: 'Common', key: 'autoKeyLock', label: 'Auto Key Lock', off: 0x0002, kind: 'bool', editable: true },
+  { group: 'Common', key: 'autoShutdown', label: 'Auto Shutdown', off: 0x0003, kind: 'byte', options: AUTO_SHUTDOWN, editable: true },
+  { group: 'Boot Display', key: 'bootDisplay', label: 'Power-on Interface', off: 0x0006, kind: 'byte', options: BOOT_DISPLAY, editable: true },
+  { group: 'Common', key: 'bootPassword', label: 'Boot Password', off: 0x0007, kind: 'bool', editable: true },
+  { group: 'Common', key: 'sqlLevelA', label: 'Squelch Level A', off: 0x0009, kind: 'byte', min: 0, max: 5, editable: true },
+  { group: 'Common', key: 'sqlLevelB', label: 'Squelch Level B', off: 0x000a, kind: 'byte', min: 0, max: 5, editable: true },
+  { group: 'DMR', key: 'preWaveDelay', label: 'TX Pre-wave Delay', off: 0x001b, kind: 'byte', min: 0, max: 50, editable: true, unit: '×20 ms' },
+  { group: 'DMR', key: 'wakeHeadPeriod', label: 'Wake Head Period', off: 0x001c, kind: 'byte', min: 0, max: 50, editable: true, unit: '×20 ms' },
+  { group: 'Audio & Tones', key: 'voxSource', label: 'VOX Source', off: 0x0033, kind: 'byte', options: VOX_SOURCE, editable: true },
+  { group: 'DMR', key: 'analogCallHold', label: 'Analog Call Hold', off: 0x0050, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
+  { group: 'Common', key: 'recordDelay', label: 'Record Delay', off: 0x00ae, kind: 'byte', min: 0, max: 50, editable: true, unit: '×200 ms' },
+  { group: 'Display', key: 'callDisplayMode', label: 'Call Display Mode', off: 0x00af, kind: 'byte', options: CALL_DISP_MODE, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepOffsetIdxUHF', label: 'Auto-Repeater Offset Index (UHF)', off: 0x0068, kind: 'byte', min: 0, max: 250, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepOffsetIdxVHF', label: 'Auto-Repeater Offset Index (VHF)', off: 0x0069, kind: 'byte', min: 0, max: 250, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepMinVHF', label: 'Auto-Repeater VHF Lower Limit', off: 0x00c4, kind: 'freqle', min: 100, max: 300, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepMaxVHF', label: 'Auto-Repeater VHF Upper Limit', off: 0x00c8, kind: 'freqle', min: 100, max: 300, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepMinUHF', label: 'Auto-Repeater UHF Lower Limit', off: 0x00cc, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'Auto-Repeater', key: 'autoRepMaxUHF', label: 'Auto-Repeater UHF Upper Limit', off: 0x00d0, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'VFO Scan', key: 'vfoScanMinUHF', label: 'VFO Scan UHF Lower', off: 0x0058, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'VFO Scan', key: 'vfoScanMaxUHF', label: 'VFO Scan UHF Upper', off: 0x005c, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'VFO Scan', key: 'vfoScanMinVHF', label: 'VFO Scan VHF Lower', off: 0x0060, kind: 'freqle', min: 100, max: 300, editable: true },
+  { group: 'VFO Scan', key: 'vfoScanMaxVHF', label: 'VFO Scan VHF Upper', off: 0x0064, kind: 'freqle', min: 100, max: 300, editable: true },
 ] as const;
 type AnyVal = number | boolean | string;
 export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
@@ -1029,6 +1058,7 @@ export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
     if (f.kind === 'bool') out[f.key] = region[f.off] !== 0;
     else if (f.kind === 'bits') out[f.key] = (region[f.off] >> (f as any).bit) & 1;
     else if (f.kind === 'ascii') out[f.key] = asciiAt(region, f.off, (f as any).len);
+    else if ((f.kind as string) === 'freqle') out[(f as any).key] = region.readUInt32LE((f as any).off) / 1e5;   // uint32 LE, 10 Hz units -> MHz
     else out[f.key] = region[f.off];
   }
   return out;
@@ -1041,6 +1071,7 @@ export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVa
     if (f.kind === 'bool') out[f.off] = v ? 1 : 0;
     else if (f.kind === 'bits') out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
     else if (f.kind === 'ascii') writeAscii(out, f.off, (f as any).len, String(v));
+    else if ((f.kind as string) === 'freqle') out.writeUInt32LE(Math.round(Number(v) * 1e5) >>> 0, (f as any).off);   // MHz -> 10 Hz units, uint32 LE
     else out[f.off] = Number(v) & 0xff;
   }
   return out;

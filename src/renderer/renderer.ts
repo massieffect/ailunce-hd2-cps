@@ -32,7 +32,8 @@ interface V1SettingField { key: string; label: string; off: number; kind: 'byte'
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
-interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; priType1?: number; priType2?: number; scanMode: number; raw?: string }
+interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; priType1?: number; priType2?: number; scanMode: number; raw?: string;
+  priSelect?: number; lookBackA?: number; lookBackB?: number; dropout?: number; dwell?: number; revert?: number }  // Anytone scan-list record fields
 interface DmrBasic { defaultRadioId: number; txPreamble: number; groupCallHang: number; privateCallHang: number }
 interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; alarmInterval: number; raw?: string }
 interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; groupCode?: number; intermediateCode?: number; encodingEnable?: boolean; decodingEnable?: boolean; fastCalls?: string[]; raw?: string }
@@ -1450,7 +1451,8 @@ $('read').onclick = async () => {
     zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: slotsToNums((z.members as number[]) ?? []), hidden: !!z.hidden })) as unknown as typeof zones;
     radioIds = anyRadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     rxGroups = anyGroupLists.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
-    scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
+    scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0,
+      priCh1: s.priCh1 ?? 0xffff, priCh2: s.priCh2 ?? 0xffff, priSelect: s.priSelect ?? 0, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert ?? 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
     v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
     renderV1Settings(); renderDM32ScreenFields('anyKeyFuncHost', 'anyKeyFunc', 'Key Function');
@@ -2155,6 +2157,9 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Talkaround & Reversal', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
       ${fieldRow('Channel Work Alone', chk('loneWorker', c.loneWorker))}
       ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
+      ${fieldRow('0.5W Power', chk('halfPower', c.halfPower))}
+      ${fieldRow('Scan List', `<select data-f="scanList">${opts([[127, 'None'] as [number, string], ...scans.map((s, i) => [i, s.name || `Scan ${i + 1}`] as [number, string])], c.scanList)}</select>`)}
+      ${fieldRow('Scan Add (Auto Scan)', chk('autoScan', c.autoScan))}
     </div>
 
     <div class="sec" data-only="1">Digital Section (DMR)</div>
@@ -2355,7 +2360,8 @@ $('write').onclick = async () => {
     if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: mapDefined(z.channels as number[], numToChSlot), hidden: !!z.hidden }));
     if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
     if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any, i: number) => ({ ...(anyGroupLists[i] ?? {}), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
-    if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(anyScanLists[i] ?? {}), name: s.name, members: mapDefined(s.channels as number[], numToChSlot) }));
+    if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(anyScanLists[i] ?? {}), name: s.name, members: mapDefined(s.channels as number[], numToChSlot),
+      priSelect: s.priSelect, priCh1: s.priCh1, priCh2: s.priCh2, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert }));
     if (anyDtmfDirty) payload.dtmf = anyDtmf;
     if (anyTwoToneDirty) payload.twoTone = anyTwoTone;
     if (anyFiveToneDirty) payload.fiveTone = anyFiveTone;
@@ -2825,6 +2831,9 @@ const VFO_SCANMODE: [number, string][] = [[0, 'Carrier Wave'], [1, 'Time'], [2, 
 const DM_CTCMODE: [number, string][] = [[0, 'Not Detection'], [1, 'Detection Non-Priority'], [2, 'Detection Priority'], [3, 'Detection CTC']];
 const DM_SCANTXMODE: [number, string][] = [[0, 'Current Channel'], [1, 'Last Active'], [2, 'Designated']];
 const DM_SCANPRITYPE: [number, string][] = [[0, 'None'], [1, 'Current Channel'], [2, 'Other']];  // OEM [ScanPriorityType]
+// Anytone scan-list record enums (qdmr/dmrconfig): priority-select @1, revert-channel @14.
+const ANY_SCAN_PRISEL: [number, string][] = [[0, 'Off'], [1, 'Priority Ch 1'], [2, 'Priority Ch 2'], [3, 'Priority Ch 1 + 2']];
+const ANY_SCAN_REVERT: [number, string][] = [[0, 'Selected'], [1, 'Selected + TalkBack'], [2, 'Priority Ch 1'], [3, 'Priority Ch 2'], [4, 'Last Called'], [5, 'Last Used'], [6, 'Pri Ch 1 + TalkBack'], [7, 'Pri Ch 2 + TalkBack']];
 const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
 function renderVfoScan() {
   const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
@@ -3064,11 +3073,20 @@ function renderScanDetail() {
   const inSet = new Set(s.channels);
   const avail = channels.map((_, i) => i + 1).filter((n) => !inSet.has(n));
   const chRefOpts = (sel: number) => `<option value="0"${sel === 0 ? ' selected' : ''}>None</option>` + channels.map((c) => `<option value="${c.num}"${c.num === sel ? ' selected' : ''}>${c.num} — ${esc(c.name)}</option>`).join('');
+  // Anytone priority-channel reference: record value 0xFFFF=Off, 0=Current Channel, else 1-based channel number.
+  const anyPriOpts = (sel: number) => `<option value="65535"${(sel === 65535 || sel == null) ? ' selected' : ''}>Off</option><option value="0"${sel === 0 ? ' selected' : ''}>Current Channel</option>` + channels.map((c) => `<option value="${c.num}"${c.num === sel ? ' selected' : ''}>${c.num} — ${esc(c.name)}</option>`).join('');
+  const priOpts = anytoneMode ? anyPriOpts : chRefOpts;
   d.innerHTML = `
     <div class="frow"><label class="name">Scan list name</label>
       <input id="sc-name-input" type="text" maxlength="14" value="${esc(s.name)}" style="width:220px"></div>
     <div class="form4" style="margin:4px 0 10px">
-      ${anytoneMode ? '' : dm32Mode ? `
+      ${anytoneMode ? `
+      <label>Priority Select</label><select id="sc-prisel">${opts(ANY_SCAN_PRISEL, s.priSelect ?? 0)}</select>
+      <label>Revert Channel</label><select id="sc-revert">${opts(ANY_SCAN_REVERT, s.revert ?? 0)}</select>
+      <label>Look Back Time A</label><input id="sc-lba" type="number" min="0" max="65535" value="${s.lookBackA ?? 0}">
+      <label>Look Back Time B</label><input id="sc-lbb" type="number" min="0" max="65535" value="${s.lookBackB ?? 0}">
+      <label>Dropout Delay</label><input id="sc-drop" type="number" min="0" max="65535" value="${s.dropout ?? 0}">
+      <label>Dwell Time</label><input id="sc-dwell" type="number" min="0" max="65535" value="${s.dwell ?? 0}">` : dm32Mode ? `
       <label>CTC Scan Mode</label><select id="sc-mode">${opts(DM_CTCMODE, s.scanMode)}</select>
       <label>TX Mode</label><select id="sc-txmode">${opts(DM_SCANTXMODE, s.txMode)}</select>
       <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
@@ -3080,8 +3098,8 @@ function renderScanDetail() {
       <label>Hang time</label><select id="sc-hang">${opts(SCAN_HANG, s.hangTime)}</select>
       <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
       <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>`}
-      <label>Priority ch 1</label><select id="sc-pri1">${chRefOpts(s.priCh1)}</select>
-      <label>Priority ch 2</label><select id="sc-pri2">${chRefOpts(s.priCh2)}</select>
+      <label>Priority ch 1</label><select id="sc-pri1">${priOpts(s.priCh1)}</select>
+      <label>Priority ch 2</label><select id="sc-pri2">${priOpts(s.priCh2)}</select>
     </div>
     <div class="dual">
       <div class="dualcol"><div class="dualhdr">Available channels (${avail.length})</div>
@@ -3104,6 +3122,12 @@ function renderScanDetail() {
   sh('sc-pri2', (v) => s.priCh2 = parseInt(v, 10) || 0);
   sh('sc-prit1', (v) => s.priType1 = parseInt(v, 10) || 0);  // DM-32 Priority CH 1/2 Type (OEM [ScanPriorityType])
   sh('sc-prit2', (v) => s.priType2 = parseInt(v, 10) || 0);
+  sh('sc-prisel', (v) => s.priSelect = parseInt(v, 10) || 0);  // Anytone scan-list record fields
+  sh('sc-revert', (v) => s.revert = parseInt(v, 10) || 0);
+  sh('sc-lba', (v) => s.lookBackA = parseInt(v, 10) || 0);
+  sh('sc-lbb', (v) => s.lookBackB = parseInt(v, 10) || 0);
+  sh('sc-drop', (v) => s.dropout = parseInt(v, 10) || 0);
+  sh('sc-dwell', (v) => s.dwell = parseInt(v, 10) || 0);
   document.getElementById('sc-talk')?.addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
   $('sc-mv-add').onclick = () => { for (const n of selectedVals('sc-avail')) { if (s.channels.length >= SCAN_MAX_CH) break; if (!s.channels.includes(n)) s.channels.push(n); } scansDirty = true; renderScanDetail(); };
   $('sc-mv-rem').onclick = () => { const rem = new Set(selectedVals('sc-inzone')); s.channels = s.channels.filter((n) => !rem.has(n)); scansDirty = true; renderScanDetail(); };

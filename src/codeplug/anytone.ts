@@ -377,16 +377,27 @@ export function encodeAnytoneGroupList(orig: Buffer, g: AnytoneGroupList): Buffe
 export const SCANL_BASE = 0x01080000;
 export const NSCANL = 250;
 export function scanlistAddr(i: number): number { return SCANL_BASE + (i >> 4) * 0x40000 + (i & 15) * 0x200; }
-export interface AnytoneScanList { index: number; name: string; members: number[]; priCh1: number; priCh2: number; }
+// Scan-list record (192B) — offsets verified against qdmr ScanListElement AND dmrconfig scanlist_t:
+//   priSelect@1 (0=Off,1=Pri1,2=Pri2,3=Pri1+2), priCh1@2 / priCh2@4 (u16: 0=Current, 0xFFFF=Off, else 1-based ch),
+//   lookBackA@6, lookBackB@8, dropout@10, dwell@12 (u16, raw radio units), revert@14 (u8 0..7), name@15(16), members@32(u16×50).
+export interface AnytoneScanList { index: number; name: string; members: number[]; priCh1: number; priCh2: number; priSelect?: number; lookBackA?: number; lookBackB?: number; dropout?: number; dwell?: number; revert?: number; }
 export function parseAnytoneScanList(rec: Buffer, index: number): AnytoneScanList {
   const members: number[] = [];
   for (let i = 0; i < 50; i++) { const v = rec.readUInt16LE(32 + i * 2); if (v === 0xffff) break; members.push(v); }
-  return { index, name: asciiAt(rec, 15, 16), members, priCh1: rec.readUInt16LE(2), priCh2: rec.readUInt16LE(4) };
+  return { index, name: asciiAt(rec, 15, 16), members,
+    priSelect: rec[1], priCh1: rec.readUInt16LE(2), priCh2: rec.readUInt16LE(4),
+    lookBackA: rec.readUInt16LE(6), lookBackB: rec.readUInt16LE(8), dropout: rec.readUInt16LE(10), dwell: rec.readUInt16LE(12), revert: rec[14] };
 }
 export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer {
   const rec = Buffer.from(orig.subarray(0, 192));
   writeAscii(rec, 15, 16, s.name);
   rec.writeUInt16LE(s.priCh1 & 0xffff, 2); rec.writeUInt16LE(s.priCh2 & 0xffff, 4);
+  if (s.priSelect != null) rec[1] = s.priSelect & 0xff;                       // guarded: undefined keeps the raw baseline byte
+  if (s.lookBackA != null) rec.writeUInt16LE(s.lookBackA & 0xffff, 6);
+  if (s.lookBackB != null) rec.writeUInt16LE(s.lookBackB & 0xffff, 8);
+  if (s.dropout != null) rec.writeUInt16LE(s.dropout & 0xffff, 10);
+  if (s.dwell != null) rec.writeUInt16LE(s.dwell & 0xffff, 12);
+  if (s.revert != null) rec[14] = s.revert & 0xff;
   for (let i = 0; i < 50; i++) rec.writeUInt16LE(i < s.members.length ? (s.members[i] & 0xffff) : 0xffff, 32 + i * 2);
   return rec;
 }

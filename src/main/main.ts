@@ -719,9 +719,18 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawTwoTone.get(e.index)));
   const ftW = (payload.fiveTone ?? []).map((f) => ({ rec: encodeAnytoneFiveTone(lp.rawFiveTone.get(f.index) ?? Buffer.alloc(FIVETONE_STRIDE, 0x00), f), addr: FIVETONE_BASE + f.index * FIVETONE_STRIDE, index: f.index }))
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
+  const isGd = (lp.model ?? '').includes('878S');   // GD-AT10G idents "D878S" (hoisted; also used for AES below)
+  // ⚠️ GD flash-sector hazard (HW-proven 2026-11-30): on the GD-AT10G, committing a targeted write to any block
+  // in the 0x02501000–0x02501fff sector (APRS 0x02501000, analog-APRS 0x02501200, Talk Alias / ext 0x02501400)
+  // ERASES the whole sector and, with it, the General settings region at 0x02500000 — a one-block Talk-Alias
+  // write wiped 1311 bytes of general settings to 0xff. The GD has no independent ext-settings element there
+  // (reads are real flash, but isolated writes trigger a cross-page erase). General-region writes (0x02500000)
+  // are self-contained and safe. So on the GD we write ONLY the general region in this sector and skip the
+  // ext-sector regions. (On the Anytone 878UV2 the erase granularity is per-page, so these stay enabled there.)
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
-  const aprsRegion = payload.aprs ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
-  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
+  const aprsRegion = (payload.aprs && !isGd) ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
+  const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
   const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
   const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;
@@ -744,7 +753,6 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
   //    the key set changes (else the others are wiped). Keys are raw hex, same [id+1][key][len@0x22] record.
   //  • Other models (Anytone 878UV2 etc.): AES write not yet HW-verified — stay disabled and warn, so a write
   //    can't silently fail or corrupt (on the Anytone 0x024c4000 is the real bank, but it's unproven here).
-  const isGd = (lp.model ?? '').includes('878S');   // GD-AT10G idents "D878S"
   type AesEdit = { rec: Buffer; addr: number; index: number };
   const aesRec = (k: { id: number; key: string }, base: number): AesEdit =>
     ({ rec: encodeAnytoneAes(lp.rawAes.get(k.id) ?? Buffer.alloc(AES_STRIDE, 0x00), k, isGd), addr: base + k.id * AES_STRIDE, index: k.id });  // GD left-aligns the key
@@ -847,6 +855,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
     const warnings: string[] = [];
     if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);
+    if (extSectorSkipped) warnings.push(`APRS / Talk Alias settings were NOT written on this Radioddity GD-AT10G. On the GD those live in a flash sector that shares an erase block with the main settings, so writing them in isolation would wipe your General Settings. They're kept in the codeplug; all other settings wrote normally.`);
     return { ok: true, wrote, warnings };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

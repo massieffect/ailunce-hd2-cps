@@ -1039,6 +1039,7 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'DMR', key: 'analogCallHold', label: 'Analog Call Hold', off: 0x0050, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
   { group: 'Common', key: 'recordDelay', label: 'Record Delay', off: 0x00ae, kind: 'byte', min: 0, max: 50, editable: true, unit: '×200 ms' },
   { group: 'Display', key: 'callDisplayMode', label: 'Call Display Mode', off: 0x00af, kind: 'byte', options: CALL_DISP_MODE, editable: true },
+  { group: 'DMR', key: 'fmSendIDAndContact', label: 'Send FM ID with Contact', off: 0x00d5, kind: 'bool', editable: true },
   { group: 'Auto-Repeater', key: 'autoRepOffsetIdxUHF', label: 'Auto-Repeater Offset Index (UHF)', off: 0x0068, kind: 'byte', min: 0, max: 250, editable: true },
   { group: 'Auto-Repeater', key: 'autoRepOffsetIdxVHF', label: 'Auto-Repeater Offset Index (VHF)', off: 0x0069, kind: 'byte', min: 0, max: 250, editable: true },
   { group: 'Auto-Repeater', key: 'autoRepMinVHF', label: 'Auto-Repeater VHF Lower Limit', off: 0x00c4, kind: 'freqle', min: 100, max: 300, editable: true },

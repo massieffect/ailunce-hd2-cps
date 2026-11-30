@@ -2958,12 +2958,13 @@ function renderScanDetail() {
     <div class="frow"><label class="name">Scan list name</label>
       <input id="sc-name-input" type="text" maxlength="14" value="${esc(s.name)}" style="width:220px"></div>
     <div class="form4" style="margin:4px 0 10px">
+      ${anytoneMode ? '' : `
       <label>Scan mode</label><select id="sc-mode">${opts(VFO_SCANMODE, s.scanMode)}</select>
       <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
       <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>
       <label>Hang time</label><select id="sc-hang">${opts(SCAN_HANG, s.hangTime)}</select>
       <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
-      <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>
+      <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>`}
       <label>Priority ch 1</label><select id="sc-pri1">${chRefOpts(s.priCh1)}</select>
       <label>Priority ch 2</label><select id="sc-pri2">${chRefOpts(s.priCh2)}</select>
     </div>
@@ -2978,7 +2979,7 @@ function renderScanDetail() {
     s.name = (e.target as HTMLInputElement).value; scansDirty = true;
     const lab = $('sclist').querySelector<HTMLElement>(`.row[data-i="${scSel}"] span`); if (lab) lab.textContent = s.name || '—';
   });
-  const sh = (id: string, set: (v: string) => void) => $(id).addEventListener('input', (e) => { set((e.target as HTMLInputElement).value); scansDirty = true; });
+  const sh = (id: string, set: (v: string) => void) => { const el = document.getElementById(id); if (el) el.addEventListener('input', (e) => { set((e.target as HTMLInputElement).value); scansDirty = true; }); };  // some fields hidden for Anytone
   sh('sc-mode', (v) => s.scanMode = parseInt(v, 10) || 0);
   sh('sc-cond', (v) => s.scanCond = parseInt(v, 10) || 0);
   sh('sc-txmode', (v) => s.txMode = parseInt(v, 10) || 0);
@@ -2986,7 +2987,7 @@ function renderScanDetail() {
   sh('sc-txch', (v) => s.txChannel = parseInt(v, 10) || 0);
   sh('sc-pri1', (v) => s.priCh1 = parseInt(v, 10) || 0);
   sh('sc-pri2', (v) => s.priCh2 = parseInt(v, 10) || 0);
-  $('sc-talk').addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
+  document.getElementById('sc-talk')?.addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
   $('sc-mv-add').onclick = () => { for (const n of selectedVals('sc-avail')) { if (s.channels.length >= SCAN_MAX_CH) break; if (!s.channels.includes(n)) s.channels.push(n); } scansDirty = true; renderScanDetail(); };
   $('sc-mv-rem').onclick = () => { const rem = new Set(selectedVals('sc-inzone')); s.channels = s.channels.filter((n) => !rem.has(n)); scansDirty = true; renderScanDetail(); };
   $('sc-avail').addEventListener('dblclick', () => { if (s.channels.length >= SCAN_MAX_CH) return; const n = selectedVals('sc-avail')[0]; if (n && !s.channels.includes(n)) { s.channels.push(n); scansDirty = true; renderScanDetail(); } });

@@ -2026,7 +2026,7 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('SMS Confirmation', chk('smsConfirm', c.smsConfirm))}
       ${fieldRow('Call Confirmation', chk('callConfirm', c.callConfirm))}
       ${fieldRow('Ranging', chk('ranging', c.ranging))}
-      ${fieldRow('Slot Suit', chk('slotSuit', c.slotSuit))}
+      ${fieldRow('DCDM / Simplex TDMA', chk('slotSuit', c.slotSuit))}
       ${fieldRow('Send Talker Alias', chk('talkerAlias', c.talkerAlias))}
     </div>
     <div class="sec">Encryption</div>

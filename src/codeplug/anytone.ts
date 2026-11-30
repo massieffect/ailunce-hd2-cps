@@ -119,7 +119,7 @@ export interface AnytoneChannel {
   smsForbid: boolean;     // SMS Forbid @0x3b bit2
   freqCorrection: number; // Correct Frequency [Hz]  @0x39 signed ×10
   reverse: boolean;       // Reverse (swap RX/TX) @0x09 bit4
-  slotSuit: boolean;      // Slot Suit (simplex TDMA) @0x21 bit2
+  slotSuit: boolean;      // DCDM / Simplex TDMA (qdmr simplexTDMA / enableDCDM) @0x21 bit2
   aprsReportFreq: number; // Analog APRS Report Freq index @0x3c
   txColorCode?: number;   // separate TX color code — lives in the channel EXTENSION element (ch+0x2000, @0x03)
   r5toneBot?: number;     // Custom CTCSS R5toneBot — extension @0x00

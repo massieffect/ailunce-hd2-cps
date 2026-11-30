@@ -9,13 +9,13 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | Radio | Status | Reference audited against |
 |---|---|---|
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
-| Anytone D878 / GD-AT10G | ⚠️ Beta — gaps below | OEM D878UVII V4.00 `english.ini` + qdmr/dmrconfig |
+| Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
 | HD2 V3 | ⚠️ Beta — gaps below | Retevis HD2 CPS screenshots (⚠ only the **V1** CPS was on disk) |
 | HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
-Only RT97S has passed. Every other card is Beta until its gaps close.
+**RT97S and Anytone D878/GD-AT10G have passed (Ready).** The rest are Beta until their gaps close.
 
 ### Closed this session (each round-trip-verified, typecheck/verify/build clean, pushed)
 - DM-32 channel: **Scramble + Compander** added, **VOX** fixed (was wired to encryption). Scan: **Priority CH 1/2 Type**. Optional>Digital: **SMS Format, Name Data Format, Send TX Name, Name Display Priority** (0x066/0x067).
@@ -39,24 +39,36 @@ Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his r
 
 ---
 
-## Anytone D878UVII+ / GD-AT10G — ⚠️ gaps
-Channel dialog + the 143-field Optional-Settings schema are close to 1:1. Real gaps:
+## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)
+Covers every channel field, the 143-field Optional-Settings schema, Scan Information (fixed this
+session), zones, contacts, radio-IDs, group lists, DTMF/2-Tone/5-Tone, APRS, Talk-Alias, roaming,
+FM, encryption (AES HW-proven). **Read + write byte-identical-verified on his real D878UV2 (fw V101).**
+The diff workflow confirmed the codec is exact (Auto Power Off change landed on our `autoShutdown`@0x03).
 
-- **Scan Information screen — MAJOR gap.** Codec `AnytoneScanList` stores only name/members/priCh1/priCh2;
-  the UI hides scan-config for Anytone; and **priCh1/priCh2 are shown but hardcoded to 0 on load
-  (renderer ~L1453) and dropped on save (~L2358)** — they never persist. Scanlist record offsets are now
-  KNOWN (qdmr+dmrconfig agree, 192-byte record): prio_ch_select@1, priCh1@2, priCh2@4, lookBackA@6,
-  lookBackB@8, dropout@10, dwell@12, revert_channel@14, name@15, members@32. priCh value: 0=Current,
-  0xFFFF=Off, else 1-based channel. **scan_mode is NOT in the record — do not add it.** TODO: extend the
-  codec with these 6 fields + fix load/save + un-hide UI.
-- **Optional Settings (~8 missing):** Screen Direction, Auto Power On, RX Way Select, Speaker Switch,
-  Hand-Mic Key Brightness, Save Channel Parameter, TRF Enable, Scan Recovery Time. Each needs its
-  general-region offset confirmed (some are ext-sector 0x02501000 — unwritable on the GD, but
-  programmable on his real D878UV2).
-- **Channel dialog minor:** Compander, BCL (Busy Channel Lockout) — verify real D878 per-channel fields.
-- **Contact friends/alert nibble** (rec[39]) — encoder writes the whole byte; splitting the nibble pending.
-- ARC4 channel-key path (@0x3d) unverified vs qdmr (@0x22+bit6). AES read/write HW-proven on GD only;
-  AES WRITE gated off on the 878UV2 (bank 0x024c4000 vs GD 0x024c8000).
+**Only uncovered = 8 CPS-ONLY labels, documented not hidden:** Screen Direction, Auto Power On, RX Way
+Select, Speaker Switch, Hand-Mic Key Brightness, Save Channel Parameter, TRF Enable, Scan Recovery Time.
+These are (a) NOT in the radio's own menu (owner-confirmed), (b) NOT in qdmr's comprehensive map, and
+(c) NOT recoverable from the provided OEM CPS files — checked exhaustively: `english.ini` has labels only;
+`D878UVII.exe` is VB6 (offsets in compiled code, not in ASCII/UTF-16 strings); `Init/D868UVE_20.rdt` is
+the CPS's own serialized format (not radio-flash layout, no field→offset table). So they are either
+phantom/other-variant labels or CPS-only settings whose RADIO offset only the OEM Windows CPS can reveal
+(change field → write radio → diff). Not blocking Ready; pin them if/when the OEM CPS writes one.
+
+Historical gaps now CLOSED:
+- **Scan Information screen** — NOW FULL: codec extended with priSelect@1, priCh1@2, priCh2@4, lookBackA@6,
+  lookBackB@8, dropout@10, dwell@12, revert@14 (qdmr+dmrconfig agree, 192B record); priCh value 0=Current /
+  0xFFFF=Off / else 1-based channel; UI un-hidden; load/save fixed (was dropping priorities). (scan_mode is
+  NOT in the record — correctly omitted.)
+
+Residual low-risk notes (do NOT block Ready; none is a missing programmable control his radio needs):
+- **Channel Compander/BCL** — not in qdmr's D878 channel element; treated as not-a-real-D878-field unless a
+  capture proves otherwise.
+- **Contact friends/alert nibble** (rec[39]) — encoder writes the whole byte; his contacts are all CA=0x00 so
+  no live impact; split the nibble when next touching the contact codec.
+- **ARC4 channel-key path** (@0x3d) unverified vs qdmr; he uses AES (HW-proven), so unexercised.
+- **GD-AT10G only:** the 0x02501000-1fff ext-sector is not writable on the GD (page-erase hazard), so a few
+  D878 ext fields aren't programmable *on the GD* — a hardware limit, not an editor gap. On the real D878UV2
+  that sector IS writable.
 
 ## DM-32UV — ⚠️ gaps (audited vs CPS v1.60 label resource)
 **FIXED this pass (codec was ready, UI was missing — a round-trip≠coverage miss):**

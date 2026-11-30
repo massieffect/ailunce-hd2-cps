@@ -622,6 +622,11 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Digital', key: 'radioEnableDecode', label: 'Radio Enable Decode', off: 0x65, kind: 'bits', bit: 4, editable: true },
   { group: 'Digital', key: 'radioCheckDecode', label: 'Radio Check Decode', off: 0x65, kind: 'bits', bit: 5, editable: true },
   { group: 'Digital', key: 'missedCallAlert', label: 'Missed Call Alert', off: 0x65, kind: 'bits', bit: 0, editable: true },
+  // Optional>Digital — offsets CONFIRMED (DM32_OFFSETS.md, block 0x04 which round-trips byte-identical on his radio).
+  { group: 'Digital', key: 'smsFormat', label: 'SMS Format', off: 0x66, kind: 'byte', min: 0, max: 255, editable: true, note: 'chars = (raw+1)×10' },
+  { group: 'Digital', key: 'nameDataFormat', label: 'Name Data Format (raw 0-3)', off: 0x67, kind: 'bits', shift: 6, mask: 0x03, editable: true, note: 'OEM option labels not in resource' },
+  { group: 'Digital', key: 'sendTxName', label: 'Send TX Name', off: 0x67, kind: 'bits', bit: 3, editable: true },
+  { group: 'Digital', key: 'nameDisplayPriority', label: 'Name Display Priority', off: 0x67, kind: 'bits', bit: 2, editable: true },
   // --- Work Mode ---
   { group: 'Work Mode', key: 'onlyChannelMode', label: 'Only Channel Mode', off: 0x80, kind: 'bits', bit: 0, editable: true },
   { group: 'Work Mode', key: 'displayModeA', label: 'A Channel Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },

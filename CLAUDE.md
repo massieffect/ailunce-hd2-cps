@@ -16,7 +16,10 @@ global `#busyLock` overlay blocks all input during read/write/flash. **The overl
 (2026-11-30):** `onProgress` forces it visible on any `read:progress` event and shows live phase + % + count +
 bar for EVERY radio's read/write (all radios already emit progress). No per-radio brand in progress labels
 (`reading ${label}`); the shared d878 nav header (`#navhdrD878`) shows the actual selected radio. Maximus's
-rule: make as much GLOBAL/shared across radios as possible. The dev-only **Settings Mapper** RE tool
+rule: make as much GLOBAL/shared across radios as possible. **Rule: every SETTINGS screen must render its
+controls up front (visible before any Read)** — default the screen's state to an object (not null) and call its
+render() at startup; the controls show empty/defaults and fill on Read. Only LISTS (channels/contacts/zones)
+start empty. A blank settings pane that says "read first" violates this. The dev-only **Settings Mapper** RE tool
 was removed from the shipped UI (it diffed two dumps to find a setting's byte — how the 118 offsets were cracked;
 no vendor CPS has it). The OEM Anytone CPS is on disk + extracted
 (english.ini = the 1:1 label/option/menu reference — `reference_anytone_oem_cps`).

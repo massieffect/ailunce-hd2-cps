@@ -28,7 +28,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string; hidden?: boolean }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag' | 'digits' | 'freq10' | 'freqle'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag' | 'digits' | 'freq10' | 'freqle' | 'melody'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -801,6 +801,7 @@ function settingControl(f: V1SettingField): string {
   const v = v1Settings[f.key];
   if (!f.editable) { const d = settingIsBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
   if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
+  if (f.kind === 'melody') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" style="min-width:220px;font-family:monospace" placeholder="910:6, 0:2, 910:3">`;
   if (f.kind === 'digits') return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 8}">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;
   if (f.kind === 'freqle') return `<input type="number" step="0.00001" data-skey="${f.key}" value="${Number(v) || ''}" min="${f.min ?? 0}" max="${f.max ?? 9999}"> <span style="opacity:.6">MHz</span>`;
@@ -821,7 +822,7 @@ function wireSettingInputs(host: HTMLElement) {
       const input = el as HTMLInputElement;
       let val: number | boolean | string;
       if (input.type === 'checkbox') val = input.checked;
-      else if (f.kind === 'ascii' || f.kind === 'digits') val = input.value;
+      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'melody') val = input.value;
       else val = Number(input.value);
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;

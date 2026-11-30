@@ -1049,6 +1049,11 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'VFO Scan', key: 'vfoScanMaxUHF', label: 'VFO Scan UHF Upper', off: 0x005c, kind: 'freqle', min: 300, max: 600, editable: true },
   { group: 'VFO Scan', key: 'vfoScanMinVHF', label: 'VFO Scan VHF Lower', off: 0x0060, kind: 'freqle', min: 100, max: 300, editable: true },
   { group: 'VFO Scan', key: 'vfoScanMaxVHF', label: 'VFO Scan VHF Upper', off: 0x0064, kind: 'freqle', min: 100, max: 300, editable: true },
+  // --- Alert-tone melody tables (qdmr D868 Tones+Durations; 5 steps, uint16 LE freq@off+2i / dur@off+0x0a+2i).
+  //     Not exposed by the Anytone OEM CPS (factory-fixed) — power-user extra. "freq:dur, …" melody string. ---
+  { group: 'Alert Tones', key: 'callToneMelody', label: 'Call Tone', off: 0x0072, kind: 'melody', editable: true, note: 'freq:dur pairs, e.g. 910:6, 0:2, 910:3 (Hz:ms, up to 5 steps, 0 Hz = rest)' },
+  { group: 'Alert Tones', key: 'idleToneMelody', label: 'Idle Tone', off: 0x0086, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
+  { group: 'Alert Tones', key: 'resetToneMelody', label: 'Call Reset Tone', off: 0x009a, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
 ] as const;
 type AnyVal = number | boolean | string;
 export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
@@ -1059,6 +1064,11 @@ export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
     else if (f.kind === 'bits') out[f.key] = (region[f.off] >> (f as any).bit) & 1;
     else if (f.kind === 'ascii') out[f.key] = asciiAt(region, f.off, (f as any).len);
     else if ((f.kind as string) === 'freqle') out[(f as any).key] = region.readUInt32LE((f as any).off) / 1e5;   // uint32 LE, 10 Hz units -> MHz
+    else if ((f.kind as string) === 'melody') {   // 5 steps: freq@off+2i, dur@off+0x0a+2i (uint16 LE); dur 0 ends
+      const o = (f as any).off; const pairs: string[] = [];
+      for (let i = 0; i < 5; i++) { const du = region.readUInt16LE(o + 0x0a + 2 * i); if (du === 0) break; pairs.push(`${region.readUInt16LE(o + 2 * i)}:${du}`); }
+      out[(f as any).key] = pairs.join(', ');
+    }
     else out[f.key] = region[f.off];
   }
   return out;
@@ -1068,10 +1078,16 @@ export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVa
   for (const f of ANYTONE_SETTINGS_SCHEMA) {
     if (!(f.key in vals) || f.off >= out.length) continue;
     const v = vals[f.key];
-    if (f.kind === 'bool') out[f.off] = v ? 1 : 0;
+    if (f.kind === 'bool') out[f.off] = v ? (out[f.off] || 1) : 0;   // "on" keeps the radio's existing non-zero code (e.g. repCheckNotify=2), so a no-op write doesn't squash it to 1
     else if (f.kind === 'bits') out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
     else if (f.kind === 'ascii') writeAscii(out, f.off, (f as any).len, String(v));
     else if ((f.kind as string) === 'freqle') out.writeUInt32LE(Math.round(Number(v) * 1e5) >>> 0, (f as any).off);   // MHz -> 10 Hz units, uint32 LE
+    else if ((f.kind as string) === 'melody') {   // "freq:dur, …" -> 5 steps freq@off+2i / dur@off+0x0a+2i; pad unused with 0,0
+      const o = (f as any).off;
+      const steps = String(v).split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5)
+        .map((s) => { const [fr, du] = s.split(':').map((x) => parseInt(x.trim(), 10) || 0); return [fr & 0xffff, du & 0xffff] as [number, number]; });
+      for (let i = 0; i < 5; i++) { const [fr, du] = steps[i] ?? [0, 0]; out.writeUInt16LE(fr, o + 2 * i); out.writeUInt16LE(du, o + 0x0a + 2 * i); }
+    }
     else out[f.off] = Number(v) & 0xff;
   }
   return out;

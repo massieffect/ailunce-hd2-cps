@@ -721,7 +721,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: {
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
   const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
   const aprsRegion = payload.aprs ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
-  const talkAliasRegion = payload.talkAlias ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
+  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
   const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
   const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;

@@ -318,13 +318,13 @@ function renderAnytoneAprs(): void {
   };
 }
 // Talk Alias Settings (Digital > Talk Alias Settings) — qdmr D878 ExtendedSettingsElement @0x02501400.
-let anyTalkAlias: any = null; let anyTalkAliasDirty = false;
+const talkAliasDefaults = () => ({ send: false, display: 0, encoding: 0 });
+let anyTalkAlias: any = talkAliasDefaults(); let anyTalkAliasDirty = false;   // controls visible before a read (rule)
 const TALKALIAS_DISPLAY = ['Off', 'User DB', 'Air'];     // TalkerAliasSource (display priority)
 const TALKALIAS_FORMAT = ['ISO8', 'ISO7', 'Unicode'];    // TalkerAliasEncoding (data format)
 function renderAnytoneTalkAlias(): void {
   const el = document.getElementById('anyTalkAliasBox'); if (!el) return;
-  const t = anyTalkAlias;
-  if (!t) { el.innerHTML = '<div class="placeholder">Read the radio to load Talk Alias settings</div>'; return; }
+  const t = anyTalkAlias ?? talkAliasDefaults();
   const row = (k: string, ctrl: string) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${ctrl}</div>`;
   const dd = (f: string, opts: string[], v: number) => `<select class="cell-in" data-ta="${f}">${opts.map((o, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
   el.innerHTML = [
@@ -339,6 +339,7 @@ function renderAnytoneTalkAlias(): void {
     anyTalkAliasDirty = true;
   };
 }
+renderAnytoneTalkAlias();   // render its controls up front (visible before any read — per the app-wide rule)
 // Encryption, OEM-style: three screens (Encryption Code / AES / ARC4), each a FIXED numbered grid where
 // line No. = the Encryption ID a channel references. AES+ARC4 keys are sparse {type,id,key}; the basic
 // "Encryption Code" is 32 slots of a 16-bit (4-hex) value. No.(shown) = slot/id + 1 (matches the OEM).
@@ -1393,7 +1394,7 @@ $('read').onclick = async () => {
     anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false; renderAnyStatus();
     anyAlarm = r.alarm ? { ...(r.alarm as any) } : null; anyAlarmDirty = false; renderAnyAlarm();
     anyAprs = r.aprs ?? null; anyAprsDirty = false; renderAnytoneAprs();
-    anyTalkAlias = (r as any).talkAlias ?? null; anyTalkAliasDirty = false; renderAnytoneTalkAlias();
+    anyTalkAlias = (r as any).talkAlias ?? talkAliasDefaults(); anyTalkAliasDirty = false; renderAnytoneTalkAlias();
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',

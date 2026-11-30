@@ -32,7 +32,7 @@ interface V1SettingField { key: string; label: string; off: number; kind: 'byte'
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
-interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; scanMode: number; raw?: string }
+interface ScanList { num: number; name: string; channels: number[]; txMode: number; scanCond: number; hangTime: number; talkback: boolean; txChannel: number; priCh1: number; priCh2: number; priType1?: number; priType2?: number; scanMode: number; raw?: string }
 interface DmrBasic { defaultRadioId: number; txPreamble: number; groupCallHang: number; privateCallHang: number }
 interface AlarmSys { num: number; name: string; alarmType: number; alarmMode: number; revertCh: number; toneMode: number; localAlarm: boolean; backgroundTx: boolean; duration: number; cycle: number; micTime: number; alarmInterval: number; raw?: string }
 interface DtmfSys { num: number; name: string; codeLength: number; signaling: number; groupCode?: number; intermediateCode?: number; encodingEnable?: boolean; decodingEnable?: boolean; fastCalls?: string[]; raw?: string }
@@ -1262,7 +1262,7 @@ function populateDM32(r: any, verb: string) {
   contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
   zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
   // DM-32 scan record fields → shared ScanList slots: scanMode=ctcMode, txMode=scanTxMode, txChannel=designatedTx (infamy spec 0x0C/0x11).
-  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, talkback: false })) as unknown as typeof scans;
+  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, priType1: s.priType1 ?? 0, priType2: s.priType2 ?? 0, talkback: false })) as unknown as typeof scans;
   radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
   quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
   rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: [] })) as unknown as typeof rxGroups;
@@ -1333,7 +1333,7 @@ function buildDM32Payload() {
   }; });
   if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 0 ? 1 : c.callType === 1 ? 0 : 2 }));   // canonical → DM-32 byte
   if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
-  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel }));
+  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, priType1: s.priType1, priType2: s.priType2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel }));
   if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
   return payload;
 }
@@ -1873,7 +1873,9 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('RX Squelch Mode', sel('dmRxSqMode', DM32_RXSQ, c.dmRxSqMode))}
       ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
       ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}
-      ${fieldRow('VOX Function', chk('dmEncryption', c.dmEncryption))}
+      ${fieldRow('VOX Function', chk('dmVox', c.dmVox))}
+      ${fieldRow('Scramble', chk('dmScramble', c.dmScramble))}
+      ${fieldRow('Compander', chk('dmCompander', c.dmCompander))}
       ${fieldRow('PTT ID Display', chk('dmPttIdDisplay', c.dmPttIdDisplay))}
     </div>`;
 }
@@ -2822,6 +2824,7 @@ const VFO_SCANMODE: [number, string][] = [[0, 'Carrier Wave'], [1, 'Time'], [2, 
 // DM-32 scan-list record enums (infamy spec 0x0C) — ⚠️ labels DERIVED; values round-trip exact.
 const DM_CTCMODE: [number, string][] = [[0, 'Not Detection'], [1, 'Detection Non-Priority'], [2, 'Detection Priority'], [3, 'Detection CTC']];
 const DM_SCANTXMODE: [number, string][] = [[0, 'Current Channel'], [1, 'Last Active'], [2, 'Designated']];
+const DM_SCANPRITYPE: [number, string][] = [[0, 'None'], [1, 'Current Channel'], [2, 'Other']];  // OEM [ScanPriorityType]
 const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
 function renderVfoScan() {
   const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
@@ -3068,7 +3071,9 @@ function renderScanDetail() {
       ${anytoneMode ? '' : dm32Mode ? `
       <label>CTC Scan Mode</label><select id="sc-mode">${opts(DM_CTCMODE, s.scanMode)}</select>
       <label>TX Mode</label><select id="sc-txmode">${opts(DM_SCANTXMODE, s.txMode)}</select>
-      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>` : `
+      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
+      <label>Priority CH 1 Type</label><select id="sc-prit1">${opts(DM_SCANPRITYPE, s.priType1 ?? 0)}</select>
+      <label>Priority CH 2 Type</label><select id="sc-prit2">${opts(DM_SCANPRITYPE, s.priType2 ?? 0)}</select>` : `
       <label>Scan mode</label><select id="sc-mode">${opts(VFO_SCANMODE, s.scanMode)}</select>
       <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
       <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>
@@ -3097,6 +3102,8 @@ function renderScanDetail() {
   sh('sc-txch', (v) => s.txChannel = parseInt(v, 10) || 0);
   sh('sc-pri1', (v) => s.priCh1 = parseInt(v, 10) || 0);
   sh('sc-pri2', (v) => s.priCh2 = parseInt(v, 10) || 0);
+  sh('sc-prit1', (v) => s.priType1 = parseInt(v, 10) || 0);  // DM-32 Priority CH 1/2 Type (OEM [ScanPriorityType])
+  sh('sc-prit2', (v) => s.priType2 = parseInt(v, 10) || 0);
   document.getElementById('sc-talk')?.addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
   $('sc-mv-add').onclick = () => { for (const n of selectedVals('sc-avail')) { if (s.channels.length >= SCAN_MAX_CH) break; if (!s.channels.includes(n)) s.channels.push(n); } scansDirty = true; renderScanDetail(); };
   $('sc-mv-rem').onclick = () => { const rem = new Set(selectedVals('sc-inzone')); s.channels = s.channels.filter((n) => !rem.has(n)); scansDirty = true; renderScanDetail(); };

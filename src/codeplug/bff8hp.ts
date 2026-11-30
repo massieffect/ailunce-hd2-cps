@@ -204,6 +204,37 @@ export function encodeBFDtmf(img: Buffer, d: BFDtmf): void {
   if (d.alarm != null) encodeDtmfStr(img, DTMF_ALARM_OFF, 3, d.alarm);
 }
 
+// ---- VFO A/B (CHIRP uv5r.py @0x0F10 / 0x0F30): freq[8] & offset[6] = one decimal digit per byte,
+// 10-Hz units (MHz = digits/1e5); band bit derived from freq; sftd/scode @+0x14, step @+0x16, power(txpower3)/wide @+0x17.
+export const VFO_A_OFF = 0x0f10, VFO_B_OFF = 0x0f30;
+function decodeDigits(img: Buffer, o: number, len: number): number { let v = 0; for (let i = 0; i < len; i++) v = v * 10 + (img[o + i] % 10); return v; }
+function encodeDigits(img: Buffer, o: number, len: number, v: number): void { let n = Math.round(v); for (let i = len - 1; i >= 0; i--) { img[o + i] = n % 10; n = Math.floor(n / 10); } }
+export interface BFVfo { freqMHz: number; offsetMHz: number; rxTone: Tone; txTone: Tone; sftd: number; scode: number; step: number; power: number; wide: number; }
+function parseVfo(img: Buffer, base: number): BFVfo {
+  const b24 = img[base + 0x14], b27 = img[base + 0x17];
+  return {
+    freqMHz: decodeDigits(img, base, 8) / 1e5,
+    offsetMHz: decodeDigits(img, base + 8, 6) / 1e5,
+    rxTone: decodeTone(img.readUInt16LE(base + 0x0e)), txTone: decodeTone(img.readUInt16LE(base + 0x10)),
+    sftd: (b24 >> 4) & 0x03, scode: b24 & 0x0f, step: (img[base + 0x16] >> 4) & 0x07,
+    power: b27 & 0x03, wide: (b27 >> 6) & 1,
+  };
+}
+function encodeVfo(img: Buffer, base: number, v: BFVfo): void {
+  const val = Math.round(v.freqMHz * 1e5);
+  encodeDigits(img, base, 8, val);
+  encodeDigits(img, base + 8, 6, Math.round(v.offsetMHz * 1e5));
+  img[base + 0x12] = (img[base + 0x12] & ~0x01) | (val >= 40000000 ? 1 : 0);   // band bit (derived)
+  img.writeUInt16LE(encodeTone(v.rxTone) & 0xffff, base + 0x0e);
+  img.writeUInt16LE(encodeTone(v.txTone) & 0xffff, base + 0x10);
+  img[base + 0x14] = (img[base + 0x14] & ~0x3f) | ((v.sftd & 0x03) << 4) | (v.scode & 0x0f);
+  img[base + 0x16] = (img[base + 0x16] & ~0x70) | ((v.step & 0x07) << 4);
+  img[base + 0x17] = (img[base + 0x17] & ~0x43) | ((v.wide & 1) << 6) | (v.power & 0x03);
+}
+export interface BFVfos { a: BFVfo; b: BFVfo; }
+export function parseBFVfos(img: Buffer): BFVfos { return { a: parseVfo(img, VFO_A_OFF), b: parseVfo(img, VFO_B_OFF) }; }
+export function encodeBFVfos(img: Buffer, v: BFVfos): void { if (v.a) encodeVfo(img, VFO_A_OFF, v.a); if (v.b) encodeVfo(img, VFO_B_OFF, v.b); }
+
 /** Overlay edited channels onto the original image (raw-baseline: unedited bytes pass through). */
 export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
   const img = Buffer.from(orig);

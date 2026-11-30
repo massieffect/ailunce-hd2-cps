@@ -1,0 +1,49 @@
+# DM-32UV codeplug offsets — field roadmap (from community RE, cross-checked vs our codec)
+
+Sources: **[infamy/DM32-Protocol-Spec](https://github.com/infamy/DM32-Protocol-Spec)** (HW-captured from a DP570UV / DM-32UV rebadge, fw DM32.01.01.046) and
+[emuehlstein/dmrconfig_dm32](https://github.com/emuehlstein/dmrconfig_dm32) (coarse, read-only). Our `src/codeplug/dm32.ts`
+channel + settings offsets were built from captures of **Maximus's own DM-32** and were verified to **match the infamy spec
+byte-for-byte** for every field we already decode — so the spec's offsets for the fields below are high-confidence, BUT:
+
+> ⚠️ **His CPS is v1.60; the spec captures are a different fw/variant.** Block addresses are a flash-translation layer (logical
+> block ID at page `+0xFFF`), which our codec already discovers at runtime — do NOT hardcode block addresses. **Before enabling
+> WRITE of any field below, verify its offset against HIS radio** (read → change it in the OEM CPS → re-read → diff). Fields
+> flagged ⚠️DERIVED are NOT HW-confirmed even in the spec — treat as hypotheses.
+
+## CHANNEL record (48 B, blocks 0x12–0x41) — our codec already matches the spec here
+Missing editable fields we could add (offsets confirmed vs our codec):
+- **0x1D is DUAL-PURPOSE by mode.** We decode only the DIGITAL side (enc@b7, shortData@b6, tdma@b5, TS@b4, CC@b3-0).
+  ANALOG side: VOX@b7, **Scramble@b6**, Compander@b5 (dup 0x25.b5), Talkback@b4 ⚠️DERIVED. → add mode-aware analog controls.
+- 0x25.b5 Compander (dup), 0x25.b4 VOX-related ⚠️.
+- 0x1A: Forbid Talkaround@b7 (have), txAdmit@b4-5 (have), APRS Receive@b2 (have). bits we don't map: b6-4, b3, b1-0 (CPS writes 3).
+- APRS "PTT Mode" (analog/digital) and "APRS Report Channel" — NOT in the channel record in the spec; location unknown.
+
+## SCAN LIST record (57 B, block 0x11) — our codec only does name/members/priCh1; ADD these (spec-mapped):
+- 0x0C: **CTC Scan Mode** b1-0 (0 Not-Detect,1 Detect-NonPri,2 Detect-Pri,3 Detect-CTC); **Scan TX Mode** b3-2 (0 Current,1 Last Active,2 Designated) ⚠️DERIVED
+- 0x0D: **Hang Time** ⚠️DERIVED (HW stores 0x06; unit unknown)
+- 0x0E: Priority-1 type b3-0; **Priority-2 type** b7-4 (0 None,1 Current,2 Designated)
+- 0x0F-10: Priority Channel 1 (u16 LE, direct)  ·  0x11-12: Designated TX Channel (u16 LE, **stored = actual−2**)
+- 0x13-14: **Priority Channel 2** (u16 LE, **stored = actual−2**)
+- 0x15-17, 0x38: carry data — PRESERVE (raw-baseline). "Talkback"/"Channel Mark" UI controls likely live here but are NOT pinned.
+- ⚠️ 0x0B channel_count is unreliable (one too high) — size the member list by scanning, not this byte.
+
+## SETTINGS block 0x04 (single 4096-B record) — ADD to DM32_SETTINGS_SCHEMA (block:0x04):
+- Power-on line1@0x001(14B ASCII, have as boot text), line2@0x00F.
+- **Alert tones ⚠️DERIVED:** 0x020 bits {0 Key Press,1 Key Release,2 Menu Exit,3 Call End,4 Talk Permit,5 StartUp,6 Voice Prompt,7 Scan Stop}; 0x021 bits {0 Battery Low,1 Analog TX End,2 Analog TX Alert} (b3-7 carry data — RMW).
+- **Display 0x030-0x03B:** 0x030 Backlight Brightness(0-5→1-6), 0x031 Auto Backlight(0-5→(r+1)*5s), 0x033 flags{b0 Vol Change Prompt,b1 Time Display,b3 Date Format 0=y/m/d 1=d/m/y}, 0x034 Callsign Colour(low nib), 0x035 Standby Text Colour, 0x036 Menu Exit Time, 0x037 Standby Char Colour, 0x038 Channel A Colour, 0x039 Channel B Colour, 0x03A Zone A Colour, 0x03B Zone B Colour. Colour enum {0 White,1 Black,2 Orange,3 Red,4 Yellow,5 Green,6 Cyan,7 Blue}.
+- **GPS 0x040-0x045 (CONFIRMED via CPS RE):** 0x040 {b0 GPS Switch,b1 Distance Unit 0 Metric/1 British,b3-2 GPS Mode 0 GPS/1 BDS/2 GPS+BDS,b5-4 Speed Unit 0 Kph/1 Mph/2 Kts,b6 Display Format}; 0x041 UTC Zone(0-25,12=UTC); 0x042 GPS Report Interval(5-255 s).
+- **Digital 0x060-0x067 (CONFIRMED):** 0x060{b0 Private Call Match,b1 Group Call Match}; 0x061 Call Hold(0-61 s); 0x062 Active Wait((r−1)*30+300 ms); 0x063 Active Retries(1-8); 0x064 Pre-Carrier((r+1)*120 ms); 0x065{b7 Remote Monitor,b6 Radio Disable,b5 Radio Check,b4 Radio Enable,b3 Call Alert,b2-1 Data Service,b0 Missed Call}; 0x066 SMS Format((r+1)*10); 0x067{b7-6 Name Data Format,b3 Send TX Name,b2 Name Display Priority}.
+- Key/button funcs 0x085-0x093; One-Touch 0x200(5×5B); Fun+ 0x230(10×7B); APRS/fixed-GPS 0x301-0x334; Menu enable flags 0x500-0x507 (RMW — unlabelled bits carry data).
+- **Boot password** (from RadioFoundry): block 0x04 +0x439 status, +0x43B write-pw(8B), +0x443 read-pw(8B).
+
+## EMERGENCY / ENCRYPTION — block 0x10, three sections
+- **Digital Emergency (section1 @0x000, 20B, CONFIRMED):** +0x00 name[10],+0x0A Alarm Type(0-5),+0x0B Alarm Mode(stored=v+1),+0x0C Revert Ch(u16 LE),+0x0E Retransmission,+0x0F HOT MIC Dur,+0x10 Emergency Calls#((r+1)*10),+0x11.b0 Enabled,+0x12 RX Dur,+0x13 Auto Emergency Timer. ← we have most; MISSING Revert Channel/Polite Retries/Auto Emergency Call → add from here.
+- **Analog Emergency (section2 @~0x0AC, 36B):** ⚠️**ENTIRE LAYOUT DERIVED / "probably wrong"** — the one captured entry doesn't decode cleanly. Do NOT implement writes without a fresh capture of HIS radio.
+- **Encryption keys (section3 @0x300, 44B, CONFIRMED):** +0x00 Entry ID(1-8),+0x01 name[10],+0x0B Type(0 None,1 Custom,2 ARC4,3 AES128,4 AES256),+0x0C key 32B (AES right-aligned, ARC4/Custom left-aligned).
+
+## NOT located anywhere (need a fresh capture of his radio to RE):
+- Standalone **BDC1200 Settings** record (only appears as Analog-Emergency ⚠️DERIVED fields + a "BDC Contacts" table in block 0x06, layout UNKNOWN).
+- **Two-Tone / Five-Tone DECODE** frequency tables (fall in unmapped block-0x06 0x2E0-0xA9F or logical IDs 0x50-0x5B).
+- Scan-list "Talkback" / "Channel Mark" (undecoded 0x15-0x17/0x38).
+- Channel Analog/Digital APRS PTT Mode, APRS Report Channel.
+- Man Down tab, Bluetooth tab (may be variant/firmware-gated).

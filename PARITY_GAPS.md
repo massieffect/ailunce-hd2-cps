@@ -31,7 +31,9 @@ General-region gaps are now CLOSED; what remains needs HW/OEM verification or ni
 - [x] **Channel AES encryption — VERIFIED CORRECT (read-only, 2026-11-30).** Maximus's radio has 2 AES channels (EN-BU 3-1/4-1) using `aesKeyIndex@0x22` = 3/4 with bit6=0 (AES), 0x3a=0, 0x3b.5=0, 0x3d=0. Our codec reads/writes @0x22 and both channels round-trip 0-diff. The channel modal already exposes it ("AES Digital Encryption" → aesKeyIndex, + Extend Encryption AES/ARC4 + ARC4 Encryption Code). So the AES path (his actual use) is complete and faithful.
 - [ ] (low value, unused by Maximus) **Basic "Digital Encryption" type** (common/basic encryption codes — the 3rd type, distinct from AES/ARC4). Needs the @0x21.6 bit + global Encryption-Type interaction; verify against OEM CPS before adding. He uses AES, so low priority.
 - [ ] ⚠️ **ARC4 path UNVERIFIED / possibly wrong:** we read `arc4KeyIndex@0x3d`, but qdmr says ARC4 uses the SAME key byte @0x22 with @0x21.6=1 selecting ARC4 (no separate 0x3d). None of his channels use ARC4, so can't confirm from his data. If ARC4 is ever used, verify @0x3d vs @0x22+bit6 against the OEM CPS before trusting it — do NOT change blind.
-- [ ] (niche, need block RE / capture) 5-Tone **Information-Code Function** sub-panel + Dec Units/Disp AnyID; Digital **Master Id** screen; Digital **Friends List** screen; Hot Key **Analog Quick Call** tab; Digital-contact City/Callsign/State columns.
+- [x] ~~Digital **Master Id** screen~~ — FALSE POSITIVE: the D878 memory map (reald/anytone-flash-tools) has no "master" element; it's the **Radio ID List** (0x02580000), which we already have.
+- [x] ~~Digital **Friends List** screen~~ — NOT a block: it's the **high nibble of the contact `CA` byte** (friend bit @ contact rec[39] bits4-7; Call Alert = low nibble). We read rec[39] as `alert`. Maximus's contacts all have CA=0x00 (no friend/alert set). Minor latent bug: our encoder writes the whole `alert` byte, so editing Call Alert would clobber the friend nibble — fix by splitting the nibble (low value for him; do when touching the contact codec).
+- [ ] (niche, addable from the memory map) 5-Tone **Information-Code Function** = block **0x024c0d00** (16×32B: FO/DR/LI/II/FN) — GD-safe, documented; Analog **Quick Call** = 0x025c0000 but **firmware-1.22-only** (removed 1.23) → skip unless his fw has it; Digital-contact City/Callsign/State = the big contact DB @0x04500000 (variable-length records).
 - Note: channel "DMR Mode" (Simplex/+/−) vs OEM "DMO/Repeater/DCDM/DCDM-TS" — field present (repeaterMode + slotSuit + slot); folding into one dropdown is cosmetic.
 
 **Anytone/GD state: effectively 1:1 for every GD-programmable general-settings and channel
@@ -49,7 +51,9 @@ contact sub-screens (need capture-based RE, low value).**
 - [ ] Channel: **Scramble**, **Analog/Digital APRS PTT Mode**, editable **APRS Report Channel** (currently disabled) — need offset RE/capture.
 - [ ] Scan Information: codec persists only name/members/priCh1 — add controls for CTC Scan Mode, Scan TX Mode, Hang Time, Priority Ch2, Designated Tx Ch, Priority Sweep Time, Talkback, Channel Mark, PriCh1/2 Type.
 
-**Missing fields (need offsets from CPS/capture):**
+**✅ OFFSETS NOW SOURCED** (online, 2026-11-30) — see `docs/DM32_OFFSETS.md`. The infamy DM32-Protocol-Spec has HW-captured offsets, and our dm32.ts channel/settings offsets were verified to MATCH it byte-for-byte → high confidence. Ready to implement, but ⚠️ his CPS is a different fw than the spec captures, so **verify each offset against HIS DM-32 (read→change in OEM→re-read→diff) before enabling writes.** The analog-emergency/BDC1200/two-tone-decode layouts are ⚠️DERIVED/"probably wrong" even in the spec → need a fresh capture of his radio.
+
+**Missing fields (offsets in docs/DM32_OFFSETS.md; implement + HW-verify when DM-32 connected):**
 - [ ] Option>Power on/off: Power On Interface, Allow Reset.
 - [ ] Option>Alert Tone: Radio Silent, Key Tone, SMS Alert, Private Call Tone, Call End Tone, Talk Permit Tone, StartUp Sound, Voice Prompt, Analog TX End Tone (9).
 - [ ] Option>Display: Menu Exit Time, TX/RX Backlight Delay.

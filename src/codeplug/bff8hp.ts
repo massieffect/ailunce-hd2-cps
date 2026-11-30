@@ -181,6 +181,29 @@ export function encodeBFF8HPSettings(img: Buffer, vals: Record<string, SettingVa
   }
 }
 
+// ---- DTMF code table (CHIRP uv5r.py): 15 PTT-ID/S-CODE codes @0x0B08 (5 digits + 11 pad, 16B stride),
+// ANI code @0x0CB2 (5 digits), alarm code @0x0C92 (3 digits). Digits = index into DTMF_CHARS; 0xFF = empty.
+const DTMF_CHARS = '0123456789 *#ABCD';   // normal (non-HN5RV01) firmware mapping
+export const DTMF_CODE_BASE = 0x0b08, DTMF_CODE_STRIDE = 0x10, DTMF_CODE_COUNT = 15, DTMF_ANI_OFF = 0x0cb2, DTMF_ALARM_OFF = 0x0c92;
+function decodeDtmf(img: Buffer, o: number, len: number): string {
+  let s = ''; for (let i = 0; i < len; i++) { const b = img[o + i]; if (b >= 0x1f) break; s += DTMF_CHARS[b] ?? ''; } return s;
+}
+function encodeDtmfStr(img: Buffer, o: number, len: number, str: string): void {
+  const clean = (str || '').toUpperCase().split('').filter((c) => DTMF_CHARS.indexOf(c) >= 0).slice(0, len);
+  for (let i = 0; i < len; i++) img[o + i] = i < clean.length ? DTMF_CHARS.indexOf(clean[i]) : 0xff;
+}
+export interface BFDtmf { codes: string[]; ani: string; alarm: string; }
+export function parseBFDtmf(img: Buffer): BFDtmf {
+  const codes: string[] = [];
+  for (let i = 0; i < DTMF_CODE_COUNT; i++) codes.push(decodeDtmf(img, DTMF_CODE_BASE + i * DTMF_CODE_STRIDE, 5));
+  return { codes, ani: decodeDtmf(img, DTMF_ANI_OFF, 5), alarm: decodeDtmf(img, DTMF_ALARM_OFF, 3) };
+}
+export function encodeBFDtmf(img: Buffer, d: BFDtmf): void {
+  for (let i = 0; i < DTMF_CODE_COUNT; i++) if (d.codes?.[i] != null) encodeDtmfStr(img, DTMF_CODE_BASE + i * DTMF_CODE_STRIDE, 5, d.codes[i]);
+  if (d.ani != null) encodeDtmfStr(img, DTMF_ANI_OFF, 5, d.ani);
+  if (d.alarm != null) encodeDtmfStr(img, DTMF_ALARM_OFF, 3, d.alarm);
+}
+
 /** Overlay edited channels onto the original image (raw-baseline: unedited bytes pass through). */
 export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
   const img = Buffer.from(orig);

@@ -157,8 +157,8 @@ declare global {
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
-      readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[] }>;
-      writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }>;
+      readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string } }>;
+      writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -785,6 +785,24 @@ let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // 
 let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
 let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
+let bfDtmf: { codes: string[]; ani: string; alarm: string } = { codes: [], ani: '', alarm: '' };  // BF DTMF code table
+let bfDtmfDirty = false;
+function renderBFDtmf() {   // appended to #view-settings after renderV1Settings() on a BF read
+  const host = document.getElementById('view-settings');
+  if (!host || !bffMode) return;
+  const codeRows = (bfDtmf.codes ?? []).map((c, i) => `<label>PTT-ID Code ${i + 1}</label><input data-bfd="code" data-i="${i}" type="text" maxlength="5" value="${esc(c)}">`).join('');
+  const fs = document.createElement('fieldset');
+  fs.innerHTML = `<legend>DTMF Codes <span class="muted" style="font-weight:400;font-size:12px">— digits 0-9 A-D * #</span></legend><div class="form4">
+    <label>ANI Code</label><input data-bfd="ani" type="text" maxlength="5" value="${esc(bfDtmf.ani ?? '')}">
+    <label>Alarm Code</label><input data-bfd="alarm" type="text" maxlength="3" value="${esc(bfDtmf.alarm ?? '')}">
+    ${codeRows}</div>`;
+  host.appendChild(fs);
+  fs.querySelectorAll<HTMLInputElement>('[data-bfd]').forEach((el) => el.addEventListener('input', () => {
+    const k = el.dataset.bfd!;
+    if (k === 'ani') bfDtmf.ani = el.value; else if (k === 'alarm') bfDtmf.alarm = el.value; else bfDtmf.codes[+el.dataset.i!] = el.value;
+    bfDtmfDirty = true;
+  }));
+}
 let rt97Mode = false;       // true when the Retevis RT97S GMRS repeater is the active radio
 let rt97Base: Array<Record<string, unknown>> = []; // last-read RT97 channels (for write-back)
 let rt97Settings: Record<string, number | boolean | string> = {}; // RT97 settings values (embed1/2 are strings)
@@ -1501,7 +1519,8 @@ $('read').onclick = async () => {
     settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;
-    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+    bfDtmf = r.dtmf ?? { codes: [], ani: '', alarm: '' }; bfDtmfDirty = false;
+    renderGrid(); renderV1Settings(); renderBFDtmf(); setCount('c-channels', String(channels.length));
     selectView('channels');
     setStatus('ok', `Read ${channels.length} channels + settings from the BF-F8HP — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -2419,20 +2438,21 @@ $('write').onclick = async () => {
   }
   // BF-F8HP: write the 128-channel image back over the UV-5R protocol.
   if (bffMode) {
-    if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !settingsDirty && !bfDtmfDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; settings?: Record<string, number | boolean> } = {};
+    const payload: { channels?: any[]; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string } } = {};
     if (channelsDirty) payload.channels = channels.map((c) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
       scode: (c as any).scode, pttid: (c as any).pttid, bcl: !!(c as any).bcl,
     }));
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
+    if (bfDtmfDirty) payload.dtmf = bfDtmf;
     const r = await window.radio.writeBFF8HP(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = settingsDirty = false;
+    channelsDirty = settingsDirty = bfDtmfDirty = false;
     setStatus('ok', `wrote the BF-F8HP ✓`);
     return;
   }

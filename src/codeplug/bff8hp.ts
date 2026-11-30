@@ -111,6 +111,8 @@ const L_RESUME: [number, string][] = [[0, 'TO'], [1, 'CO'], [2, 'SE']];
 const L_RPSTE: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
 const L_STEDELAY: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${(i + 1) * 100} ms`] as [number, string])];
 const L_PONMSG: [number, string][] = [[0, 'Full'], [1, 'Message']];
+const L_DTMFST: [number, string][] = [[0, 'OFF'], [1, 'DT-ST'], [2, 'ANI-ST'], [3, 'DT+ANI']];  // uv5r.py DTMFST_LIST
+const L_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];  // uv5r.py PTTID_LIST
 const L_WORKMODE: [number, string][] = [[0, 'Frequency'], [1, 'Channel']];
 const L_AB: [number, string][] = [[0, 'A'], [1, 'B']];
 const L_TDRAB: [number, string][] = [[0, 'Off'], [1, 'A'], [2, 'B']];
@@ -149,6 +151,12 @@ export const BFF8HP_SETTINGS_SCHEMA = [
   { group: 'Advanced', key: 'menu', label: 'All Menus', off: BF_SET + 0x2a, kind: 'bits', bit: 0, editable: true },
   { group: 'Work Mode', key: 'mrcha', label: 'MR A Channel', off: BF_SET + 0x56, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
   { group: 'Work Mode', key: 'mrchb', label: 'MR B Channel', off: BF_SET + 0x57, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
+  // DTMF — CHIRP uv5r.py: dtmfst @settings+0x10, pttlt @settings+0x14; ani block @0x0C88 (aniid/dtmfon/dtmfoff absolute).
+  { group: 'DTMF', key: 'dtmfst', label: 'DTMF Side Tone', off: BF_SET + 0x10, kind: 'byte', options: L_DTMFST, editable: true },
+  { group: 'DTMF', key: 'pttlt', label: 'PTT ID Delay', off: BF_SET + 0x14, kind: 'byte', min: 0, max: 50, editable: true },
+  { group: 'DTMF', key: 'aniid', label: 'ANI ID', off: 0x0cb7, kind: 'bits', mask: 0x03, options: L_PTTID, editable: true },
+  { group: 'DTMF', key: 'dtmfon', label: 'DTMF Speed (on, raw)', off: 0x0cba, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'DTMF', key: 'dtmfoff', label: 'DTMF Speed (off, raw)', off: 0x0cbb, kind: 'byte', min: 0, max: 255, editable: true },
 ] as const;
 
 type SettingVal = number | boolean;

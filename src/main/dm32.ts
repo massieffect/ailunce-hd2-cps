@@ -173,17 +173,24 @@ export class DM32Session {
     return this.readN(hdr[2], 2000);
   }
 
-  /** Read one 4 KB page at a 4 KB-aligned flash address. */
+  /** Read one 4 KB page at a 4 KB-aligned flash address. Retries on transient serial drops (the CH340 cable
+   *  occasionally loses a few bytes mid-page, which would otherwise fail the whole download). */
   async readPage(addr: number): Promise<Buffer> {
-    this.flush();
-    this.write([0x52, addr & 0xff, (addr >> 8) & 0xff, (addr >> 16) & 0xff, DM32_PAGE & 0xff, (DM32_PAGE >> 8) & 0xff]);
-    await this.drain();
-    const hdr = await this.readN(6, 3000);
-    if (hdr[0] !== 0x57) throw new Error(`read bad hdr @0x${addr.toString(16)}: ${hdr.toString('hex')}`);
-    const got = hdr[4] | (hdr[5] << 8);
-    const data = await this.readN(got, 5000);
-    await sleep(30);
-    return data;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        this.flush();
+        this.write([0x52, addr & 0xff, (addr >> 8) & 0xff, (addr >> 16) & 0xff, DM32_PAGE & 0xff, (DM32_PAGE >> 8) & 0xff]);
+        await this.drain();
+        const hdr = await this.readN(6, 3000);
+        if (hdr[0] !== 0x57) throw new Error(`read bad hdr @0x${addr.toString(16)}: ${hdr.toString('hex')}`);
+        const got = hdr[4] | (hdr[5] << 8);
+        const data = await this.readN(got, 5000);
+        await sleep(30);
+        return data;
+      } catch (e) { lastErr = e; await sleep(120); this.flush(); }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(`readPage failed @0x${addr.toString(16)}`);
   }
 
   /** Write one 4 KB page back to its physical address. Refuses the calibration block. */

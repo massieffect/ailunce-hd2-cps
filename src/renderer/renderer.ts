@@ -1122,7 +1122,7 @@ function renderDM32Extras(extras: Record<string, string[]>) {
 // CSV Contacts = the DM-32's digital contact list (same records as Talk Groups, shown as the CSV import grid).
 function renderDM32Csv() {
   const host = document.getElementById('dmCsv'); if (!host) return;
-  const rows = (contacts as any[]).map((c, i) => `<tr><td class="num">${i + 1}</td><td>${esc(c.alias ?? '')}</td><td>${esc(c.callType ?? '')}</td><td>${c.dmrId ?? ''}</td></tr>`).join('');
+  const rows = (contacts as any[]).map((c, i) => `<tr><td class="num">${i + 1}</td><td>${esc(c.alias ?? '')}</td><td>${esc(CALL_TYPES.find((t) => t[0] === c.callType)?.[1] ?? String(c.callType ?? ''))}</td><td>${c.dmrId ?? ''}</td></tr>`).join('');
   host.innerHTML = `<p class="muted" style="font-size:12px;margin-top:0">The DM-32's digital contacts (the same list as Talk Groups — edit there).</p>
     <table class="grid"><thead><tr><th>No.</th><th>Name</th><th>Call Type</th><th>DMR ID</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts.</td></tr>'}</tbody></table>`;
@@ -1224,7 +1224,8 @@ function populateDM32(r: any, verb: string) {
     dmMode: c.mode, dmTxAdmit: c.txAdmit,
   })) as unknown as Channel[];
   // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
-  contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 'Group' : 'Private', dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
+  // DM-32 byte 0=Private/1=Group/2=All → canonical callType (CALL_TYPES: 0=Group/1=Private/2=All, matches HD2).
+  contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
   zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
   scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0, priCh1: s.priCh1 ?? 0, priCh2: 0, talkback: false })) as unknown as typeof scans;
   radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
@@ -1294,7 +1295,7 @@ function buildDM32Payload() {
     rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,
     signalingType: x.dmSignaling ?? 0, pttIdType: x.dmPttIdType ?? 0, encryptionId: x.dmEncId ?? 0, dmrId: x.dmDmrId ?? 0, scanListId: x.dmScanListId ?? 0,
   }; });
-  if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 'Group' ? 1 : 0 }));
+  if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 0 ? 1 : c.callType === 1 ? 0 : 2 }));   // canonical → DM-32 byte
   if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
   if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1 }));
   if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
@@ -1414,7 +1415,8 @@ $('read').onclick = async () => {
     const ctSlotToPos = new Map<number, number>(); anyContacts.forEach((c: any, p) => ctSlotToPos.set(c.index, p));
     const slotsToNums = (slots: number[]) => slots.map((s) => chSlotToNum.get(s)).filter((n): n is number => n !== undefined);
     // display mappings (edits flow back onto the any* arrays by position on Write)
-    contacts = anyContacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 'Group' : c.type === 2 ? 'All' : 'Private', dmrId: c.id })) as unknown as typeof contacts;
+    // Anytone byte 0=Private/1=Group/2=All → canonical callType (0=Group/1=Private/2=All).
+    contacts = anyContacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id })) as unknown as typeof contacts;
     zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: slotsToNums((z.members as number[]) ?? []), hidden: !!z.hidden })) as unknown as typeof zones;
     radioIds = anyRadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     rxGroups = anyGroupLists.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
@@ -2271,7 +2273,7 @@ $('write').onclick = async () => {
     const numToChSlot = (num: number) => (anytoneBase[num - 1] as any)?.index;
     const posToCtSlot = (pos: number) => (anyContacts[pos] as any)?.index;
     const mapDefined = <T>(arr: T[], f: (x: T) => number | undefined) => arr.map(f).filter((n): n is number => n !== undefined);
-    if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(anyContacts[i] ?? {}), type: c.callType === 'Group' ? 1 : c.callType === 'All' ? 2 : 0, name: c.alias, id: c.dmrId }));
+    if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(anyContacts[i] ?? {}), type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }));   // canonical → Anytone byte
     if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: mapDefined(z.channels as number[], numToChSlot), hidden: !!z.hidden }));
     if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
     if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any, i: number) => ({ ...(anyGroupLists[i] ?? {}), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));

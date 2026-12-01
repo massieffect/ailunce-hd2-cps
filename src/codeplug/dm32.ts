@@ -799,6 +799,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'twotonecfg', block: 0x03, key: 'ttSecondTone', label: 'Second Tone Duration', off: 0x32, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttIntervalTime', label: 'Interval Time', off: 0x34, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttSideTone', label: 'Side Tone', off: 0x3f, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttIdleAck', label: 'Idle Ack', off: 0x3f, kind: 'bits', bit: 0, options: DM_ONOFF, editable: true },  // HW-captured (0x3f bit0)
   { screen: 'twotonecfg', block: 0x03, key: 'ttAutoReset', label: 'Auto Reset Time', off: 0x40, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttLoneTone', label: 'Lone Tone Duration', off: 0x33, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },  // HW-captured
   { screen: 'twotonecfg', block: 0x03, key: 'ttPoliteWait', label: 'Polite Wait Time', off: 0x36, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },   // HW-captured

@@ -648,6 +648,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Work Mode', key: 'displayModeA', label: 'A Channel Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'displayModeB', label: 'B Channel Display Mode', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },
+  { group: 'Work Mode', block: 0x44, key: 'dualWatchHang', label: 'Dual Watch Hang Time', off: 0x103, kind: 'u16', min: 0, max: 65535, unit: 'ms', editable: true },  // value-matched (block 0x44, =4000 ms)
   // --- Other (all capture-confirmed) ---
   { group: 'Other', key: 'allLEDsDisabled', label: 'Disable All LEDs', off: 0xa4, kind: 'bits', bit: 0, editable: true },
   { group: 'Other', key: 'weatherAlarm', label: 'Weather Alarm', off: 0xa4, kind: 'bits', bit: 2, editable: true },
@@ -796,6 +797,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'digits') { let s = ''; for (let i = 0; i < (f.len ?? 8); i++) { const d = page[f.off + i]; if (d > 9) break; s += d; } return s; }  // DTMF digit-per-byte
   if (f.kind === 'chlist') { const n = page[f.off]; const arr: number[] = []; for (let i = 0; i < n && i < (f.len ?? 16); i++) arr.push(page[f.off + 1 + i]); return arr.join(','); }  // count byte + 1-byte members
   if (f.kind === 'utf16') { let s = ''; for (let i = 0; i < (f.len ?? 16); i++) { const c = page[f.off + i * 2] | (page[f.off + i * 2 + 1] << 8); if (c === 0) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); } return s; }
+  if (f.kind === 'u16') return page[f.off] | (page[f.off + 1] << 8);                // plain u16 LE decimal
   if (f.kind === 'freq10') return (page[f.off] | (page[f.off + 1] << 8)) / 10;      // u16 LE, 0.1 Hz units
   if (f.kind === 'hex16') return ((page[f.off + 1] << 8) | page[f.off]).toString(16).toUpperCase().padStart(4, '0');  // u16 LE as hex (BDC Exxx id)
   if (f.kind === 'hexkey') { let h = ''; for (let i = 0; i < (f.len ?? 32); i++) h += page[f.off + i].toString(16).padStart(2, '0'); return h.replace(/(00)+$/, '').toUpperCase(); }  // N-byte encryption key, hex (trailing-zero trimmed)
@@ -810,6 +812,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'digits') { const s = String(v).replace(/\D/g, '').slice(0, f.len ?? 8); for (let i = 0; i < (f.len ?? 8); i++) out[f.off + i] = i < s.length ? Number(s[i]) : 0xff; return; }
   if (f.kind === 'chlist') { const arr = String(v).split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0).slice(0, f.len ?? 16); out[f.off] = arr.length; for (let i = 0; i < (f.len ?? 16); i++) out[f.off + 1 + i] = i < arr.length ? arr[i] : 0; return; }
   if (f.kind === 'utf16') { const s = String(v).replace(/[^\x20-\x7e]/g, '').slice(0, f.len ?? 16); for (let i = 0; i < s.length; i++) { out[f.off + i * 2] = s.charCodeAt(i); out[f.off + i * 2 + 1] = 0; } if (s.length < (f.len ?? 16)) { out[f.off + s.length * 2] = 0; out[f.off + s.length * 2 + 1] = 0; } return; }
+  if (f.kind === 'u16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'freq10') { const n = Math.max(0, Math.round(Number(v) * 10)); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'hex16') { const n = parseInt(String(v), 16) || 0; out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'hexkey') { const L = f.len ?? 32; const clean = String(v).replace(/[^0-9a-fA-F]/g, '').slice(0, L * 2).padEnd(L * 2, '0'); for (let i = 0; i < L; i++) out[f.off + i] = parseInt(clean.substr(i * 2, 2), 16); return; }

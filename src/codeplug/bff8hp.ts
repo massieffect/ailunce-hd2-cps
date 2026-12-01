@@ -32,6 +32,7 @@ export interface BFChannel {
   num: number; name: string; rxMHz: number; txMHz: number;
   rxTone: Tone; txTone: Tone; powerCode: number; wideCode: number; scan: boolean;
   scode?: number; pttid?: number; bcl?: boolean;   // CHIRP uv5r.py: scode@byte12 low-nibble, pttid@byte15 b1-0, bcl@byte15 b3
+  txNone?: boolean;   // TX freq = 0xFFFFFFFF → receive-only (e.g. NOAA weather channels); preserve on encode
 }
 export const BF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];  // uv5r.py PTTID_LIST
 
@@ -81,9 +82,11 @@ export function parseBFF8HP(img: Buffer): BFChannel[] {
     const rxMHz = lbcdToMHz(img.subarray(o, o + 4));
     if (!Number.isFinite(rxMHz) || rxMHz <= 0) continue;
     const b0f = img[o + 0x0f];
+    const txRaw = img.subarray(o + 4, o + 8);
+    const txNone = txRaw.every((b) => b === 0xff);   // receive-only channel
     out.push({
-      num: n + 1, name: chName(img, n), rxMHz,
-      txMHz: lbcdToMHz(img.subarray(o + 4, o + 8)),
+      num: n + 1, name: chName(img, n), rxMHz, txNone,
+      txMHz: txNone ? rxMHz : lbcdToMHz(txRaw),
       rxTone: decodeTone(img.readUInt16LE(o + 8)),
       txTone: decodeTone(img.readUInt16LE(o + 0x0a)),
       powerCode: img[o + 0x0e] & 0x03,             // lowpower (bits 1:0)
@@ -225,8 +228,9 @@ function encodeVfo(img: Buffer, base: number, v: BFVfo): void {
   encodeDigits(img, base, 8, val);
   encodeDigits(img, base + 8, 6, Math.round(v.offsetMHz * 1e5));
   img[base + 0x12] = (img[base + 0x12] & ~0x01) | (val >= 40000000 ? 1 : 0);   // band bit (derived)
-  img.writeUInt16LE(encodeTone(v.rxTone) & 0xffff, base + 0x0e);
-  img.writeUInt16LE(encodeTone(v.txTone) & 0xffff, base + 0x10);
+  const isOffTone = (x: number) => x === 0x0000 || x === 0xffff;   // preserve original "off" encoding (0x0000 vs 0xFFFF)
+  if (!(v.rxTone.type === 'off' && isOffTone(img.readUInt16LE(base + 0x0e)))) img.writeUInt16LE(encodeTone(v.rxTone) & 0xffff, base + 0x0e);
+  if (!(v.txTone.type === 'off' && isOffTone(img.readUInt16LE(base + 0x10)))) img.writeUInt16LE(encodeTone(v.txTone) & 0xffff, base + 0x10);
   img[base + 0x14] = (img[base + 0x14] & ~0x3f) | ((v.sftd & 0x03) << 4) | (v.scode & 0x0f);
   img[base + 0x16] = (img[base + 0x16] & ~0x70) | ((v.step & 0x07) << 4);
   img[base + 0x17] = (img[base + 0x17] & ~0x43) | ((v.wide & 1) << 6) | (v.power & 0x03);
@@ -244,17 +248,19 @@ export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
     const c = byNum.get(n + 1);
     if (!c) continue;                              // leave this slot exactly as-is
     mhzToLbcd(c.rxMHz).copy(img, o);
-    mhzToLbcd(c.txMHz).copy(img, o + 4);
-    img.writeUInt16LE(encodeTone(c.rxTone) & 0xffff, o + 8);
-    img.writeUInt16LE(encodeTone(c.txTone) & 0xffff, o + 0x0a);
+    if (c.txNone) img.fill(0xff, o + 4, o + 8); else mhzToLbcd(c.txMHz).copy(img, o + 4);   // receive-only → TX = 0xFFFFFFFF
+    // "off" is stored as either 0x0000 or 0xFFFF; preserve the original encoding so a no-op write stays byte-identical.
+    const isOffTone = (v: number) => v === 0x0000 || v === 0xffff;
+    if (!(c.rxTone.type === 'off' && isOffTone(orig.readUInt16LE(o + 8)))) img.writeUInt16LE(encodeTone(c.rxTone) & 0xffff, o + 8);
+    if (!(c.txTone.type === 'off' && isOffTone(orig.readUInt16LE(o + 0x0a)))) img.writeUInt16LE(encodeTone(c.txTone) & 0xffff, o + 0x0a);
     img[o + 0x0e] = (img[o + 0x0e] & ~0x03) | (c.powerCode & 0x03);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x40) | ((c.wideCode & 1) << 6);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x04) | ((c.scan ? 1 : 0) << 2);
     if (c.scode != null) img[o + 0x0c] = (img[o + 0x0c] & ~0x0f) | (c.scode & 0x0f);
     if (c.pttid != null) img[o + 0x0f] = (img[o + 0x0f] & ~0x03) | (c.pttid & 0x03);
     if (c.bcl != null) img[o + 0x0f] = (img[o + 0x0f] & ~0x08) | ((c.bcl ? 1 : 0) << 3);
-    // name (7 chars, 0x00-padded within the 7; CHIRP pads with 0x00)
-    const nm = Buffer.alloc(7, 0x00);
+    // name (7 chars, 0xFF-padded — UV-5R pads short names with 0xFF, e.g. "GMRS 1" = 47 4d 52 53 20 31 ff)
+    const nm = Buffer.alloc(7, 0xff);
     Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 7), 'ascii').copy(nm);
     nm.copy(img, NAME_BASE + n * NAME_STRIDE);
   }

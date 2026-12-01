@@ -1554,7 +1554,7 @@ $('read').onclick = async () => {
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
       rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
-      scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl,
+      scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl, txNone: c.txNone,
     })) as unknown as Channel[];
     selIdx = channels.length ? 0 : -1;
     channelsDirty = false; settingsDirty = false; bffMode = true;
@@ -2492,7 +2492,7 @@ $('write').onclick = async () => {
     if (channelsDirty) payload.channels = channels.map((c) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
-      scode: (c as any).scode, pttid: (c as any).pttid, bcl: !!(c as any).bcl,
+      scode: (c as any).scode, pttid: (c as any).pttid, bcl: !!(c as any).bcl, txNone: !!(c as any).txNone,
     }));
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
     if (bfDtmfDirty) payload.dtmf = bfDtmf;

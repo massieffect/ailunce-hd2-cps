@@ -11,7 +11,7 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
-| HD2 V3 | ⚠️ Beta — Basic Settings + channels 1:1; list screens need final sweep | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
+| HD2 V3 | ✅ **Ready** — every screen 1:1 (one soft spot: One Touch Quick Text index 0/1-based, round-trips fine) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
 | HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 

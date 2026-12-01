@@ -1259,6 +1259,11 @@ function recFieldControl(f: any, v: any, ri: number): string {
   if (f.kind === 'chlist') return `<input type="text" ${a} value="${esc(String(v ?? ''))}" placeholder="e.g. 1,2,3" style="width:140px">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" ${a} value="${v ?? 0}" style="width:80px">`;
   if (f.kind === 'flag' || (f.kind === 'bits' && f.bit != null && !f.options)) return `<span><input type="checkbox" ${a}${v ? ' checked' : ''}></span>`;
+  if (f.kind === 'chref') {   // channel reference: 0 = "Selected" (current channel), else a channel number
+    const opts = [`<option value="0"${Number(v) === 0 ? ' selected' : ''}>Selected</option>`]
+      .concat(channels.map((c: any, i: number) => `<option value="${i + 1}"${Number(v) === i + 1 ? ' selected' : ''}>${i + 1}  ${esc(c.name || '')}</option>`));
+    return `<select ${a} style="max-width:200px">${opts.join('')}</select>`;
+  }
   if (f.options) return `<select ${a}>${f.options.map((o: any) => `<option value="${o[0]}"${o[0] === Number(v) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
   if (f.kind === 'freq') return `<input type="number" step="0.00001" ${a} value="${v || ''}" style="width:95px">`;
   return `<input type="number" ${a} min="${f.min ?? 0}" max="${f.max ?? 255}" value="${Number(v) || 0}" style="width:60px">`;

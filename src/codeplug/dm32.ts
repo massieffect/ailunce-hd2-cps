@@ -195,7 +195,7 @@ const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle']
 // [DigitalEmerMode] — ⚠ STORED = displayIndex+1 (HW-confirmed 2026-12-01: baseline 0x0b=3 shows "Emergency Call"). Values 1/2/3.
 const DM_EMERG_ALARMMODE: [number, string][] = [[1, 'Emergency Alarm'], [2, 'Alarm Call'], [3, 'Emergency Call']];
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
-export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey' | 'chref'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fixedCount?: number; fields: DM32RecField[]; }
 // Five Tone Msg Code option lists (declared before the screen array that references them).
 const FIVETONE_MSGFUNC: [number, string][] = [[0, 'Squelch'], [1, 'All Call'], [2, 'Emergency Alarm'], [3, 'Stun'], [4, 'Kill'], [5, 'Wake Up'], [6, 'Group Call']];
@@ -213,14 +213,14 @@ const SPECIALCALL_STD: [number, string][] = [[0, 'ZVEI1'], [1, 'ZVEI2'], [2, 'ZV
 const SPECIALCALL_SIGN: [number, string][] = [[0, 'No Pause in mid'], [1, 'A'], [2, 'B'], [3, 'C'], [4, 'D'], [5, 'E'], [6, 'F']];
 // Two-Tone DECODE (block 0x03 @0x41, 4 rows × 4 B [format, callType, reply, pad]). HW-captured 2026-12-01:
 // row1 C-D/Select Call/Yes → bytes 0x23/0x03/0x01. Decode Format is a nibble-pair (firstTone<<4 | secondTone),
-// tones A=0 B=1 C=2 D=3, None=0xFF. "Long A-D" = single long tone → (X<<4)|X (the same-tone slots pairs don't use).
+// tones A=0 B=1 C=2 D=3, None=0xFF. "Long A-D" = single long tone → (tone<<4)|0x0F (HW-confirmed: Long C = 0x2F).
 const TWOTONE_DECFMT: [number, string][] = [
   [0xff, 'None'],
   [0x01, 'A-B'], [0x02, 'A-C'], [0x03, 'A-D'],
   [0x10, 'B-A'], [0x12, 'B-C'], [0x13, 'B-D'],
   [0x20, 'C-A'], [0x21, 'C-B'], [0x23, 'C-D'],
   [0x30, 'D-A'], [0x31, 'D-B'], [0x32, 'D-C'],
-  [0x00, 'Long A'], [0x11, 'Long B'], [0x22, 'Long C'], [0x33, 'Long D'],
+  [0x0f, 'Long A'], [0x1f, 'Long B'], [0x2f, 'Long C'], [0x3f, 'Long D'],   // HW-confirmed: Long X = (tone<<4)|0x0F (Long C = 0x2F)
 ];
 const TWOTONE_DECCALL: [number, string][] = [[0, 'None'], [1, 'Call Alert'], [2, 'Voice Call Alert'], [3, 'Select Call']];
 const TWOTONE_DECACK: [number, string][] = [[0, 'No'], [1, 'Yes']];
@@ -231,7 +231,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 10 },
       { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
-      { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'byte', min: 0, max: 255 },  // HW-captured (0=None, else channel; MURS4-1D=16)
+      { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'chref' },  // HW-captured: 0 = "Selected" (current channel), else channel number (MURS4-1D=16)
       { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
       { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
       { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },
@@ -824,8 +824,12 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftPreCarrier', label: 'Pre-Carrier Time', off: 0x73a, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftAutoReset', label: 'Auto Reset Time', off: 0x73b, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftPttIdPause', label: 'PTT ID Pause Time', off: 0x73d, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },  // HW-captured (=9)
-  // ⚠️ 0x73e packs Five-Tone First Delay + Side Tone (+ a bit that flips every CPS write): FD=200→0x14,
-  //    Side-Tone-on→0x02, baseline 0x01. Not cleanly separable from 3 samples — DEFERRED pending more captures.
+  // First Delay Time = byte 0x73e × 10 ms. HW-confirmed 2026-12-01 (clean re-read capture): FD 2550 → 0xFF,
+  // baseline 0x01 = 10 ms. First Delay and Side Tone are a COUPLED pair sharing this byte: Side Tone off → byte =
+  // FD/10; Side Tone on → byte = 0x02 (First Delay forced to 10). ⚠ On his 048 firmware BOTH appear LOCKED in the
+  // OEM CPS (Side Tone checked by default; edits revert on reopen) — same pattern as the other 048-locked fields,
+  // so there is no separate Side Tone control (it would pretend to work). The byte encoding is kept for fidelity.
+  { screen: 'fivetone', block: 0x03, key: 'ftFirstDelay', label: 'First Delay Time', off: 0x73e, kind: 'byte', scale: 10, bias: 0, min: 10, max: 2550, unit: 'ms', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftBotEncodeId', label: 'BOT Encode ID', off: 0x7d0, kind: 'digits', len: 5, editable: true },  // HW-captured (456)
   { screen: 'fivetone', block: 0x03, key: 'ftEotEncodeId', label: 'EOT Encode ID', off: 0x7f0, kind: 'digits', len: 5, editable: true },  // HW-captured (981)
   // BDC1200 Settings — HW-captured (block 0x06, 0xa20-0xa28).

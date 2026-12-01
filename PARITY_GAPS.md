@@ -121,10 +121,15 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
 - ✅ **Lone Work, Analog Contacts — covered** (audit): Lone Work = En/Response/Reminder/Work Mode/Alert Tone; Analog
   Contacts = Name/ID. RecordList (recording log) is removed on 048 firmware — N/A.
 
-**DM-32 coverage audit vs the 173-section OEM resource: every major screen now 1:1.** Only 3 minor items remain:
-1. Five-Tone First Delay (0x73e packs First Delay + Side Tone + a flip-bit — needs careful multi-sample separation).
-2. Two-Tone Decode "Long A-D" format values (derived (X<<4)|X — 1 confirm capture would lock it).
-3. Digital Emergency Revert Channel = raw byte, not a "Selected + channel" dropdown (cosmetic).
+**DM-32 coverage audit vs the 173-section OEM resource: every major screen now 1:1. All 3 remaining items resolved 2026-12-01:**
+1. ✅ Five-Tone First Delay — HW-confirmed = byte 0x73e × 10 ms (2550→0xFF), SHIPPED. First Delay + Side Tone are a
+   coupled pair on this byte (ST off→FD/10; ST on→0x02, FD locked 10). ⚠ BOTH are firmware-LOCKED in the OEM CPS on 048
+   (Side Tone checked by default; edits revert on reopen) — so no separate Side Tone control is built (it couldn't
+   persist). Same 048-locked pattern as Backlight Delay etc.
+2. ✅ Two-Tone Decode "Long A-D" — HW-CONFIRMED: Long X = (tone<<4)|0x0F (Long C = 0x2F). Enum fixed.
+3. ✅ Digital Emergency Revert Channel — now a "Selected + channel names" dropdown (new `chref` record-field kind).
+
+**→ DM-32 is now fully 1:1 vs the OEM CPS v1.60 for his 048 firmware** (phantom/locked fields documented, not faked).
 
 **Tier 4 — entire screens absent (need HW capture):** Digital APRS block. (Two-Tone Decode ✅ built; Man Down ✅ = key-only;
 BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)

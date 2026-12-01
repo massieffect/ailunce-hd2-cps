@@ -11,7 +11,7 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
-| HD2 V3 | ✅ **Ready** — every screen 1:1 (one soft spot: One Touch Quick Text index 0/1-based, round-trips fine) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
+| HD2 V3 | ✅ **Ready** — every screen + field + option 1:1, all HW-verified (no caveats) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
 | HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
@@ -171,10 +171,9 @@ discrepancies found, 2 are CLOSED; 1 (One Touch Call Type) needs a capture:
 1. ✅ **One Touch Call — REWORKED & verified (2026-12-01).** Codec remapped to the HW-verified bytes (b0=Call
    Mode Digital/None, b1=Call Type Voice Call/Quick Text/None, b3-5=Call List, b6=Call List Type Priority/Local/
    None, b2=Quick Text idx); UI now shows the OEM's 5 columns with correct option lists. Round-trips
-   byte-identical on the real capture (`dist/ot_rt.mjs` on `hd2_ot3.bin` = YES). ⚠ ONE soft spot: the **Quick
-   Text index encoding** (0- vs 1-based in b2) is not HW-pinned — no capture had a Quick Text actually selected
-   (Call Type=Quick Text rows left Quick Text=None). Confirm with one capture (a slot with Call Type=Quick Text +
-   Quick Text=QuickText3, diff b2) if exactness matters. The record round-trip is byte-identical regardless.
+   byte-identical on the real capture (`dist/ot_rt.mjs` on `hd2_ot3.bin` = YES). **Quick Text index encoding
+   HW-CONFIRMED 0-based** (capture hd2_qt2: QuickText1/2/3 → b2 = 0/1/2) — matches our dropdown (value=list
+   index), no change needed. One Touch fully 1:1, no caveats.
    History of how it was mapped:
 1. ~~**One Touch Call — our codec is MIS-MAPPED (OPEN, needs rework + 1 confirm capture).**~~ HW capture
    (2026-12-01, `hd2_ot2.bin`) + OEM photos (`IMG_0233-0239`) revealed the REAL OEM One Touch page and that our

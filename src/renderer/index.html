@@ -589,16 +589,17 @@
       </section>
 
       <section id="view-rxgroups" hidden>
-        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">RX Group Lists</h2>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">RX Group List</h2>
           <button id="rg-load">⬇ Load</button>
-          <button id="rg-add" disabled>+ Add Group</button>
+          <button id="rg-add" disabled>+ Add</button>
+          <button id="rg-del" disabled>Delete</button>
           <button id="rg-import">Import CSV…</button><button id="rg-export">Export CSV</button><input id="rg-file" type="file" accept=".csv,text/csv" hidden>
-          <button id="rg-del" disabled>Delete Group</button>
           <span id="rgStatus" class="muted" style="font-size:12px"></span></div>
-        <div class="split">
-          <div id="rglist" class="sidelist"><div class="placeholder">Click “⬇ Load” (or Open a saved .bin).</div></div>
-          <div id="rgdetail" class="detail empty">Select a group to add contacts.</div>
+        <div class="gridwrap" style="max-height:34vh">
+          <table class="grid"><thead><tr><th class="num">#</th><th>Name</th><th style="width:130px;text-align:center">Contacts Number</th><th>Contacts</th></tr></thead>
+            <tbody id="rgRows"><tr><td colspan="4" class="placeholder">Click “⬇ Load” (or Open a saved codeplug).</td></tr></tbody></table>
         </div>
+        <div id="rgdetail" class="detail empty" style="margin-top:12px">Select a group to edit its contact members.</div>
       </section>
 
       <section id="view-radioids" hidden>
@@ -1055,7 +1056,7 @@
       <section id="view-dm-aprs" hidden><h2>APRS</h2><div id="dmAprs"></div></section>
       <section id="view-dm-csv" hidden><h2>CSV Contacts (DMR address book)</h2><div id="dmCsv" class="dm-wip"></div></section>
       <section id="view-dm-dtmf" hidden><h2>DTMF</h2><div id="dmDtmfCfg"></div><h3 style="margin:12px 0 4px">Encode</h3><div id="dmDtmf" class="dm-wip"></div></section>
-      <section id="view-dm-twotone" hidden><h2>Two Tone</h2><div id="dmTwoToneCfg"></div><h3 style="margin:12px 0 4px">Encode</h3><div id="dmTwoTone" class="dm-wip"></div></section>
+      <section id="view-dm-twotone" hidden><h2>Two Tone</h2><div id="dmTwoToneCfg"></div><h3 style="margin:12px 0 4px">Decode</h3><div id="dmTwoToneDecode" class="dm-wip"></div><h3 style="margin:12px 0 4px">Encode</h3><div id="dmTwoTone" class="dm-wip"></div></section>
       <section id="view-dm-fivetone" hidden><h2>Five Tone</h2><div id="dmFiveTone"></div><h3 style="margin:12px 0 4px">Msg Code</h3><div id="dmFiveToneMsg" class="dm-wip"></div><h3 style="margin:12px 0 4px">Special Call</h3><div id="dmFiveToneSpecial" class="dm-wip"></div></section>
       <section id="view-dm-bdc1200" hidden><h2>BDC1200</h2><div id="dmBdc1200Cfg"></div><div id="dmBdc1200" class="dm-wip"></div></section>
       <section id="view-dm-analogcontacts" hidden><h2>Analog Contacts</h2><div id="dmAnalogContacts" class="dm-wip"></div></section>

@@ -296,7 +296,10 @@ function selectView(view: string) {
     if (sub) sub.classList.remove('collapsed');
   });
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
+  if (view === 'rxgroups') renderRxGroups();   // refresh placeholder/grid with the right file extension for this radio
 }
+// Codeplug file extension per radio: the DM-32 reads/writes .data; the HD2/others use .json.
+function codeplugExt(): string { return currentRadioModel() === 'dm32' ? '.data' : '.json'; }
 document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
   item.addEventListener('click', () => selectView(item.dataset.view!)));
 
@@ -1317,7 +1320,9 @@ function populateDM32(r: any, verb: string) {
   scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, priType1: s.priType1 ?? 0, priType2: s.priType2 ?? 0, talkback: false })) as unknown as typeof scans;
   radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
   quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
-  rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: [] })) as unknown as typeof rxGroups;
+  // DM-32 RX groups store members as contact DMR IDs; map each back to its 0-based index in `contacts` for the UI.
+  rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name,
+    members: ((g.members as number[]) ?? []).map((id) => contacts.findIndex((c: any) => c.dmrId === id)).filter((ix) => ix >= 0) })) as unknown as typeof rxGroups;
   selIdx = channels.length ? 0 : -1;
   v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
   settingsRadioLabel = 'Baofeng DM-32UV'; settingsRadioHint = 'Edit a value, then ⬆ Write to send it to the radio.';
@@ -1370,7 +1375,8 @@ function buildDM32Payload() {
   { const rec: Record<string, any[]> = {}; let any = false; for (const k of Object.keys(recDirty)) if (recDirty[k]) { rec[k] = dm32Records[k].map((r, i) => ({ ...r, index: i })); any = true; } if (any) payload.records = rec; }
   if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
   if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[i] ?? {}), text: q.text }));
-  if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name }));
+  if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name,
+    members: (g.members as number[]).map((ix) => (contacts[ix] as any)?.dmrId).filter((id) => id != null && id !== 0) }));   // contact index → DMR ID
   if (channelsDirty) payload.channels = channels.map((c, i) => { const x = c as any; return {
     ...(dm32Base[i] ?? {}),
     name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: x.dmMode ?? (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
@@ -1868,7 +1874,8 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
 
 // ---- DM-32 channel editor (matches the stock CPS Channel Information screen) ----
 const DM32_CH_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'Fixed Analog'], [3, 'Fixed Digital']];
-const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digital']];
+// [ChannelAprsReport] — HW-confirmed 2026-12-01: "Digital" stores as 1 (was mislabeled Analog). Matches OEM resource (0 Off/1 Digital/2 Analog).
+const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Digital'], [2, 'Analog']];
 const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carrier'], [3, 'Optional Signal'], [4, 'Carrier + Optional'], [5, 'CTC + Optional']];
 const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
 const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
@@ -2780,42 +2787,62 @@ let rgSel = -1;
 const ctName = (idx: number) => { const c = contacts[idx]; return c ? `${idx + 1}  ${c.alias || '—'}` : `contact ${idx + 1}`; };
 function renderRxGroups() {
   setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
-  $('rglist').innerHTML = rxGroups.length ? rxGroups.map((grp, i) => `<div class="row${i === rgSel ? ' sel' : ''}" data-i="${i}">
-    <span>${esc(grp.name) || '—'}</span><span class="c">${grp.members.length}</span></div>`).join('') :
-    '<div class="placeholder">Click “⬇ Load” (or Open a saved .json).</div>';
-  $('rglist').querySelectorAll<HTMLElement>('.row').forEach((row) =>
-    row.addEventListener('click', () => { rgSel = parseInt(row.dataset.i!, 10); renderRxGroups(); }));
-  (['rg-add', 'rg-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'rg-del' ? rgSel < 0 : rxGroups.length === 0 && !contacts.length);
+  // OEM "RX Group List" grid: Name | Contacts Number | Contacts (member-name preview).
+  $('rgRows').innerHTML = rxGroups.length ? rxGroups.map((grp, i) => {
+    const names = grp.members.map((ix) => (contacts[ix] as { alias?: string })?.alias || `contact ${ix + 1}`).join(', ');
+    return `<tr data-i="${i}"${i === rgSel ? ' class="sel"' : ''}>
+      <td class="num">${i + 1}</td><td>${esc(grp.name) || '—'}</td>
+      <td style="text-align:center">${grp.members.length}</td>
+      <td class="muted" style="font-size:12px">${esc(names) || '—'}</td></tr>`;
+  }).join('') : `<tr><td colspan="4" class="placeholder">Click “⬇ Load” (or Open a saved ${codeplugExt()}).</td></tr>`;
+  $('rgRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) =>
+    tr.addEventListener('click', () => { rgSel = parseInt(tr.dataset.i!, 10); renderRxGroups(); }));
   ($<HTMLButtonElement>('rg-add')).disabled = false;
+  ($<HTMLButtonElement>('rg-del')).disabled = rgSel < 0;
   renderRgDetail();
 }
 function renderRgDetail() {
   const d = $('rgdetail');
-  if (rgSel < 0 || !rxGroups[rgSel]) { d.className = 'detail empty'; d.textContent = 'Select a group to add contacts.'; return; }
+  if (rgSel < 0 || !rxGroups[rgSel]) { d.className = 'detail empty'; d.textContent = 'Select a group to edit its contact members.'; return; }
   const grp = rxGroups[rgSel]; d.className = 'detail';
   const note = contacts.length ? '' : '<div class="frow muted" style="font-size:12px">Load Contacts first to see names.</div>';
   const inSet = new Set(grp.members);
   const avail = contacts.map((_, i) => i).filter((i) => !inSet.has(i));
-  d.innerHTML = `${note}
-    <div class="frow"><label class="name">Group name</label>
-      <input id="rg-name-input" type="text" maxlength="16" value="${esc(grp.name)}" style="width:220px"></div>
+  const RG_MAX = 32;   // members start at a fixed record offset → 32-member cap (HW-confirmed)
+  d.innerHTML = `<div class="dualhdr" style="margin-bottom:6px">RX Group List ${rgSel + 1}</div>${note}
+    <div class="frow"><label class="name">RX Group Name</label>
+      <input id="rg-name-input" type="text" maxlength="11" value="${esc(grp.name)}" style="width:220px"></div>
     <div class="dual">
-      <div class="dualcol"><div class="dualhdr">Available contacts (${avail.length})</div>
-        <select id="rg-avail" multiple>${avail.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
+      <div class="dualcol"><div class="dualhdr">Available Contacts (${avail.length})</div>
+        <select id="rg-avail" multiple size="10">${avail.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
       <div class="dualbtns">
-        <button id="rg-mv-add">Add →</button>
-        <button id="rg-mv-rem">← Remove</button></div>
-      <div class="dualcol"><div class="dualhdr">In this group (${grp.members.length}/64)</div>
-        <select id="rg-inzone" multiple>${grp.members.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
+        <button id="rg-mv-add" title="Add to group">&gt;&gt;</button>
+        <button id="rg-mv-rem" title="Remove from group">&lt;&lt;</button></div>
+      <div class="dualcol"><div class="dualhdr">Contact Members (${grp.members.length}/${RG_MAX})</div>
+        <select id="rg-inzone" multiple size="10">${grp.members.map((i) => `<option value="${i}">${esc(ctName(i))}</option>`).join('')}</select></div>
+      <div class="dualbtns">
+        <button id="rg-mv-up" title="Move up">↑ Up</button>
+        <button id="rg-mv-down" title="Move down">↓ Down</button></div>
     </div>`;
   $('rg-name-input').addEventListener('input', (e) => {
     grp.name = (e.target as HTMLInputElement).value; rxGroupsDirty = true;
-    const lab = $('rglist').querySelector<HTMLElement>(`.row[data-i="${rgSel}"] span`); if (lab) lab.textContent = grp.name || '—';
+    const lab = $('rgRows').querySelector<HTMLElement>(`tr[data-i="${rgSel}"] td:nth-child(2)`); if (lab) lab.textContent = grp.name || '—';
   });
-  $('rg-mv-add').onclick = () => { for (const i of selectedVals('rg-avail')) { if (grp.members.length >= 64) break; if (!grp.members.includes(i)) grp.members.push(i); } rxGroupsDirty = true; renderRgDetail(); };
-  $('rg-mv-rem').onclick = () => { const rem = new Set(selectedVals('rg-inzone')); grp.members = grp.members.filter((i) => !rem.has(i)); rxGroupsDirty = true; renderRgDetail(); };
-  $('rg-avail').addEventListener('dblclick', () => { if (grp.members.length >= 64) return; const i = selectedVals('rg-avail')[0]; if (i >= 0 && !grp.members.includes(i)) { grp.members.push(i); rxGroupsDirty = true; renderRgDetail(); } });
-  $('rg-inzone').addEventListener('dblclick', () => { const i = selectedVals('rg-inzone')[0]; if (i >= 0) { grp.members = grp.members.filter((x) => x !== i); rxGroupsDirty = true; renderRgDetail(); } });
+  $('rg-mv-add').onclick = () => { for (const i of selectedVals('rg-avail')) { if (grp.members.length >= RG_MAX) break; if (!grp.members.includes(i)) grp.members.push(i); } rxGroupsDirty = true; renderRxGroups(); };
+  $('rg-mv-rem').onclick = () => { const rem = new Set(selectedVals('rg-inzone')); grp.members = grp.members.filter((i) => !rem.has(i)); rxGroupsDirty = true; renderRxGroups(); };
+  $('rg-avail').addEventListener('dblclick', () => { if (grp.members.length >= RG_MAX) return; const i = selectedVals('rg-avail')[0]; if (i >= 0 && !grp.members.includes(i)) { grp.members.push(i); rxGroupsDirty = true; renderRxGroups(); } });
+  $('rg-inzone').addEventListener('dblclick', () => { const i = selectedVals('rg-inzone')[0]; if (i >= 0) { grp.members = grp.members.filter((x) => x !== i); rxGroupsDirty = true; renderRxGroups(); } });
+  // Up/Down reorder the selected member (members are stored on the radio in list order — matches OEM).
+  const rgMove = (dir: -1 | 1) => {
+    const sel = selectedVals('rg-inzone'); if (!sel.length) return;
+    const pos = sel.map((v) => grp.members.indexOf(v)).filter((p) => p >= 0).sort((a, b) => dir < 0 ? a - b : b - a);
+    for (const p of pos) { const np = p + dir; if (np < 0 || np >= grp.members.length) continue;
+      [grp.members[p], grp.members[np]] = [grp.members[np], grp.members[p]]; }
+    rxGroupsDirty = true; renderRxGroups();
+    const keep = new Set(sel.map(String)); $('rg-inzone').querySelectorAll('option').forEach((o) => { (o as HTMLOptionElement).selected = keep.has((o as HTMLOptionElement).value); });
+  };
+  $('rg-mv-up').onclick = () => rgMove(-1);
+  $('rg-mv-down').onclick = () => rgMove(1);
 }
 $('rg-load').onclick = async () => {
   const btn = $<HTMLButtonElement>('rg-load'); btn.disabled = true; $('rgStatus').textContent = 'reading…';

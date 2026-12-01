@@ -27,6 +27,17 @@ Missing editable fields we could add (offsets confirmed vs our codec):
 - 0x15-17, 0x38: carry data — PRESERVE (raw-baseline). "Talkback"/"Channel Mark" UI controls likely live here but are NOT pinned.
 - ⚠️ 0x0B channel_count is unreliable (one too high) — size the member list by scanning, not this byte.
 
+## RX GROUP LIST record (109 B, block 0x0F) — ✅ FULLY HW-CAPTURED 2026-12-01, now editable 1:1
+- count @ block +0 (u16); records @ +0x010, 109 B each.
+- +0x00 slot flag (0x01 used); **+0x01 name = 11 B ASCII, null-terminated** (NOT 16 — members begin at a FIXED +0x0c);
+  +0x0a–0x0b leftover-stale within the name field (OEM writes name+1 null, doesn't zero-pad — our `writeName` matches).
+- **+0x0c members = up to 32 × u24-LE DMR ID, in list order, zero-ID terminated** (32 = (0x6c−0x0c)/3). Members
+  reference CONTACTS **by DMR ID**, not table index. +0x6c trailing flag (0x02 observed) — preserve raw.
+- Captured: a 10-member "Fuck you" group → Arizona 3104 @+0x0c, Mesa 2 @+0x0f, North America 3 @+0x12, Southwest
+  3176 @+0x15, World Wide 13 @+0x18, World Wide-2 91 @+0x1b, North America-2 93 @+0x1e, Disconnect 4000 @+0x21,
+  Southern Plains 3175 @+0x24, Business Private 0xfffcdf @+0x27. parse→encode byte-identical on his real record;
+  renderer index↔DMR-ID boundary round-trips with zero members dropped. Editor = dual-list + Up/Down reorder.
+
 ## SETTINGS block 0x04 (single 4096-B record) — ADD to DM32_SETTINGS_SCHEMA (block:0x04):
 - Power-on line1@0x001(14B ASCII, have as boot text), line2@0x00F.
 - **Alert tones — ✅ FULLY HW-CAPTURED via radio-menu capture-diff on his DP570UV (2026-11-30); the old DERIVED map was WRONG:** `0x020` bit7=Radio Silent, bit6=Key Tone, bit5=SMS Alert, **bit4=Group Call Tone (pre-existing)**, bit3=Private Call Tone, bit2=Call End Tone, bit1=Talk Permit Tone, bit0=StartUp Sound; `0x021` bit7=Voice Prompt, **bit6=Battery Low (pre-existing)**, **bits5-4=Analog TX End Tone (3-way: 0 Off / 1 Tone / 2 "1200" — captured both states, NOT a boolean)**, **bits2-1=Analog Roger Tone (pre-existing)**. All 9 new ones shipped in DM32_SETTINGS_SCHEMA. **His radio's original bytes: 0x020=0x80, 0x021=0x40 (restore target — RESTORED after capture, HW-verified).** Method: read all 200 pages, diff by LOGICAL block id (byte 0xfff), NOT physical addr (the DM-32 relocates the block on every save).
@@ -37,7 +48,17 @@ Missing editable fields we could add (offsets confirmed vs our codec):
 - **Boot password** (from RadioFoundry): block 0x04 +0x439 status, +0x43B write-pw(8B), +0x443 read-pw(8B).
 
 ## EMERGENCY / ENCRYPTION — block 0x10, three sections
-- **Digital Emergency (section1 @0x000, 20B, CONFIRMED):** +0x00 name[10],+0x0A Alarm Type(0-5),+0x0B Alarm Mode(stored=v+1),+0x0C Revert Ch(u16 LE),+0x0E Retransmission,+0x0F HOT MIC Dur,+0x10 Emergency Calls#((r+1)*10),+0x11.b0 Enabled,+0x12 RX Dur,+0x13 Auto Emergency Timer. ← we have most; MISSING Revert Channel/Polite Retries/Auto Emergency Call → add from here.
+- **Digital Emergency (section1 @0x000, 20B) — ✅ HW-CONFIRMED on HIS radio 2026-12-01** (set Ass Man/Secret/HOTMIC120/
+  AlarmCall40/RxDur90 → diffed): +0x00 name[10] ASCII; +0x0A Alarm Type (raw 0-5: None/Only Whistle/Normal/Secret/
+  Secret With Voice/Alarm Whistle); **+0x0B Alarm Mode (STORED = displayIndex+1 → 1 Emergency Alarm / 2 Alarm Call /
+  3 Emergency Call; baseline 0x0b=3="Emergency Call" proved it)**; +0x0C Revert Channel (byte; 0 shows "Select"=current);
+  +0x0E Retries Number (raw, often greyed); +0x0F =5 unknown (preserve); **+0x10 HOT MIC Duration (=(stored+1)*10 ms =
+  our scale10/bias10; 120→0x0b CONFIRMED — the old spec's 0x0f was WRONG)**; **+0x11.b0 = Auto Emergency Call checkbox**
+  (HW-captured 2026-12-01: Alarm Type Normal + box checked → 0x11 0→1; editable only for Alarm Types Normal/Secret With
+  Voice/etc., forced-on+greyed for Secret); **+0x12 Alarm Call Number (raw; 40→0x28)**; **+0x13 RX Duration Time
+  (=(stored+1)*10; 90→0x08)**. Our codec offsets were all correct; only Alarm Mode enum needed the +1 fix, and Auto
+  Emergency Call (0x11.b0 checkbox) was added. ✅ Screen now fully 1:1. (Minor: Revert Channel is still a raw byte, not a
+  channel/"Selected" dropdown.)
 - **Analog Emergency (section2 @~0x0AC, 36B):** ⚠️**ENTIRE LAYOUT DERIVED / "probably wrong"** — the one captured entry doesn't decode cleanly. Do NOT implement writes without a fresh capture of HIS radio.
 - **Encryption keys (section3 @0x300, 44B, CONFIRMED):** +0x00 Entry ID(1-8),+0x01 name[10],+0x0B Type(0 None,1 Custom,2 ARC4,3 AES128,4 AES256),+0x0C key 32B (AES right-aligned, ARC4/Custom left-aligned).
 

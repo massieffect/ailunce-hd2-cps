@@ -190,7 +190,8 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
 // Each remaining CPS record screen is one schema entry: block, record size, and a field list
 // (offsets relative to the record). Reuses readField/writeField; rendered by a generic grid.
 const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
-const DM_EMERG_ALARMMODE: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Alarm Call'], [2, 'Emergency Call']];   // [DigitalEmerMode]
+// [DigitalEmerMode] — ⚠ STORED = displayIndex+1 (HW-confirmed 2026-12-01: baseline 0x0b=3 shows "Emergency Call"). Values 1/2/3.
+const DM_EMERG_ALARMMODE: [number, string][] = [[1, 'Emergency Alarm'], [2, 'Alarm Call'], [3, 'Emergency Call']];
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
 export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fixedCount?: number; fields: DM32RecField[]; }
@@ -208,6 +209,19 @@ const ONETOUCH_CALLTYPE: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'D
 const SPECIALCALL_TYPE: [number, string][] = [[0xff, 'Off'], [0x00, 'ANI'], [0x01, 'Data Transmission']];
 const SPECIALCALL_STD: [number, string][] = [[0, 'ZVEI1'], [1, 'ZVEI2'], [2, 'ZVEI3'], [3, 'CCIR1'], [4, 'CCIR2'], [5, 'CCIR3'], [6, 'EEA'], [7, 'EIA']];
 const SPECIALCALL_SIGN: [number, string][] = [[0, 'No Pause in mid'], [1, 'A'], [2, 'B'], [3, 'C'], [4, 'D'], [5, 'E'], [6, 'F']];
+// Two-Tone DECODE (block 0x03 @0x41, 4 rows × 4 B [format, callType, reply, pad]). HW-captured 2026-12-01:
+// row1 C-D/Select Call/Yes → bytes 0x23/0x03/0x01. Decode Format is a nibble-pair (firstTone<<4 | secondTone),
+// tones A=0 B=1 C=2 D=3, None=0xFF. "Long A-D" = single long tone → (X<<4)|X (the same-tone slots pairs don't use).
+const TWOTONE_DECFMT: [number, string][] = [
+  [0xff, 'None'],
+  [0x01, 'A-B'], [0x02, 'A-C'], [0x03, 'A-D'],
+  [0x10, 'B-A'], [0x12, 'B-C'], [0x13, 'B-D'],
+  [0x20, 'C-A'], [0x21, 'C-B'], [0x23, 'C-D'],
+  [0x30, 'D-A'], [0x31, 'D-B'], [0x32, 'D-C'],
+  [0x00, 'Long A'], [0x11, 'Long B'], [0x22, 'Long C'], [0x33, 'Long D'],
+];
+const TWOTONE_DECCALL: [number, string][] = [[0, 'None'], [1, 'Call Alert'], [2, 'Voice Call Alert'], [3, 'Select Call']];
+const TWOTONE_DECACK: [number, string][] = [[0, 'No'], [1, 'Yes']];
 export const DM32_REC_SCREENS: DM32RecScreen[] = [
   {
     key: 'emergency', title: 'Digital Emergency Systems', el: 'dmEmergency', block: 0x10, start: 0, recordLen: 20, endOff: 0x300,
@@ -220,6 +234,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
       { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },
       { key: 'rxDuration', label: 'RX Duration Time', off: 0x13, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
+      { key: 'autoEmergencyCall', label: 'Auto Emergency Call', off: 0x11, kind: 'bits', bit: 0 },   // HW-captured 2026-12-01 (checkbox; 0x11.b0)
     ],
   },
   {
@@ -245,6 +260,15 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'decodeFormat', label: 'Decode Format', off: 0x20, kind: 'byte', options: [[0, 'Dual Tone'], [1, 'Single Tone']] },
       { key: 'firstFreq', label: 'First Tone Freq (Hz)', off: 0x22, kind: 'freq10', min: 0, max: 9999 },
       { key: 'secondFreq', label: 'Second Tone Freq (Hz)', off: 0x24, kind: 'freq10', min: 0, max: 9999 },
+    ],
+  },
+  {
+    // Two Tone DECODE: fixed 4-row table, 4-byte records @0x41 block 0x03. HW-captured 2026-12-01 (row1 C-D/Select Call/Yes).
+    key: 'twoToneDecode', title: 'Two Tone (Decode)', el: 'dmTwoToneDecode', block: 0x03, start: 0x41, recordLen: 4, endOff: 0x51, fixedCount: 4,
+    fields: [
+      { key: 'decodeFormat', label: 'Decode Format', off: 0, kind: 'byte', options: TWOTONE_DECFMT },
+      { key: 'callType', label: 'Call Type', off: 1, kind: 'byte', options: TWOTONE_DECCALL },
+      { key: 'reply', label: 'Reply', off: 2, kind: 'byte', options: TWOTONE_DECACK },
     ],
   },
   {
@@ -493,12 +517,36 @@ export function encodeDM32QuickText(orig: Buffer, q: DM32QuickText): Buffer {
 export const DM32_RXG_BLOCK = 0x0f;
 export const DM32_RXG_LEN = 109;
 export const DM32_RXG_FIRST = 0x010;
-export interface DM32RxGroup { index: number; name: string; }
-export function parseDM32RxGroup(rec: Buffer, index: number): DM32RxGroup { return { index, name: readName(rec, 0x01, 16) }; }
+// Record (109 B): +0x00 slot flag; +0x01 name (11 B ASCII, null-terminated); +0x0c members = up to 32 ×
+// u24-LE DMR ID (zero-terminated); +0x6c trailing flag. Members reference CONTACTS by their DMR ID, in order.
+// HW-captured on his DP570UV/DM-32UV 2026-12-01: a 10-member "Fuck you" group stored its members as the
+// contacts' DMR IDs at +0x0c (stride 3) in list order — byte-exact (Arizona 3104 @+0x0c … Business Private
+// 0xfffcdf @+0x27). Name field is only 11 B because members start at a FIXED +0x0c.
+export const DM32_RXG_NAME_LEN = 11;
+export const DM32_RXG_MEMBERS_OFF = 0x0c;
+export const DM32_RXG_MAX_MEMBERS = 32;   // (0x6c - 0x0c) / 3
+export interface DM32RxGroup { index: number; name: string; members: number[]; }   // members = DMR IDs (u24)
+export function parseDM32RxGroup(rec: Buffer, index: number): DM32RxGroup {
+  const members: number[] = [];
+  for (let i = 0; i < DM32_RXG_MAX_MEMBERS; i++) {
+    const o = DM32_RXG_MEMBERS_OFF + i * 3;
+    const id = rec[o] | (rec[o + 1] << 8) | (rec[o + 2] << 16);
+    if (id === 0) break;   // zero ID terminates the list
+    members.push(id);
+  }
+  return { index, name: readName(rec, 0x01, DM32_RXG_NAME_LEN), members };
+}
 export function encodeDM32RxGroup(orig: Buffer, g: DM32RxGroup): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_RXG_LEN));
   if (rec[0] === 0x00 || rec[0] === 0xff) rec[0] = 0x01;
-  writeName(rec, 0x01, 16, g.name);
+  writeName(rec, 0x01, DM32_RXG_NAME_LEN, g.name);
+  // Rewrite the member array in place (clear then fill), preserving the +0x6c trailing flag and everything after.
+  const end = DM32_RXG_MEMBERS_OFF + DM32_RXG_MAX_MEMBERS * 3;   // 0x6c
+  rec.fill(0, DM32_RXG_MEMBERS_OFF, end);
+  (g.members ?? []).slice(0, DM32_RXG_MAX_MEMBERS).forEach((id, i) => {
+    const o = DM32_RXG_MEMBERS_OFF + i * 3;
+    rec[o] = id & 0xff; rec[o + 1] = (id >> 8) & 0xff; rec[o + 2] = (id >> 16) & 0xff;
+  });
   return rec;
 }
 

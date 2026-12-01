@@ -92,13 +92,35 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
 **STILL TO CAPTURE (need more CPS-write diffs; some ambiguous, re-capture individually):**
 - Two-Tone: Idle Ack. Five-Tone: First Delay (0x73e, scale TBD), Side Tone, BOT/EOT Encode ID. (CPS write smeared block-04 bits — re-capture one at a time.)
 - APRS: APRS/Digital-APRS enable + Report Channel 1-8.
-- DTMF Special Call table; Two-Tone Decode screen (whole screen).
-- RX Group List: Contact Members (members-block layout unknown).
-- Digital Emergency: Revert Channel / Polite Retries / Auto Emergency Call (our record offsets CONFLICT with the spec — needs a capture to resolve).
-- Channel: RX/TX Signaling System, Analog/Digital APRS PTT Mode, Analog APRS Revert Freq. Roaming Zone: Auto Roaming/Zone/Timer.
+- DTMF Special Call table.
+- ✅ **Two-Tone DECODE table — DONE 2026-12-01** (block 0x03 @0x41, 4 rows × 4 B [format, callType, reply, pad]).
+  HW-captured row1 C-D/Select Call/Yes = 0x23/0x03/0x01. Decode Format = nibble-pair (firstTone<<4|secondTone),
+  A=0 B=1 C=2 D=3, None=0xFF. ⚠ "Long A-D" = (X<<4)|X is a HYPOTHESIS — pending one confirm capture (set format=Long C → expect 0x22).
+  Two-Tone config (A/B/C/D freq @0x37-0x3d, all timing) was already 1:1.
+- ✅ **Man Down — DONE** (owner-confirmed: NO Angle/Delay screen in CPS v1.6; Man Down = assigning a key to "Man Down Alarm"
+  = KeyFuncData 42, already in our key dropdowns). P1 Long key offset 0x8e HW-confirmed = 0x2a (42) 2026-12-01.
+- ❌ **MDC1200 — STRUCK.** DM-32 CPS v1.6 has no MDC1200 contact/screen; its MDC-compatible signaling is **BDC1200**
+  (analog signaling system, already captured @block-0x04 0xa20-0xa28). Not a separate gap.
+- ✅ RX Group List: Contact Members — DONE 2026-12-01. Members = up to 32 × u24-LE DMR ID @rec+0x0c (block 0x0F),
+  zero-terminated, name 11 B @+0x01. HW-captured (10-member group), parse→encode byte-identical, editor = dual-list + Up/Down.
+- ✅ **Digital Emergency — HW-CONFIRMED + FIXED 2026-12-01.** All 8 editable offsets verified correct on his radio
+  (Name/Alarm Type/Alarm Mode/Revert Ch/Retries/HOT MIC@0x10/Alarm Call@0x12/RX Dur@0x13); the "offset conflict" was the
+  community spec being WRONG, not our code. FIXED: Alarm Mode enum was raw 0/1/2 but stored is index+1 (1/2/3) → would
+  render blank. ✅ Auto Emergency Call checkbox ADDED (HW-captured: 0x11.b0). Screen now fully 1:1.
+  (Minor: Revert Channel is a raw byte not a "Selected"/channel dropdown — functional.)
+- ❌ **Channel "RX/TX Signaling System" + "APRS PTT Mode" — STRUCK (don't exist in CPS v1.6, owner-confirmed 2026-12-01).**
+  The channel dialog has ONE "Signaling Type" (None/DTMF/Two Tone/Five Tone/BDC1200 — we have it) and ONE "APRS Report
+  Mode" (Off/Digital/Analog — we have it). No separate RX/TX signaling, no APRS PTT Mode. FIXED: APRS Report Mode enum
+  order was [Off/Analog/Digital] but HW shows Digital=1 → now [Off/Digital/Analog] (matches OEM resource).
+  ⚠ **Signaling Type offset SUSPECT:** setting ch Two Tone did NOT change our rec+0x27; rec+0x26 went 0→0x04 instead →
+  our `signalingType` offset (0x27 b3-0) is likely WRONG (real byte 0x26). NEEDS a dedicated capture (set a channel's
+  Signaling Type to 2 distinct values) before trusting it. **Still real gap:** channel "APRS Report Channel" (digital
+  section, 1-8 — currently a stub) and Roaming Zone Auto Roaming/Zone/Timer.
 
-**Tier 4 — entire screens absent (need HW capture):** Analog Emergency System (15), BDC1200 Settings (8),
-Man Down (8, maybe FW-gated), Bluetooth (4, confirm HW), Digital APRS block.
+**Tier 4 — entire screens absent (need HW capture):** Digital APRS block. (Two-Tone Decode ✅ built; Man Down ✅ = key-only;
+BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)
+- ❌ **Bluetooth — STRUCK (does not exist).** DM-32UV has no Bluetooth hardware; no Bluetooth tab in CPS v1.6 (owner-confirmed 2026-12-01). Not a gap.
+- ⚠️ Analog Emergency System: `[AnalogEmergency]` is label-defined in the CPS resource but owner confirms it is NOT exposed in his CPS UI (048 fw) — Digital Emergency only. Treat as absent unless a future CPS shows it.
 **Tier 5 — low value:** Address Book extended columns (City/Province/Country/Remark/Alert), Menu-visibility byte-verify.
 
 ## HD2 V3 — ⚠️ gaps (⚠ audited vs the V1 CPS screenshots — get the real V3 CPS to settle "candidates")

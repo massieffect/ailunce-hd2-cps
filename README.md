@@ -125,3 +125,8 @@ Independent community project — **not affiliated with, authorized by, or endor
 Firmware patches are derived by reverse-engineering; this project ships only the derived patcher and
 offsets, never Retevis's firmware binary (bring your own stock image). **Proceed only if you accept all
 of the above.**
+
+## License
+
+MIT (see [LICENSE](LICENSE)) — **except** `src/main/uv5r.ts` and `src/codeplug/bff8hp.ts`, which are
+derived from CHIRP's `uv5r.py` and are therefore **GPLv3**. See [NOTICE.md](NOTICE.md) for details.

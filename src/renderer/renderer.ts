@@ -2200,6 +2200,7 @@ function bffModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('Channel Name', `<input type="text" maxlength="7" data-f="name" value="${esc(c.name)}">`)}
       ${fieldRow('RX Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('TX Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Receive Only (TX off)', chk('txNone', !!c.txNone))}
       ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
       ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
       ${fieldRow('TX Power', `<select data-f="pwCode">${opts(BF_PWS, c.pwCode)}</select>`)}

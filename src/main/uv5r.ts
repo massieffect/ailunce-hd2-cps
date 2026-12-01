@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// This file is GPLv3 (NOT MIT like the rest of the project) because it is derived from CHIRP's
+// chirp/drivers/uv5r.py (© Dan Smith and the CHIRP contributors, GPLv3). See NOTICE.md.
+//
 // Baofeng UV-5R family serial protocol — covers the BF-F8HP (tri-power 8W variant).
-// Ported from CHIRP's chirp/drivers/uv5r.py (GPL, Dan Smith) — exact magics/offsets/sequence.
+// Ported from CHIRP's chirp/drivers/uv5r.py — exact magics/offsets/sequence.
 //
 // Image layout we build/return: [8-byte ident][0x1800 main]  = 0x1808 bytes total.
 // The CHIRP MEM_FORMAT #seekto offsets index into THIS image (ident is bytes 0-7), so radio

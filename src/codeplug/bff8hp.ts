@@ -1,4 +1,8 @@
-// Baofeng BF-F8HP codeplug codec — parse/encode the UV-5R image (ident+main, 0x1808 bytes).
+// SPDX-License-Identifier: GPL-3.0-or-later
+// This file is GPLv3 (NOT MIT like the rest of the project) because its memory map / option lists are
+// derived from CHIRP's chirp/drivers/uv5r.py (© Dan Smith and the CHIRP contributors, GPLv3). See NOTICE.md.
+//
+// Baofeng BF-F8HP codeplug codec — parse/encode the UV-5R image (ident+main+aux).
 // Memory map from CHIRP uv5r.py MEM_FORMAT (image offsets; ident = bytes 0-7):
 //   channels @0x0008, 16B each, 128 channels     names @0x1008, 16B each (char name[7] + 9 pad)
 // Channel 16B: rxfreq[4] lbcd, txfreq[4] lbcd, rxtone u16 LE, txtone u16 LE,

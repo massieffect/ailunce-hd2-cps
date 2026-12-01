@@ -773,6 +773,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftPreCarrier', label: 'Pre-Carrier Time', off: 0x73a, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftAutoReset', label: 'Auto Reset Time', off: 0x73b, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftPttIdPause', label: 'PTT ID Pause Time', off: 0x73d, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },  // HW-captured (=9)
+  { screen: 'fivetone', block: 0x03, key: 'ftSideTone', label: 'Side Tone', off: 0x73e, kind: 'byte', options: [[1, 'Off'], [2, 'On']], editable: true },  // HW-captured (off=1/on=2)
   { screen: 'fivetone', block: 0x03, key: 'ftBotEncodeId', label: 'BOT Encode ID', off: 0x7d0, kind: 'digits', len: 5, editable: true },  // HW-captured (456)
   { screen: 'fivetone', block: 0x03, key: 'ftEotEncodeId', label: 'EOT Encode ID', off: 0x7f0, kind: 'digits', len: 5, editable: true },  // HW-captured (981)
   { screen: 'fivetone', block: 0x03, key: 'ftDelayAfterSend', label: 'Delay Time After Send Code', off: 0x73c, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2000, unit: 'ms', editable: true },

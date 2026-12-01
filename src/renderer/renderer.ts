@@ -1344,6 +1344,7 @@ function populateDM32(r: any, verb: string) {
   renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens(); renderDM32Csv();
   renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
   renderDM32ScreenFields('dmAprs', 'aprs', 'APRS'); renderDM32ScreenFields('dmTwoToneCfg', 'twotonecfg', 'Two Tone Config');
+  renderDM32ScreenFields('dmBdc1200Cfg', 'bdc1200cfg', 'BDC1200 Settings');
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
   setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);

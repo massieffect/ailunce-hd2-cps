@@ -778,6 +778,15 @@ export const DM32_SETTINGS_SCHEMA = [
   //    Side-Tone-on→0x02, baseline 0x01. Not cleanly separable from 3 samples — DEFERRED pending more captures.
   { screen: 'fivetone', block: 0x03, key: 'ftBotEncodeId', label: 'BOT Encode ID', off: 0x7d0, kind: 'digits', len: 5, editable: true },  // HW-captured (456)
   { screen: 'fivetone', block: 0x03, key: 'ftEotEncodeId', label: 'EOT Encode ID', off: 0x7f0, kind: 'digits', len: 5, editable: true },  // HW-captured (981)
+  // BDC1200 Settings — HW-captured (block 0x06, 0xa20-0xa28).
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttBeep', label: 'PTT Beep Tone', off: 0xa25, kind: 'bits', bit: 0, options: DM_ONOFF, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttIdDecode', label: 'PTT ID Decode', off: 0xa25, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPersonalId', label: 'Personal ID', off: 0xa20, kind: 'bcd16', min: 0, max: 9999, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcGroupId', label: 'Group ID', off: 0xa22, kind: 'bcd3', min: 0, max: 999, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPreCarrier', label: 'Pre-Carrier Time', off: 0xa24, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcBitSync', label: 'Bit Sync Length', off: 0xa26, kind: 'byte', min: 0, max: 255, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcAutoReset', label: 'Auto Reset Time', off: 0xa27, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttIdPause', label: 'PTT ID Pause Time', off: 0xa28, kind: 'byte', min: 0, max: 255, note: '0 = Off', unit: 's', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftDelayAfterSend', label: 'Delay Time After Send Code', off: 0x73c, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2000, unit: 'ms', editable: true },
   // PTT ID Start (BOT) / End (EOT): Encode Standard + Tone Long (÷10). Confirmed ft2→ft3.
   { screen: 'fivetone', block: 0x03, key: 'ftBotStd', label: 'PTT ID Start (BOT) Encode Standard', off: 0x7e0, kind: 'byte', options: FIVETONE_STD, editable: true },
@@ -835,6 +844,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
+  if (f.kind === 'bcd3') return bcdByte(page[f.off]) + (page[f.off + 1] & 0x0f) * 100;     // 3-digit BCD: 2 digits @off, 3rd in low nibble of off+1
   return Math.round((page[f.off] * (f.scale ?? 1) + (f.bias ?? 0)) * 1000) / 1000;   // byte; scale/bias map a raw dropdown index to its displayed value (rounded to kill float noise)
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
@@ -854,6 +864,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
     return;
   }
   if (f.kind === 'bcd16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(n % 100); out[f.off + 1] = toBcdByte(Math.floor(n / 100) % 100); return; }   // LE
+  if (f.kind === 'bcd3') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = toBcdByte(n % 100); out[f.off + 1] = (out[f.off + 1] & 0xf0) | (Math.floor(n / 100) & 0x0f); return; }   // 3-digit; preserve high nibble of off+1
   out[f.off] = Math.round((Number(v) - (f.bias ?? 0)) / (f.scale ?? 1)) & 0xff;
 }
 /** Read every setting from its block (multi-block aware). */

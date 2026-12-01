@@ -201,8 +201,13 @@ discrepancies found, 2 are CLOSED; 1 (One Touch Call Type) needs a capture:
    encodes all three → round-trip byte-identical. Verified on-device.
 3. ✅ **VFO Scan — CLOSED.** Removed **Specify TX channel** (`vfoSpecifyTx`) — not on the OEM VFO SCAN page
    (TX-mode/designated-channel live on the Scan Channel List). Codec preserves specifyTxCh. Verified on-device.
-Lists not yet re-swept vs screenshots but structurally present & previously checked: FM, Contacts, Rx Group,
-Encryption, Radio ID List, Zone List, Channel List, Frequency Range, Model Info, Scan Channel List.
+**List-screen sweep DONE (2026-12-01).** Channel List, Zone List, Radio ID List, Contacts, Rx Group List,
+FreqSet, Model Info, Scan Channel List — all 1:1 (columns/fields match the V3 screenshots). Stripped 2 struct-
+only extras the CPS doesn't show: **FM preset Name** (OEM FM List = frequency only) and **Scan-list Talkback**
+(OEM scan list has no talkback; only VFO Scan does). Codec still encodes both → round-trip byte-identical.
+**Kept Encryption key Alias** — confirmed by Maximus the HD2 OEM encryption uses key aliases like the Anytone /
+DM-32 CPS, so it IS a real CPS field. Only remaining item for Ready: the One Touch **Quick Text index encoding**
+(0- vs 1-based), above.
 
 Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwrOn`). `halfPower`/`scanAdd` were
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives

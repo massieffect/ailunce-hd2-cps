@@ -3214,8 +3214,7 @@ function renderScanDetail() {
       <label>Scan condition</label><select id="sc-cond">${opts(VFO_SCANCOND, s.scanCond)}</select>
       <label>TX mode</label><select id="sc-txmode">${opts(VFO_SPECIFYTX, s.txMode)}</select>
       <label>Hang time</label><select id="sc-hang">${opts(SCAN_HANG, s.hangTime)}</select>
-      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>
-      <label>Talkback</label><div class="wide checks"><label><input type="checkbox" id="sc-talk"${s.talkback ? ' checked' : ''}> Talkback</label></div>`}
+      <label>Designated TX ch</label><select id="sc-txch">${chRefOpts(s.txChannel)}</select>`}
       <label>Priority ch 1</label><select id="sc-pri1">${priOpts(s.priCh1)}</select>
       <label>Priority ch 2</label><select id="sc-pri2">${priOpts(s.priCh2)}</select>
     </div>
@@ -3246,7 +3245,6 @@ function renderScanDetail() {
   sh('sc-lbb', (v) => s.lookBackB = parseInt(v, 10) || 0);
   sh('sc-drop', (v) => s.dropout = parseInt(v, 10) || 0);
   sh('sc-dwell', (v) => s.dwell = parseInt(v, 10) || 0);
-  document.getElementById('sc-talk')?.addEventListener('input', (e) => { s.talkback = (e.target as HTMLInputElement).checked; scansDirty = true; });
   $('sc-mv-add').onclick = () => { for (const n of selectedVals('sc-avail')) { if (s.channels.length >= SCAN_MAX_CH) break; if (!s.channels.includes(n)) s.channels.push(n); } scansDirty = true; renderScanDetail(); };
   $('sc-mv-rem').onclick = () => { const rem = new Set(selectedVals('sc-inzone')); s.channels = s.channels.filter((n) => !rem.has(n)); scansDirty = true; renderScanDetail(); };
   $('sc-avail').addEventListener('dblclick', () => { if (s.channels.length >= SCAN_MAX_CH) return; const n = selectedVals('sc-avail')[0]; if (n && !s.channels.includes(n)) { s.channels.push(n); scansDirty = true; renderScanDetail(); } });
@@ -3260,15 +3258,14 @@ let fmSel = -1;
 function renderFm() {
   setCount('c-fm', fm.length ? String(fm.length) : '');
   (['fm-add', 'fm-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'fm-del' ? fmSel < 0 : false);
+  // OEM FM List shows only the frequency per preset — the stored 14-byte name is NOT bound by the CPS, so no column.
   $('fmRows').innerHTML = fm.map((p, i) => `<tr data-i="${i}"${i === fmSel ? ' class="sel"' : ''}>
     <td class="num">${i + 1}</td>
-    <td><input type="text" class="fm-name" maxlength="14" value="${esc(p.name)}" style="width:180px"></td>
     <td class="num"><input type="number" class="fm-freq" step="0.1" min="64" max="108" value="${p.freqMHz || ''}" style="width:120px"></td></tr>`).join('') ||
-    '<tr><td colspan="3" class="placeholder">No FM presets.</td></tr>';
+    '<tr><td colspan="2" class="placeholder">No FM presets.</td></tr>';
   $('fmRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const p = fm[parseInt(tr.dataset.i!, 10)];
     tr.addEventListener('click', () => { fmSel = parseInt(tr.dataset.i!, 10); $('fmRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('fm-del')).disabled = false; });
-    tr.querySelector<HTMLInputElement>('.fm-name')!.addEventListener('input', (e) => { p.name = (e.target as HTMLInputElement).value; fmDirty = true; });
     tr.querySelector<HTMLInputElement>('.fm-freq')!.addEventListener('input', (e) => { p.freqMHz = parseFloat((e.target as HTMLInputElement).value) || 0; fmDirty = true; });
   });
 }

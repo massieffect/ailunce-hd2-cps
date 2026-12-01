@@ -112,10 +112,10 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
   The channel dialog has ONE "Signaling Type" (None/DTMF/Two Tone/Five Tone/BDC1200 — we have it) and ONE "APRS Report
   Mode" (Off/Digital/Analog — we have it). No separate RX/TX signaling, no APRS PTT Mode. FIXED: APRS Report Mode enum
   order was [Off/Analog/Digital] but HW shows Digital=1 → now [Off/Digital/Analog] (matches OEM resource).
-  ⚠ **Signaling Type offset SUSPECT:** setting ch Two Tone did NOT change our rec+0x27; rec+0x26 went 0→0x04 instead →
-  our `signalingType` offset (0x27 b3-0) is likely WRONG (real byte 0x26). NEEDS a dedicated capture (set a channel's
-  Signaling Type to 2 distinct values) before trusting it. **Still real gap:** channel "APRS Report Channel" (digital
-  section, 1-8 — currently a stub) and Roaming Zone Auto Roaming/Zone/Timer.
+  ✅ **Signaling Type offset FIXED 2026-12-01** (HW-confirmed 2 values: Two Tone=0x04, Five Tone=0x06). Real location =
+  **rec+0x26 bits3-1, stored = index<<1** (NOT our old 0x27 b3-0). The old code also CORRUPTED 0x27 b3-0 (real data) on
+  every write — now preserved. **Still real gap:** channel "APRS Report Channel" (digital section, 1-8 — currently a
+  stub) and Roaming Zone Auto Roaming/Zone/Timer.
 
 **Tier 4 — entire screens absent (need HW capture):** Digital APRS block. (Two-Tone Decode ✅ built; Man Down ✅ = key-only;
 BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)

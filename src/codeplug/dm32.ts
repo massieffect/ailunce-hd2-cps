@@ -136,7 +136,7 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     privateConfirm: ((rec[0x1f] >> 6) & 1) === 1,
     rxSquelchMode: (rec[0x26] >> 4) & 0x07,
     pttIdDisplay: ((rec[0x26] >> 7) & 1) === 1,
-    signalingType: rec[0x27] & 0x0f,
+    signalingType: (rec[0x26] >> 1) & 0x07,   // 0x26 bits3-1, stored = index<<1 (HW: Two Tone=0x04, Five Tone=0x06)
     pttIdType: (rec[0x29] >> 4) & 0x0f,
     encryptionId: rec[0x2a],
     dmrId: rec[0x2b],
@@ -173,10 +173,9 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
     : ((c.vox ? 1 : 0) << 7) | ((c.scramble ? 1 : 0) << 6) | ((c.compander ? 1 : 0) << 5) | (orig[0x1d] & 0x1f);
   // 0x1f: private-confirm(b6) | rx-group id(b5-0) | keep b7
   rec[0x1f] = (rec[0x1f] & 0x80) | ((c.privateConfirm ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);
-  // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | keep b3-0
-  rec[0x26] = (rec[0x26] & 0x0f) | ((c.pttIdDisplay ? 1 : 0) << 7) | ((c.rxSquelchMode & 0x07) << 4);
-  // 0x27: signaling type(b3-0) | keep step(b7-4)
-  rec[0x27] = (rec[0x27] & 0xf0) | (c.signalingType & 0x0f);
+  // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | signaling type(b3-1, stored = index<<1) | keep b0
+  rec[0x26] = (rec[0x26] & 0x01) | ((c.pttIdDisplay ? 1 : 0) << 7) | ((c.rxSquelchMode & 0x07) << 4) | ((c.signalingType & 0x07) << 1);
+  // 0x27: PRESERVE — signaling type is NOT here. HW-confirmed 2026-12-01 (0x27 b3-0 held real data our old write corrupted).
   // 0x29: ptt-id type(b7-4) | keep b3-0
   rec[0x29] = (rec[0x29] & 0x0f) | ((c.pttIdType & 0x0f) << 4);
   rec[0x2a] = c.encryptionId & 0xff;

@@ -773,7 +773,6 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftPreCarrier', label: 'Pre-Carrier Time', off: 0x73a, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftAutoReset', label: 'Auto Reset Time', off: 0x73b, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftPttIdPause', label: 'PTT ID Pause Time', off: 0x73d, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },  // HW-captured (=9)
-  { screen: 'fivetone', block: 0x03, key: 'ftFirstDelay', label: 'First Delay Time', off: 0x73e, kind: 'byte', scale: 50, min: 0, max: 2000, unit: 'ms', editable: true },  // HW-captured (coarse ×50)
   { screen: 'fivetone', block: 0x03, key: 'ftBotEncodeId', label: 'BOT Encode ID', off: 0x7d0, kind: 'digits', len: 5, editable: true },  // HW-captured (456)
   { screen: 'fivetone', block: 0x03, key: 'ftEotEncodeId', label: 'EOT Encode ID', off: 0x7f0, kind: 'digits', len: 5, editable: true },  // HW-captured (981)
   { screen: 'fivetone', block: 0x03, key: 'ftDelayAfterSend', label: 'Delay Time After Send Code', off: 0x73c, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2000, unit: 'ms', editable: true },
@@ -789,6 +788,15 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'aprs', key: 'aprsLatNS', label: 'Lines of latitude', off: 0x30f, kind: 'byte', options: [[0x4e, 'N'], [0x53, 'S']], editable: true },
   { screen: 'aprs', key: 'aprsLon', label: 'Longitude', off: 0x310, kind: 'ascii', len: 9, editable: true },
   { screen: 'aprs', key: 'aprsLonEW', label: 'East West longitude', off: 0x319, kind: 'byte', options: [[0x45, 'E'], [0x57, 'W']], editable: true },
+  // Digital APRS Report Channels 1-8 — HW-captured (block 0x04, 0x320-0x327; 0 = Current Channel, else channel number).
+  { screen: 'aprs', key: 'aprsReportCh1', label: 'Report Channel 1', off: 0x320, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh2', label: 'Report Channel 2', off: 0x321, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh3', label: 'Report Channel 3', off: 0x322, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh4', label: 'Report Channel 4', off: 0x323, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh5', label: 'Report Channel 5', off: 0x324, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh6', label: 'Report Channel 6', off: 0x325, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh7', label: 'Report Channel 7', off: 0x326, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh8', label: 'Report Channel 8', off: 0x327, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
   { screen: 'aprs', key: 'aprsRepeaterDelay', label: 'Repeater Active Delay', off: 0x330, kind: 'byte', scale: 100, bias: 0, min: 0, max: 3000, unit: 'ms', editable: true },
   { screen: 'aprs', key: 'aprsCallType', label: 'Call Type', off: 0x331, kind: 'byte', options: [[0, 'Private'], [1, 'Group']], editable: true },
   { screen: 'aprs', key: 'aprsUploadNumber', label: 'Upload Number', off: 0x332, kind: 'byte', min: 0, max: 255, editable: true },

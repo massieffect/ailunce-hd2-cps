@@ -772,6 +772,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftDecodeResp', label: 'Decode Response', off: 0x736, kind: 'byte', options: FIVETONE_DECRESP, editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftPreCarrier', label: 'Pre-Carrier Time', off: 0x73a, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftAutoReset', label: 'Auto Reset Time', off: 0x73b, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
+  { screen: 'fivetone', block: 0x03, key: 'ftPttIdPause', label: 'PTT ID Pause Time', off: 0x73d, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },  // HW-captured (=9)
   { screen: 'fivetone', block: 0x03, key: 'ftDelayAfterSend', label: 'Delay Time After Send Code', off: 0x73c, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2000, unit: 'ms', editable: true },
   // PTT ID Start (BOT) / End (EOT): Encode Standard + Tone Long (÷10). Confirmed ft2→ft3.
   { screen: 'fivetone', block: 0x03, key: 'ftBotStd', label: 'PTT ID Start (BOT) Encode Standard', off: 0x7e0, kind: 'byte', options: FIVETONE_STD, editable: true },
@@ -796,6 +797,8 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'twotonecfg', block: 0x03, key: 'ttIntervalTime', label: 'Interval Time', off: 0x34, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttSideTone', label: 'Side Tone', off: 0x3f, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttAutoReset', label: 'Auto Reset Time', off: 0x40, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttLoneTone', label: 'Lone Tone Duration', off: 0x33, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },  // HW-captured
+  { screen: 'twotonecfg', block: 0x03, key: 'ttPoliteWait', label: 'Polite Wait Time', off: 0x36, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },   // HW-captured
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqA', label: 'A Frequency', off: 0x37, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqB', label: 'B Frequency', off: 0x39, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqC', label: 'C Frequency', off: 0x3b, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },

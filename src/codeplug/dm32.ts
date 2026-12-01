@@ -790,6 +790,12 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'aprs', key: 'aprsUploadNumber', label: 'Upload Number', off: 0x332, kind: 'byte', min: 0, max: 255, editable: true },
   // --- Two Tone config (own screen; block 0x03 global config @0x30). Confirmed twotone→t2. ---
   { screen: 'twotonecfg', block: 0x03, key: 'ttPreCarrier', label: 'Pre Carrier Time', off: 0x30, kind: 'byte', scale: 0.1, bias: 0, min: 0, max: 25, unit: 's', editable: true },
+  // Two-Tone config — HW-captured (block 0x03; durations stored ×10 = 0.1 s units).
+  { screen: 'twotonecfg', block: 0x03, key: 'ttFirstTone', label: 'First Tone Duration', off: 0x31, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttSecondTone', label: 'Second Tone Duration', off: 0x32, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttIntervalTime', label: 'Interval Time', off: 0x34, kind: 'byte', scale: 0.1, min: 0, max: 25, unit: 's', editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttSideTone', label: 'Side Tone', off: 0x3f, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
+  { screen: 'twotonecfg', block: 0x03, key: 'ttAutoReset', label: 'Auto Reset Time', off: 0x40, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqA', label: 'A Frequency', off: 0x37, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqB', label: 'B Frequency', off: 0x39, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqC', label: 'C Frequency', off: 0x3b, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },

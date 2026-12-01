@@ -114,8 +114,8 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
   order was [Off/Analog/Digital] but HW shows Digital=1 → now [Off/Digital/Analog] (matches OEM resource).
   ✅ **Signaling Type offset FIXED 2026-12-01** (HW-confirmed 2 values: Two Tone=0x04, Five Tone=0x06). Real location =
   **rec+0x26 bits3-1, stored = index<<1** (NOT our old 0x27 b3-0). The old code also CORRUPTED 0x27 b3-0 (real data) on
-  every write — now preserved. **Still real gap:** channel "APRS Report Channel" (digital section, 1-8 — currently a
-  stub) and Roaming Zone Auto Roaming/Zone/Timer.
+  every write — now preserved. ✅ Channel **APRS Report Channel** BUILT (HW: ch16 set to 8 → rec+0x20 = 7; stored
+  0-indexed, dropdown 1-8). Channel dialog now fully covered. **Remaining:** Roaming Zone Auto Roaming/Zone/Timer.
 
 **Tier 4 — entire screens absent (need HW capture):** Digital APRS block. (Two-Tone Decode ✅ built; Man Down ✅ = key-only;
 BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)

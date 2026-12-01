@@ -1305,7 +1305,7 @@ function populateDM32(r: any, verb: string) {
     encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
     // full CPS channel fields (edited in the DM-32 channel modal; written back from here)
     dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
-    dmAprsMode: c.aprsMode, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
+    dmAprsMode: c.aprsMode, dmAprsReportCh: c.aprsReportChannel, dmEmergInd: c.emergencyIndicator, dmEmergAck: c.emergencyAck, dmEmergSys: c.emergencySystem,
     dmEncryption: c.encryption, dmShortData: c.shortDataConfirm, dmTdmaDirect: c.tdmaDirect, dmPrivateConfirm: c.privateConfirm,
     dmScramble: c.scramble, dmCompander: c.compander, dmVox: c.vox,   // analog 0x1d aliases (mode-aware)
     dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
@@ -1384,7 +1384,7 @@ function buildDM32Payload() {
     colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!x.scanAdd,
     txContact: (x.txContactValid && x.txContact >= 0) ? x.txContact + 1 : 0,
     loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, txAdmit: x.dmTxAdmit ?? 0, aprsReceive: !!x.dmAprsReceive,
-    aprsMode: x.dmAprsMode ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
+    aprsMode: x.dmAprsMode ?? 0, aprsReportChannel: x.dmAprsReportCh ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
     encryption: !!x.dmEncryption, shortDataConfirm: !!x.dmShortData, tdmaDirect: !!x.dmTdmaDirect, privateConfirm: !!x.dmPrivateConfirm,
     scramble: !!x.dmScramble, compander: !!x.dmCompander, vox: !!x.dmVox,
     rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,
@@ -1876,6 +1876,8 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
 const DM32_CH_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'Fixed Analog'], [3, 'Fixed Digital']];
 // [ChannelAprsReport] — HW-confirmed 2026-12-01: "Digital" stores as 1 (was mislabeled Analog). Matches OEM resource (0 Off/1 Digital/2 Analog).
 const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Digital'], [2, 'Analog']];
+// APRS Report Channel 1-8, stored 0-indexed (0-7). HW-captured 2026-12-01 (ch16 set to 8 → rec+0x20 = 7).
+const DM32_APRS_REPORT_CH: [number, string][] = [[0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5'], [5, '6'], [6, '7'], [7, '8']];
 const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carrier'], [3, 'Optional Signal'], [4, 'Carrier + Optional'], [5, 'CTC + Optional']];
 const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
 const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
@@ -1922,7 +1924,7 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Slot Operation', sel('slot', SLOTS, c.slot))}
       ${fieldRow('DMR ID', sel('dmDmrId', dmrIdOpts, dmrIdVal))}
-      ${fieldRow('APRS Report Channel', pending('APRS Report Channel', '1'))}
+      ${fieldRow('APRS Report Channel', sel('dmAprsReportCh', DM32_APRS_REPORT_CH, c.dmAprsReportCh))}
       ${fieldRow('Encryption', chk('dmEncryption', c.dmEncryption))}
       ${fieldRow('Encryption ID', sel('dmEncId', encOpts, c.dmEncId))}
       ${fieldRow('TDMA Direct Mode', chk('dmTdmaDirect', c.dmTdmaDirect))}

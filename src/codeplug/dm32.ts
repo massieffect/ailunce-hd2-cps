@@ -76,6 +76,7 @@ export interface DM32Channel {
   txAdmit: number;           // 0x1a bits5-4: 0 Allow TX / 1 Channel Idle / 2 Match CTC / 3 Non Match CTC (CAPTURE-confirmed)
   aprsReceive: boolean;      // 0x1a bit2
   aprsMode: number;          // 0x1c bits3-2
+  aprsReportChannel: number; // 0x20 raw byte, 0-indexed (stored 0-7 = APRS Report Channel 1-8). HW-captured 2026-12-01.
   emergencyIndicator: boolean; // 0x1b bit7
   emergencyAck: boolean;     // 0x1b bit6
   emergencySystem: number;   // 0x1b bits4-0 (0 = None)
@@ -124,6 +125,7 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     txAdmit: (rec[0x1a] >> 4) & 0x03,
     aprsReceive: ((rec[0x1a] >> 2) & 1) === 1,
     aprsMode: (rec[0x1c] >> 2) & 0x03,
+    aprsReportChannel: rec[0x20],
     emergencyIndicator: ((rec[0x1b] >> 7) & 1) === 1,
     emergencyAck: ((rec[0x1b] >> 6) & 1) === 1,
     emergencySystem: rec[0x1b] & 0x1f,
@@ -164,6 +166,7 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   rec[0x1b] = (rec[0x1b] & 0x20) | ((c.emergencyIndicator ? 1 : 0) << 7) | ((c.emergencyAck ? 1 : 0) << 6) | (c.emergencySystem & 0x1f);
   // 0x1c: squelch(b7-4) | aprs-mode(b3-2) | keep b1-0
   rec[0x1c] = (rec[0x1c] & 0x03) | ((c.squelch & 0x0f) << 4) | ((c.aprsMode & 0x03) << 2);
+  rec[0x20] = c.aprsReportChannel & 0xff;   // APRS Report Channel (0-indexed 0-7 = 1-8)
   // 0x1d: enc/vox(b7) | short-data(b6) | tdma(b5) | TS(b4) | color code(b3-0)
   // 0x1d is dual-purpose by mode. DIGITAL (mode 1/3): enc b7, short-data b6, tdma b5, TS b4, CC b0-3.
   // ANALOG (mode 0/2): VOX b7, Scramble b6, Compander b5, and bits4-0 are not CC/TS → preserve the original.

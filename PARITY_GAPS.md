@@ -115,7 +115,16 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
   ✅ **Signaling Type offset FIXED 2026-12-01** (HW-confirmed 2 values: Two Tone=0x04, Five Tone=0x06). Real location =
   **rec+0x26 bits3-1, stored = index<<1** (NOT our old 0x27 b3-0). The old code also CORRUPTED 0x27 b3-0 (real data) on
   every write — now preserved. ✅ Channel **APRS Report Channel** BUILT (HW: ch16 set to 8 → rec+0x20 = 7; stored
-  0-indexed, dropdown 1-8). Channel dialog now fully covered. **Remaining:** Roaming Zone Auto Roaming/Zone/Timer.
+  0-indexed, dropdown 1-8). Channel dialog now fully covered.
+- ✅ **Roaming — already 1:1** (audit 2026-12-01): OEM DM-32 Roaming = Roaming Channel (Name/RX/TX/Color Code/Time Slot)
+  + Roaming Zone (Name + Channel Members). Both built. "Auto Roaming/Zone/Timer" was an Anytone feature, NOT DM-32. Struck.
+- ✅ **Lone Work, Analog Contacts — covered** (audit): Lone Work = En/Response/Reminder/Work Mode/Alert Tone; Analog
+  Contacts = Name/ID. RecordList (recording log) is removed on 048 firmware — N/A.
+
+**DM-32 coverage audit vs the 173-section OEM resource: every major screen now 1:1.** Only 3 minor items remain:
+1. Five-Tone First Delay (0x73e packs First Delay + Side Tone + a flip-bit — needs careful multi-sample separation).
+2. Two-Tone Decode "Long A-D" format values (derived (X<<4)|X — 1 confirm capture would lock it).
+3. Digital Emergency Revert Channel = raw byte, not a "Selected + channel" dropdown (cosmetic).
 
 **Tier 4 — entire screens absent (need HW capture):** Digital APRS block. (Two-Tone Decode ✅ built; Man Down ✅ = key-only;
 BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)

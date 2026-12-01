@@ -1,0 +1,10 @@
+import { parseOneTouch, writeOneTouchData, OFF, ONETOUCH_BLOCK_LEN } from '../codeplug/hd2.js';
+import fs from 'node:fs';
+const blob = fs.readFileSync(process.argv[2]);
+const items = parseOneTouch(blob);
+console.log('parsed slots:', JSON.stringify(items.map(o => ({ num:o.num, callMode:o.enabled?'Digital':'None', callListType:o.contactType, callList:o.contact===0xffffff?'-':o.contact, callType:o.callType, qt:o.quickText===255?'None':o.quickText }))));
+const copy = Buffer.from(blob);
+writeOneTouchData(copy, items as any);
+const a = blob.subarray(OFF.oneTouch, OFF.oneTouch + ONETOUCH_BLOCK_LEN);
+const b = copy.subarray(OFF.oneTouch, OFF.oneTouch + ONETOUCH_BLOCK_LEN);
+console.log('round-trip byte-identical:', Buffer.compare(a, b) === 0 ? 'YES ✓' : 'NO ✗');

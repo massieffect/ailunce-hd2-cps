@@ -693,8 +693,15 @@ export function writeFmData(blob: Buffer, items: FmEdit[]): void {
   });
 }
 
-// ---- One Touch Call (HD2_OneTouchCall, block 37 @636780): 6 × 8-byte.
-// flag@0(0xff=empty), callType@1, quickText@2, contact@3(3), contactType@6. ----
+// ---- One Touch Call (HD2_OneTouchCall, block 37 @636780): 6 × 8-byte record.
+// Field map HW-verified by capture-diff on his radio (2026-12-01, captures hd2_ot2/ot3 + OEM photos):
+//   b0  = Call Mode:      0x00=Digital, 0xff=None (also the empty/enable flag)
+//   b1  = Call Type:      0x00=Voice Call, 0x01=Quick Text, 0xff=None    (`callType`)
+//   b2  = Quick Text idx: 0xff=None, else index   (`quickText`)  [index encoding not yet HW-pinned]
+//   b3-5= Call List:      contact index/id u24-LE  (`contact`)
+//   b6  = Call List Type: 0x00=Priority, 0x01=Local, 0xff=None  (`contactType`)
+//   b7  = unused (OEM writes 0xff).
+// NOTE the field names keep their legacy identifiers but the MEANINGS are the OEM's above — NOT Call/Message/DTMF.
 export const ONETOUCH_TYPE = 37;
 const OT_MAX = 6, OT_REC = 8;
 export const ONETOUCH_BLOCK_LEN = 2 + OT_MAX * 2 + OT_MAX * OT_REC; // 62
@@ -707,17 +714,18 @@ export function parseOneTouch(blob: Buffer): OneTouch[] {
   const out: OneTouch[] = [];
   for (let i = 0; i < Math.min(count, OT_MAX); i++) {
     const r = base + i * OT_REC;
-    out.push({ num: i + 1, enabled: blob[r] !== 0xff, callType: blob[r + 1] === 0xff ? 0 : blob[r + 1], quickText: blob[r + 2], contact: (blob[r + 3] | (blob[r + 4] << 8) | (blob[r + 5] << 16)) & 0xffffff, contactType: blob[r + 6] === 0xff ? 0 : blob[r + 6], raw: Buffer.from(blob.subarray(r, r + OT_REC)).toString('base64') });
+    // keep the raw bytes (0xff = "None") so the UI can show the None option and writes round-trip byte-identical
+    out.push({ num: i + 1, enabled: blob[r] !== 0xff, callType: blob[r + 1], quickText: blob[r + 2], contact: (blob[r + 3] | (blob[r + 4] << 8) | (blob[r + 5] << 16)) & 0xffffff, contactType: blob[r + 6], raw: Buffer.from(blob.subarray(r, r + OT_REC)).toString('base64') });
   }
   return out;
 }
 export function writeOneTouchData(blob: Buffer, items: OneTouchEdit[]): void {
   writeListBlock(blob, OFF.oneTouch, OT_MAX, OT_REC, items, (o, t: OneTouchEdit) => {
-    if (!t.enabled) { blob[o] = 0xff; return; } // keep the raw slot; just mark the flag empty
+    if (!t.enabled) { blob[o] = 0xff; return; } // Call Mode=None → keep the raw slot, just mark b0 empty
 
-    blob[o] = 0; blob[o + 1] = t.callType & 0xff; blob[o + 2] = t.quickText & 0xff;
+    blob[o] = 0; blob[o + 1] = t.callType & 0xff; blob[o + 2] = t.quickText & 0xff;  // 0xff values write straight back
     const c = t.contact & 0xffffff; blob[o + 3] = c & 0xff; blob[o + 4] = (c >> 8) & 0xff; blob[o + 5] = (c >> 16) & 0xff;
-    blob[o + 6] = t.contactType & 0xff; blob[o + 7] = 0;
+    blob[o + 6] = t.contactType & 0xff; blob[o + 7] = 0xff;
   });
 }
 

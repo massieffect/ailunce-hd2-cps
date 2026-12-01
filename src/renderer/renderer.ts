@@ -47,7 +47,10 @@ const DTMF_GROUPCODE: [number, string][] = [[0, 'None'], [1, 'A'], [2, 'B'], [3,
 // Code length: stored id 0..15 → 50..200 ms (vendor: for i=5..20, label=i*10, id=i-5).
 const DTMF_CODELEN: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, String((i + 5) * 10)]);
 // One Touch contact source (vendor ContactType): 0 优先联系人, 1 本地导入联系人.
-const OT_CONTACT_TYPES: [number, string][] = [[0, 'Priority Contacts'], [1, 'Address Book Contacts']];
+// One Touch Call option lists — the REAL Retevis HD2 CPS values (HW-verified via capture, 2026-12-01).
+const OT_CALLMODE: [number, string][] = [[255, 'None'], [0, 'Digital']];              // b0
+const OT_CALLLISTTYPE: [number, string][] = [[255, 'None'], [0, 'Priority'], [1, 'Local']]; // b6
+const OT_CALLTYPE: [number, string][] = [[255, 'None'], [0, 'Voice Call'], [1, 'Quick Text']]; // b1
 // Region / sale area (vendor HD2 Info SaleAreaList: Region_US=0, Region_EU=1).
 const REGION_LABELS: Record<number, string> = { 0: 'US', 1: 'EU' };
 const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & Voice']]; // AlarmTypeList
@@ -60,7 +63,6 @@ const ALARM_INTERVAL: [number, string][] = Array.from({ length: 6 }, (_, i): [nu
 const SCAN_HANG: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, `${i + 1}`]); // ScanHangTimeList: (i+1)
 interface FmPreset { num: number; name: string; freqMHz: number; raw?: string }
 interface OneTouch { num: number; enabled: boolean; callType: number; quickText: number; contact: number; contactType: number; raw?: string }
-const OT_TYPES: [number, string][] = [[0, 'Call'], [1, 'Message'], [2, 'DTMF']];
 const CALL_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call'], [2, 'All Call']];
 interface EncKey { keyType: number; index: number; enabled: boolean; alias: string; keyHex: string; length: number; id: number; typeByte: number; raw: string; dirty?: boolean; }
 const ENC_TYPE_NAMES = ['Basic', 'Enhanced', 'ARC4', 'AES128', 'AES256'];
@@ -3276,21 +3278,24 @@ $('fm-del').onclick = () => { if (fmSel < 0) return; fm.splice(fmSel, 1); fmSel 
 // ---- one touch calls (6 fixed slots) ----
 function renderOneTouch() {
   setCount('c-ot', oneTouch.length ? String(oneTouch.filter((o) => o.enabled).length) : '');
+  // Columns match the Retevis HD2 CPS 1:1: Call Mode / Call List Type / Call List / Call Type / Quick Text.
+  const qtOpts: [number, string][] = [[255, 'None'], ...quickText.map((_q, i): [number, string] => [i, `QuickText${i + 1}`])];
+  const sel = (opts: [number, string][], v: number) => opts.map(([val, l]) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   $('otRows').innerHTML = oneTouch.map((o, i) => `<tr data-i="${i}">
     <td class="num">${i + 1}</td>
-    <td style="text-align:center"><input type="checkbox" class="ot-on"${o.enabled ? ' checked' : ''}></td>
-    <td><select class="ot-type">${OT_TYPES.map(([v, l]) => `<option value="${v}"${v === o.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="ot-ctype">${OT_CONTACT_TYPES.map(([v, l]) => `<option value="${v}"${v === o.contactType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><input type="number" class="ot-contact" min="0" value="${o.contact}" style="width:120px"></td>
-    <td><input type="number" class="ot-qt" min="0" max="50" value="${o.quickText}" style="width:90px"></td></tr>`).join('') ||
+    <td><select class="ot-mode">${sel(OT_CALLMODE, o.enabled ? 0 : 255)}</select></td>
+    <td><select class="ot-ltype">${sel(OT_CALLLISTTYPE, o.contactType)}</select></td>
+    <td><input type="number" class="ot-contact" min="0" value="${o.contact === 0xffffff ? '' : o.contact}" style="width:110px" placeholder="—"></td>
+    <td><select class="ot-ctype">${sel(OT_CALLTYPE, o.callType)}</select></td>
+    <td><select class="ot-qt">${sel(qtOpts, o.quickText)}</select></td></tr>`).join('') ||
     '<tr><td colspan="6" class="placeholder">No one-touch slots.</td></tr>';
   $('otRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const o = oneTouch[parseInt(tr.dataset.i!, 10)];
-    tr.querySelector<HTMLInputElement>('.ot-on')!.addEventListener('input', (e) => { o.enabled = (e.target as HTMLInputElement).checked; oneTouchDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.ot-type')!.addEventListener('input', (e) => { o.callType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; o.enabled = true; });
-    tr.querySelector<HTMLSelectElement>('.ot-ctype')!.addEventListener('input', (e) => { o.contactType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; o.enabled = true; });
-    tr.querySelector<HTMLInputElement>('.ot-contact')!.addEventListener('input', (e) => { o.contact = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; o.enabled = true; });
-    tr.querySelector<HTMLInputElement>('.ot-qt')!.addEventListener('input', (e) => { o.quickText = parseInt((e.target as HTMLInputElement).value, 10) || 0; oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-mode')!.addEventListener('input', (e) => { o.enabled = (e.target as HTMLSelectElement).value === '0'; oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-ltype')!.addEventListener('input', (e) => { o.contactType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ot-contact')!.addEventListener('input', (e) => { const v = (e.target as HTMLInputElement).value; o.contact = v === '' ? 0xffffff : (parseInt(v, 10) || 0); oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-ctype')!.addEventListener('input', (e) => { o.callType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-qt')!.addEventListener('input', (e) => { o.quickText = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
   });
 }
 

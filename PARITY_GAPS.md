@@ -168,7 +168,15 @@ groupCallHang read back 0; radio restored 0-diff). Full mapping proven: Off=0, 1
 
 **List-screen sweep (2026-12-01).** Basic Settings, Channel Edit, Key Setting, DTMF Settings all 1:1. Of the 3
 discrepancies found, 2 are CLOSED; 1 (One Touch Call Type) needs a capture:
-1. **One Touch Call — our codec is MIS-MAPPED (OPEN, needs rework + 1 confirm capture).** HW capture
+1. ✅ **One Touch Call — REWORKED & verified (2026-12-01).** Codec remapped to the HW-verified bytes (b0=Call
+   Mode Digital/None, b1=Call Type Voice Call/Quick Text/None, b3-5=Call List, b6=Call List Type Priority/Local/
+   None, b2=Quick Text idx); UI now shows the OEM's 5 columns with correct option lists. Round-trips
+   byte-identical on the real capture (`dist/ot_rt.mjs` on `hd2_ot3.bin` = YES). ⚠ ONE soft spot: the **Quick
+   Text index encoding** (0- vs 1-based in b2) is not HW-pinned — no capture had a Quick Text actually selected
+   (Call Type=Quick Text rows left Quick Text=None). Confirm with one capture (a slot with Call Type=Quick Text +
+   Quick Text=QuickText3, diff b2) if exactness matters. The record round-trip is byte-identical regardless.
+   History of how it was mapped:
+1. ~~**One Touch Call — our codec is MIS-MAPPED (OPEN, needs rework + 1 confirm capture).**~~ HW capture
    (2026-12-01, `hd2_ot2.bin`) + OEM photos (`IMG_0233-0239`) revealed the REAL OEM One Touch page and that our
    codec/labels are wrong. The 8-byte record (base `OFF.oneTouch+2+6*2` = 636794, stride 8):
    | byte | field | encoding (HW-observed) |

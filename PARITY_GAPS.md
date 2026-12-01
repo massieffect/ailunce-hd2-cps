@@ -163,13 +163,22 @@ capture-diff on his radio: baseline 5s=50, set-to-10s=100). The OEM's single con
 (Off / 1s–10s, option values = raw bytes) routed through the existing dmrBasic write path; the orphaned, buggy
 (`×10`-scaled) "DMR Basic" screen was removed. HW round-trip verified (wrote 70→read 70, other dmrBasic fields
 preserved), radio restored to baseline (0-diff). Capture tooling: `dist/hd2read.mjs` / `dist/hd2write.mjs`
-(standalone RDTP read/write) + `~/massi-config/cap/hd2_base.bin` baseline. ⚠ **"Off" = raw 0 is inferred**
-(consistent with baseline privateCallHang=0 and below the 1s floor), not separately captured — the 1s–10s
-mapping IS proven. One Off-capture would confirm it.
+(standalone RDTP read/write) + `~/massi-config/cap/hd2_base.bin` baseline. **"Off" = raw 0 is now HW-CONFIRMED** (set Off in OEM CPS →
+groupCallHang read back 0; radio restored 0-diff). Full mapping proven: Off=0, 1s=10 … 10s=100.
 
-**Remaining before dropping HD2 V3 Beta:** a final field-by-field sweep of the LIST/sub-settings screens (One
-Touch Call, Key Setting, DTMF Settings, Scan/VFO Scan, Alarm, FM, Contacts, Rx Group, Encryption, Radio ID
-List) against the 2026-12-01 V3 screenshots. Basic Settings + the Channel Edit dialog are now 1:1.
+**List-screen sweep (2026-12-01) — 3 discrepancies keep HD2 V3 at Beta.** Basic Settings, Channel Edit, Key
+Setting, DTMF Settings all 1:1. Remaining:
+1. **One Touch Call — MISSING a column.** OEM page has 5: Call Mode / Call List Type / Call List / **Call Type**
+   / Quick Text. Ours (`otRows`) has 4 — **Call Type** is not exposed. Add it (find its byte in the oneTouch
+   record + its option list, e.g. Group/Private/All).
+2. **Alarm Settings — one EXTRA column.** OEM page shows a single **Local Alarm Tone** (ON/OFF). Ours (`alRows`)
+   shows TWO (Tone Mode + Local BG) → one is speculative/not CPS-bound. Verify which the CPS actually binds and
+   drop the other (keep the codec encoding so round-trip holds).
+3. **VFO Scan — one EXTRA field.** Ours has **Specify TX channel** (`vfoSpecifyTx`); the OEM VFO SCAN page does
+   NOT (Scan Mode / Scan Condition / Scan Hang Time / Talk Back / Start Condition / Start+Stop Freq VHF+UHF only).
+   TX-mode/designated-channel live on the OEM **Scan Channel List**, not VFO Scan → remove it from VFO Scan UI.
+Lists not yet re-swept vs screenshots but structurally present & previously checked: FM, Contacts, Rx Group,
+Encryption, Radio ID List, Zone List, Channel List, Frequency Range, Model Info, Scan Channel List.
 
 Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwrOn`). `halfPower`/`scanAdd` were
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives

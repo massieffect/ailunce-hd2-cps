@@ -253,6 +253,7 @@ const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 
 const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Normal'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
 const STEPS: [number, string][] = [[0, '2.5'], [1, '5'], [2, '6.25'], [3, '10'], [4, '12.5'], [5, '20'], [6, '25'], [7, '50']];
+const HD2_STEP: [number, string][] = [[0, '2.5K'], [1, '5K'], [2, '6.25K'], [3, '10K'], [4, '12.5K'], [5, '25K'], [6, '50K'], [7, '100K']]; // HD2 channel VFO step (byte31 b4-7; CPS "VFO Step Fre", default 2.5K)
 const CONTACT_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call']];
 // HD2 channel "TX Contact Name Type" (TxContactType bit19): 0=Priority Contacts, 1=Normal/Address-Book Contacts (per decompiled CPS).
 const TXCONTACT_NAMETYPE: [number, string][] = [[0, 'Priority Contacts'], [1, 'Normal Contacts']];
@@ -1804,7 +1805,7 @@ let draft: Channel | null = null;
 let draftIdx = -1;
 let pendingNewIdx = -1; // >=0 while a just-added channel is unconfirmed (Cancel discards it)
 
-function fieldRow(lab: string, control: string) { return `<label>${lab}</label>${control}`; }
+function fieldRow(lab: string, control: string, labelAttr = '') { return `<label${labelAttr}>${lab}</label>${control}`; }
 
 // build <option>s for a select, guaranteeing the current value is present
 function optHtml(list: [number, string][], cur: number): string {
@@ -2194,20 +2195,30 @@ function rt97FreqOpts(list: number[], sel: number): string {
 // BF-F8HP (UV-5R family) channel editor — analog only, correct BF power/bandwidth lists + Scan Add.
 // Was falling through to the HD2 DMR modal (wrong PWS/BWS labels, phantom DMR/GPS sections).
 function bffModalBody(c: any, chk: (f: string, v: boolean) => string): string {
+  const tx = ' data-txdep="1"';   // TX-dependent fields (dimmed when Receive-Only)
   return `
-    <div class="sec">Channel</div>
+    <div class="sec">Frequency</div>
     <div class="form4">
-      ${fieldRow('Channel Name', `<input type="text" maxlength="7" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('Channel Name', `<span class="wide"><input type="text" maxlength="7" data-f="name" value="${esc(c.name)}" style="width:100%"></span>`)}
       ${fieldRow('RX Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('TX Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('TX Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`, tx)}
       ${fieldRow('Receive Only (TX off)', chk('txNone', !!c.txNone))}
+    </div>
+    <div class="sec">Tone / Squelch</div>
+    <div class="form4">
       ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(BF_PWS, c.pwCode)}</select>`)}
+      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`, tx)}
+    </div>
+    <div class="sec">Power &amp; Bandwidth</div>
+    <div class="form4">
+      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(BF_PWS, c.pwCode)}</select>`, tx)}
       ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BF_BWS, c.bwCode)}</select>`)}
-      ${fieldRow('Scan Add', chk('scanAdd', c.scanAdd))}
+    </div>
+    <div class="sec">Signaling &amp; Options</div>
+    <div class="form4">
       ${fieldRow('PTT-ID', `<select data-f="pttid">${opts(BF_PTTID, c.pttid ?? 0)}</select>`)}
       ${fieldRow('PTT-ID Code (S-CODE)', `<select data-f="scode">${opts(BF_SCODE, c.scode ?? 0)}</select>`)}
+      ${fieldRow('Scan Add', chk('scanAdd', c.scanAdd))}
       ${fieldRow('Busy Channel Lockout', chk('bcl', !!c.bcl))}
     </div>`;
 }
@@ -2248,6 +2259,7 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('0.5W Power', chk('halfPower', c.halfPower))}
       ${fieldRow('Scan List', `<select data-f="scanList">${opts([[127, 'None'] as [number, string], ...scans.map((s, i) => [i, s.name || `Scan ${i + 1}`] as [number, string])], c.scanList)}</select>`)}
       ${fieldRow('Scan Add (Auto Scan)', chk('autoScan', c.autoScan))}
+      ${fieldRow('VFO Step Freq', `<select data-f="freqStep">${opts(HD2_STEP, (c as any).freqStep ?? 0)}</select>`)}
     </div>
 
     <div class="sec" data-only="1">Digital Section (DMR)</div>
@@ -2305,6 +2317,12 @@ function openModal(i: number, isNew = false) {
 function dimModal() {
   if (!draft) return;
   $('mBody').querySelectorAll<HTMLElement>('[data-only]').forEach((el) => el.classList.toggle('off', String(draft!.modeCode) !== el.dataset.only));
+  // TX-dependent fields (data-txdep label + its control) dim when the channel is Receive-Only.
+  const rxOnly = !!(draft as any).txNone;
+  $('mBody').querySelectorAll<HTMLElement>('[data-txdep]').forEach((lbl) => {
+    const ctrl = lbl.nextElementSibling as HTMLElement | null;
+    for (const e of [lbl, ctrl]) { if (!e) continue; e.style.opacity = rxOnly ? '.4' : ''; e.style.pointerEvents = rxOnly ? 'none' : ''; }
+  });
 }
 
 // Tool > Default Channel Information: edit the template in the normal channel modal (Anytone only).
@@ -2329,7 +2347,7 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
   const f = el.dataset.f! as keyof Channel;
   if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
   if (f === 'rxMHz' || f === 'txMHz') { (draft as any)[f] = parseFloat(el.value) || 0; return; }  // freq dropdowns (RT97) or number inputs
-  if ((el as HTMLInputElement).type === 'checkbox') { (draft as any)[f] = (el as HTMLInputElement).checked; return; }
+  if ((el as HTMLInputElement).type === 'checkbox') { (draft as any)[f] = (el as HTMLInputElement).checked; if ((f as string) === 'txNone') dimModal(); return; }
   if (f === 'name') { draft.name = el.value; return; }
   if (f === 'dtmfCallId') { draft.dtmfCallId = el.value; return; }
   if ((el as HTMLInputElement).type === 'number') { (draft as any)[f] = parseFloat(el.value) || 0; if (f === 'txContact') draft.txContactValid = true; return; }

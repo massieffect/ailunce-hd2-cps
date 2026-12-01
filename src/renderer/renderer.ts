@@ -2956,7 +2956,8 @@ const ANY_SCAN_REVERT: [number, string][] = [[0, 'Selected'], [1, 'Selected + Ta
 const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
 function renderVfoScan() {
   const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
-  fillSelect('vfoSpecifyTx', v.specifyTxCh, VFO_SPECIFYTX);
+  // "Specify TX channel" is NOT on the OEM VFO Scan page (it's a Scan-Channel-List concept) — no control; the
+  // codec still parses/encodes specifyTxCh so writes stay byte-identical.
   fillSelect('vfoScanCond', v.scanConditions, VFO_SCANCOND);
   fillSelect('vfoScanMode', v.scanMode, VFO_SCANMODE);
   fillSelect('vfoStartCond', v.startCond, VFO_STARTCOND);
@@ -2971,7 +2972,7 @@ function renderVfoScan() {
 $('view-vfoscan').addEventListener('input', () => { vfoScanDirty = true; });
 function buildVfoScan(): VfoScan {
   return {
-    specifyTxCh: parseInt(g('vfoSpecifyTx').value, 10) || 0,
+    specifyTxCh: vfoScan?.specifyTxCh ?? 0,   // preserved; no UI (not on the OEM VFO Scan page)
     scanConditions: parseInt(g('vfoScanCond').value, 10) || 0,
     hangTime: parseInt(g('vfoHangTime').value, 10) || 0,
     scanMode: parseInt(g('vfoScanMode').value, 10) || 0,
@@ -3144,9 +3145,7 @@ function renderAlarms() {
     <td><select class="al-type">${ALARM_TYPES.map(([v, l]) => `<option value="${v}"${v === a.alarmType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><select class="al-mode">${ALARM_MODES.map(([v, l]) => `<option value="${v}"${v === a.alarmMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td class="num"><input type="number" class="al-revert" min="0" max="65535" value="${a.revertCh}" style="width:80px"></td>
-    <td><select class="al-tone">${ALARM_TONE.map(([v, l]) => `<option value="${v}"${v === a.toneMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td style="text-align:center"><input type="checkbox" class="al-local"${a.localAlarm ? ' checked' : ''}></td>
-    <td style="text-align:center"><input type="checkbox" class="al-bgtx"${a.backgroundTx ? ' checked' : ''}></td>
     <td><select class="al-dur">${ALARM_DURATION.map(([v, l]) => `<option value="${v}"${v === a.duration ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><select class="al-cyc">${ALARM_CYCLE.map(([v, l]) => `<option value="${v}"${v === a.cycle ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><select class="al-mic">${ALARM_MIC.map(([v, l]) => `<option value="${v}"${v === a.micTime ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
@@ -3159,9 +3158,7 @@ function renderAlarms() {
     tr.querySelector<HTMLSelectElement>('.al-type')!.addEventListener('input', (e) => { a.alarmType = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
     tr.querySelector<HTMLSelectElement>('.al-mode')!.addEventListener('input', (e) => { a.alarmMode = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-revert')!.addEventListener('input', (e) => { a.revertCh = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.al-tone')!.addEventListener('input', (e) => { a.toneMode = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-local')!.addEventListener('input', (e) => { a.localAlarm = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
-    tr.querySelector<HTMLInputElement>('.al-bgtx')!.addEventListener('input', (e) => { a.backgroundTx = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-dur')!.addEventListener('input', (e) => { a.duration = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-cyc')!.addEventListener('input', (e) => { a.cycle = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-mic')!.addEventListener('input', (e) => { a.micTime = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });

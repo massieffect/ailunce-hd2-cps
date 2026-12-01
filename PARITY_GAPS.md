@@ -166,17 +166,19 @@ preserved), radio restored to baseline (0-diff). Capture tooling: `dist/hd2read.
 (standalone RDTP read/write) + `~/massi-config/cap/hd2_base.bin` baseline. **"Off" = raw 0 is now HW-CONFIRMED** (set Off in OEM CPS →
 groupCallHang read back 0; radio restored 0-diff). Full mapping proven: Off=0, 1s=10 … 10s=100.
 
-**List-screen sweep (2026-12-01) — 3 discrepancies keep HD2 V3 at Beta.** Basic Settings, Channel Edit, Key
-Setting, DTMF Settings all 1:1. Remaining:
-1. **One Touch Call — MISSING a column.** OEM page has 5: Call Mode / Call List Type / Call List / **Call Type**
-   / Quick Text. Ours (`otRows`) has 4 — **Call Type** is not exposed. Add it (find its byte in the oneTouch
-   record + its option list, e.g. Group/Private/All).
-2. **Alarm Settings — one EXTRA column.** OEM page shows a single **Local Alarm Tone** (ON/OFF). Ours (`alRows`)
-   shows TWO (Tone Mode + Local BG) → one is speculative/not CPS-bound. Verify which the CPS actually binds and
-   drop the other (keep the codec encoding so round-trip holds).
-3. **VFO Scan — one EXTRA field.** Ours has **Specify TX channel** (`vfoSpecifyTx`); the OEM VFO SCAN page does
-   NOT (Scan Mode / Scan Condition / Scan Hang Time / Talk Back / Start Condition / Start+Stop Freq VHF+UHF only).
-   TX-mode/designated-channel live on the OEM **Scan Channel List**, not VFO Scan → remove it from VFO Scan UI.
+**List-screen sweep (2026-12-01).** Basic Settings, Channel Edit, Key Setting, DTMF Settings all 1:1. Of the 3
+discrepancies found, 2 are CLOSED; 1 (One Touch Call Type) needs a capture:
+1. **One Touch Call — MISSING "Call Type" (OPEN).** OEM page has 5 cols: Call Mode / Call List Type / Call
+   List / **Call Type** / Quick Text. Our codec field `callType` actually holds **Call Mode** (OT_TYPES =
+   Call/Message/DTMF, OT byte 1); the real DMR **Call Type** (Group/Private/All) is undecoded — likely OT byte 7
+   (only unmapped byte in the 8-byte record) but NOT guessed. Needs a One-Touch capture (configure a slot in the
+   OEM CPS with a distinct Call Type, write, diff the oneTouch block). Also: OEM "Call Mode" includes **None**
+   (slot off) — our UI uses a separate enabled checkbox; fold None into Call Mode when reworking.
+2. ✅ **Alarm Settings — CLOSED.** Removed the two extras (`toneMode` Carrier/CTCSS + `backgroundTx`) the CPS
+   doesn't bind; kept `localAlarm` relabeled **"Local Alarm Tone"** (OEM's only tone col, ON/OFF). Codec still
+   encodes all three → round-trip byte-identical. Verified on-device.
+3. ✅ **VFO Scan — CLOSED.** Removed **Specify TX channel** (`vfoSpecifyTx`) — not on the OEM VFO SCAN page
+   (TX-mode/designated-channel live on the Scan Channel List). Codec preserves specifyTxCh. Verified on-device.
 Lists not yet re-swept vs screenshots but structurally present & previously checked: FM, Contacts, Rx Group,
 Encryption, Radio ID List, Zone List, Channel List, Frequency Range, Model Info, Scan Channel List.
 

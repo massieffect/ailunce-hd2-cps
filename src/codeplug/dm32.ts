@@ -670,6 +670,16 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Key Function', screen: 'keyfunc', key: 'longPressTime', label: 'Long Press Time', off: 0x93, kind: 'byte', options: DM_LONGPRESS, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Short', label: 'SK1 Short', off: 0x87, kind: 'byte', options: DM_KEYFUNC, editable: true },
   { group: 'Key Function', screen: 'keyfunc', key: 'sk1Long', label: 'SK1 Long', off: 0x88, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk2Short', label: 'SK2 Short', off: 0x89, kind: 'byte', options: DM_KEYFUNC, editable: true },  // HW-captured (Zone Up=0x10)
+  { group: 'Key Function', screen: 'keyfunc', key: 'sk2Long', label: 'SK2 Long', off: 0x8a, kind: 'byte', options: DM_KEYFUNC, editable: true },   // HW-captured (Call=0x05)
+  { group: 'Key Function', screen: 'keyfunc', key: 'tkShort', label: 'TK Short', off: 0x8b, kind: 'byte', options: DM_KEYFUNC, editable: true },    // byte confirmed by SK2→P1 gap (radio hides TK on 048 fw)
+  { group: 'Key Function', screen: 'keyfunc', key: 'tkLong', label: 'TK Long', off: 0x8c, kind: 'byte', options: DM_KEYFUNC, editable: true },
+  { group: 'Key Function', screen: 'keyfunc', key: 'p1Short', label: 'P1 Short', off: 0x8d, kind: 'byte', options: DM_KEYFUNC, editable: true },    // HW-captured (Scan=0x12)
+  { group: 'Key Function', screen: 'keyfunc', key: 'p1Long', label: 'P1 Long', off: 0x8e, kind: 'byte', options: DM_KEYFUNC, editable: true },      // HW-captured (VOX=0x06)
+  { group: 'Key Function', screen: 'keyfunc', key: 'p2Short', label: 'P2 Short', off: 0x8f, kind: 'byte', options: DM_KEYFUNC, editable: true },    // HW-captured (FM Radio=0x16)
+  { group: 'Key Function', screen: 'keyfunc', key: 'p2Long', label: 'P2 Long', off: 0x90, kind: 'byte', options: DM_KEYFUNC, editable: true },      // HW-captured (Monitor=0x19)
+  { group: 'Key Function', screen: 'keyfunc', key: 'p3Short', label: 'P3 Short', off: 0x91, kind: 'byte', options: DM_KEYFUNC, editable: true },    // byte confirmed by P2→LongPressTime gap
+  { group: 'Key Function', screen: 'keyfunc', key: 'p3Long', label: 'P3 Long', off: 0x92, kind: 'byte', options: DM_KEYFUNC, editable: true },
   // --- VFO Scan (block 0x11 tail; 0xe00 recovery type, then 4 LE-BCD whole-MHz freqs; capture-confirmed) ---
   { group: 'VFO Scan', block: 0x11, key: 'vfoScanRecovery', label: 'Scan Recovery Type', off: 0xe00, kind: 'byte', options: DM_VFOSCANMODE, editable: true },
   { group: 'VFO Scan', block: 0x11, key: 'vfoScanVhfUpper', label: 'Scan Freq Upper(VHF)(MHz)', off: 0xe01, kind: 'bcd16', min: 0, max: 999, editable: true },

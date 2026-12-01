@@ -76,22 +76,26 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
   mis-wired to `dmEncryption`). Round-trip verified.
 - ✅ Scan List now has **Priority CH 1/2 Type** (OEM [ScanPriorityType]: None/Current/Other). Round-trip verified.
 
-**Tier 2 — offsets confirmed (docs/DM32_OFFSETS.md), HW-verify then add:**
-- Digital Emergency: Revert Channel (0x0C), Polite Retries, Auto Emergency Call.
-- Optional>Digital: SMS Format, Remote Monitor Time, Name Data Format, Send TX Name, Name Display Priority (0x66/0x67).
-- Optional>Alert Tone: 9 tones (Radio Silent, Key Tone, SMS Alert, Private/Call-End/Talk-Permit/StartUp, Voice Prompt, Analog TX End) — 0x20/0x21 bitmap (⚠DERIVED, verify on HW).
-- Optional>Power: Power On Interface, Allow Reset. Optional>Display: TX/RX Backlight Delay.
-- Optional>Work Mode: Work Mode A/B, Main Channel Setting, Dual Watch Hang Time.
+**✅ HW-CAPTURED + ADDED this session (radio-menu + CPS-write diff on his DP570UV/048, each restored):**
+- Optional>Digital: SMS Format, Name Data Format, Send TX Name, Name Display Priority (0x66/0x67).
+- Optional>Alert Tone: ALL 9 (Radio Silent, Key Tone, SMS Alert, Private Call, Call End, Talk Permit, StartUp,
+  Voice Prompt, Analog TX End=3-way) — the DERIVED map was WRONG on every one; see DM32_OFFSETS.md.
+- Optional>Work Mode: Work Mode A/B (0x80 b1/b2), Main Channel (0x80 b5), Dual Watch Hang (block 0x44 @0x103, u16).
+- Key Function: SK2/TK/P1/P2/P3 short+long (all 10 — 0x89-0x92, same DM_KEYFUNC enum).
+- DTMF config: Side Tone, PTT-ID Pause, PTT-ID Up/Down Encode, Stun/Kill codes (block 0x06).
+- Two-Tone config: First/Second/Lone Tone Duration, Interval, Polite Wait, Side Tone, Auto Reset (block 0x03).
+- Five-Tone config: PTT-ID Pause (block 0x03 @0x73d).
+- CONFIRMED pre-existing/validated via capture: Backlight Brightness, lockKeyMode, lockDelayTime.
+- CONFIRMED does-not-exist on 048 fw: TX/RX Backlight Delay (= Light Time), Power On Interface, Allow Reset,
+  Forbid Lock Key (CPS-only — not on the keypad).
 
-**Tier 3 — need a fresh HW capture of HIS radio to pin offsets:**
-- Key Function: SK2/TK/P1/P2/P3 short+long (10) + Forbid Lock Key (only SK1 editable today).
-- RX Group List: Contact Members (codec reads name only).
-- DTMF config: Side Tone, PTT-ID Up/Down Encode, Stun/Kill Code, PTT-ID Pause + Special Call table.
-- Two Tone config: 8 timing/ack fields + **Two Tone Decode** screen (whole screen).
-- Five Tone config: PTT-ID Pause, First Delay, Side Tone, BOT/EOT Encode ID.
+**STILL TO CAPTURE (need more CPS-write diffs; some ambiguous, re-capture individually):**
+- Two-Tone: Idle Ack. Five-Tone: First Delay (0x73e, scale TBD), Side Tone, BOT/EOT Encode ID. (CPS write smeared block-04 bits — re-capture one at a time.)
 - APRS: APRS/Digital-APRS enable + Report Channel 1-8.
-- Channel: RX/TX Signaling System, Analog/Digital APRS PTT Mode, Analog APRS Revert Freq, APRS Report Channel.
-- Roaming Zone: Auto Roaming, Roaming Zone, Roaming Timer.
+- DTMF Special Call table; Two-Tone Decode screen (whole screen).
+- RX Group List: Contact Members (members-block layout unknown).
+- Digital Emergency: Revert Channel / Polite Retries / Auto Emergency Call (our record offsets CONFLICT with the spec — needs a capture to resolve).
+- Channel: RX/TX Signaling System, Analog/Digital APRS PTT Mode, Analog APRS Revert Freq. Roaming Zone: Auto Roaming/Zone/Timer.
 
 **Tier 4 — entire screens absent (need HW capture):** Analog Emergency System (15), BDC1200 Settings (8),
 Man Down (8, maybe FW-gated), Bluetooth (4, confirm HW), Digital APRS block.

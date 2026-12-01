@@ -63,9 +63,27 @@ jobs:
             MassiOS-instructions.txt
           fail_on_unmatched_files: false
           body: |
-            # Massi CPS + MassiOS M1.0 — 32 channels per zone for the Ailunce HD2 (V3)
+            # Massi CPS — a free multi-radio programmer (7 radios) + MassiOS 32-ch for the Ailunce HD2
 
-            ## ⚠️ There is NO separate "patch" or firmware file to download — the patch is **built into the app.**
+            **Massi CPS** is a free, cross-platform CPS that reads and writes these **7 radios**, all verified on
+            real hardware:
+
+            - **Ailunce HD2** (V3 firmware) — DMR — *now fully 1:1 with the Retevis CPS*
+            - **Ailunce HD2 V1** (`.tw` codeplug) — DMR
+            - **Baofeng DM-32UV** — DMR
+            - **Anytone D878UVII+** — DMR
+            - **Radioddity GD-AT10G** — DMR
+            - **Baofeng BF-F8HP** — analog
+            - **Retevis RT97S** — GMRS repeater
+
+            Download for your OS below: macOS `.dmg` · Windows `.exe` · Linux `AppImage`. Unsigned builds — your OS
+            will prompt "unidentified developer" / SmartScreen; that's normal for a community tool.
+
+            ---
+
+            ## MassiOS — 32 channels per zone for the Ailunce HD2 (V3)
+
+            ### ⚠️ There is NO separate "patch" or firmware file to download — the patch is **built into the app.**
 
             You don't download a patch. You download **Massi CPS** (below) and **it patches your own firmware for
             you.** There can't be a loose patch file: a patched firmware `.bin` is Retevis's copyright, and a loose

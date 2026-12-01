@@ -642,6 +642,7 @@ export const DM32_SETTINGS_SCHEMA = [
   // --- Work Mode ---
   { group: 'Work Mode', key: 'onlyChannelMode', label: 'Only Channel Mode', off: 0x80, kind: 'bits', bit: 0, editable: true },
   { group: 'Work Mode', key: 'workModeA', label: 'Work Mode A', off: 0x80, kind: 'bits', bit: 1, options: DM_WORKMODE, editable: true },  // HW-captured via CPS-write diff
+  { group: 'Work Mode', key: 'workModeB', label: 'Work Mode B', off: 0x80, kind: 'bits', bit: 2, options: DM_WORKMODE, editable: true },  // HW-captured via CPS-write diff
   { group: 'Work Mode', key: 'displayModeA', label: 'A Channel Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'displayModeB', label: 'B Channel Display Mode', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },

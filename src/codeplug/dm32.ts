@@ -215,6 +215,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 10 },
       { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
+      { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'byte', min: 0, max: 255 },  // HW-captured (0=None, else channel; MURS4-1D=16)
       { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
       { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
       { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },

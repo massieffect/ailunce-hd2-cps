@@ -2256,10 +2256,10 @@ function openModal(i: number, isNew = false) {
       ${fieldRow('Talkaround & Reversal', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
       ${fieldRow('Channel Work Alone', chk('loneWorker', c.loneWorker))}
       ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
-      ${fieldRow('0.5W Power', chk('halfPower', c.halfPower))}
-      ${fieldRow('Scan List', `<select data-f="scanList">${opts([[127, 'None'] as [number, string], ...scans.map((s, i) => [i, s.name || `Scan ${i + 1}`] as [number, string])], c.scanList)}</select>`)}
-      ${fieldRow('Scan Add (Auto Scan)', chk('autoScan', c.autoScan))}
       ${fieldRow('VFO Step Freq', `<select data-f="freqStep">${opts(HD2_STEP, (c as any).freqStep ?? 0)}</select>`)}
+      <!-- Removed 0.5W Power (radio key-function, not a per-channel CPS field), Scan List + Scan Add (scan membership
+           is set in the Scan List screen, exactly like the CPS) — all three absent from the CPS channel edit.
+           Codec still parses+encodes halfPower/scanList/autoScan so round-trip stays byte-identical. -->
     </div>
 
     <div class="sec" data-only="1">Digital Section (DMR)</div>

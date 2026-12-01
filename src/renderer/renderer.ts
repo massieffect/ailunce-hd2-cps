@@ -2285,17 +2285,12 @@ function openModal(i: number, isNew = false) {
     <div class="sec" data-only="0">Analog Section (FM)</div>
     <div class="form4" data-only="0">
       ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
-      ${fieldRow('Squelch', `<select data-f="squelch">${optHtml(CHSQ_OPTS, c.squelch)}</select>`)}
       ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('Scrambler', chk('scramble', c.scramble))}
       ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('Compander', chk('companding', c.companding))}
-      ${fieldRow('Tail Elimination', `<select data-f="tailElim">${opts(TAILELIM, c.tailElim)}</select>`)}
-      ${fieldRow('PTT-ID Type', `<select data-f="pttIdType">${opts(PTTID_TYPES, c.pttIdType)}</select>`)}
-      ${fieldRow('DTMF Enable', chk('dtmfEnable', c.dtmfEnable))}
-      ${fieldRow('DTMF System', `<input type="number" min="0" data-f="dtmfSystem" value="${c.dtmfSystem}">`)}
-      ${fieldRow('DTMF Call ID', `<input type="text" maxlength="2" data-f="dtmfCallId" value="${esc(c.dtmfCallId)}">`)}
     </div>
+    <!-- Removed Squelch/Scrambler/Compander/Tail Elimination/PTT-ID Type/DTMF Enable/System/Call ID: these are HD2
+         struct fields the vendor CPS channel-edit never binds (confirmed vs real V3 CPS 2026-12-01). The codec still
+         parses+encodes them (round-trip byte-identical), they're just no longer exposed — matching the CPS 1:1. -->
 
     <div class="sec">GPS</div>
     <div class="form4">

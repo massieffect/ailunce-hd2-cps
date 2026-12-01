@@ -761,6 +761,11 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfDialCodeMin', label: 'Dial Code Min Duration', off: 0x10e, kind: 'byte', scale: 25, bias: 25, min: 25, max: 2000, unit: 'ms', editable: true },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSideTone', label: 'Side Tone', off: 0x105, kind: 'bits', bit: 0, options: DM_ONOFF, editable: true },  // HW-captured (block 0x06 @0x105 bit0)
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPttIdPause', label: 'PTT ID Pause Time', off: 0x10c, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },  // HW-captured (block 0x06 @0x10c)
+  // DTMF code strings — HW-captured (block 0x06, 16-byte-stride digit fields; 0xff = empty).
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPttIdUp', label: 'PTT ID Up Encode', off: 0x110, kind: 'digits', len: 16, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPttIdDown', label: 'PTT ID Down Encode', off: 0x120, kind: 'digits', len: 16, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfStunCode', label: 'Stun Code', off: 0x130, kind: 'digits', len: 16, editable: true },
+  { screen: 'dtmfcfg', block: 0x06, key: 'dtmfKillCode', label: 'Kill Code', off: 0x140, kind: 'digits', len: 16, editable: true },
   // --- Five Tone config (own screen; block 0x03 @0x730). ---
   { screen: 'fivetone', block: 0x03, key: 'ftSelfId', label: 'Self ID Code', off: 0x730, kind: 'digits', len: 5, editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftDecodeStd', label: 'Decode Standard', off: 0x735, kind: 'byte', options: FIVETONE_STD, editable: true },

@@ -768,7 +768,7 @@
             <label>Vox Delay Time[ms]</label><select id="voxDelay"></select>
             <label>MIC Gain</label><select id="micGain"></select>
             <label>Private/Group Call Hangup Time</label>
-            <select id="callHangTime" disabled title="Not yet mapped — needs one OEM-CPS capture to locate its byte. See PARITY_GAPS.md."><option>— capture-blocked —</option></select>
+            <select id="callHangTime"><option value="0">Off</option><option value="10">1s</option><option value="20">2s</option><option value="30">3s</option><option value="40">4s</option><option value="50">5s</option><option value="60">6s</option><option value="70">7s</option><option value="80">8s</option><option value="90">9s</option><option value="100">10s</option></select>
             <label>CTC Tail Elimination</label><select id="tailElimValue"></select>
             <label>Squelch Level</label><select id="squelch"></select>
             <label>&nbsp;</label><span></span>
@@ -964,19 +964,6 @@
           <div class="muted" style="font-size:11px;margin-top:6px">⚠ Flashing rewrites the <b>whole</b> firmware — it bakes in your chosen boot image <b>and</b> the Startup Chime setting together (not just the section you're on). Set both first if you're changing them. Have the stock recovery .bin ready; a failed flash is fixed by re-entering DFU and flashing again.</div>
           <pre id="fwProbeOut" class="muted" style="font-size:11px;font-family:ui-monospace,monospace;white-space:pre-wrap;margin:8px 0 0"></pre>
         </fieldset>
-      </section>
-
-      <section id="view-dmrbasic" hidden>
-        <h2>DMR Basic</h2>
-        <fieldset><legend>DMR Common Settings</legend>
-          <div class="form4">
-            <label>Default Radio ID</label><input id="dmr-radioId" type="number" min="0" max="16776415">
-            <label>TX preamble (ms)</label><input id="dmr-preamble" type="number" min="0" max="8640" step="60">
-            <label>Group call hang (ms)</label><input id="dmr-groupHang" type="number" min="0" max="10000" step="10">
-            <label>Private call hang (ms)</label><input id="dmr-privHang" type="number" min="0" max="10000" step="10">
-          </div>
-        </fieldset>
-        <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>
       </section>
 
       <section id="view-dtmf" hidden>

@@ -2890,21 +2890,21 @@ $('qt-add').onclick = () => { quickText.push({ num: quickText.length + 1, text: 
 $('qt-del').onclick = () => { if (qtSel < 0) return; quickText.splice(qtSel, 1); qtSel = -1; ($<HTMLButtonElement>('qt-del')).disabled = true; quickTextDirty = true; renderQuickText(); };
 
 // ---- DMR Basic (single struct) ----
+// The only DMR-basic field the Retevis CPS exposes is the hang time — it lives in Basic Settings ▸ Audio &
+// Signaling as "Private/Group Call Hangup Time" (one control → groupCallHang). Stored raw = seconds×10 (HW-
+// verified: 5s→50, 10s→100). defaultRadioId / txPreamble / privateCallHang are NOT bound by the CPS, so we
+// preserve the radio's existing values (no control) and only write the hang time.
 function renderDmrBasic() {
   if (!dmrBasic) return;
-  // CPS shows these in ms: preamble = stored×60, hang times = stored×10
-  g('dmr-radioId').value = String(dmrBasic.defaultRadioId);
-  g('dmr-preamble').value = String(dmrBasic.txPreamble * 60);
-  g('dmr-groupHang').value = String(dmrBasic.groupCallHang * 10);
-  g('dmr-privHang').value = String(dmrBasic.privateCallHang * 10);
+  g('callHangTime').value = String(dmrBasic.groupCallHang);   // option values ARE the raw bytes
 }
-$('view-dmrbasic').addEventListener('input', () => { dmrBasicDirty = true; });
+$('callHangTime').addEventListener('change', () => { dmrBasicDirty = true; });
 function buildDmrBasic(): DmrBasic {
   return {
-    defaultRadioId: parseInt(g('dmr-radioId').value, 10) || 0,
-    txPreamble: Math.round((parseInt(g('dmr-preamble').value, 10) || 0) / 60),
-    groupCallHang: Math.round((parseInt(g('dmr-groupHang').value, 10) || 0) / 10),
-    privateCallHang: Math.round((parseInt(g('dmr-privHang').value, 10) || 0) / 10),
+    defaultRadioId: dmrBasic?.defaultRadioId ?? 0,
+    txPreamble: dmrBasic?.txPreamble ?? 0,
+    groupCallHang: parseInt(g('callHangTime').value, 10) || 0,  // raw seconds×10
+    privateCallHang: dmrBasic?.privateCallHang ?? 0,
   };
 }
 

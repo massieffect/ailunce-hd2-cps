@@ -11,7 +11,7 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
-| HD2 V3 | ⚠️ Beta — 1 capture-blocked field | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
+| HD2 V3 | ⚠️ Beta — Basic Settings + channels 1:1; list screens need final sweep | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
 | HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
@@ -156,12 +156,20 @@ divergence below.
   Timeout Setting[s], BT Switch, Call in Light, Voice Broadcast, CTC Tail Elimination, Tail Elimination Switch,
   Lone Worker Reminder/Response Time, Reading/Writing/PowerOn Password, etc.).
 
-**The ONE remaining gap (capture-blocked, keeps HD2 V3 at Beta):**
-- **Private/Group Call Hangup Time** (OEM Basic Settings ▸ Audio & Signaling, dropdown "5s"). NOT in our
-  `Settings` struct and NOT guessable — the HD2 V3 CPS is native MFC with no label/offset resource on disk, so
-  its byte needs one OEM-CPS capture (set it to a distinctive value, write, re-read, diff). A disabled
-  placeholder control is shown in the UI so the gap is visible. Once the byte is known: add to `hd2.ts`
-  Settings (parse+apply) + wire the select → then HD2 V3 is 1:1 → drop Beta.
+**Private/Group Call Hangup Time — CLOSED 2026-12-01 (HW capture).** It was NOT in settingData; it lives in
+the **dmrBasic** block = `groupCallHang` (blob 205336, u16LE), stored **raw = seconds×10** (HW-proven via
+capture-diff on his radio: baseline 5s=50, set-to-10s=100). The OEM's single control writes only
+`groupCallHang`, not `privateCallHang` (stays 0). Wired into Basic Settings ▸ Audio & Signaling as a dropdown
+(Off / 1s–10s, option values = raw bytes) routed through the existing dmrBasic write path; the orphaned, buggy
+(`×10`-scaled) "DMR Basic" screen was removed. HW round-trip verified (wrote 70→read 70, other dmrBasic fields
+preserved), radio restored to baseline (0-diff). Capture tooling: `dist/hd2read.mjs` / `dist/hd2write.mjs`
+(standalone RDTP read/write) + `~/massi-config/cap/hd2_base.bin` baseline. ⚠ **"Off" = raw 0 is inferred**
+(consistent with baseline privateCallHang=0 and below the 1s floor), not separately captured — the 1s–10s
+mapping IS proven. One Off-capture would confirm it.
+
+**Remaining before dropping HD2 V3 Beta:** a final field-by-field sweep of the LIST/sub-settings screens (One
+Touch Call, Key Setting, DTMF Settings, Scan/VFO Scan, Alarm, FM, Contacts, Rx Group, Encryption, Radio ID
+List) against the 2026-12-01 V3 screenshots. Basic Settings + the Channel Edit dialog are now 1:1.
 
 Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwrOn`). `halfPower`/`scanAdd` were
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives

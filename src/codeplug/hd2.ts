@@ -807,6 +807,32 @@ export function setZoneFormat(massiOS: boolean): void {
   zoneFmt = massiOS ? { rec: 80, ch: 32, maxUse: 38 } : { rec: 48, ch: 16, maxUse: 64 };
 }
 export function getZoneFormat(): { rec: number; ch: number; maxUse: number } { return { ...zoneFmt }; }
+/** Auto-detect the zone record layout from the codeplug itself (no user toggle needed). The firmware writes
+ *  either stock 48-byte/16-ch or MassiOS 80-byte/32-ch records; we score parsing both ways and pick the valid
+ *  one. For a single ≤16-ch zone the two are indistinguishable (and parse identically) → default stock. */
+export function detectZoneFormat(blob: Buffer): boolean /* true = MassiOS */ {
+  const count = blob.readUInt16LE(OFF.zoneData);
+  if (count <= 1 || count > 64) return false;   // 0/1 zone or garbage → stock (1 zone parses the same either way)
+  const base = OFF.zoneData + 2 + ZONE_IDX * 2;
+  const okName = (r: number): boolean => {       // 14-byte name = printable ASCII then 0x00/0xFF padding, no mid-string garbage
+    let ended = false;
+    for (let k = 0; k < 14; k++) { const b = blob[r + k];
+      if (b === 0x00 || b === 0xff) { ended = true; continue; }
+      if (ended || b < 0x20 || b >= 0x7f) return false;
+    }
+    return true;
+  };
+  const score = (rec: number, ch: number, maxUse: number): number => {
+    let s = 0;
+    for (let i = 0; i < Math.min(count, maxUse); i++) {
+      const r = base + i * rec;
+      if (r + rec > blob.length) { s -= 5; continue; }
+      if (okName(r) && blob.readUInt16LE(r + 14) <= ch) s += 2; else s -= 3;
+    }
+    return s;
+  };
+  return score(80, 32, 38) > score(48, 16, 64);
+}
 export interface Zone { name: string; channels: number[]; raw: string } // channels are 1-based channel numbers
 export type ZoneEdit = Partial<Zone> & { name: string; channels: number[]; raw?: string };
 

@@ -580,8 +580,7 @@
           <button id="zn-import">Import CSV…</button><button id="zn-export">Export CSV</button><input id="zn-file" type="file" accept=".csv,text/csv" hidden>
           <button id="zn-del" disabled>Delete Zone</button>
           <button id="zn-up" disabled>↑ Move Up</button><button id="zn-dn" disabled>↓ Move Down</button>
-          <span id="zoneStatus" class="muted" style="font-size:12px">max 16 channels per zone</span>
-          <label data-tool-radio="v3" style="font-size:12px;margin-left:auto" title="Needs MassiOS M1.0 firmware on the radio. 32 channels/zone, max 38 zones."><input type="checkbox" id="zn-massios"> MassiOS 32-ch zones</label></div>
+          <span id="zoneStatus" class="muted" style="font-size:12px">max 16 channels per zone</span></div>
         <div class="split">
           <div id="znlist" class="sidelist"><div class="placeholder">Read the radio to list zones.</div></div>
           <div id="zndetail" class="detail empty">Select a zone to edit its channels.</div>
@@ -723,92 +722,33 @@
 
       <section id="view-settings" hidden>
         <h2>Basic Settings</h2>
+        <!-- Field set + section layout mirror the Retevis HD2 CPS "Basic Settings" page 1:1 (Common Settings /
+             Band & Display / Audio & Signaling / Power & Battery / Security & Safety). Struct-only fields the
+             CPS never binds (AGC, smart volume, VOX threshold, auto-shutdown, long-press time, battery %, low-
+             battery reminder, battery report, global scan mode) are deliberately NOT shown — the codec still
+             parses+encodes them so writes stay byte-identical; they just keep the radio's value. -->
         <fieldset>
-          <legend>Audio, Mic &amp; VOX</legend>
+          <legend>Common Settings</legend>
           <div class="form4">
-            <label>Squelch level</label><select id="squelch"></select>
-            <label>Mic gain</label><select id="micGain"></select>
-            <label>VOX threshold</label><input id="voxThreshold" type="number" min="0">
-            <label>VOX delay</label><select id="voxDelay"></select>
-            <label>Beeps</label>
-            <div class="wide checks">
-              <label><input type="checkbox" id="rogerBeep"> Roger</label>
-              <label><input type="checkbox" id="keyBeep"> Key</label>
-              <label><input type="checkbox" id="voicePrompts"> Voice prompts</label>
-              <label><input type="checkbox" id="dmrTxBeep"> DMR TX</label>
-              <label><input type="checkbox" id="fmTxBeep"> TX end tone</label></div>
-            <label>Options</label>
-            <div class="wide checks">
-              <label><input type="checkbox" id="agc"> AGC</label>
-              <label><input type="checkbox" id="smartVolume"> Smart volume</label></div>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Display</legend>
-          <div class="form4">
-            <label>Backlight time (s)</label><select id="backlightTime"></select>
-            <label>Brightness</label><input id="brightness" type="number" min="0">
-            <label>Options</label>
-            <div class="wide checks">
-              <label><input type="checkbox" id="screenLight"> Screen light</label>
-              <label><input type="checkbox" id="nightMode"> Night mode</label>
-              <label><input type="checkbox" id="zoneNameDisplay"> Zone name</label>
-              <label><input type="checkbox" id="displayBatteryLevel"> Battery %</label>
-              <label><input type="checkbox" id="timeFormat12"> 12-hour clock</label></div>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Power</legend>
-          <div class="form4">
-            <label>Battery save</label><select id="batterySave"></select>
-            <label>Battery delay</label><select id="batteryDelay"></select>
-            <label>Auto shutdown (min)</label><input id="autoShutdown" type="number" min="0">
+            <label>Radio ID</label><input id="machineId" maxlength="10" autocomplete="off">
+            <label>Radio Name</label><input id="machineName" maxlength="16" autocomplete="off">
+            <label>Menu Timeout Setting[s]</label><select id="menuTimer"></select>
+            <label>Date Format</label><select id="dateFormat"></select>
+            <label>Time Zone</label><select id="timeZone"></select>
+            <label>Keyboard Lock</label><select id="keyboardLock"></select>
+            <label>Tx Alias Format</label><select id="txAliasFormat"></select>
             <label>&nbsp;</label><span></span>
             <label>Options</label>
             <div class="wide checks">
-              <label><input type="checkbox" id="lowBatteryReminder"> Low-battery reminder</label>
-              <label><input type="checkbox" id="batteryReport"> Battery level report</label></div>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Keys &amp; Radio</legend>
-          <div class="form4">
-            <label>Long-press time</label><input id="keyPressTime" type="number" min="0">
-            <label>Menu timer</label><select id="menuTimer"></select>
-            <label>Scan mode</label><select id="scanMode"></select>
-            <label>Tail elim. phase</label><select id="tailElimValue"></select>
-            <label>Options</label>
-            <div class="wide checks">
-              <label><input type="checkbox" id="autoKeyLock"> Auto key lock</label>
-              <label><input type="checkbox" id="bluetooth"> Bluetooth</label>
-              <label><input type="checkbox" id="tailElim"> Tail elimination</label></div>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Advanced</legend>
-          <div class="form4">
-            <label>Date format</label><select id="dateFormat"></select>
-            <label>Keyboard lock</label><select id="keyboardLock"></select>
-            <label>Options</label>
-            <div class="wide checks">
+              <label><input type="checkbox" id="timeFormat12"> Time Format (12-hour)</label>
+              <label><input type="checkbox" id="zoneNameDisplay"> Zone Name Display</label>
+              <label><input type="checkbox" id="autoKeyLock"> Auto Lock</label>
+              <label><input type="checkbox" id="missCallMenu"> Missed Call Reminder</label>
               <label><input type="checkbox" id="doublePtt"> Double PTT</label>
-              <label><input type="checkbox" id="missCallMenu"> Missed-call menu</label>
-              <label><input type="checkbox" id="stunTx"> Stun TX</label>
-              <label><input type="checkbox" id="stunWakeUp"> Stun wake-up</label></div>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Talker Alias &amp; Lone Worker</legend>
-          <div class="form4">
-            <label>Time zone</label><select id="timeZone"></select>
-            <label>TX alias format</label><select id="txAliasFormat"></select>
-            <label>Lone-worker reminder (s)</label><input id="loneWorkerReminder" type="number" min="0" max="255">
-            <label>Lone-worker response (s)</label><input id="loneWorkerResponse" type="number" min="0" max="255">
-            <label>Options</label>
-            <div class="wide checks">
-              <label><input type="checkbox" id="txWithAlias"> TX with alias</label>
-              <label><input type="checkbox" id="rxAliasDisp"> RX alias display</label>
-              <label><input type="checkbox" id="isButtonLock"> Button lock</label></div>
+              <label><input type="checkbox" id="isButtonLock"> Keylock at Power on</label>
+              <label><input type="checkbox" id="bluetooth"> BT Switch</label>
+              <label><input type="checkbox" id="rxAliasDisp"> Rx Alias Display</label>
+              <label><input type="checkbox" id="txWithAlias"> Tx With Alias</label></div>
           </div>
         </fieldset>
         <fieldset>
@@ -823,13 +763,51 @@
           </div>
         </fieldset>
         <fieldset>
-          <legend>Security &amp; Device</legend>
+          <legend>Audio &amp; Signaling</legend>
           <div class="form4">
-            <label>Device ID</label><input id="machineId" maxlength="10" autocomplete="off">
-            <label>Device name</label><input id="machineName" maxlength="16" autocomplete="off">
-            <label>Read password</label><input id="pwdRead" maxlength="8" autocomplete="off">
-            <label>Write password</label><input id="pwdWrite" maxlength="8" autocomplete="off">
-            <label>Power-on password</label><input id="pwdPowerOn" maxlength="8" autocomplete="off">
+            <label>Vox Delay Time[ms]</label><select id="voxDelay"></select>
+            <label>MIC Gain</label><select id="micGain"></select>
+            <label>Private/Group Call Hangup Time</label>
+            <select id="callHangTime" disabled title="Not yet mapped — needs one OEM-CPS capture to locate its byte. See PARITY_GAPS.md."><option>— capture-blocked —</option></select>
+            <label>CTC Tail Elimination</label><select id="tailElimValue"></select>
+            <label>Squelch Level</label><select id="squelch"></select>
+            <label>&nbsp;</label><span></span>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="fmTxBeep"> FM TX Permit Tone</label>
+              <label><input type="checkbox" id="dmrTxBeep"> DMR TX Permit Tone</label>
+              <label><input type="checkbox" id="voicePrompts"> Voice Broadcast</label>
+              <label><input type="checkbox" id="rogerBeep"> Roger Beep</label>
+              <label><input type="checkbox" id="keyBeep"> Key Beep</label>
+              <label><input type="checkbox" id="screenLight"> Call in Light</label>
+              <label><input type="checkbox" id="tailElim"> Tail Elimination Switch</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Power &amp; Battery</legend>
+          <div class="form4">
+            <label>Battery Mode</label><select id="batterySave"></select>
+            <label>Backlight Brightness</label><input id="brightness" type="number" min="0">
+            <label>Backlight Time[s]</label><select id="backlightTime"></select>
+            <label>Battery Delay Time[s]</label><select id="batteryDelay"></select>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="nightMode"> Night Mode</label></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Security &amp; Safety</legend>
+          <div class="form4">
+            <label>Lone Worker Reminder Time[s]</label><input id="loneWorkerReminder" type="number" min="0" max="255">
+            <label>Lone Worker Response Time[min]</label><input id="loneWorkerResponse" type="number" min="0" max="255">
+            <label>Reading Password</label><input id="pwdRead" maxlength="8" autocomplete="off">
+            <label>Writing Password</label><input id="pwdWrite" maxlength="8" autocomplete="off">
+            <label>PowerOn Password</label><input id="pwdPowerOn" maxlength="8" autocomplete="off">
+            <label>&nbsp;</label><span></span>
+            <label>Options</label>
+            <div class="wide checks">
+              <label><input type="checkbox" id="stunTx"> Stun TX</label>
+              <label><input type="checkbox" id="stunWakeUp"> Stun WakeUp</label></div>
           </div>
           <div class="muted" style="font-size:11px;margin-top:8px;max-width:640px">Passwords are stored on the radio as plain text (8 chars max), matching the Retevis CPS. Leave blank for none.</div>
         </fieldset>
@@ -966,7 +944,7 @@
             <div class="wide checks">
               <label><input type="checkbox" id="fw-zone32"> Build 32-channels-per-zone patch</label></div>
           </div>
-          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→32 (max zones drops 64→38). <b>Hardware-proven — displays, selects and transmits all 32 on the radio.</b> After flashing this, turn on <b>“MassiOS 32-ch zones”</b> on the Zone List screen so the CPS writes the matching format — otherwise the radio's zones will read as garbage. V3.1.9 only; keep your stock recovery .bin.</div>
+          <div class="muted" style="font-size:11px;margin-top:6px;max-width:660px">Raises the per-zone channel limit 16→32 (max zones drops 64→38). <b>Hardware-proven — displays, selects and transmits all 32 on the radio.</b> Once flashed, the CPS <b>auto-detects</b> the 32-ch zone format whenever you Read or Open — no toggle to set. V3.1.9 only; keep your stock recovery .bin.</div>
         </fieldset>
         <div class="frow" id="fw-sec-save">
           <button id="fw-save" class="primary" disabled>⬇ Save patched firmware…</button>

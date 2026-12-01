@@ -130,7 +130,7 @@ declare global {
       connect(path: string): Promise<{ ok: boolean; error?: string }>;
       disconnect(): Promise<{ ok: boolean }>;
       handshake(): Promise<{ ok: boolean; error?: string; sent?: string; received?: string; bytes?: number }>;
-      read(): Promise<{ ok: boolean; error?: string; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
+      read(): Promise<{ ok: boolean; error?: string; zoneFormat?: 'massios' | 'stock'; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       applyEncryption(keys: EncKey[]): Promise<{ ok: boolean; error?: string; encryption?: EncKey[] }>;
       writeRadioIds(ids: RadioIdEntry[]): Promise<{ ok: boolean; error?: string; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       writeZones(zones: Zone[]): Promise<{ ok: boolean; error?: string; zones?: Zone[] }>;
@@ -1628,7 +1628,7 @@ $('read').onclick = async () => {
 };
 
 interface Versions { model: string; serial: string; firmware: string; hardware: string; }
-function populate(r: { model?: string; versions?: Versions; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[]; dtmfSetting?: DtmfSetting; vfoScan?: VfoScan }) {
+function populate(r: { zoneFormat?: 'massios' | 'stock'; model?: string; versions?: Versions; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[]; dtmfSetting?: DtmfSetting; vfoScan?: VfoScan }) {
   channels = r.channels ?? [];
   encryption = r.encryption ?? [];
   zones = r.zones ?? [];
@@ -1646,6 +1646,10 @@ function populate(r: { model?: string; versions?: Versions; channelCount?: numbe
   vfoScan = r.vfoScan ?? null;
   fmSetting = (r as any).fmSetting ?? null; fmSettingDirty = false;
   channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty = quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty = dtmfSettingDirty = vfoScanDirty = false;
+  // Zone layout is auto-detected from the data (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) — no manual toggle.
+  const znMassios = (r as any).zoneFormat === 'massios';
+  zoneMaxCh = znMassios ? 32 : 16;
+  $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${znMassios ? ' · MassiOS 32-ch (auto-detected, ≤38 zones)' : ''}`;
   setCount('c-channels', String(channels.length));
   setCount('c-zones', String(zones.length));
   setCount('c-rid', String(radioIds.length));
@@ -2717,17 +2721,8 @@ $('zn-add').onclick = () => { zones.push({ name: 'Zone ' + (zones.length + 1), c
 $('zn-del').onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones(); };
 $('zn-up').onclick = () => moveZone(-1);
 $('zn-dn').onclick = () => moveZone(1);
-// MassiOS 32-ch zone mode. Switches how the CPS parses/encodes zones — ONLY valid against a radio
-// running MassiOS M1.0 firmware. Enabling on stock firmware and writing corrupts zones, hence the gate.
-$('zn-massios').onchange = async () => {
-  const cb = $<HTMLInputElement>('zn-massios'); const on = cb.checked;
-  if (on && !confirm('Enable MassiOS 32-channel zones?\n\nONLY enable this if the connected radio is running MassiOS M1.0 firmware (V3.1.9-M1.0). Enabling it on STOCK firmware and writing will CORRUPT the radio\'s zones.\n\nAfter enabling, Read or Open a codeplug so zones are parsed in the new format, then Write. Max 38 zones, 32 channels each.\n\nProceed?')) { cb.checked = false; return; }
-  await window.radio.zoneSetFormat(on);
-  zoneMaxCh = on ? 32 : 16;
-  $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${on ? ' · MassiOS (≤38 zones)' : ''}`;
-  renderZones();
-  setStatus('idle', on ? 'MassiOS 32-ch zone mode ON — Read/Open then Write. Needs M1.0 firmware.' : 'Zone format back to stock (16 ch).');
-};
+// MassiOS 32-ch zone mode is AUTO-DETECTED from the data on Read/Open (stock 48-byte vs MassiOS 80-byte
+// records) — no manual toggle. Writes reuse whatever format the backend detected, so they can't mismatch.
 
 // ---- radio IDs ----
 let ridSel = -1;
@@ -3314,8 +3309,6 @@ function populateSettings(s: Settings) {
   }
   for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.checked = !!s[k]; }
   for (const k of SETTING_STRS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.value = String(s[k] ?? ''); }
-  const sm = $<HTMLSelectElement>('scanMode');
-  sm.innerHTML = SCAN_MODES.map((n, i) => `<option value="${i}"${i === s.scanMode ? ' selected' : ''}>${n}</option>`).join('');
   // Dual-band zone/channel = NAME dropdowns (value is the stored index), not raw numbers
   const zoneOpts = zones.map((z, i): [number, string] => [i, `${i + 1} — ${z.name}`]);
   const chOpts = channels.map((c): [number, string] => [c.num - 1, `${c.num} — ${c.name}`]);
@@ -3328,7 +3321,6 @@ function buildSettingsEdit(): SettingsEdit {
     txUhf: [parseFloat(g('txUhfLo').value), parseFloat(g('txUhfHi').value)],
     rxVhf: [parseFloat(g('rxVhfLo').value), parseFloat(g('rxVhfHi').value)],
     rxUhf: [parseFloat(g('rxUhfLo').value), parseFloat(g('rxUhfHi').value)],
-    scanMode: parseInt($<HTMLSelectElement>('scanMode').value, 10) || 0,
   };
   for (const k of SETTING_NUMS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = parseInt(el.value, 10) || 0; }
   for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.checked; }
@@ -3372,12 +3364,7 @@ $('open').onclick = async () => {
   v1Mode = false;
   const r = await window.radio.open();
   if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
-  // Auto-detect zone format: a .json carries _zoneFormat and the backend already flipped to 80-byte zones
-  // before parsing. Sync the UI (checkbox + per-zone cap) to match — no confirm dialog, it's detected, not chosen.
-  const massios = r.zoneFormat === 'massios';
-  $<HTMLInputElement>('zn-massios').checked = massios;
-  zoneMaxCh = massios ? 32 : 16;
-  $('zoneStatus').textContent = `max ${zoneMaxCh} channels per zone${massios ? ' · MassiOS (≤38 zones)' : ''}`;
+  // Zone layout (stock 48-byte vs MassiOS 80-byte) is auto-detected by the backend and surfaced in populate() — no toggle.
   setStatus('ok', 'loaded file — click Write to flash it to the radio'); populate(r); ($('save') as HTMLButtonElement).disabled = false;
   codeplugLoaded = true;
   // Opened codeplugs are a full replacement: mark every section pending so one Write flashes the whole thing.

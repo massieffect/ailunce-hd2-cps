@@ -11,7 +11,7 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
-| HD2 V3 | ⚠️ Beta — gaps below | Retevis HD2 CPS screenshots (⚠ only the **V1** CPS was on disk) |
+| HD2 V3 | ⚠️ Beta — 1 capture-blocked field | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
 | HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
@@ -22,6 +22,8 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 - HD2 V3 channel: **0.5W Power, Scan List, Scan Add** (codec decoded them; no UI before).
 - Anytone: the whole **Scan Information screen** (priorities were silently dropped on save) — codec extended with priSelect/lookBackA/B/dropout/dwell/revert (offsets verified vs qdmr + dmrconfig).
 - BF-F8HP: **own channel editor** (power/bandwidth labels were wrong), + per-channel **PTT-ID/S-CODE/BCL**, + settings **RESET Menu / All Menus / MR A-B Channel** (CHIRP offsets).
+- **HD2 V3 Basic Settings REBUILT 1:1 vs the real V3 CPS** (removed 9 struct-only controls, relabeled/regrouped to the OEM's 5 sections + 50 fields). Only `Private/Group Call Hangup Time` remains (capture-blocked). See HD2 V3 section.
+- **Zone format now AUTO-DETECTS** (stock 48-byte vs MassiOS 80-byte) on Read/Open — removed the manual "MassiOS 32-ch zones" toggle; `detectZoneFormat()` in `hd2.ts` scores both layouts and picks the valid one (verified on his stock codeplug + synthetic MassiOS).
 
 ### Genuinely blocked (need a HW capture of HIS radio, or OEM-CPS RE — NOT guessable)
 - **Anytone optional-settings** (Screen Direction, Auto Power On, RX Way Select, Speaker Switch, Hand-Mic Key Brightness, Save Channel Parameter, TRF Enable, Scan Recovery Time): **confirmed ABSENT from qdmr** — need OEM-CPS RE or a radio capture.
@@ -137,16 +139,33 @@ BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)
 - ⚠️ Analog Emergency System: `[AnalogEmergency]` is label-defined in the CPS resource but owner confirms it is NOT exposed in his CPS UI (048 fw) — Digital Emergency only. Treat as absent unless a future CPS shows it.
 **Tier 5 — low value:** Address Book extended columns (City/Province/Country/Remark/Alert), Menu-visibility byte-verify.
 
-## HD2 V3 — ⚠️ gaps (⚠ audited vs the V1 CPS screenshots — get the real V3 CPS to settle "candidates")
-All 15 OEM screens exist as nav screens; gaps are field-level. Solid (codec-ready, no UI):
-- **Channel Scan Add / scan-list membership** — OEM grid column, no V3 control.
-- **Channel 0.5 W / Half-Power** (`halfPower` bit) — not in TX Power dropdown.
-- **`bandSel` (Dual Watch Band A/B / Active Band at power-on)** — decoded, no V3 UI.
-- Channel Frequency Step, Repeater Offset (shift dir/freq), Power Lock — codec-ready, no V3 UI (confirm in OEM "More.." dialog).
-Candidate settings gaps (verify vs real V3 CPS): Keylock-at-Power-on, Accept Kill/Wakeup Cmd, No-RX-Info-in-Menu,
-RX-Info-Display-Time, Press-PTT-cancel-VOX, Insert-Headset-VOX, Keypress Voice Language, VFO Lock, A/B Scan Time,
-Priv/Group Call Response. Key Setting: Emergency Key. One Key Call: SMS Lead Time/Priority/Call Mode.
-DTMF: Interval Char/TX Time/First Digit Time/Time-Lapse/Remotely-Kill ID.
+## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
+Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —
+27 screenshots `IMG_0205-0231`, every page + the full Basic Settings scroll + the Channel Edit dialog). All 13
+OEM nav pages + both Scan sub-pages + DTMF sub-pages exist here. Channel editor = 1:1 (Common + Digital + GPS;
+analog shares the one dialog). **Basic Settings REBUILT to the OEM's exact 5 sections + 50 fields** (Common
+Settings / Band & Display / Audio & Signaling / Power & Battery / Security & Safety) — this closed the two-way
+divergence below.
+
+**Closed 2026-12-01:**
+- **Removed 9 speculative Basic-Settings controls** the OEM CPS never binds (rule: don't expose struct-only
+  fields): VOX threshold, AGC, Smart volume, Battery %, Auto-shutdown, Low-battery reminder, Battery report,
+  Long-press time, global Scan mode. Codec still parses+encodes all 9 → writes stay byte-identical (radio keeps
+  its values); they just have no misleading control.
+- **Relabeled + regrouped** every remaining field to the OEM's wording/sections (Radio ID/Radio Name, Menu
+  Timeout Setting[s], BT Switch, Call in Light, Voice Broadcast, CTC Tail Elimination, Tail Elimination Switch,
+  Lone Worker Reminder/Response Time, Reading/Writing/PowerOn Password, etc.).
+
+**The ONE remaining gap (capture-blocked, keeps HD2 V3 at Beta):**
+- **Private/Group Call Hangup Time** (OEM Basic Settings ▸ Audio & Signaling, dropdown "5s"). NOT in our
+  `Settings` struct and NOT guessable — the HD2 V3 CPS is native MFC with no label/offset resource on disk, so
+  its byte needs one OEM-CPS capture (set it to a distinctive value, write, re-read, diff). A disabled
+  placeholder control is shown in the UI so the gap is visible. Once the byte is known: add to `hd2.ts`
+  Settings (parse+apply) + wire the select → then HD2 V3 is 1:1 → drop Beta.
+
+Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwrOn`). `halfPower`/`scanAdd` were
+earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives
+on the Scan page, so their removal was correct, not a gap.
 
 ## HD2 V1 — ⚠️ gaps
 Live C7000 read + write of channels/radio-IDs/contacts is HW-verified, but vs the V1 CPS screen list it is

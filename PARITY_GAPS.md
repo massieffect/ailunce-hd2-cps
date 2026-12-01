@@ -212,11 +212,36 @@ Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwr
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives
 on the Scan page, so their removal was correct, not a gap.
 
-## HD2 V1 — ⚠️ gaps
-Live C7000 read + write of channels/radio-IDs/contacts is HW-verified, but vs the V1 CPS screen list it is
-NOT 1:1: **Settings are READ-ONLY** (radio write-protects 0x2950-0x29B0), **no add/delete channels**
-(presence-bitmap anti-tamper), power field preserved-not-written. Zones/Scan/DTMF/Encryption screens are
-partial. Needs the settings-write unlock RE to progress.
+## HD2 V1 — ⚠️ Beta: full 1:1 build-out needed (audited vs the real V1.10 CPS, 2026-12-01)
+Reference on disk: OEM **RETEVIS Ailunce HD2 V1.10** CPS (native Win32 PE32) + 15 UI screenshots
+(`~/Desktop/RETEVIS Ailunce HD2 V1.10/V1/`) + a `Baseline.tw`/`After.tw` capture pair + `massi-config-latest.bin`
+(a radio read). V1 = **C7000 protocol**, fixed-offset codeplug (NOT the .tw which is variable-length/shifts —
+use RADIO reads for capture-diff). Field offsets in `src/codeplug/hd2v1_radio.ts`.
+
+**OEM has 15 screens; Massi V1 currently wires 6.** Screen-by-screen:
+| OEM V1 screen | Massi V1 | gap |
+|---|---|---|
+| Freqset (IARU + RX/TX A/B min/max) | — | **MISSING** |
+| Basic Information (serial/date/fw) | ✓ read-only | ok |
+| Setting (~50 fields) | ✓ shown but **READ-ONLY** | **WRITE blocked** — radio write-protects 0x2950-0x29B0; needs RE unlock (main blocker) |
+| Key Setting (Side1/2 + Emergency, Long/Short) | partial (schema `keyfunc`) | confirm all 6 + option lists |
+| One Key Call (6 rows + 16 SMS messages) | — | **MISSING** |
+| ID Setting (Radio ID + Name) | ✓ R/W | ok |
+| Channel (list) | ✓ R/W grid | grid ok; **channel "More.." detail dialog MISSING**; **no add/delete** (presence-bitmap 0x2000 anti-tamper); power preserved-not-written |
+| Zone Information (dual-pane) | ✓ | confirm 1:1 |
+| VFO Scan / Priority CH | — | **MISSING** |
+| DTMF (settings + 16-encode table) | — | **MISSING** |
+| Radio (FM broadcast) | — | **MISSING** |
+| Priority Contacts | ✓ (contacts) | confirm cols (Call Type/Alias/City/Province/Country/Call ID) |
+| Address Book Contacts (bulk R/W) | — | **MISSING** |
+| RX Group Lists (dual-pane) | — | **MISSING** (renderRxGroups not wired for V1) |
+| Encryption (Normal/Enhanced/ARC4/AES128/AES256 tabs) | — | **MISSING** |
+
+**Plan = same capture-diff playbook as V3/DM-32:** baseline radio read → change ONE field in the OEM CPS →
+write → re-read → diff fixed-offset, to map each MISSING screen's bytes; then build codec + UI. Biggest wins:
+(1) **Settings write unlock** (capture the OEM write to the protected region to find the unlock cmd/sequence),
+(2) **add/delete channels** (crack the 0x2000 presence bitmap), (3) the 6 missing screens. Capture tooling TBD
+(need a standalone C7000 read/write like hd2read/hd2write, or use the app's Read + Save).
 
 ## BF-F8HP — ⚠️ gaps (audited vs CHIRP uv5r; no Baofeng vendor CPS on disk)
 - **Channel dialog has no BF branch** — falls through to the HD2 DMR modal → **wrong Power/Bandwidth

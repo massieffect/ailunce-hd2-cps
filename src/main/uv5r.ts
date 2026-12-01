@@ -16,7 +16,9 @@ const MAGIC_A58 = Buffer.from([0x50, 0xbb, 0xff, 0x20, 0x14, 0x04, 0x13]);
 export const BFF8HP_IDENTS = [MAGIC_291, MAGIC_A58];
 
 export const UV5R_BAUD = 9600;              // UV-5R family clones at 9600 8N1
-export const UV5R_MEMSIZE = 0x1808;         // ident(8) + main(0x1800)
+export const UV5R_MEMSIZE = 0x1948;         // ident(8) + main(0x1800) + aux(0x140: radio 0x1EC0-0x2000 → image 0x1808-0x1948)
+export const UV5R_AUX_IMG = 0x1808;         // image offset where the aux block starts
+export const UV5R_AUX_RADIO = 0x1ec0;       // radio address of the aux block (image = radio - 0x6B8)
 
 export class UV5RSession {
   private port: SerialPort;
@@ -122,7 +124,13 @@ export class UV5RSession {
     for (let a = 0; a < 0x1800; a += 0x40) {
       const blk = await this.readBlock(a, 0x40, false);
       blk.copy(img, a + 8);                                 // radio addr A → image A+8
-      progress?.(a + 0x40, 0x1800);
+      progress?.(a + 0x40, 0x1a00);
+    }
+    // aux block (squelch presets, power-on message, freq limits): radio 0x1EC0-0x2000 → image 0x1808-0x1948 (image = radio - 0x6B8)
+    for (let a = UV5R_AUX_RADIO; a < 0x2000; a += 0x40) {
+      const blk = await this.readBlock(a, 0x40, false);
+      blk.copy(img, a - (UV5R_AUX_RADIO - UV5R_AUX_IMG));
+      progress?.(0x1800 + (a - UV5R_AUX_RADIO) + 0x40, 0x1a00);
     }
     return img;
   }
@@ -133,13 +141,23 @@ export class UV5RSession {
    */
   async upload(img: Buffer, progress?: (done: number, total: number) => void): Promise<void> {
     await this.ident();
-    const ranges: [number, number][] = [[0x0008, 0x0cf8], [0x0d08, 0x0df8], [0x0e08, 0x1808]]; // image offsets
-    let done = 0; const total = ranges.reduce((s, [a, b]) => s + (b - a), 0);
+    const ranges: [number, number][] = [[0x0008, 0x0cf8], [0x0d08, 0x0df8], [0x0e08, 0x1808]]; // image offsets (main)
+    // Aux USER-SETTING 0x10 blocks only (image offsets; radio = image + 0x6B8). We deliberately DO NOT write the
+    // calibration/firmware blocks — only: power-on message (0x1828), VHF/UHF squelch presets (0x18a8/0x18c8),
+    // freq limits + TX-enable (0x1908). Writing back the whole block preserves the non-setting tail bytes verbatim.
+    const AUX_IMG = UV5R_AUX_IMG, AUX_RADIO = UV5R_AUX_RADIO;
+    const auxBlocks = [0x1828, 0x18a8, 0x18c8, 0x1908];
+    const total = ranges.reduce((s, [a, b]) => s + (b - a), 0) + auxBlocks.length * 0x10;
+    let done = 0;
     for (const [start, end] of ranges) {
       for (let i = start; i < end; i += 0x10) {
         await this.writeBlock(i - 0x08, img.subarray(i, i + 0x10));  // radio addr = image offset - 8
         done += 0x10; progress?.(done, total);
       }
+    }
+    for (const i of auxBlocks) {
+      await this.writeBlock(i + (AUX_RADIO - AUX_IMG), img.subarray(i, i + 0x10));  // radio addr = image + 0x6B8
+      done += 0x10; progress?.(done, total);
     }
   }
 

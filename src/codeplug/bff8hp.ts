@@ -160,27 +160,47 @@ export const BFF8HP_SETTINGS_SCHEMA = [
   { group: 'DTMF', key: 'aniid', label: 'ANI ID', off: 0x0cb7, kind: 'bits', mask: 0x03, options: L_PTTID, editable: true },
   { group: 'DTMF', key: 'dtmfon', label: 'DTMF Speed (on, raw)', off: 0x0cba, kind: 'byte', min: 0, max: 255, editable: true },
   { group: 'DTMF', key: 'dtmfoff', label: 'DTMF Speed (off, raw)', off: 0x0cbb, kind: 'byte', min: 0, max: 255, editable: true },
-] as const;
+  // ---- AUX block (radio 0x1EC0-0x2000 → image 0x1808+): HW-captured 2026-12-01 ----
+  { group: 'Other', key: 'fwmsg1', label: 'Firmware Message 1', off: 0x1838, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other', key: 'fwmsg2', label: 'Firmware Message 2', off: 0x183f, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other', key: 'ponmsg6', label: '6+Power-On Message 1', off: 0x1818, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other', key: 'ponmsg1', label: 'Power-On Message 1', off: 0x1828, kind: 'ascii', len: 7, editable: true },
+  { group: 'Other', key: 'ponmsg2', label: 'Power-On Message 2', off: 0x182f, kind: 'ascii', len: 7, editable: true },
+  { group: 'Other', key: 'vhfTxEn', label: 'VHF TX Enabled', off: 0x1908, kind: 'bool', editable: true },
+  { group: 'Other', key: 'vhfLo', label: 'VHF Lower Limit (MHz)', off: 0x1909, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
+  { group: 'Other', key: 'vhfHi', label: 'VHF Upper Limit (MHz)', off: 0x190b, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
+  { group: 'Other', key: 'uhfTxEn', label: 'UHF TX Enabled', off: 0x190d, kind: 'bool', editable: true },
+  { group: 'Other', key: 'uhfLo', label: 'UHF Lower Limit (MHz)', off: 0x190e, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
+  { group: 'Other', key: 'uhfHi', label: 'UHF Upper Limit (MHz)', off: 0x1910, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
+  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service', key: `vhfsql${i}`, label: `VHF Squelch ${i}`, off: 0x18a8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
+  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service', key: `uhfsql${i}`, label: `UHF Squelch ${i}`, off: 0x18c8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
+];
 
-type SettingVal = number | boolean;
+type SettingVal = number | boolean | string;
+const bcd2 = (hi: number, lo: number) => (hi >> 4) * 1000 + (hi & 0xf) * 100 + (lo >> 4) * 10 + (lo & 0xf); // 2 bytes BCD → int (e.g. 01 36 → 136)
+const toBcd2 = (v: number): [number, number] => { const d = Math.max(0, Math.min(9999, Math.round(v))); return [((Math.floor(d / 1000) % 10) << 4) | (Math.floor(d / 100) % 10), ((Math.floor(d / 10) % 10) << 4) | (d % 10)]; };
 export function parseBFF8HPSettings(img: Buffer): Record<string, SettingVal> {
   const out: Record<string, SettingVal> = {};
-  for (const f of BFF8HP_SETTINGS_SCHEMA) {
+  for (const f of BFF8HP_SETTINGS_SCHEMA as any[]) {
     if (f.kind === 'bool') out[f.key] = img[f.off] !== 0;
-    else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (img[f.off] >> (f as any).bit) & 1 : img[f.off] & (f as any).mask;
+    else if (f.kind === 'bits') out[f.key] = 'bit' in f ? (img[f.off] >> f.bit) & 1 : img[f.off] & f.mask;
+    else if (f.kind === 'bcd2mhz') out[f.key] = bcd2(img[f.off], img[f.off + 1]);
+    else if (f.kind === 'ascii') { let s = ''; for (let i = 0; i < f.len; i++) { const c = img[f.off + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); } out[f.key] = s.replace(/\s+$/, ''); }
     else out[f.key] = img[f.off];
   }
   return out;
 }
 export function encodeBFF8HPSettings(img: Buffer, vals: Record<string, SettingVal>): void {
-  for (const f of BFF8HP_SETTINGS_SCHEMA) {
+  for (const f of BFF8HP_SETTINGS_SCHEMA as any[]) {
     if (!(f.key in vals)) continue;
     const v = vals[f.key];
     if (f.kind === 'bool') img[f.off] = v ? 1 : 0;
     else if (f.kind === 'bits') {
-      if ('bit' in f) img[f.off] = (img[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
-      else img[f.off] = (img[f.off] & ~(f as any).mask) | (Number(v) & (f as any).mask);
-    } else img[f.off] = Number(v) & 0xff;
+      if ('bit' in f) img[f.off] = (img[f.off] & ~(1 << f.bit)) | ((v ? 1 : 0) << f.bit);
+      else img[f.off] = (img[f.off] & ~f.mask) | (Number(v) & f.mask);
+    } else if (f.kind === 'bcd2mhz') { const [hi, lo] = toBcd2(Number(v)); img[f.off] = hi; img[f.off + 1] = lo; }
+    else if (f.kind === 'ascii') { const nm = Buffer.alloc(f.len, 0x20); Buffer.from(String(v).replace(/[^\x20-\x7e]/g, '').slice(0, f.len), 'ascii').copy(nm); nm.copy(img, f.off); }  // space-padded, like the radio
+    else img[f.off] = Number(v) & 0xff;
   }
 }
 

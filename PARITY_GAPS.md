@@ -168,12 +168,26 @@ groupCallHang read back 0; radio restored 0-diff). Full mapping proven: Off=0, 1
 
 **List-screen sweep (2026-12-01).** Basic Settings, Channel Edit, Key Setting, DTMF Settings all 1:1. Of the 3
 discrepancies found, 2 are CLOSED; 1 (One Touch Call Type) needs a capture:
-1. **One Touch Call — MISSING "Call Type" (OPEN).** OEM page has 5 cols: Call Mode / Call List Type / Call
-   List / **Call Type** / Quick Text. Our codec field `callType` actually holds **Call Mode** (OT_TYPES =
-   Call/Message/DTMF, OT byte 1); the real DMR **Call Type** (Group/Private/All) is undecoded — likely OT byte 7
-   (only unmapped byte in the 8-byte record) but NOT guessed. Needs a One-Touch capture (configure a slot in the
-   OEM CPS with a distinct Call Type, write, diff the oneTouch block). Also: OEM "Call Mode" includes **None**
-   (slot off) — our UI uses a separate enabled checkbox; fold None into Call Mode when reworking.
+1. **One Touch Call — our codec is MIS-MAPPED (OPEN, needs rework + 1 confirm capture).** HW capture
+   (2026-12-01, `hd2_ot2.bin`) + OEM photos (`IMG_0233-0239`) revealed the REAL OEM One Touch page and that our
+   codec/labels are wrong. The 8-byte record (base `OFF.oneTouch+2+6*2` = 636794, stride 8):
+   | byte | field | encoding (HW-observed) |
+   |---|---|---|
+   | b0 | **Call Mode** | Digital=0x00, None/empty=0xff |
+   | b1 | Call List Type **or** Call Type | None=ff; set→0x00 (row Priority+VoiceCall) / 0x01 (row Local+QuickText) |
+   | b2 | reserved? | 0x00 empty → 0xff when configured |
+   | b3-5 | **Call List** (contact index, u24) | 0-based; 0xffffff=none |
+   | b6 | the OTHER of Call List Type / Call Type | same 00/01/ff pattern as b1 |
+   | b7 | **Quick Text** index? | 0xff=None (QuickText1..N when Call Type=Quick Text) |
+   Real OEM option lists (from photos): **Call Mode** = None/Digital · **Call List Type** = None/Priority/Local ·
+   **Call Type** = None/**Voice Call**/**Quick Text** (NOT a DMR Group/Private/All!) · **Quick Text** =
+   None/QuickText1…N (enabled only when Call Type=Quick Text). Our code's `OT_TYPES=[Call,Message,DTMF]` and
+   `OT_CONTACT_TYPES=[Priority,Address Book]` are WRONG, there's no Call Type field, and the separate "enabled"
+   checkbox should fold into Call Mode=None. **Blocker:** b1 vs b6 — in the capture both flipped 0→1 together
+   (Call List Type Priority→Local AND Call Type VoiceCall→QuickText changed on the same two rows), so which byte
+   is which is unresolved. One targeted capture fixes it: two rows identical except **Call Type** (row A=Voice
+   Call, row B=Quick Text, same Call List Type) → whichever of b1/b6 differs is Call Type. Then rework the One
+   Touch codec + screen 1:1. Niche feature; last HD2 V3 gap.
 2. ✅ **Alarm Settings — CLOSED.** Removed the two extras (`toneMode` Carrier/CTCSS + `backgroundTx`) the CPS
    doesn't bind; kept `localAlarm` relabeled **"Local Alarm Tone"** (OEM's only tone col, ON/OFF). Codec still
    encodes all three → round-trip byte-identical. Verified on-device.

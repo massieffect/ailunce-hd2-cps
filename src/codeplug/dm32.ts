@@ -539,6 +539,7 @@ const DM_TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 H
 const DM_ROGER: [number, string][] = [[0, 'Off'], [1, 'Beep'], [2, 'BDC']];
 const DM_ANALOG_TX_END: [number, string][] = [[0, 'Off'], [1, 'Tone'], [2, '1200 Hz']];  // HW-captured: 0x21 bits5-4
 const DM_WORKMODE: [number, string][] = [[0, 'VFO'], [1, 'MR']];  // HW-captured via CPS-write diff: 0x80 bit1
+const DM_MAINCH: [number, string][] = [[0, 'A'], [1, 'B']];  // HW-captured: 0x80 bit5
 const DM_DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY']];
 const DM_GPSMODE: [number, string][] = [[0, 'GPS'], [1, 'Beidou'], [2, 'GPS + Beidou']];
 const DM_DISTUNIT: [number, string][] = [[0, 'Metric (km)'], [1, 'British (mile)']];
@@ -643,6 +644,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Work Mode', key: 'onlyChannelMode', label: 'Only Channel Mode', off: 0x80, kind: 'bits', bit: 0, editable: true },
   { group: 'Work Mode', key: 'workModeA', label: 'Work Mode A', off: 0x80, kind: 'bits', bit: 1, options: DM_WORKMODE, editable: true },  // HW-captured via CPS-write diff
   { group: 'Work Mode', key: 'workModeB', label: 'Work Mode B', off: 0x80, kind: 'bits', bit: 2, options: DM_WORKMODE, editable: true },  // HW-captured via CPS-write diff
+  { group: 'Work Mode', key: 'mainChannel', label: 'Main Channel', off: 0x80, kind: 'bits', bit: 5, options: DM_MAINCH, editable: true },  // HW-captured: 0x80 bit5 (0=A/1=B)
   { group: 'Work Mode', key: 'displayModeA', label: 'A Channel Display Mode', off: 0x80, kind: 'bits', bit: 3, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'displayModeB', label: 'B Channel Display Mode', off: 0x80, kind: 'bits', bit: 4, options: DM_DISPMODE, editable: true },
   { group: 'Work Mode', key: 'dualWatchMode', label: 'Dual Watch Mode', off: 0x80, kind: 'bits', shift: 6, mask: 0x03, options: DM_DUALWATCH, editable: true },

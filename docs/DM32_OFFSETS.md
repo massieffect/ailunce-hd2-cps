@@ -47,3 +47,12 @@ Missing editable fields we could add (offsets confirmed vs our codec):
 - Scan-list "Talkback" / "Channel Mark" (undecoded 0x15-0x17/0x38).
 - Channel Analog/Digital APRS PTT Mode, APRS Report Channel.
 - Man Down tab, Bluetooth tab (may be variant/firmware-gated).
+
+## Work Mode (settings block 0x04 byte 0x80) — HW-captured via CPS-write diff (2026-11-30/12-01)
+- bit1 = Work Mode A (0 VFO / 1 MR); bit2 = Work Mode B (same); bit5 = Main Channel (0 A / 1 B).
+  (bit0 onlyChannelMode, bit3/4 display mode A/B, bits6-7 dual-watch mode — pre-existing.)
+- ⚠️ Each CPS write also smears 3 unrelated bytes (block 0x14@0x438, zone 0x5c@0x3/0x7) — restore them.
+- **Dual Watch Hang Time — LOCATED but not yet added:** value 4000 ms found at **logical block 0x44, off 0x103 (u16 LE)**.
+  NOT added yet: (a) the scratchpad wipe lost the diff-baseline so it's value-matched only, and (b) it lives in
+  block 0x44, while DM32_SETTINGS_SCHEMA is block-0x04-only — needs a clean diff-confirm + per-field block support.
+- **TX/RX Backlight Delay: DOES NOT EXIST on 048 fw** — it's the general Light Time (= autoBacklightDuration @0x31, already have it). Not a gap.

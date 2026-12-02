@@ -57,9 +57,14 @@ export interface V1Channel {
   pttId?: number;        // +0x11 bits1:0 (0 None/1 BOT/2 EOT/3 Both)
   rxAllPc?: boolean;     // +0x11 bit6
   fixedKeyDec?: boolean; // +0x11 bit5
-  encFamily?: number;    // +0x11 bits4:3 (AES/ARC4 variant select)
+  aesVariant?: number;   // +0x11 bits4:3 (AES sub-variant: 0 ARC4 / 1 AES128 / 2 AES256)
   promiscuous?: boolean; // +0x29 bit0 (RxAll CC)
-  txAuthority?: number;  // +0x29 bits5:4
+  txAuthority?: number;  // +0x29 bits5:4 (analog: 0 Allow / 1 Channel Free / 3 Prohibit)
+  dmrMode?: number;      // +0x2A low nibble bits3,1: 0=Simplex, 1=Repeater, 2=Double Slot (Work Mode)
+  rxGpsInfo?: boolean;   // +0x2B bit5 (Receive GPS Info)
+  txAuthDigital?: number;// +0x2B bits7:6 (digital: 0 Prohibit / 1 Always / 2 Color Code / 3 Channel Free)
+  encFamily?: number;    // +0x28 bits6:5 (0 Off / 1 Normal / 2 Enhanced / 3 AES)
+  encKey?: number;       // +0x28 low nibble (0..15; UI 1..16)
 }
 
 function bcd4ToMHz(b: Buffer): number {
@@ -139,9 +144,15 @@ export function parseV1Slot(slot: Buffer, num: number): V1Channel | null {
     pttId: slot[0x11] & 0x03,
     rxAllPc: (slot[0x11] & 0x40) !== 0,
     fixedKeyDec: (slot[0x11] & 0x20) !== 0,
-    encFamily: (slot[0x11] >> 3) & 0x03,
+    aesVariant: (slot[0x11] >> 3) & 0x03,
     promiscuous: (b29 & 0x01) !== 0,
     txAuthority: (b29 >> 4) & 0x03,
+    // +0x2A low nibble bits3,1 = DMR Mode (Work Mode): bit3 -> Double Slot, else bit1 -> Repeater, else Simplex
+    dmrMode: (b2a & 0x08) ? 2 : ((b2a & 0x02) ? 1 : 0),
+    rxGpsInfo: (slot[0x2b] & 0x20) !== 0,
+    txAuthDigital: (slot[0x2b] >> 6) & 0x03,
+    encFamily: (slot[0x28] >> 5) & 0x03,
+    encKey: slot[0x28] & 0x0f,
   };
 }
 
@@ -188,15 +199,13 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   // mode: +0x21 bit6; scan-add: +0x21 bit0 (always reflect the current values)
   s[0x21] = dig ? (s[0x21] | 0x40) : (s[0x21] & ~0x40);
   s[0x21] = ch.scanAdd ? (s[0x21] | 0x01) : (s[0x21] & ~0x01);
-  // ONLY on a real analog<->digital CHANGE do we bring the mode-coupled bytes to the canonical
-  // template (marker + 0x29 + clear tones for digital), so the record isn't left half-and-half.
-  // On an unchanged channel these are PRESERVED: real slots use values our template doesn't predict
-  // (e.g. marker 0xa3, 0x29=0x81) and forcing them would CORRUPT those channels. +0x2B is never
-  // touched — it is not a mode flag (real digital slots carry both 0x60 and 0x61).
-  if (modeChanged) {
-    s[0x1c] = dig ? 0xac : 0xa1; // 0x1d=0x86, 0x1e=0x01 are constant
-    if (dig) { s[0x29] = 0x80; s[0x24] = 0xff; s[0x25] = 0xff; s[0x26] = 0xff; s[0x27] = 0xff; }
-    else { s[0x29] &= ~0x80; }
+  // On a real analog->digital CHANGE, match EXACTLY what the OEM does: clear the CTCSS/DCS tone
+  // bytes (digital carries no sub-audio tones). Capture-diff vs the OEM V1.14 (MURS1-1 analog->digital,
+  // 2026-12-02) proves the radio leaves +0x1C (the DMR contact id — fenfir-confirmed, NOT a mode marker)
+  // and +0x29 (bandwidth / analog TX-authority) UNTOUCHED on a mode switch. The old code forced
+  // s[0x1c]=0xac and s[0x29]=0x80 here, which CLOBBERED the contact and bandwidth — removed.
+  if (modeChanged && dig) {
+    s[0x24] = 0xff; s[0x25] = 0xff; s[0x26] = 0xff; s[0x27] = 0xff;
   }
   // bandwidth (+0x29 b6) + analog tones — analog only; digital tones are handled above / preserved.
   if (!dig) {
@@ -231,6 +240,13 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
     if (ch.voxEnable) s[0x20] = (s[0x20] & 0xd0) | 0x20 | (((ch.voxLevel ?? 1) - 1) & 0x0f); // set b5 + level, keep b4/b6/b7
     else s[0x20] = s[0x20] & ~0x20;                                                     // clear b5, preserve nibble
   }
+  // Work Mode (DMR Mode): +0x2A low-nibble bits 3,1. Preserve high nibble (color code) and bit0 (slot).
+  if (ch.dmrMode !== undefined) {
+    const mask = ch.dmrMode === 2 ? 0x08 : (ch.dmrMode === 1 ? 0x02 : 0x00);
+    s[0x2a] = (s[0x2a] & ~0x0a) | mask;
+  }
+  if (ch.rxGpsInfo !== undefined) s[0x2b] = ch.rxGpsInfo ? (s[0x2b] | 0x20) : (s[0x2b] & ~0x20); // Receive GPS Info
+  if (ch.txAuthDigital !== undefined) s[0x2b] = (s[0x2b] & ~0xc0) | ((ch.txAuthDigital & 0x3) << 6); // digital TX Authority
   return s;
 }
 

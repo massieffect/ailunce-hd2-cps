@@ -252,6 +252,11 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   if (ch.pttId !== undefined) s[0x11] = (s[0x11] & ~0x03) | (ch.pttId & 0x3);                          // PTT ID (analog)
   if (ch.fixedKeyDec !== undefined) s[0x11] = ch.fixedKeyDec ? (s[0x11] | 0x20) : (s[0x11] & ~0x20);   // Fixed key decryption
   if (ch.rxAllPc !== undefined) s[0x11] = ch.rxAllPc ? (s[0x11] | 0x40) : (s[0x11] & ~0x40);           // RX all private call
+  // Encryption: family +0x28 bits6:5 (0 Off/1 Normal/2 Enhanced/3 Special=AES); AES sub-variant +0x11
+  // bits4:3 (0 ARC4/1 AES128/2 AES256, Special only); key index +0x28 low nibble (0..15, UI 1..16).
+  if (ch.encFamily !== undefined) s[0x28] = (s[0x28] & ~0x60) | ((ch.encFamily & 0x3) << 5);
+  if (ch.encKey !== undefined) s[0x28] = (s[0x28] & ~0x0f) | (ch.encKey & 0x0f);
+  if (ch.aesVariant !== undefined) s[0x11] = (s[0x11] & ~0x18) | ((ch.aesVariant & 0x3) << 3);
   return s;
 }
 

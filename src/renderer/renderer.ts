@@ -1833,6 +1833,19 @@ const V1_TXAUTH_ANA: [number, string][] = [[0, 'Allow TX'], [1, 'Channel Free'],
 const V1_PTTID: [number, string][] = [[0, 'None'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
 // HD2 V1 GPS Timing Report (+0x22): OFF, then 30..1000 s step 10; encoding (seconds-20)/10
 const V1_GPSTIMING: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 98 }, (_, i) => [i + 1, `${(i + 1) * 10 + 20} s`] as [number, string])];
+// HD2 V1 Encryption Type (+0x28 bits6:5 family): V1.14 CPS labels (1 Normal / 2 Enhanced / 3 Special=AES)
+const V1_ENC_TYPE: [number, string][] = [[1, 'Normal Mode'], [2, 'Enhanced Mode'], [3, 'Special Encrypt']];
+// Encryption Key list depends on Type. Normal/Enhanced = 1..16 (value = key index 0..15). Special =
+// ARC4-1..16, AES128-1..16, AES256-1..16 (value = aesVariant*16 + keyIndex; variant 0/1/2).
+function v1EncKeyOpts(type: number): [number, string][] {
+  if (type === 3) {
+    const out: [number, string][] = [];
+    for (const [v, p] of [[0, 'ARC4'], [1, 'AES128'], [2, 'AES256']] as [number, string][])
+      for (let k = 0; k < 16; k++) out.push([v * 16 + k, `${p}-${k + 1}`]);
+    return out;
+  }
+  return Array.from({ length: 16 }, (_, k) => [k, String(k + 1)] as [number, string]);
+}
 const CHSQ_OPTS: [number, string][] = [[0, 'Always Open'], ...numRange(1, 9)];
 const scanListOpts = (): [number, string][] => [[127, 'None'], ...scans.map((s, i) => [i, s.name || `Scan ${i + 1}`] as [number, string])];
 
@@ -1904,7 +1917,14 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, (c as any).txAuthDigital ?? 1)}</select>`)}
       ${fieldRow('RX all private call', chk('rxAllPc', (c as any).rxAllPc))}
       ${fieldRow('Promiscuous', chk('promiscuous', (c as any).promiscuous))}
-      ${fieldRow('Fixed key decryption', chk('fixedKeyDec', (c as any).fixedKeyDec))}
+      ${(() => {
+        const fam = (c as any).encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
+        const keyCombined = typeVal === 3 ? (((c as any).aesVariant ?? 0) * 16 + ((c as any).encKey ?? 0)) : ((c as any).encKey ?? 0);
+        return `${fieldRow('Encryption', chk('enc', encOn))}
+      ${fieldRow('Encryption Type', `<select data-f="encType">${opts(V1_ENC_TYPE, typeVal)}</select>`)}
+      ${fieldRow('Encryption Key', `<select data-f="encKeyCombined">${opts(v1EncKeyOpts(typeVal), keyCombined)}</select>`)}
+      ${fieldRow('Fixed key decryption', chk('fixedKeyDec', (c as any).fixedKeyDec))}`;
+      })()}
     </div>
 
     <div class="sec">GPS</div>
@@ -2375,9 +2395,40 @@ function openDefaultChannelModal() {
   $('chModal').classList.add('show');
 }
 
+function v1ApplyEncKey(type: number, combined: number) {
+  if (!draft) return;
+  if (type === 3) { (draft as any).aesVariant = Math.floor(combined / 16); (draft as any).encKey = combined % 16; }
+  else { (draft as any).aesVariant = 0; (draft as any).encKey = combined; }
+}
+
 function onModalField(el: HTMLInputElement | HTMLSelectElement) {
   if (!draft) return;
   const f = el.dataset.f! as keyof Channel;
+  // HD2 V1 encryption: Encryption (enable) + Type (family) + Key (variant+index). Type drives the Key list.
+  if ((f as string) === 'enc') {
+    const on = (el as HTMLInputElement).checked;
+    const typeSel = $('mBody').querySelector('[data-f="encType"]') as HTMLSelectElement | null;
+    (draft as any).encFamily = on ? (typeSel ? parseInt(typeSel.value, 10) : 1) : 0;
+    return;
+  }
+  if ((f as string) === 'encType') {
+    const val = parseInt(el.value, 10);
+    const encOn = ($('mBody').querySelector('[data-f="enc"]') as HTMLInputElement | null)?.checked ?? true;
+    (draft as any).encFamily = encOn ? val : 0;
+    const keySel = $('mBody').querySelector('[data-f="encKeyCombined"]') as HTMLSelectElement | null;
+    if (keySel) {
+      const ks = v1EncKeyOpts(val);
+      keySel.innerHTML = ks.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+      keySel.value = String(ks[0][0]);
+      v1ApplyEncKey(val, ks[0][0]);
+    }
+    return;
+  }
+  if ((f as string) === 'encKeyCombined') {
+    const typeSel = $('mBody').querySelector('[data-f="encType"]') as HTMLSelectElement | null;
+    v1ApplyEncKey(typeSel ? parseInt(typeSel.value, 10) : 1, parseInt(el.value, 10));
+    return;
+  }
   if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
   if (f === 'rxMHz' || f === 'txMHz') { (draft as any)[f] = parseFloat(el.value) || 0; return; }  // freq dropdowns (RT97) or number inputs
   if ((el as HTMLInputElement).type === 'checkbox') { (draft as any)[f] = (el as HTMLInputElement).checked; if ((f as string) === 'txNone') dimModal(); return; }
@@ -2562,7 +2613,7 @@ $('write').onclick = async () => {
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming }; });
+    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;

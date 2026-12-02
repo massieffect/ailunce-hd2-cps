@@ -65,6 +65,8 @@ export interface V1Channel {
   txAuthDigital?: number;// +0x2B bits7:6 (digital: 0 Prohibit / 1 Always / 2 Color Code / 3 Channel Free)
   encFamily?: number;    // +0x28 bits6:5 (0 Off / 1 Normal / 2 Enhanced / 3 AES)
   encKey?: number;       // +0x28 low nibble (0..15; UI 1..16)
+  killCode?: number;     // +0x2C, 1-based priority-contact index (0 = None)
+  wakeCode?: number;     // +0x2E, 1-based priority-contact index (0 = None)
 }
 
 function bcd4ToMHz(b: Buffer): number {
@@ -153,6 +155,8 @@ export function parseV1Slot(slot: Buffer, num: number): V1Channel | null {
     txAuthDigital: (slot[0x2b] >> 6) & 0x03,
     encFamily: (slot[0x28] >> 5) & 0x03,
     encKey: slot[0x28] & 0x0f,
+    killCode: slot[0x2c],
+    wakeCode: slot[0x2e],
   };
 }
 
@@ -257,6 +261,10 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   if (ch.encFamily !== undefined) s[0x28] = (s[0x28] & ~0x60) | ((ch.encFamily & 0x3) << 5);
   if (ch.encKey !== undefined) s[0x28] = (s[0x28] & ~0x0f) | (ch.encKey & 0x0f);
   if (ch.aesVariant !== undefined) s[0x11] = (s[0x11] & ~0x18) | ((ch.aesVariant & 0x3) << 3);
+  // TX contact (+0x1C, 24-bit DMR id LE; high byte stays 0). Kill/WakeUp (+0x2C/+0x2E, priority idx).
+  if (ch.contact !== undefined) s.writeUInt32LE(ch.contact & 0xffffff, 0x1c);
+  if (ch.killCode !== undefined) s[0x2c] = ch.killCode & 0xff;
+  if (ch.wakeCode !== undefined) s[0x2e] = ch.wakeCode & 0xff;
   return s;
 }
 

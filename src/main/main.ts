@@ -326,6 +326,7 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
         txAuthority: e.txAuthority ?? base.txAuthority, pttId: e.pttId ?? base.pttId, fixedKeyDec: e.fixedKeyDec ?? base.fixedKeyDec,
         rxAllPc: e.rxAllPc ?? base.rxAllPc, promiscuous: e.promiscuous ?? base.promiscuous, gpsTiming: e.gpsTiming ?? base.gpsTiming,
         encFamily: e.encFamily ?? base.encFamily, aesVariant: e.aesVariant ?? base.aesVariant, encKey: e.encKey ?? base.encKey,
+        contact: e.contact ?? base.contact, killCode: e.killCode ?? base.killCode, wakeCode: e.wakeCode ?? base.wakeCode,
       };
     })
     : lv.channels;

@@ -1915,7 +1915,11 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
       ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, (c as any).txAuthDigital ?? 1)}</select>`)}
+      ${fieldRow('Contacts (TX DMR ID)', `<input type="number" min="0" max="16777215" data-f="contact" value="${(c as any).contact ?? 0}" style="width:110px"> <span class="hint">0 = None</span>`)}
+      ${fieldRow('Kill Code', `<input type="number" min="0" max="255" data-f="killCode" value="${(c as any).killCode ?? 0}" style="width:70px"> <span class="hint">priority idx, 0 = None</span>`)}
+      ${fieldRow('WakeUp Code', `<input type="number" min="0" max="255" data-f="wakeCode" value="${(c as any).wakeCode ?? 0}" style="width:70px"> <span class="hint">priority idx, 0 = None</span>`)}
       ${fieldRow('RX all private call', chk('rxAllPc', (c as any).rxAllPc))}
+      ${fieldRow('Rx all CC', chk('promiscuous', (c as any).promiscuous))}
       ${fieldRow('Promiscuous', chk('promiscuous', (c as any).promiscuous))}
       ${(() => {
         const fam = (c as any).encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
@@ -2431,7 +2435,14 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
   }
   if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
   if (f === 'rxMHz' || f === 'txMHz') { (draft as any)[f] = parseFloat(el.value) || 0; return; }  // freq dropdowns (RT97) or number inputs
-  if ((el as HTMLInputElement).type === 'checkbox') { (draft as any)[f] = (el as HTMLInputElement).checked; if ((f as string) === 'txNone') dimModal(); return; }
+  if ((el as HTMLInputElement).type === 'checkbox') {
+    const on = (el as HTMLInputElement).checked;
+    (draft as any)[f] = on;
+    if ((f as string) === 'txNone') dimModal();
+    // HD2 V1: "Rx all CC" and "Promiscuous" are the SAME bit (+0x29 b0) — keep both boxes in sync.
+    if ((f as string) === 'promiscuous') $('mBody').querySelectorAll<HTMLInputElement>('[data-f="promiscuous"]').forEach((cb) => { cb.checked = on; });
+    return;
+  }
   if (f === 'name') { draft.name = el.value; return; }
   if (f === 'dtmfCallId') { draft.dtmfCallId = el.value; return; }
   if ((el as HTMLInputElement).type === 'number') { (draft as any)[f] = parseFloat(el.value) || 0; if (f === 'txContact') draft.txContactValid = true; return; }
@@ -2613,7 +2624,7 @@ $('write').onclick = async () => {
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey }; });
+    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey, contact: x.contact, killCode: x.killCode, wakeCode: x.wakeCode }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;

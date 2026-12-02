@@ -443,7 +443,7 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'abScanTimeDual', label: 'A/B Scan Time in Dual Band', off: 0x2974, kind: 'byte', min: 0, max: 50, unit: 's', editable: true, note: 'confirmed (=2)' },
   { key: 'wakeupSpeed', label: 'Wakeup Speed From Powersave', off: 0x297d, kind: 'byte', options: WAKEUPSPEED, editable: false, note: V },
   { key: 'privGroupResp', label: 'Priv/Group Call Response', off: 0x297e, kind: 'byte', options: ONOFF, editable: false, note: V },
-  { key: 'loneWorkerResp', label: 'Lone Worker Response Time', off: 0x29a2, kind: 'byte', min: 0, max: 255, unit: 'm', editable: false, note: V },
+  { key: 'loneWorkerResp', label: 'Lone Worker Response Time', off: 0x29a2, kind: 'byte', min: 0, max: 255, unit: 'm', editable: true, note: 'confirmed via OEM capture-diff 2026-12-02 (set 17 -> 0x29a2=0x11)' },
   { key: 'loneWorkerPrealarm', label: 'Lone Worker Pre-Alarm', off: 0x29a4, kind: 'byte', min: 0, max: 255, unit: 's', editable: true, note: 'likely — value matched; verify with Write' },
   { key: 'defaultZoneA', label: 'Default Zone Band A', off: 0x2998, kind: 'byte', min: 0, max: 63, editable: true, note: 'likely — value matched; verify with Write' },
   { key: 'defaultZoneB', label: 'Default Zone Band B', off: 0x29a6, kind: 'byte', min: 0, max: 63, editable: true, note: 'confirmed via write+read diff' },
@@ -467,7 +467,7 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'pttCancelVox', label: 'Press PTT to cancel VOX', off: 0x297c, kind: 'bool', bit: 0, editable: false, note: V },
   { key: 'headsetVox', label: 'Insert Headset Activates VOX', off: 0x297c, kind: 'bool', bit: 1, editable: false, note: V },
   { key: 'emergencyMode', label: 'Emergency Mode', off: 0x2983, kind: 'byte', options: EMERGMODE, editable: false, note: V },
-  { key: 'alarmTxTime', label: 'Alarm TX Time', off: 0x2984, kind: 'byte', min: 0, max: 255, unit: 's', editable: false, note: V },
+  { key: 'alarmTxTime', label: 'Alarm TX Time', off: 0x2984, kind: 'byte', min: 0, max: 255, unit: 's', editable: true, note: 'confirmed via OEM capture-diff 2026-12-02 (set 27 -> 0x2984=0x1b)' },
   { key: 'alarmIdleTime', label: 'Alarm Idle Time', off: 0x2985, kind: 'byte', min: 0, max: 255, unit: 's', editable: false, note: V },
 ];
 

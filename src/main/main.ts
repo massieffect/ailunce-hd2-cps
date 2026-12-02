@@ -323,6 +323,8 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
         relay: e.relay ?? base.relay, gpsEnable: e.gpsEnable ?? base.gpsEnable, txGps: e.txGps ?? base.txGps,
         tot: e.tot ?? base.tot, voxEnable: e.voxEnable ?? base.voxEnable, voxLevel: e.voxLevel ?? base.voxLevel,
         dmrMode: e.dmrMode ?? base.dmrMode, rxGpsInfo: e.rxGpsInfo ?? base.rxGpsInfo, txAuthDigital: e.txAuthDigital ?? base.txAuthDigital,
+        txAuthority: e.txAuthority ?? base.txAuthority, pttId: e.pttId ?? base.pttId, fixedKeyDec: e.fixedKeyDec ?? base.fixedKeyDec,
+        rxAllPc: e.rxAllPc ?? base.rxAllPc, promiscuous: e.promiscuous ?? base.promiscuous, gpsTiming: e.gpsTiming ?? base.gpsTiming,
       };
     })
     : lv.channels;

@@ -247,6 +247,11 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   }
   if (ch.rxGpsInfo !== undefined) s[0x2b] = ch.rxGpsInfo ? (s[0x2b] | 0x20) : (s[0x2b] & ~0x20); // Receive GPS Info
   if (ch.txAuthDigital !== undefined) s[0x2b] = (s[0x2b] & ~0xc0) | ((ch.txAuthDigital & 0x3) << 6); // digital TX Authority
+  if (ch.txAuthority !== undefined) s[0x29] = (s[0x29] & ~0x30) | ((ch.txAuthority & 0x3) << 4);      // analog TX Authority
+  if (ch.promiscuous !== undefined) s[0x29] = ch.promiscuous ? (s[0x29] | 0x01) : (s[0x29] & ~0x01);  // Promiscuous / RxAll CC
+  if (ch.pttId !== undefined) s[0x11] = (s[0x11] & ~0x03) | (ch.pttId & 0x3);                          // PTT ID (analog)
+  if (ch.fixedKeyDec !== undefined) s[0x11] = ch.fixedKeyDec ? (s[0x11] | 0x20) : (s[0x11] & ~0x20);   // Fixed key decryption
+  if (ch.rxAllPc !== undefined) s[0x11] = ch.rxAllPc ? (s[0x11] | 0x40) : (s[0x11] & ~0x40);           // RX all private call
   return s;
 }
 

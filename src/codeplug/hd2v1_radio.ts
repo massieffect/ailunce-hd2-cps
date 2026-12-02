@@ -591,6 +591,38 @@ export function encodeV1Settings(orig: Buffer, values: Record<string, number | s
   return s;
 }
 
+// --- One Key Call (settings region, 0x29D0, 7 bytes x 6 slots) — fenfir "Key Calls 1-6", HW-confirmed ---
+// slot: [0] Call Mode (0 None / 1 Digital) · [1..4] contact ref u32 LE (0 None / 1..N address-book idx /
+//        100001+ priority-contact idx) · [5] Call Type (0 None / 1 Call / 2 Message) · [6] Quick Message (1-based, 0 None)
+export const OKC_BASE = 0x29d0;
+export const OKC_SLOT = 7;
+export const OKC_MAX = 6;
+export interface V1OneKeyCall { num: number; mode: number; contactRef: number; callType: number; quickMsg: number }
+
+export function parseV1OneKeyCall(settingsRegion: Buffer): V1OneKeyCall[] {
+  const off = OKC_BASE - SETTINGS_BASE;
+  const out: V1OneKeyCall[] = [];
+  for (let i = 0; i < OKC_MAX; i++) {
+    const b = off + i * OKC_SLOT;
+    out.push({ num: i + 1, mode: settingsRegion[b] ?? 0, contactRef: off >= 0 ? settingsRegion.readUInt32LE(b + 1) : 0, callType: settingsRegion[b + 5] ?? 0, quickMsg: settingsRegion[b + 6] ?? 0 });
+  }
+  return out;
+}
+
+/** Overlay the 6 One Key Call slots onto a copy of the settings region (0x2900..0x29FF). */
+export function encodeV1OneKeyCall(settingsRegion: Buffer, slots: V1OneKeyCall[]): Buffer {
+  const s = Buffer.from(settingsRegion);
+  const off = OKC_BASE - SETTINGS_BASE;
+  for (let i = 0; i < OKC_MAX && i < slots.length; i++) {
+    const b = off + i * OKC_SLOT, k = slots[i];
+    s[b] = k.mode & 0xff;
+    s.writeUInt32LE((k.contactRef >>> 0), b + 1);
+    s[b + 5] = k.callType & 0xff;
+    s[b + 6] = k.quickMsg & 0xff;
+  }
+  return s;
+}
+
 export interface V1ReadResult {
   channels: V1Channel[]; region: Buffer; slotOffsets: number[];
   radioIds: V1RadioId[]; radioIdRegion: Buffer;
@@ -598,6 +630,7 @@ export interface V1ReadResult {
   settings: Record<string, number | string | boolean>; settingsRegion: Buffer;
   zones: V1Zone[]; zoneRegion: Buffer;
   quickText: V1QuickText[]; qtRegion: Buffer;
+  oneKeyCall: V1OneKeyCall[];
   info: { model: string; serial: string; date: string };
 }
 
@@ -649,6 +682,7 @@ export async function readV1(
   for (let a = 0; a < SETTINGS_LEN; a += 0x80) setParts.push((await session.readSmall(SETTINGS_BASE + a)) ?? Buffer.alloc(0x80, 0xff));
   const settingsRegion = Buffer.concat(setParts);
   const settings = parseV1Settings(settingsRegion);
+  const oneKeyCall = parseV1OneKeyCall(settingsRegion);
 
   // Zones — bulk block 0x2200 (read a few blocks to cover all zones).
   const zoneParts: Buffer[] = [];
@@ -671,7 +705,7 @@ export async function readV1(
     date: clean(infoPage.subarray(44, 60)),
   };
 
-  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, quickText, qtRegion, info };
+  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, quickText, qtRegion, oneKeyCall, info };
 }
 
 /**

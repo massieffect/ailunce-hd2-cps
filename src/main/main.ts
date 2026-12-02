@@ -281,18 +281,19 @@ ipcMain.handle('radio:readV1', async () => {
       try { const dir = path.join(os.homedir(), 'Desktop', 'V1'); mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, 'massi-config-latest.bin'), res.settingsRegion); } catch { /* Desktop may be TCC-blocked */ }
     } catch { /* non-fatal */ }
     const chans = res.channels;
-    // Map to the grid's channel shape.
+    // Map to the grid's channel shape. Spread the full parsed channel so EVERY extended field
+    // (tot, vox, workAlone, relay, gps*, dmrMode, txAuthority, pttId, enc*, kill/wake, contact, ...)
+    // reaches the renderer's channel editor — otherwise the modal shows defaults, not the radio's values.
     const channels = chans.map((c, i) => ({
-      num: i + 1, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: c.modeCode, mode: c.modeCode ? 'Digital' : 'Analog',
-      bwCode: c.bwCode, bandwidth: '', pwCode: c.pwCode, power: '',
-      rxTone: c.rxTone, txTone: c.txTone,
-      colorCode: c.colorCode, slot: c.slot, txContact: 0, encrypt: false, encryptType: 0,
+      ...c,
+      num: i + 1, mode: c.modeCode ? 'Digital' : 'Analog',
+      bandwidth: '', power: '',
+      txContact: c.contact ?? 0, encrypt: (c.encFamily ?? 0) !== 0, encryptType: c.encFamily ?? 0,
       autoScan: c.scanAdd,   // HD2 V1 "Scan Add" shows as the Auto Scan checkbox
     }));
     const radioIds = res.radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
-    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, quickText: res.quickText, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
+    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, quickText: res.quickText, oneKeyCall: res.oneKeyCall, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };

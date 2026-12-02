@@ -319,7 +319,7 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
         colorCode: e.colorCode ?? base.colorCode, slot: e.slot ?? base.slot,
         scanAdd: e.scanAdd ?? base.scanAdd,
         // extended boolean fields (offsets verified / HW round-trip before each is enabled)
-        workAlone: e.workAlone ?? base.workAlone, talkaround: e.talkaround ?? base.talkaround,
+        workAlone: e.workAlone ?? base.workAlone,
         relay: e.relay ?? base.relay, gpsEnable: e.gpsEnable ?? base.gpsEnable, txGps: e.txGps ?? base.txGps,
         tot: e.tot ?? base.tot, voxEnable: e.voxEnable ?? base.voxEnable, voxLevel: e.voxLevel ?? base.voxLevel,
       };

@@ -223,7 +223,6 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   if (ch.tot !== undefined) s[0x23] = ch.tot & 0xff;                                   // TOT (x15s)
   if (ch.gpsTiming !== undefined) s[0x22] = ch.gpsTiming & 0xff;                        // GPS timing report
   if (ch.gpsContact !== undefined) s[0x12] = ch.gpsContact & 0xff;                      // GPS timing TX contact
-  if (ch.talkaround !== undefined) s[0x21] = ch.talkaround ? (s[0x21] | 0x02) : (s[0x21] & ~0x02);
   if (ch.relay !== undefined) s[0x21] = ch.relay ? (s[0x21] | 0x80) : (s[0x21] & ~0x80);
   if (ch.txGps !== undefined) s[0x20] = ch.txGps ? (s[0x20] | 0x10) : (s[0x20] & ~0x10);
   if (ch.workAlone !== undefined) s[0x20] = ch.workAlone ? (s[0x20] | 0x40) : (s[0x20] & ~0x40);

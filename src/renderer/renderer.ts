@@ -1874,7 +1874,6 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('VOX Level', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, (c as any).voxLevel || 1)}</select>`)}
       ${fieldRow('Scan Add', chk('scanAdd', (c as any).scanAdd))}
       ${fieldRow('Channel Work Alone', chk('workAlone', (c as any).workAlone))}
-      ${fieldRow('Default to Talkaround', chk('talkaround', (c as any).talkaround))}
     </div>
 
     <div class="sec" data-only="0">Analog (FM)</div>
@@ -2544,7 +2543,7 @@ $('write').onclick = async () => {
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, talkaround: x.talkaround, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel }; });
+    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;

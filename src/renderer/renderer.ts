@@ -215,6 +215,8 @@ const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
 const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
 // V1 (C7000) radio has four TX power levels (Extra Low / Low / Mid / High) with its own encoding.
 const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3, 'High']];
+// HD2 V1 Time-Out Timer: byte 0 = Endless, byte N = N*15 s (15..600). Verified on HW (byte 2 = 30 s).
+const V1_TOT_OPTS: [number, string][] = [[0, 'Endless'], ...Array.from({ length: 40 }, (_, i) => [i + 1, `${(i + 1) * 15} s`] as [number, string])];
 // BF-F8HP (UV-5R) tri-power + simple analog bandwidth.
 const BF_PWS: [number, string][] = [[0, 'High'], [1, 'Mid'], [2, 'Low']];
 const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
@@ -1867,6 +1869,9 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
       ${fieldRow('TX Power', `<select data-f="pwCode">${opts(V1_PWS, c.pwCode)}</select>`)}
+      ${fieldRow('Time Out Timer', `<select data-f="tot">${opts(V1_TOT_OPTS, (c as any).tot ?? 0)}</select>`)}
+      ${fieldRow('VOX', chk('voxEnable', (c as any).voxEnable))}
+      ${fieldRow('VOX Level', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, (c as any).voxLevel || 1)}</select>`)}
       ${fieldRow('Scan Add', chk('scanAdd', (c as any).scanAdd))}
       ${fieldRow('Channel Work Alone', chk('workAlone', (c as any).workAlone))}
       ${fieldRow('Default to Talkaround', chk('talkaround', (c as any).talkaround))}
@@ -2539,7 +2544,7 @@ $('write').onclick = async () => {
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, talkaround: x.talkaround, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps }; });
+    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, talkaround: x.talkaround, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;

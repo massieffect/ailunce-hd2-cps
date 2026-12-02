@@ -1868,6 +1868,8 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
       ${fieldRow('TX Power', `<select data-f="pwCode">${opts(V1_PWS, c.pwCode)}</select>`)}
       ${fieldRow('Scan Add', chk('scanAdd', (c as any).scanAdd))}
+      ${fieldRow('Channel Work Alone', chk('workAlone', (c as any).workAlone))}
+      ${fieldRow('Default to Talkaround', chk('talkaround', (c as any).talkaround))}
     </div>
 
     <div class="sec" data-only="0">Analog (FM)</div>
@@ -1875,12 +1877,19 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
       ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
       ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('Relay', chk('relay', (c as any).relay))}
     </div>
 
     <div class="sec" data-only="1">Digital (DMR)</div>
     <div class="form4" data-only="1">
       ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
+    </div>
+
+    <div class="sec">GPS</div>
+    <div class="form4">
+      ${fieldRow('GPS', chk('gpsEnable', (c as any).gpsEnable))}
+      ${fieldRow('Send GPS Info', chk('txGps', (c as any).txGps))}
     </div>`;
 }
 
@@ -2530,7 +2539,7 @@ $('write').onclick = async () => {
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => ({ name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: (c as any).scanAdd }));
+    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, talkaround: x.talkaround, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;

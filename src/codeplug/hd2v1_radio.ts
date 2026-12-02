@@ -216,6 +216,22 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   // color code (+0x2A hi nibble) + time slot (+0x2A bit0)
   s[0x2a] = (s[0x2a] & 0x0f) | ((ch.colorCode & 0xf) << 4);
   s[0x2a] = (s[0x2a] & ~0x01) | (ch.slot & 0x1);
+  // --- extended fields (write side). Only applied when defined; raw-baseline preserves the rest.
+  // Offsets from fenfir C7000 RE; clear single-byte/bit fields only (the +0x11 enc bits stay read-only
+  // until capture-diff-verified). Each is a no-op when its value equals the original, so unedited
+  // channels still re-encode byte-identical. ---
+  if (ch.tot !== undefined) s[0x23] = ch.tot & 0xff;                                   // TOT (x15s)
+  if (ch.gpsTiming !== undefined) s[0x22] = ch.gpsTiming & 0xff;                        // GPS timing report
+  if (ch.gpsContact !== undefined) s[0x12] = ch.gpsContact & 0xff;                      // GPS timing TX contact
+  if (ch.talkaround !== undefined) s[0x21] = ch.talkaround ? (s[0x21] | 0x02) : (s[0x21] & ~0x02);
+  if (ch.relay !== undefined) s[0x21] = ch.relay ? (s[0x21] | 0x80) : (s[0x21] & ~0x80);
+  if (ch.txGps !== undefined) s[0x20] = ch.txGps ? (s[0x20] | 0x10) : (s[0x20] & ~0x10);
+  if (ch.workAlone !== undefined) s[0x20] = ch.workAlone ? (s[0x20] | 0x40) : (s[0x20] & ~0x40);
+  if (ch.gpsEnable !== undefined) s[0x20] = ch.gpsEnable ? (s[0x20] | 0x80) : (s[0x20] & ~0x80);
+  if (ch.voxEnable !== undefined) {
+    if (ch.voxEnable) s[0x20] = (s[0x20] & 0xd0) | 0x20 | (((ch.voxLevel ?? 1) - 1) & 0x0f); // set b5 + level, keep b4/b6/b7
+    else s[0x20] = s[0x20] & ~0x20;                                                     // clear b5, preserve nibble
+  }
   return s;
 }
 

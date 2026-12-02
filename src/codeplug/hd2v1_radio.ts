@@ -40,6 +40,26 @@ export interface V1Channel {
   modeCode: number; bwCode: number; pwCode: number;
   rxTone: Tone; txTone: Tone; colorCode: number; slot: number;
   scanAdd: boolean;
+  // --- extended per-channel fields (offsets from fenfir C7000 firmware RE; read-only until HW-verified) ---
+  contact?: number;      // +0x1C u32 LE, 24-bit DMR TX contact id (0 = none)
+  tot?: number;          // +0x23, units of 15s (0=off..8=120s)
+  talkaround?: boolean;  // +0x21 bit1
+  relay?: boolean;       // +0x21 bit7
+  workAlone?: boolean;   // +0x20 bit6
+  voxEnable?: boolean;   // +0x20 bit5 (low nibble = voxLevel-1 when set)
+  voxLevel?: number;     // 1..9
+  gpsEnable?: boolean;   // +0x20 bit7
+  txGps?: boolean;       // +0x20 bit4
+  gpsContact?: number;   // +0x12, 1-based (0 = none)
+  gpsTiming?: number;    // +0x22, (s-20)/10 (0=off)
+  dtmfSignal?: number;   // +0x10 bits6:0, 1-based (0 = none)
+  dtmfEnable?: boolean;  // +0x11 bit2
+  pttId?: number;        // +0x11 bits1:0 (0 None/1 BOT/2 EOT/3 Both)
+  rxAllPc?: boolean;     // +0x11 bit6
+  fixedKeyDec?: boolean; // +0x11 bit5
+  encFamily?: number;    // +0x11 bits4:3 (AES/ARC4 variant select)
+  promiscuous?: boolean; // +0x29 bit0 (RxAll CC)
+  txAuthority?: number;  // +0x29 bits5:4
 }
 
 function bcd4ToMHz(b: Buffer): number {
@@ -102,6 +122,26 @@ export function parseV1Slot(slot: Buffer, num: number): V1Channel | null {
     colorCode: (b2a >> 4) & 0xf,
     slot: (b2a & 0x1),                                    // 0=TS1, 1=TS2
     scanAdd: (b21 & 0x01) === 1,                          // +0x21 bit0 = in scan list
+    // --- extended fields (read side) ---
+    contact: slot.readUInt32LE(0x1c) & 0xffffff,
+    tot: slot[0x23],
+    talkaround: (b21 & 0x02) !== 0,
+    relay: (b21 & 0x80) !== 0,
+    workAlone: (slot[0x20] & 0x40) !== 0,
+    voxEnable: (slot[0x20] & 0x20) !== 0,
+    voxLevel: (slot[0x20] & 0x20) ? ((slot[0x20] & 0x0f) + 1) : 0,
+    gpsEnable: (slot[0x20] & 0x80) !== 0,
+    txGps: (slot[0x20] & 0x10) !== 0,
+    gpsContact: slot[0x12],
+    gpsTiming: slot[0x22],
+    dtmfSignal: (slot[0x10] & 0x7f),
+    dtmfEnable: (slot[0x11] & 0x04) !== 0,
+    pttId: slot[0x11] & 0x03,
+    rxAllPc: (slot[0x11] & 0x40) !== 0,
+    fixedKeyDec: (slot[0x11] & 0x20) !== 0,
+    encFamily: (slot[0x11] >> 3) & 0x03,
+    promiscuous: (b29 & 0x01) !== 0,
+    txAuthority: (b29 >> 4) & 0x03,
   };
 }
 

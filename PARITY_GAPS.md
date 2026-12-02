@@ -251,3 +251,47 @@ write → re-read → diff fixed-offset, to map each MISSING screen's bytes; the
 - **Work Mode MR A/B channel + full VFO A/B** (freq/shift/offset/power/bw/scode/step) missing.
 - Power-On Message line 1/2 (editable), RESET Menu + All Menus toggles missing.
 - Nice-to-have (likely not in vendor CPS): TX band limits, service squelch cal, allrange, read-only fw strings.
+
+## HD2 V1 (C7000) — 1:1 GAP AUDIT vs OEM (Ailunce HD2 V1.14 CPS + fenfir C7000 firmware RE), 2026-12-02
+Reference = the V1.14 VB6 CPS (phone photos) + fenfir/hd2_infodump field maps. NOT the clean "RETEVIS CPS"
+(that reads the HD2 **V3**, firmware V3.1.9 — different radio/protocol; do not use for V1).
+
+### CHANNEL editor — BIGGEST GAP. Massi V1Channel exposes 11 fields; the 176-byte record has ~30.
+Massi has: name, rxMHz, txMHz, mode(+0x21 b6), bw(+0x29 b6), power(+0x21 b3:2/+0x29 b3), rxTone, txTone,
+  colorCode(+0x2a b7:4), slot(+0x2a b0), scanAdd(+0x21 b0).
+MISSING (offsets from fenfir channels.md):
+  - Contact / TX Contact ID         +0x1C  u32 LE 24-bit DMR ID
+  - TOT (Time-Out Timer)            +0x23  units 15s (0=off..8=120s)
+  - DTMF Signal index               +0x10 bits6:0 (1..128 -> 0..0x7f)
+  - DTMF enable                     +0x11 bit2
+  - PTT ID (None/BOT/EOT/Both)      +0x11 bits1:0 (analog)
+  - AES/Encrypt family variant      +0x11 bits4:3  (+ Encryption enable in +0x28)
+  - Fixed-key decryption            +0x11 bit5
+  - RxAll PC (Private Call)         +0x11 bit6
+  - GPS enable                      +0x20 bit7
+  - Tx GPS                          +0x20 bit4
+  - GPS contact index               +0x12  (1-based)
+  - GPS Timing Report interval      +0x22  ((s-20)/10; 0=off,1=30s..0x62=1000s)
+  - VOX enable + VOX level          +0x20 bit5 (+ low nibble = vox_level-1)
+  - Channel Work Alone              +0x20 bit6
+  - Default to Talkaround           +0x21 bit1
+  - Relay                           +0x21 bit7
+  - Promiscuous / RxAll CC          +0x29 bit0
+  - TX authority/permission         +0x29 bits5:4
+  - Optional Signal / DTMF System   (analog section — confirm in V1.14 channel photo)
+  - inline RX group list            +0x30.. (per-channel rx id list)
+=> Build the channel "detail/More.." dialog with these, offsets per fenfir, each verified on HW.
+
+### ONE KEY CALL (Massi "One Touch Call") — IMG_0266
+Massi has: 6-key table (Call Mode/Call List Type/Call List/Call Type/Quick Text).
+MISSING: "SMS Lead Time(s)" field + the 16-row "One Key Message" prefab-SMS table (Meet at the Truck,
+  Where are you at?, ...). Massi does not read/parse prefab SMS at all. OEM columns also differ
+  (OEM: Call Mode / Call List / Priority / Address Book / Call Type / Quick Message) -> reconcile columns.
+
+### SETTING screen — ~25 fields editable:false (offsets best-guess); 2 confirmed today (Lone Worker 0x29a2,
+  Alarm TX 0x2984). Verify the rest vs V1.14 (5 tabs) + fenfir settings.md, then enable. Also audit for
+  fields Massi lacks entirely (e.g. Channel Dis A/B seen greyed in his radio photos).
+
+### SCREENS STILL TO AUDIT field-by-field (need V1.14 screen or fenfir doc each):
+  Freqset, Zone, DTMF (+ DTMF Settings), Radio/FM, Priority Contacts, Address Book, RX Group Lists,
+  Encryption. Massi has a view for each; must confirm every OEM field is present.

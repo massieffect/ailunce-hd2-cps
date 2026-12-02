@@ -1883,60 +1883,68 @@ function contactRefSelect(field: string, val: number): string {
 // doesn't carry (that's why editing a V1 channel used to open a modal full of blank/garbage fields).
 // TX Power is shown read-only: encodeV1Slot PRESERVES the power bits (their 4-state encoding is
 // still ambiguous), so letting the user change it would be a control that silently does nothing.
+// A number input that is a SINGLE grid cell (input + inline hint wrapped in one span, so the 4-col
+// .form4 grid stays aligned — a bare sibling <span> would become its own cell and shift every field).
+function numField(f: string, v: number, width: number, hint = ''): string {
+  return `<span class="numcell"><input type="number" min="0" max="${f === 'contact' ? 16777215 : 255}" data-f="${f}" value="${v}" style="width:${width}px">${hint ? `<small class="muted">${hint}</small>` : ''}</span>`;
+}
+
+// HD2 V1 channel editor — laid out to mirror the OEM "Channel Information" dialog's grouping and
+// field order: Digital/Analog Data (always on), Analog Data (greyed when digital), Digital Data
+// (left column paired with the Encryption column), GPS. Every fieldRow control is ONE grid cell.
 function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string {
+  const x = c as any;
+  const fam = x.encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
+  const keyCombined = typeVal === 3 ? ((x.aesVariant ?? 0) * 16 + (x.encKey ?? 0)) : (x.encKey ?? 0);
   return `
-    <div class="sec">Channel</div>
+    <div class="sec">Digital/Analog Data</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
-      ${fieldRow('Channel Name', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
-      ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Channel Alias', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
+      ${fieldRow('RX Frequency [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Frequency [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
       ${fieldRow('TX Power', `<select data-f="pwCode">${opts(V1_PWS, c.pwCode)}</select>`)}
-      ${fieldRow('Time Out Timer', `<select data-f="tot">${opts(V1_TOT_OPTS, (c as any).tot ?? 0)}</select>`)}
-      ${fieldRow('VOX', chk('voxEnable', (c as any).voxEnable))}
-      ${fieldRow('VOX Level', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, (c as any).voxLevel || 1)}</select>`)}
-      ${fieldRow('Scan Add', chk('scanAdd', (c as any).scanAdd))}
-      ${fieldRow('Channel Work Alone', chk('workAlone', (c as any).workAlone))}
+      ${fieldRow('Time Out Timer(s)', `<select data-f="tot">${opts(V1_TOT_OPTS, x.tot ?? 0)}</select>`)}
+      ${fieldRow('VOX Level', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, x.voxLevel || 1)}</select>`)}
+      ${fieldRow('VOX', chk('voxEnable', x.voxEnable))}
+      ${fieldRow('Scan Add', chk('scanAdd', x.scanAdd))}
+      ${fieldRow('Channel Work Alone', chk('workAlone', x.workAlone))}
     </div>
 
-    <div class="sec" data-only="0">Analog (FM)</div>
+    <div class="sec" data-only="0">Analog Data</div>
     <div class="form4" data-only="0">
-      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
-      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('TX Authority', `<select data-f="txAuthority">${opts(V1_TXAUTH_ANA, (c as any).txAuthority ?? 0)}</select>`)}
-      ${fieldRow('PTT ID', `<select data-f="pttId">${opts(V1_PTTID, (c as any).pttId ?? 0)}</select>`)}
-      ${fieldRow('Relay', chk('relay', (c as any).relay))}
+      ${fieldRow('Bandwidth', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
+      ${fieldRow('Dec QT/DQT', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('Enc QT/DQT', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('TX Authority', `<select data-f="txAuthority">${opts(V1_TXAUTH_ANA, x.txAuthority ?? 0)}</select>`)}
+      ${fieldRow('PTT ID', `<select data-f="pttId">${opts(V1_PTTID, x.pttId ?? 0)}</select>`)}
+      ${fieldRow('Relay', chk('relay', x.relay))}
     </div>
 
-    <div class="sec" data-only="1">Digital (DMR)</div>
+    <div class="sec" data-only="1">Digital Data</div>
     <div class="form4" data-only="1">
-      ${fieldRow('Work Mode', `<select data-f="dmrMode">${opts(V1_WORKMODE, (c as any).dmrMode ?? 0)}</select>`)}
-      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Work Mode', `<select data-f="dmrMode">${opts(V1_WORKMODE, x.dmrMode ?? 0)}</select>`)}
+      ${fieldRow('Encryption', chk('enc', encOn))}
       ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
-      ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, (c as any).txAuthDigital ?? 1)}</select>`)}
-      ${fieldRow('Contacts (TX DMR ID)', `<input type="number" min="0" max="16777215" data-f="contact" value="${(c as any).contact ?? 0}" style="width:110px"> <span class="hint">0 = None</span>`)}
-      ${fieldRow('Kill Code', `<input type="number" min="0" max="255" data-f="killCode" value="${(c as any).killCode ?? 0}" style="width:70px"> <span class="hint">priority idx, 0 = None</span>`)}
-      ${fieldRow('WakeUp Code', `<input type="number" min="0" max="255" data-f="wakeCode" value="${(c as any).wakeCode ?? 0}" style="width:70px"> <span class="hint">priority idx, 0 = None</span>`)}
-      ${fieldRow('RX all private call', chk('rxAllPc', (c as any).rxAllPc))}
-      ${fieldRow('Rx all CC', chk('promiscuous', (c as any).promiscuous))}
-      ${fieldRow('Promiscuous', chk('promiscuous', (c as any).promiscuous))}
-      ${(() => {
-        const fam = (c as any).encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
-        const keyCombined = typeVal === 3 ? (((c as any).aesVariant ?? 0) * 16 + ((c as any).encKey ?? 0)) : ((c as any).encKey ?? 0);
-        return `${fieldRow('Encryption', chk('enc', encOn))}
       ${fieldRow('Encryption Type', `<select data-f="encType">${opts(V1_ENC_TYPE, typeVal)}</select>`)}
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Encryption Key', `<select data-f="encKeyCombined">${opts(v1EncKeyOpts(typeVal), keyCombined)}</select>`)}
-      ${fieldRow('Fixed key decryption', chk('fixedKeyDec', (c as any).fixedKeyDec))}`;
-      })()}
+      ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, x.txAuthDigital ?? 1)}</select>`)}
+      ${fieldRow('Fixed key decryption', chk('fixedKeyDec', x.fixedKeyDec))}
+      ${fieldRow('Kill Code', numField('killCode', x.killCode ?? 0, 70, '0 = None'))}
+      ${fieldRow('Rx all CC', chk('promiscuous', x.promiscuous))}
+      ${fieldRow('WakeUp Code', numField('wakeCode', x.wakeCode ?? 0, 70, '0 = None'))}
+      ${fieldRow('RX all private call', chk('rxAllPc', x.rxAllPc))}
+      ${fieldRow('Contacts (DMR ID)', numField('contact', x.contact ?? 0, 110, '0 = None'))}
+      ${fieldRow('Promiscuous', chk('promiscuous', x.promiscuous))}
     </div>
 
     <div class="sec">GPS</div>
     <div class="form4">
-      ${fieldRow('GPS', chk('gpsEnable', (c as any).gpsEnable))}
-      ${fieldRow('Receive GPS Info', chk('rxGpsInfo', (c as any).rxGpsInfo))}
-      ${fieldRow('Send GPS Info', chk('txGps', (c as any).txGps))}
-      ${fieldRow('GPS Timing Report', `<select data-f="gpsTiming">${opts(V1_GPSTIMING, (c as any).gpsTiming ?? 0)}</select>`)}
+      ${fieldRow('GPS', chk('gpsEnable', x.gpsEnable))}
+      ${fieldRow('Receive GPS Info', chk('rxGpsInfo', x.rxGpsInfo))}
+      ${fieldRow('Send GPS Info', chk('txGps', x.txGps))}
+      ${fieldRow('GPS Timing Report(s)', `<select data-f="gpsTiming">${opts(V1_GPSTIMING, x.gpsTiming ?? 0)}</select>`)}
     </div>`;
 }
 

@@ -295,3 +295,26 @@ MISSING: "SMS Lead Time(s)" field + the 16-row "One Key Message" prefab-SMS tabl
 ### SCREENS STILL TO AUDIT field-by-field (need V1.14 screen or fenfir doc each):
   Freqset, Zone, DTMF (+ DTMF Settings), Radio/FM, Priority Contacts, Address Book, RX Group Lists,
   Encryption. Massi has a view for each; must confirm every OEM field is present.
+
+### HD2 V1 CHANNEL EDIT — EXACT field set (Ailunce HD2 V1.14 "Channel Information" dialog, image 14)
+Build the V1 channel editor to EXACTLY this (not the whole firmware record). Sections + fields:
+COMMON (Digital/Analog Data):
+  Channel Type (modeCode +0x21b6 HAVE) | Channel Alias=name(+0x04 HAVE) | RX/TX Frequency(+0x14/0x18 HAVE)
+  TX Power(HAVE) | Time Out Timer s (+0x23) | VOX Level(+0x20 low nib) + VOX checkbox(+0x20b5)
+  Scan Add(+0x21b0 HAVE) | Channel Work Alone(+0x20b6) | Default to Talkaround(+0x21b1)
+ANALOG DATA (right, enabled when analog):
+  Bandwidth(+0x29b6 HAVE) | Dec QT/DQT=rxTone(+0x24 HAVE) | Enc QT/DQT=txTone(+0x26 HAVE)
+  TX Authority (Allow TX...) | Relay(+0x21b7) | PTT ID(+0x11b1:0) | Opt.Signal x2 (offset TBD)
+DIGITAL DATA (left, enabled when digital):
+  Work Mode (Simplex/Repeater/Double, +0x2a b3:1) | Slot(+0x2a b0 HAVE) | ID Setting (radio-id idx, offset TBD)
+  Colour Code(+0x2a b7:4 HAVE) | TX Authority (Always...) | Kill Code(+0xAC) | WakeUp Code(+0xAE)
+  RX Group Lists (Custom + member transfer list, inline +0x30.. TBD) | Encryption(+0x11b4:3/+0x28) +
+  Encryption Type + Encryption Key | Fixed key decryption(+0x11b5) | Rx all CC | RX all private call(+0x11b6)
+  Promiscuous(+0x29b0) | Contacts (TX contact: Priority/addr + id, +0x1C)
+GPS (right): GPS(+0x20b7) | Receive GPS Info | Send GPS Info(+0x20b4) | GPS Timing Report(+0x22) |
+  GPS Timing Report TX Contacts(+0x12)
+=> TBD offsets to capture-diff: Opt.Signal, ID Setting, TX Authority (digital+analog), Kill/WakeUp Code,
+   Work Mode, Encryption Type/Key, RX Group inline list, Rx all CC vs Promiscuous, Receive GPS Info.
+   The +0x11 bits (PTT ID/enc/fixedKey/rxAllPc) read wrong on FM -> verify on a DMR channel.
+
+### FREQSET (image IMG_0240): 3 IARU Region checkboxes (R1/R2/R3) + RX/TX A-Freq & B-Freq Min/Max table.

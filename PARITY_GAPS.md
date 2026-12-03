@@ -212,109 +212,86 @@ Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwr
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives
 on the Scan page, so their removal was correct, not a gap.
 
-## HD2 V1 — ⚠️ Beta: full 1:1 build-out needed (audited vs the real V1.10 CPS, 2026-12-01)
-Reference on disk: OEM **RETEVIS Ailunce HD2 V1.10** CPS (native Win32 PE32) + 15 UI screenshots
-(`~/Desktop/RETEVIS Ailunce HD2 V1.10/V1/`) + a `Baseline.tw`/`After.tw` capture pair + `massi-config-latest.bin`
-(a radio read). V1 = **C7000 protocol**, fixed-offset codeplug (NOT the .tw which is variable-length/shifts —
-use RADIO reads for capture-diff). Field offsets in `src/codeplug/hd2v1_radio.ts`.
+## HD2 V1 (C7000) — ⚠️ Beta: full 1:1 audit vs the real OEM CPS (re-audited 2026-12-02)
+Reference = **RETEVIS Ailunce HD2 V1.10** OEM CPS, 15 UI screenshots in `~/Desktop/RETEVIS Ailunce HD2 V1.10/V1/`
+(`Screenshot 2026-11-25 at 6.02.26–6.06.43 PM.png`). **OEM binary/.tw are EXHAUSTED for offset mining**
+(2026-12-02): the `.exe` is a packed Qt PE (28 UTF-16 strings, no field map); the `resources/dialog-*.bin`
+are empty installer shells; `extracted/` is just the splash BMP; the `.tw` saves are bit-obfuscated and
+`parseTw` decodes channels only, not the settings map. So remaining offsets come from **capture-diffs of the
+plaintext 0x0F config partition** I read from the radio myself (NOT the .tw — it shifts). Driver:
+`src/codeplug/hd2v1_radio.ts`. V1 = C7000 protocol, fixed-offset codeplug.
 
-**OEM has 15 screens; Massi V1 currently wires 6.** Screen-by-screen:
-| OEM V1 screen | Massi V1 | gap |
-|---|---|---|
-| Freqset (IARU + RX/TX A/B min/max) | — | **MISSING** |
-| Basic Information (serial/date/fw) | ✓ read-only | ok |
-| Setting (~50 fields) | ✓ shown but **READ-ONLY** | **WRITE blocked** — radio write-protects 0x2950-0x29B0; needs RE unlock (main blocker) |
-| Key Setting (Side1/2 + Emergency, Long/Short) | partial (schema `keyfunc`) | confirm all 6 + option lists |
-| One Key Call (6 rows + 16 SMS messages) | — | **MISSING** |
-| ID Setting (Radio ID + Name) | ✓ R/W | ok |
-| Channel (list) | ✓ R/W grid | grid ok; **channel "More.." detail dialog MISSING**; **no add/delete** (presence-bitmap 0x2000 anti-tamper); power preserved-not-written |
-| Zone Information (dual-pane) | ✓ | confirm 1:1 |
-| VFO Scan / Priority CH | — | **MISSING** |
-| DTMF (settings + 16-encode table) | — | **MISSING** |
-| Radio (FM broadcast) | — | **MISSING** |
-| Priority Contacts | ✓ (contacts) | confirm cols (Call Type/Alias/City/Province/Country/Call ID) |
-| Address Book Contacts (bulk R/W) | — | **MISSING** |
-| RX Group Lists (dual-pane) | — | **MISSING** (renderRxGroups not wired for V1) |
-| Encryption (Normal/Enhanced/ARC4/AES128/AES256 tabs) | — | **MISSING** |
+**OEM has 15 screens. Massi V1 now wires 8 end-to-end; the CHANNEL detail dialog reached 1:1 this session.**
 
-**Plan = same capture-diff playbook as V3/DM-32:** baseline radio read → change ONE field in the OEM CPS →
-write → re-read → diff fixed-offset, to map each MISSING screen's bytes; then build codec + UI. Biggest wins:
-(1) **Settings write unlock** (capture the OEM write to the protected region to find the unlock cmd/sequence),
-(2) **add/delete channels** (crack the 0x2000 presence bitmap), (3) the 6 missing screens. Capture tooling TBD
-(need a standalone C7000 read/write like hd2read/hd2write, or use the app's Read + Save).
+| # | OEM V1 screen | Massi V1 status | gap to 1:1 |
+|---|---|---|---|
+| 1 | Freqset (3 IARU presets + RX/TX A/B Min/Max, 8 fields) | ❌ none | **MISSING screen** — codec + UI; offsets TBD (capture-diff) |
+| 2 | Basic Information (serial / version date / fw) | ✅ read-only | ok |
+| 3 | Setting (~49 fields, 5 groups) | ✅ R/W — **all standard fields HW-confirmed + editable (2026-12-02 capture-diff round)** | **ONLY gap left = the two V1.14 Display additions**: Channel Dis. A 3rd option ('Ch') value + **Channel Dis.-B** offset (NOT in the 0x0F 0x2800–0x2dff config window — needs a wider/other-partition capture). Every other field's offset/bit/bias HW-confirmed this session, round-trips byte-identical, parses sane vs his real radio |
+| 4 | Key Setting (Side1/Side2/Emergency × Long/Short = 6 dropdowns) | ✅ **DONE 2026-12-03** — own screen `view-v1keysetting` (`renderV1KeySetting`), 6 dropdowns, **full 33-entry OEM function table byte-exact** (dropdown photos + 2 calibration passes; stored bytes skip reserved 13/15/34). Round-trips 0-diff; both calibration captures decode to the correct function names. | none |
+| 5 | One Key Call (6-row call table + SMS Lead Time + 16 One-Key Messages) | ✅ **DONE 2026-12-03** — Call Type un-gated (None=0/Voice Call=1/Quick Text=2, HW-confirmed); Quick Message gated to Call Type=Quick Text; **SMS Lead Time** live (0x2997, sec×10, raw 200→20.0s round-trips). All other cells already wired. | none |
 
-## BF-F8HP — ⚠️ gaps (audited vs CHIRP uv5r; no Baofeng vendor CPS on disk)
-- **Channel dialog has no BF branch** — falls through to the HD2 DMR modal → **wrong Power/Bandwidth
-  option lists** (generic PWS/BWS, inverted + phantom Mid/Turbo/20k) and **no Scan/Skip toggle**. Needs its
-  own modal. Codec also lacks per-channel **BCL, PTT-ID (BOT/EOT/Both/Off), S-CODE**.
-- **Entire DTMF group missing:** 15 PTT-ID/S-CODE codes, ANI code/ID, Alarm Code, DTMF sidetone, DTMF speed, PTT-ID delay.
-- **Work Mode MR A/B channel + full VFO A/B** (freq/shift/offset/power/bw/scode/step) missing.
-- Power-On Message line 1/2 (editable), RESET Menu + All Menus toggles missing.
-- Nice-to-have (likely not in vendor CPS): TX band limits, service squelch cal, allrange, read-only fw strings.
+<!-- One Key Call — EXACT layout from OEM screenshot (2026-12-02, ~/Desktop/RETEVIS…/V1/Screenshot…6.03.08 PM.png):
+  Top table, 6 rows, 7 columns: No. | Call Mode | Call List | Priority | Address Book | Call Type | Quick Message
+    - Call Mode  = None / Digital            (codec byte[0]: 0xff/None, 0x00 Digital — CONFIRMED)
+    - Call List  = None / Priority / Address Book  (the selector; greys out whichever of the next two cols is inactive)
+    - Priority col  = pick a Priority contact   (active only when Call List=Priority)
+    - Address Book col = pick an Address-Book contact (active only when Call List=Address Book; his addr book empty)
+      → codec byte[1..4] contactRef u32 encodes BOTH: 0=None, 1..N = addr-book idx, 100000+N = priority idx
+    - Call Type  = None / ??  (only "None" visible; OEM exe strings are in a COMPRESSED overlay, not minable →
+                   NEED one screenshot of the expanded Call Type dropdown. codec byte[5] callType.)
+    - Quick Message = None / One-Key-Message 1..16  (the 16 msgs below; codec byte[6] quickMsg, 1-based)
+  SMS Lead Time(s): dropdown, default 2.0  (options + storage OFFSET both unknown → NEED expanded-dropdown
+                   screenshot + a 1-field capture-diff. NOT in the mapped 0x29xx config bytes yet.)
+  Bottom table = 16 One Key Messages = the quickText region (ALREADY R/W done).
+  BLOCKERS to 1:1: (a) Call Type option list (screenshot), (b) SMS Lead Time options+offset (screenshot+capture).
+  Everything else is buildable now from the existing codec + the already-read contacts/quickText. -->
+<!-- OEM exe note: RETEVIS Ailunce HD2 V1.10.exe = PE32 wrapper, 158KB .text + 3.6MB packed overlay.bin;
+  UI combo strings are NOT in plaintext (compressed payload). Dropdown option-lists must come from
+  screenshots of the expanded control, not string-mining. -->
+<!-- Setting screen (#3) VALIDATED 2026-12-02 against OEM screenshot (…6.02.48 PM.png): every visible value
+  matches our parse (Emergency=Remote Alarm, Alarm TX/Idle=10, Keyboard Lock=Keyboard+CH, 12 Hours, YYYY-MM-DD,
+  Backlight=5/Brightness=8, Noise Tail Elim Mode=54.7Hz, etc.). Confirms the 48/50 mapping is correct. -->
 
-## HD2 V1 (C7000) — 1:1 GAP AUDIT vs OEM (Ailunce HD2 V1.14 CPS + fenfir C7000 firmware RE), 2026-12-02
-Reference = the V1.14 VB6 CPS (phone photos) + fenfir/hd2_infodump field maps. NOT the clean "RETEVIS CPS"
-(that reads the HD2 **V3**, firmware V3.1.9 — different radio/protocol; do not use for V1).
+| 6 | ID Setting (Radio ID + Radio Name table, ≤32) | ✅ R/W | ok |
+| 7 | Channel (grid + "More.." detail dialog) | ✅ grid R/W + **detail dialog 1:1 (DONE 2026-12-02)** | grid+dialog ok. Residual: **no add/delete** (0x2000 presence bitmap, anti-tamper); **VFO-A/VFO-B rows** in the grid not exposed; address-book RX-group members unselectable (his addr book empty) |
+| 8 | Zone Information (zone list + dual-pane channel assign) | ✅ R/W | confirm zone-alias + member reorder 1:1 |
+| 9 | VFO Scan / Priority CH (Scanning Mode + VHF/UHF scan bounds + Priority Scan + Priority CH) | ✅ **DONE 2026-12-03** — own screen `view-v1vfoscan` (`renderV1VfoScan`). Scanning Mode (0x2973 b0-1), VHF/UHF start+end (0x29c0/c2/c8/ca, 2-byte byte-swapped BCD ×10 = new `bcdfreq2` kind), Priority Scan (0x299d b3), Priority CH (0x29ac, stored −1). Decodes his capture (145/147/435/438) + round-trips 0-diff. | none |
+| 10| DTMF (Self ID, interval/group/timings, PTT-ID BOT/EOT, Kill/Stun/Wake, 16-row encode table) | ✅ **DONE + HW-validated 2026-12-03** — own screen `view-v1dtmf` (`renderV1Dtmf`). Full codec (`parseV1Dtmf`/`encodeV1Dtmf`, region 0x4400 ∈ CONFIG_PAGES) round-trips 0-diff vs his capture (Self ID "1234", Interval B/Group D, codes CC11/DD22/AB34/BOT A1A1/EOT B2B2, 8 encode rows, timings 1160ms/18.1s/250ms/2500ms). Edit→reparse symmetric; Group OFF→0xFF. | ⚠ Interval/Group dropdowns offer the DTMF separator set (A–D,*,# / OFF+A–D,*,#) by hardware convention; exact OEM subset + the 4 timing fields' discrete dropdown steps are cosmetic (number inputs write identical bytes) — confirm against an open OEM dropdown if a mismatch ever shows. |
+| 11| Radio (FM broadcast: VFO + 16 presets + Radio DW/Work Mode/Work CH) | ⚠️ **Radio CH table DONE + HW-confirmed 2026-12-03** — own screen `view-v1fm` (`renderV1Fm`). VFO @0x3084 + 16 presets @0x3004+n*4 (4-byte LE packed-BCD MHz, empty=0xFFFFFFFF), codec `parseV1Fm`/`encodeV1Fm` round-trips 0-diff vs his capture (presets 88.1–88.4, VFO 90.5; VFO also seen 87.5/99.9 across captures). Editable, write via config partition (0x3000 ∈ CONFIG_PAGES). | **Radio Setup controls NOT yet editable**: Radio Functions, Radio DW (~0x2973 b4), Work Mode (~0x2973 b2), Work CH (~0x297d) offsets are not cleanly capture-diff-confirmed (the two FM dumps aren't a single-field diff). Need one OEM capture toggling each alone before write (brick-safety). Screen shows a note. |
+| 12| Priority Contacts (Call Type/Alias/City/Province/Country/Call ID + sort) | ✅ R/W | confirm City/Province/Country columns present |
+| 13| Address Book Contacts (bulk, 30/page, Read/Write/Import/Export) | ❌ none (his addr book empty) | **MISSING screen** — low priority (empty) but needed for 1:1 |
+| 14| RX Group Lists (25 named global lists, dual-pane members) | ⚠️ per-channel rxGroup R/W done; **global 25-list screen missing** | build the named-list editor; reconcile with the channel RX-Group picker |
+| 15| Encryption (tabs: Normal 16-key + Enhanced + ARC4 + AES128 + AES256) | ✅ **ALL 5 TABS DONE + HW-validated 2026-12-03** (view `v1enc`, 5-tab editable UI, `renderV1Enc`). Full `V1Encryption` codec (`parseV1Encryption`/`encodeV1Encryption`, `ENC_LAYOUT`/`ENC_PAGES`) wired through the config partition (all tables ∈ CONFIG_PAGES). Bases/strides/formats HW-confirmed byte-exact vs his full 0x10000 config dump: Normal 0x3D00/0x02 (4-digit BCD), Enhanced 0x3E00/0x10 (16-byte BCD→32 digits), ARC4 0x5010/0x31 (lead 00, 7-byte key→14 hex; key1 "000AABBBCCDDEE" matches OEM exactly), AES128 0x5320/0x31 (id 01, 16-byte→32 hex; key2 "F302C74A.." matches OEM), AES256 0x5630/0x31 (id 02, 32-byte→64 hex). Whole-partition no-op re-write = 0 diffs; targeted set/clear across all formats re-parses symmetrically. | none |
 
-### CHANNEL editor — BIGGEST GAP. Massi V1Channel exposes 11 fields; the 176-byte record has ~30.
-Massi has: name, rxMHz, txMHz, mode(+0x21 b6), bw(+0x29 b6), power(+0x21 b3:2/+0x29 b3), rxTone, txTone,
-  colorCode(+0x2a b7:4), slot(+0x2a b0), scanAdd(+0x21 b0).
-MISSING (offsets from fenfir channels.md):
-  - Contact / TX Contact ID         +0x1C  u32 LE 24-bit DMR ID
-  - TOT (Time-Out Timer)            +0x23  units 15s (0=off..8=120s)
-  - DTMF Signal index               +0x10 bits6:0 (1..128 -> 0..0x7f)
-  - DTMF enable                     +0x11 bit2
-  - PTT ID (None/BOT/EOT/Both)      +0x11 bits1:0 (analog)
-  - AES/Encrypt family variant      +0x11 bits4:3  (+ Encryption enable in +0x28)
-  - Fixed-key decryption            +0x11 bit5
-  - RxAll PC (Private Call)         +0x11 bit6
-  - GPS enable                      +0x20 bit7
-  - Tx GPS                          +0x20 bit4
-  - GPS contact index               +0x12  (1-based)
-  - GPS Timing Report interval      +0x22  ((s-20)/10; 0=off,1=30s..0x62=1000s)
-  - VOX enable + VOX level          +0x20 bit5 (+ low nibble = vox_level-1)
-  - Channel Work Alone              +0x20 bit6
-  - Default to Talkaround           +0x21 bit1
-  - Relay                           +0x21 bit7
-  - Promiscuous / RxAll CC          +0x29 bit0
-  - TX authority/permission         +0x29 bits5:4
-  - Optional Signal / DTMF System   (analog section — confirm in V1.14 channel photo)
-  - inline RX group list            +0x30.. (per-channel rx id list)
-=> Build the channel "detail/More.." dialog with these, offsets per fenfir, each verified on HW.
+**Status of the ⭐ MAIN RULE:** NOT 1:1 → Beta STAYS. Channel detail dialog = 1:1 (every OEM Channel-Information
+field has a control, offsets HW-verified: ID Setting +0x2b b4:0, Kill +0x2c, WakeUp +0x2e, Contacts +0x1c,
+GPS-timing contact +0x12, Opt.Signal +0x10/+0x11 b2, per-channel RX-group cross-addressed list). Full-radio
+1:1 still needs **7 missing screens (1,9,10,11,13,15 + global 14)**, the **One Key Call 6-row table (5)**, the
+**Key Setting dropdowns (4)**, and the **Setting-screen residue (3)**.
 
-### ONE KEY CALL (Massi "One Touch Call") — IMG_0266
-Massi has: 6-key table (Call Mode/Call List Type/Call List/Call Type/Quick Text).
-MISSING: "SMS Lead Time(s)" field + the 16-row "One Key Message" prefab-SMS table (Meet at the Truck,
-  Where are you at?, ...). Massi does not read/parse prefab SMS at all. OEM columns also differ
-  (OEM: Call Mode / Call List / Priority / Address Book / Call Type / Quick Message) -> reconcile columns.
+**Build order (each = capture-diff the 0x0F config partition → codec → UI → HW round-trip, the channel-editor
+playbook):**
+1. **Setting residue** — data already reads; add Power-on Password enable bit + verify/enable the `editable:false`
+   offsets (one OEM Setting screenshot of HIS current radio cross-checks all ~33 at once vs the cfgbase parse).
+2. **One Key Call 6-row table** — oneKeyCall already parsed; just UI + write.
+3. **Key Setting** — pull the 6 key-function bytes into their own screen w/ OEM option lists.
+4. **VFO Scan, DTMF, Freqset, FM Radio, Encryption, RX Group Lists (global), Address Book** — new codecs.
 
-### SETTING screen — ~25 fields editable:false (offsets best-guess); 2 confirmed today (Lone Worker 0x29a2,
-  Alarm TX 0x2984). Verify the rest vs V1.14 (5 tabs) + fenfir settings.md, then enable. Also audit for
-  fields Massi lacks entirely (e.g. Channel Dis A/B seen greyed in his radio photos).
+Captures needed from him (OEM files already exhausted, so this is the allowed next step): for each missing screen,
+baseline radio read → change ONE field in the OEM CPS → write → re-read → diff. Start with the Setting-screen
+cross-check screenshot (zero writes).
 
-### SCREENS STILL TO AUDIT field-by-field (need V1.14 screen or fenfir doc each):
-  Freqset, Zone, DTMF (+ DTMF Settings), Radio/FM, Priority Contacts, Address Book, RX Group Lists,
-  Encryption. Massi has a view for each; must confirm every OEM field is present.
-
-### HD2 V1 CHANNEL EDIT — EXACT field set (Ailunce HD2 V1.14 "Channel Information" dialog, image 14)
-Build the V1 channel editor to EXACTLY this (not the whole firmware record). Sections + fields:
-COMMON (Digital/Analog Data):
-  Channel Type (modeCode +0x21b6 HAVE) | Channel Alias=name(+0x04 HAVE) | RX/TX Frequency(+0x14/0x18 HAVE)
-  TX Power(HAVE) | Time Out Timer s (+0x23) | VOX Level(+0x20 low nib) + VOX checkbox(+0x20b5)
-  Scan Add(+0x21b0 HAVE) | Channel Work Alone(+0x20b6) | Default to Talkaround(+0x21b1)
-ANALOG DATA (right, enabled when analog):
-  Bandwidth(+0x29b6 HAVE) | Dec QT/DQT=rxTone(+0x24 HAVE) | Enc QT/DQT=txTone(+0x26 HAVE)
-  TX Authority (Allow TX...) | Relay(+0x21b7) | PTT ID(+0x11b1:0) | Opt.Signal x2 (offset TBD)
-DIGITAL DATA (left, enabled when digital):
-  Work Mode (Simplex/Repeater/Double, +0x2a b3:1) | Slot(+0x2a b0 HAVE) | ID Setting (radio-id idx, offset TBD)
-  Colour Code(+0x2a b7:4 HAVE) | TX Authority (Always...) | Kill Code(+0xAC) | WakeUp Code(+0xAE)
-  RX Group Lists (Custom + member transfer list, inline +0x30.. TBD) | Encryption(+0x11b4:3/+0x28) +
-  Encryption Type + Encryption Key | Fixed key decryption(+0x11b5) | Rx all CC | RX all private call(+0x11b6)
-  Promiscuous(+0x29b0) | Contacts (TX contact: Priority/addr + id, +0x1C)
-GPS (right): GPS(+0x20b7) | Receive GPS Info | Send GPS Info(+0x20b4) | GPS Timing Report(+0x22) |
-  GPS Timing Report TX Contacts(+0x12)
-=> TBD offsets to capture-diff: Opt.Signal, ID Setting, TX Authority (digital+analog), Kill/WakeUp Code,
-   Work Mode, Encryption Type/Key, RX Group inline list, Rx all CC vs Promiscuous, Receive GPS Info.
-   The +0x11 bits (PTT ID/enc/fixedKey/rxAllPc) read wrong on FM -> verify on a DMR channel.
-
-### FREQSET (image IMG_0240): 3 IARU Region checkboxes (R1/R2/R3) + RX/TX A-Freq & B-Freq Min/Max table.
+**All 15 OEM V1 screens cataloged from his screenshots (2026-12-02) — field layouts for the 6 remaining codecs
+(offsets still TBD via capture-diff; option-lists are from the screenshots + the already-1:1 HD2 V3 lists since
+the OEM exe strings are in a compressed overlay, not minable):**
+- **Freqset** (`…6.02.26`): 3 IARU Region checkboxes (R1 TX144-146/430-440 RX136-174/400-480; R2 TX144-148,222-225,420-450; R3 TX144-148,430-440). Table RX(A)/TX(A)/RX(B)/TX(B) × Min/Max — his: A=136-174, B=400-480 (MHz). 8 numeric + 3 bool.
+- **Key Setting** (`…6.02.58`): Long Press / Short Press × {Side Key 1, Side Key 2, Emergency Key} = 6 dropdowns. His values: SK1 L="0.5W Low Power Switch" S="High/Mid/Low Power Switch"; SK2 L="Freq Reversal" S="Scan"; Emerg L="Encryption" S="Promiscuous". Bytes already parsed at **0x29a8–0x29af** (settings region). ⚠ V1 key-function option list is NOT identical to V3 (V1 splits "0.5W Low Power Switch" vs "High/Mid/Low Power Switch") → need the expanded dropdown for the full V1 list before wiring values.
+- **VFO Scan / Priority CH** (`…6.05.26`): Scanning Mode dropdown (his="TO"); VFO scan start/end freq VHF + start/end freq UHF (4 freq fields, all 0); Priority Scan bool (off); Priority Scan CH (1). Scan-Mode byte noted at settings 0x2973.
+- **DTMF** (`…6.05.35`): Self ID (text 0-9,A-D,*,#); Interval Character (dropdown "A"); Group Code ("OFF"); DTMF Transmitting Time ms (0); First Digit Time ms (0); Auto Reset Time s (0.0); Time-Lapse After En. ms (10); PTT-ID BOT / EOT (text); Remotely Kill / Stun / Wake Up (text); DTMF Encode table 16 rows.
+- **Radio (FM)** (`…6.05.46`): Radio CH table VFO (87.50) + 16 presets Frequency(MHz); Radio Setup: Radio Functions bool (on), Radio DW dropdown (ON), Work Mode dropdown (VFO), Work CH dropdown (1).
+- **Address Book Contacts** (`…6.06.07`): same columns as Priority (No/Call Type/Contacts Alias/City/Province/Country/Call ID), 30/page, Import/Read/Write/Export. His is EMPTY.
+- **RX Group Lists** (`…6.06.30`): 25 lists (Lists# + Group List Alias) + dual-pane Available(Address Book)/Selected member assign. His EMPTY (no address book).
+- **Encryption** (`…6.06.43`): 5 tabs — Normal / Enhanced / ARC4 / AES128 / AES256. Normal tab = 16 rows Key No.+Key Value (his: 1000,2000…9000,1100…1700). ARC4/AES tabs = hex keys.
+Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
+exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.

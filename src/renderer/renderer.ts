@@ -20,6 +20,7 @@ interface Channel {
   dtmfCallId: string; gpsContact: number; stunContact: number; wakeContact: number;
   loneWorker: boolean; powerFixed: boolean; tailElim: number; dtmfEnable: boolean; halfPower: boolean;
   emergencySystem: number; pttIdType: number; dtmfSystem: number; mixedMode: boolean; shiftDir: number; shiftFreq: number;
+  idSetting?: number; dtmfSignal?: number; rxGroupMembers?: number[];   // HD2 V1-specific channel fields
   raw: string;
 }
 const PTTID_TYPES: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End (EOT)'], [3, 'Both']];
@@ -28,7 +29,7 @@ const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [
 const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
 interface Zone { name: string; channels: number[]; raw?: string; hidden?: boolean }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
-interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd16' | 'flag' | 'digits' | 'freq10' | 'freqle' | 'melody'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
+interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd' | 'bcd16' | 'flag' | 'digits' | 'freq10' | 'freqle' | 'bcdfreq2' | 'melody'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
 interface Contact { num: number; alias: string; callType: number; dmrId: number; city: string; state: string; country: string; raw?: string }
 interface RxGroup { num: number; name: string; members: number[]; raw?: string } // members = 0-based contact indices
 interface QuickText { num: number; text: string; raw?: string }
@@ -158,7 +159,7 @@ declare global {
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
-      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
+      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
@@ -171,7 +172,7 @@ declare global {
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
-      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
+      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -312,7 +313,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
 // supports and hide the V3-only ones, so there are never empty pages. This set grows as each V1
 // section is built out. (V3 shows everything.)
 // The views reachable from the V1 nav tree (mirrors the stock V1.10 CPS sidebar).
-const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'keysetting', 'onetouch', 'radioids', 'channels', 'zones', 'vfoscan', 'dtmf', 'fm', 'contacts', 'addrbook', 'rxgroups', 'encryption']);
+const V1_VIEWS = new Set(['freqset', 'info', 'settings', 'v1keysetting', 'v1onekey', 'radioids', 'channels', 'zones', 'v1vfoscan', 'v1dtmf', 'v1fm', 'contacts', 'addrbook', 'rxgroups', 'v1enc']);
 const BFF8HP_VIEWS = new Set(['info', 'channels', 'settings']);
 const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones', 'scans', 'radioids', 'quicktext', 'settings',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
@@ -885,6 +886,7 @@ function settingControl(f: V1SettingField): string {
   if (f.kind === 'melody') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" style="min-width:220px;font-family:monospace" placeholder="910:6, 0:2, 910:3">`;
   if (f.kind === 'digits') return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 8}">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;
+  if (f.kind === 'bcdfreq2') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v) || ''}" min="${f.min ?? 0}" max="${f.max ?? 600}" placeholder="0 = off"> <span style="opacity:.6">MHz</span>`;
   if (f.kind === 'freqle') return `<input type="number" step="0.00001" data-skey="${f.key}" value="${Number(v) || ''}" min="${f.min ?? 0}" max="${f.max ?? 9999}"> <span style="opacity:.6">MHz</span>`;
   if (settingIsBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
   if (f.options) {
@@ -928,6 +930,252 @@ function renderV1Settings() {
   host.innerHTML = `<h2 style="margin-top:0">${dm32Mode ? 'Optional Features' : 'Basic Settings'} <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
     ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
   wireSettingInputs(host);
+}
+// Generic V1 "own-screen" renderer: fills a dedicated view section with the schema fields tagged for that
+// screen (e.g. Key Setting, VFO Scan), grouped into fieldsets. Only used for V1 (schema = V1_SETTINGS), so
+// it never clobbers the HD2 V3 views that share the generic 'keysetting'/'vfoscan' DOM. Fields write through
+// the normal settings path (settingsDirty + encodeV1Settings), so no extra plumbing is needed.
+function renderV1ScreenFields(viewId: string, screen: string, title: string, intro?: string) {
+  const host = document.getElementById(viewId);
+  if (!host) return;
+  const fields = v1SettingsSchema.filter((f) => f.screen === screen);
+  if (!fields.length) { host.innerHTML = `<h2 style="margin-top:0">${esc(title)}</h2><p class="muted">Read or open an HD2 V1 codeplug to edit ${esc(title)}.</p>`; return; }
+  const groups: string[] = [];
+  const byGroup = new Map<string, V1SettingField[]>();
+  for (const f of fields) { const g = f.group ?? title; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
+  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.note ?? f.unit ?? '')}">${esc(f.label)}${f.unit && f.kind !== 'bcdfreq2' && f.kind !== 'freqle' ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
+  host.innerHTML = `<h2 style="margin-top:0">${esc(title)} <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
+    ${sections}${intro ? `<p class="muted" style="font-size:12px;max-width:640px">${esc(intro)}</p>` : ''}
+    <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>`;
+  wireSettingInputs(host);
+}
+function renderV1KeySetting() { renderV1ScreenFields('view-v1keysetting', 'keysetting', 'Key Setting', 'Side Key 1, Side Key 2 and the Emergency key, each with a Short-press and Long-press function. Function list + byte codes are 1:1 with the OEM HD2 V1 CPS.'); }
+function renderV1VfoScan() { renderV1ScreenFields('view-v1vfoscan', 'vfoscan', 'VFO Scan / Priority CH', 'Scanning mode, VHF/UHF scan frequency bounds, Priority Scan and its channel. A scan bound of 0 = off.'); }
+// HD2 V1 One Key Call screen (6-slot call table + SMS lead time + 16 one-key messages). Matches the
+// OEM "One Key Call" screen 1:1. Codec = parse/encodeV1OneKeyCall (config 0x29D0, 7 bytes/slot).
+// Call Mode = 0 None / 1 Digital. contactRef (u32 LE) encodes Call List: 0=None, 1..N=Address Book idx,
+// 100001+ = Priority idx (idx = ref-100000). Call Type byte values + SMS Lead Time offset are NOT yet
+// HW-confirmed, so those two controls are display-only (disabled) until a capture-diff pins them.
+const V1OKC_MODE: [number, string][] = [[0, 'None'], [1, 'Digital']];
+const V1OKC_CALLLIST: [number, string][] = [[0, 'None'], [1, 'Priority'], [2, 'Address Book']];
+const V1OKC_CALLTYPE: [number, string][] = [[0, 'None'], [1, 'Voice Call'], [2, 'Quick Text']]; // byte values HW-confirmed 2026-12-03
+function okcDeriveList(ref: number): number { return ref === 0 ? 0 : ref >= 100001 ? 1 : 2; }
+function okcRef(callList: number, pri: number, addr: number): number {
+  if (callList === 1) return pri > 0 ? 100000 + pri : 0;   // Priority
+  if (callList === 2) return addr > 0 ? addr : 0;          // Address Book
+  return 0;                                                 // None
+}
+function renderV1OneKey() {
+  const host = document.getElementById('okcRows'); if (!host) return;
+  const sel = (opts: [number, string][], v: number) => opts.map(([val, l]) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const priOpts: [number, string][] = [[0, '—'], ...contacts.map((c, i): [number, string] => [i + 1, `${i + 1} — ${c.alias || '(no alias)'}`])];
+  const addrOpts: [number, string][] = [[0, '—']];  // address book read as empty on this radio
+  host.innerHTML = v1OneKey.map((o, i) => {
+    const list = okcDeriveList(o.contactRef);
+    const pri = o.contactRef >= 100001 ? o.contactRef - 100000 : 0;
+    const addr = o.contactRef >= 1 && o.contactRef < 100000 ? o.contactRef : 0;
+    return `<tr data-i="${i}">
+    <td class="num">${o.num}</td>
+    <td><select class="okc-mode">${sel(V1OKC_MODE, o.mode)}</select></td>
+    <td><select class="okc-list">${sel(V1OKC_CALLLIST, list)}</select></td>
+    <td><select class="okc-pri"${list === 1 ? '' : ' disabled'}>${sel(priOpts, pri)}</select></td>
+    <td><select class="okc-addr"${list === 2 ? '' : ' disabled'}>${sel(addrOpts, addr)}</select></td>
+    <td><select class="okc-ctype">${sel(V1OKC_CALLTYPE, o.callType)}</select></td>
+    <td><select class="okc-qmsg"${o.callType === 2 ? '' : ' disabled'} title="${o.callType === 2 ? '' : 'Call Type must be Quick Text'}">${sel([[0, 'None'], ...quickText.map((q, k): [number, string] => [k + 1, `${k + 1} — ${q.text || '(empty)'}`])], o.quickMsg)}</select></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="placeholder">No one-key call slots.</td></tr>';
+  host.querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const o = v1OneKey[parseInt(tr.dataset.i!, 10)];
+    const recompute = () => {
+      const list = parseInt(tr.querySelector<HTMLSelectElement>('.okc-list')!.value, 10);
+      const pri = parseInt(tr.querySelector<HTMLSelectElement>('.okc-pri')!.value, 10) || 0;
+      const addr = parseInt(tr.querySelector<HTMLSelectElement>('.okc-addr')!.value, 10) || 0;
+      o.contactRef = okcRef(list, pri, addr);
+      v1OneKeyDirty = true;
+      renderV1OneKey();  // re-render to enable/disable the Priority/Address Book cells
+    };
+    tr.querySelector<HTMLSelectElement>('.okc-mode')!.addEventListener('input', (e) => { o.mode = parseInt((e.target as HTMLSelectElement).value, 10); v1OneKeyDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.okc-list')!.addEventListener('input', recompute);
+    tr.querySelector<HTMLSelectElement>('.okc-pri')!.addEventListener('input', recompute);
+    tr.querySelector<HTMLSelectElement>('.okc-addr')!.addEventListener('input', recompute);
+    tr.querySelector<HTMLSelectElement>('.okc-ctype')!.addEventListener('input', (e) => {
+      o.callType = parseInt((e.target as HTMLSelectElement).value, 10);
+      if (o.callType !== 2) o.quickMsg = 0;   // Quick Message only applies to a Quick-Text call
+      v1OneKeyDirty = true;
+      renderV1OneKey();                         // re-render to enable/disable the Quick Message cell
+    });
+    tr.querySelector<HTMLSelectElement>('.okc-qmsg')!.addEventListener('input', (e) => { o.quickMsg = parseInt((e.target as HTMLSelectElement).value, 10); v1OneKeyDirty = true; });
+  });
+  // 16 one-key messages (shared with the quickText store) — editable inline, matching the OEM screen.
+  const mhost = document.getElementById('okcMsgRows');
+  if (mhost) {
+    mhost.innerHTML = quickText.length
+      ? quickText.map((q, i) => `<tr><td class="num">${i + 1}</td><td><input class="okc-msg" data-i="${i}" value="${esc(q.text)}" maxlength="32" style="width:100%"></td></tr>`).join('')
+      : '<tr><td colspan="2" class="placeholder">No one-key messages.</td></tr>';
+    mhost.querySelectorAll<HTMLInputElement>('input.okc-msg').forEach((inp) => {
+      inp.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; quickText[parseInt(t.dataset.i!, 10)].text = t.value; quickTextDirty = true; });
+    });
+  }
+  // SMS Lead Time — stored at 0x2997 as seconds×10 (HW-confirmed 2026-12-03). v1Settings.smsLeadTime is the
+  // raw byte; show byte/10, write back round(value×10). Flows through the normal settings write (settingsDirty).
+  const lead = document.getElementById('okcSmsLead') as HTMLInputElement | null;
+  if (lead) {
+    const raw = Number(v1Settings['smsLeadTime'] ?? 0);
+    lead.value = (raw / 10).toFixed(1);
+    lead.oninput = () => {
+      let s = parseFloat(lead.value); if (!Number.isFinite(s)) s = 0;
+      s = Math.max(0, Math.min(20, s));
+      v1Settings['smsLeadTime'] = Math.round(s * 10);
+      settingsDirty = true;
+    };
+  }
+}
+// HD2 V1 Encryption screen — all 5 OEM tabs, each a 16-key table (HW-validated byte-exact 2026-12-03).
+// Normal = 4-digit decimal; Enhanced = up to 32 decimal digits; ARC4/AES128/AES256 = hex (14/32/64 chars).
+const V1ENC_TABS: [string, string][] = [['normal', 'Normal'], ['enhanced', 'Enhanced'], ['arc4', 'ARC4'], ['aes128', 'AES128'], ['aes256', 'AES256']];
+// per-tab: field key, input filter (number|hex), max chars, column hint
+const V1ENC_SPEC: Record<string, { kind: 'num' | 'hex'; max: number; hint: string }> = {
+  normal:   { kind: 'num', max: 4,  hint: '4 digits (0000–9999)' },
+  enhanced: { kind: 'num', max: 32, hint: 'up to 32 digits' },
+  arc4:     { kind: 'hex', max: 14, hint: 'up to 14 hex (0–9 A–F)' },
+  aes128:   { kind: 'hex', max: 32, hint: '32 hex (0–9 A–F)' },
+  aes256:   { kind: 'hex', max: 64, hint: '64 hex (0–9 A–F)' },
+};
+function v1EncRows(tab: string): Array<number | string | null> {
+  const a = (v1Enc as any)[tab] as Array<number | string | null>;
+  return (a && a.length) ? a : Array.from({ length: 16 }, () => null);
+}
+function renderV1Enc() {
+  const tabs = document.getElementById('v1encTabs'); const body = document.getElementById('v1encBody');
+  if (!tabs || !body) return;
+  tabs.innerHTML = V1ENC_TABS.map(([id, label]) =>
+    `<button class="v1enc-tab${id === v1EncTab ? ' primary' : ''}" data-tab="${id}">${esc(label)}</button>`).join('');
+  tabs.querySelectorAll<HTMLButtonElement>('.v1enc-tab').forEach((btn) => {
+    btn.addEventListener('click', () => { v1EncTab = btn.dataset.tab!; renderV1Enc(); });
+  });
+  const spec = V1ENC_SPEC[v1EncTab]; const rows = v1EncRows(v1EncTab);
+  const width = spec.kind === 'hex' ? Math.min(560, 70 + spec.max * 11) : Math.min(420, 90 + spec.max * 10);
+  const disp = (v: number | string | null): string => v == null ? '' : (v1EncTab === 'normal' ? String(v).padStart(4, '0') : String(v));
+  const font = spec.kind === 'hex' ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.5px;' : '';
+  body.innerHTML = `<div class="gridwrap" style="max-height:calc(100vh - 240px)">
+    <table class="grid"><thead><tr><th class="num">Key No.</th><th>Key Value <span class="muted" style="font-weight:400">(${esc(spec.hint)}, blank = empty)</span></th></tr></thead>
+    <tbody id="v1encRows">${rows.map((v, i) =>
+      `<tr><td class="num">${i + 1}</td><td><input class="v1enc-key" data-i="${i}" inputmode="${spec.kind === 'num' ? 'numeric' : 'text'}" maxlength="${spec.max}" value="${esc(disp(v))}" placeholder="—" style="width:${width}px;${font}"></td></tr>`).join('')}
+    </tbody></table></div>`;
+  body.querySelectorAll<HTMLInputElement>('input.v1enc-key').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement; const i = parseInt(t.dataset.i!, 10);
+      if (spec.kind === 'num') { t.value = t.value.replace(/\D/g, '').slice(0, spec.max); }
+      else { t.value = t.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase().slice(0, spec.max); }
+      const arr = (v1Enc as any)[v1EncTab] as Array<number | string | null>;
+      if (v1EncTab === 'normal') arr[i] = t.value === '' ? null : parseInt(t.value, 10);
+      else arr[i] = t.value === '' ? null : t.value;
+      v1EncDirty = true;
+    });
+  });
+}
+// HD2 V1 DTMF screen (own OEM tree node). Layout 1:1 with the OEM "DTMF" page (Self ID, Interval/Group,
+// 4 timing fields, PTT-ID BOT/EOT, Kill/Stun/Wake, 16-row Encode table). Codec HW-validated byte-exact.
+// DTMF alphabet = 0-9,A-D,*,# (stored one byte per digit). Interval/Group store a single DTMF digit;
+// Group "OFF" = byte > 0x0F (written 0xFF). The 4 timing fields are byte×scale (see hd2v1_radio DTMF notes).
+const DTMF_CHARSET = '0123456789ABCD*#';
+const DTMF_SEP = ['A', 'B', 'C', 'D', '*', '#'];   // Interval/Group selectable DTMF separators (hardware convention)
+function renderV1Dtmf() {
+  const host = document.getElementById('view-v1dtmf');
+  if (!host) return;
+  const d = v1Dtmf;
+  const charVal = (b: number) => (b >= 0 && b < 16) ? DTMF_CHARSET[b] : '';
+  const sepOpts = (sel: string, withOff: boolean) =>
+    (withOff ? ['OFF', ...DTMF_SEP] : DTMF_SEP).map((c) => `<option value="${esc(c)}"${c === sel ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  const intervalSel = charVal(d.intervalChar) || 'A';
+  const groupSel = (d.groupCode >= 0 && d.groupCode < 16) ? DTMF_CHARSET[d.groupCode] : 'OFF';
+  const num = (id: string, val: number, step: string, max: number) =>
+    `<input id="${id}" type="number" min="0" max="${max}" step="${step}" value="${val}" style="width:110px">`;
+  const txt = (id: string, val: string, max: number, ph = 'DTMF digits') =>
+    `<input id="${id}" maxlength="${max}" value="${esc(val)}" placeholder="${esc(ph)}" spellcheck="false" style="width:200px;font-family:ui-monospace,Menlo,monospace">`;
+  host.innerHTML = `<h2>DTMF</h2>
+    <div class="frow" style="align-items:flex-start;gap:28px;flex-wrap:wrap">
+      <div class="form2" style="max-width:420px">
+        <label>Self ID</label>${txt('v1dtmfSelfId', d.selfId, 4)}
+        <label>DTMF Interval Character</label><select id="v1dtmfInterval" style="width:110px">${sepOpts(intervalSel, false)}</select>
+        <label>Group Code</label><select id="v1dtmfGroup" style="width:110px">${sepOpts(groupSel, true)}</select>
+        <label>DTMF Transmitting Time (ms)</label>${num('v1dtmfTx', d.txTime, '100', 25500)}
+        <label>First Digit Time (ms)</label>${num('v1dtmfFirst', d.firstDigitTime, '10', 2550)}
+        <label>Auto Reset Time (s)</label>${num('v1dtmfReset', d.autoResetTime, '0.1', 25.5)}
+        <label>Time-Lapse After En. (ms)</label>${num('v1dtmfLapse', d.timeLapse, '1', 255)}
+        <label>PTT ID Starting (BOT)</label>${txt('v1dtmfBot', d.bot, 14)}
+        <label>PTT ID Ending (EOT)</label>${txt('v1dtmfEot', d.eot, 14)}
+        <label>Remotely Kill</label>${txt('v1dtmfKill', d.kill, 14)}
+        <label>Remotely Stun</label>${txt('v1dtmfStun', d.stun, 14)}
+        <label>Remotely Wake Up</label>${txt('v1dtmfWake', d.wake, 14)}
+      </div>
+      <div style="min-width:300px">
+        <div style="font-weight:600;margin-bottom:6px">DTMF Encode <span class="muted" style="font-weight:400">(Input 0–9, A, B, C, D, *, #)</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 220px)">
+          <table class="grid"><thead><tr><th class="num">No.</th><th>DTMF Encode</th></tr></thead>
+          <tbody>${d.encode.map((v, i) =>
+            `<tr><td class="num">${i + 1}</td><td><input class="v1dtmf-enc" data-i="${i}" maxlength="14" value="${esc(v)}" placeholder="—" spellcheck="false" style="width:220px;font-family:ui-monospace,Menlo,monospace"></td></tr>`).join('')}
+          </tbody></table>
+        </div>
+      </div>
+    </div>
+    <div class="frow" style="margin-top:10px"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>`;
+  // wiring
+  const cleanDtmf = (s: string) => s.toUpperCase().split('').filter((c) => DTMF_CHARSET.includes(c)).join('');
+  const bindTxt = (id: string, set: (v: string) => void) => {
+    const el = document.getElementById(id) as HTMLInputElement | null; if (!el) return;
+    el.addEventListener('input', () => { el.value = cleanDtmf(el.value); set(el.value); v1DtmfDirty = true; });
+  };
+  bindTxt('v1dtmfSelfId', (v) => d.selfId = v); bindTxt('v1dtmfBot', (v) => d.bot = v); bindTxt('v1dtmfEot', (v) => d.eot = v);
+  bindTxt('v1dtmfKill', (v) => d.kill = v); bindTxt('v1dtmfStun', (v) => d.stun = v); bindTxt('v1dtmfWake', (v) => d.wake = v);
+  const interval = document.getElementById('v1dtmfInterval') as HTMLSelectElement | null;
+  if (interval) interval.addEventListener('change', () => { d.intervalChar = DTMF_CHARSET.indexOf(interval.value); v1DtmfDirty = true; });
+  const group = document.getElementById('v1dtmfGroup') as HTMLSelectElement | null;
+  if (group) group.addEventListener('change', () => { d.groupCode = group.value === 'OFF' ? 0xff : DTMF_CHARSET.indexOf(group.value); v1DtmfDirty = true; });
+  const bindNum = (id: string, set: (n: number) => void) => {
+    const el = document.getElementById(id) as HTMLInputElement | null; if (!el) return;
+    el.addEventListener('input', () => { const n = parseFloat(el.value); set(Number.isFinite(n) ? n : 0); v1DtmfDirty = true; });
+  };
+  bindNum('v1dtmfTx', (n) => d.txTime = n); bindNum('v1dtmfFirst', (n) => d.firstDigitTime = n);
+  bindNum('v1dtmfReset', (n) => d.autoResetTime = n); bindNum('v1dtmfLapse', (n) => d.timeLapse = n);
+  host.querySelectorAll<HTMLInputElement>('input.v1dtmf-enc').forEach((inp) => {
+    inp.addEventListener('input', () => { const i = parseInt(inp.dataset.i!, 10); inp.value = cleanDtmf(inp.value); d.encode[i] = inp.value; v1DtmfDirty = true; });
+  });
+}
+// HD2 V1 FM broadcast "Radio" screen (own OEM tree node). 1:1 with the OEM "Radio" page's "Radio CH" table
+// (VFO + 16 presets, MHz). Frequency storage HW-confirmed. The "Radio Setup" controls (Radio Functions /
+// Radio DW / Work Mode / Work CH) are NOT yet editable — their offsets need a clean single-field OEM
+// capture-diff before writing (brick-safety). See PARITY_GAPS row 11.
+function renderV1Fm() {
+  const host = document.getElementById('view-v1fm');
+  if (!host) return;
+  const fm = v1Fm;
+  const fv = (v: number | null) => v == null ? '' : v.toFixed(1);
+  const row = (label: string, id: string, v: number | null) =>
+    `<tr><td class="num">${esc(label)}</td><td><input class="v1fm-freq" data-id="${id}" type="number" min="64" max="108" step="0.1" value="${fv(v)}" placeholder="—" style="width:120px"> <span class="muted">MHz</span></td></tr>`;
+  host.innerHTML = `<h2>Radio <span class="muted" style="font-weight:400;font-size:13px">(FM broadcast)</span></h2>
+    <div class="frow" style="align-items:flex-start;gap:28px;flex-wrap:wrap">
+      <div style="min-width:320px">
+        <div style="font-weight:600;margin-bottom:6px">Radio CH</div>
+        <div class="gridwrap" style="max-height:calc(100vh - 220px)">
+          <table class="grid"><thead><tr><th class="num">CH No.</th><th>Frequency (MHz)</th></tr></thead>
+          <tbody>${row('VFO', 'vfo', fm.vfo)}${fm.presets.map((p, i) => row(String(i + 1), 'p' + i, p)).join('')}</tbody></table>
+        </div>
+      </div>
+      <div style="max-width:380px">
+        <div style="font-weight:600;margin-bottom:6px">Radio Setup</div>
+        <p class="muted" style="font-size:12px;line-height:1.5">FM band 64–108 MHz. An empty frequency removes that preset. Edit, then click <b>⬆ Write</b> at the top.<br><br>
+        <b>Radio Functions, Radio DW, Work Mode and Work CH</b> are read from the radio but not yet editable here — their storage offsets need one more OEM capture-diff to confirm before Massi will write them (so a wrong write can't disturb the radio).</p>
+      </div>
+    </div>`;
+  host.querySelectorAll<HTMLInputElement>('input.v1fm-freq').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const id = inp.dataset.id!;
+      const n = inp.value.trim() === '' ? null : parseFloat(inp.value);
+      const val = (n != null && Number.isFinite(n)) ? n : null;
+      if (id === 'vfo') fm.vfo = val; else fm.presets[parseInt(id.slice(1), 10)] = val;
+      v1FmDirty = true;
+    });
+  });
 }
 // DM-32 Key Function screen (its own CPS tree node). Renders the schema fields tagged screen:'keyfunc'.
 function renderDM32KeyFunc() {
@@ -991,6 +1239,8 @@ function applyRadioModel() {
     settingsRadioHint = 'Read the repeater to load its values, then edit and ⬆ Write.';
     renderV1Settings();
   }
+  // RULE: V1 standalone screens render their controls up front (empty) before any Read.
+  if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
@@ -1159,6 +1409,26 @@ let rxGroups: RxGroup[] = [];
 let quickText: QuickText[] = [];
 let fm: FmPreset[] = [];
 let oneTouch: OneTouch[] = [];
+// HD2 V1 One Key Call — 6 slots at config 0x29D0 (codec in hd2v1_radio.ts). Structure HW-confirmed;
+// Call Type byte values + SMS Lead Time offset NOT yet HW-confirmed (gated read-only below).
+interface V1OneKey { num: number; mode: number; contactRef: number; callType: number; quickMsg: number }
+let v1OneKey: V1OneKey[] = [];
+let v1OneKeyDirty = false;
+// HD2 V1 Encryption — all 5 OEM tabs, HW-validated byte-exact 2026-12-03 (config partition, see hd2v1_radio.ts
+// ENC_LAYOUT): Normal (4-digit BCD), Enhanced (32 decimal digits), ARC4 (14 hex), AES128 (32 hex), AES256 (64 hex).
+interface V1EncState { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null>; }
+let v1Enc: V1EncState = { normal: [], enhanced: [], arc4: [], aes128: [], aes256: [] };
+let v1EncDirty = false;
+let v1EncTab = 'normal';
+// HD2 V1 DTMF (config 0x4400, HW-validated byte-exact 2026-12-03; codec parseV1Dtmf/encodeV1Dtmf round-trips 0-diff).
+interface V1DtmfData { intervalChar: number; groupCode: number; firstDigitTime: number; autoResetTime: number; timeLapse: number; txTime: number; selfId: string; bot: string; eot: string; kill: string; stun: string; wake: string; encode: string[]; }
+function emptyDtmf(): V1DtmfData { return { intervalChar: 10, groupCode: 0xff, firstDigitTime: 0, autoResetTime: 0, timeLapse: 10, txTime: 0, selfId: '', bot: '', eot: '', kill: '', stun: '', wake: '', encode: Array.from({ length: 16 }, () => '') }; }
+let v1Dtmf: V1DtmfData = emptyDtmf();
+let v1DtmfDirty = false;
+// HD2 V1 FM broadcast "Radio" (config 0x3000: VFO @0x3084 + 16 presets @0x3004, HW-confirmed freq codec).
+interface V1FmData { vfo: number | null; presets: Array<number | null>; }
+let v1Fm: V1FmData = { vfo: null, presets: Array.from({ length: 16 }, () => null) };
+let v1FmDirty = false;
 let scans: ScanList[] = [];
 let dmrBasic: DmrBasic | null = null;
 let alarms: AlarmSys[] = [];
@@ -1593,7 +1863,11 @@ $('read').onclick = async () => {
     quickText = r.quickText ?? [];
     v1Settings = r.v1Settings ?? {}; v1SettingsSchema = r.v1SettingsSchema ?? [];
     selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1Mode = true; v1FromRadio = true;
+    v1OneKey = (r.oneKeyCall ?? []).map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
+    v1Enc = r.encryption ? { normal: r.encryption.normal.slice(), enhanced: r.encryption.enhanced.slice(), arc4: r.encryption.arc4.slice(), aes128: r.encryption.aes128.slice(), aes256: r.encryption.aes256.slice() } : { normal: [], enhanced: [], arc4: [], aes128: [], aes256: [] };
+    v1Dtmf = r.dtmf ? { ...r.dtmf, encode: r.dtmf.encode.slice() } : emptyDtmf();
+    v1Fm = r.fm ? { vfo: r.fm.vfo, presets: r.fm.presets.slice() } : { vfo: null, presets: Array.from({ length: 16 }, () => null) };
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1Mode = true; v1FromRadio = true;
     const ri = r.radioInfo;
     $('infoBox').innerHTML = ri
       ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(ri.model)}</div>
@@ -1603,7 +1877,7 @@ $('read').onclick = async () => {
          <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
          <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
       : $('infoBox').innerHTML;
-    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read ${r.channelCount} channels from ${r.version ?? 'the V1 radio'} — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -1835,6 +2109,64 @@ const V1_PTTID: [number, string][] = [[0, 'None'], [1, 'BOT'], [2, 'EOT'], [3, '
 const V1_GPSTIMING: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 98 }, (_, i) => [i + 1, `${(i + 1) * 10 + 20} s`] as [number, string])];
 // HD2 V1 Encryption Type (+0x28 bits6:5 family): V1.14 CPS labels (1 Normal / 2 Enhanced / 3 Special=AES)
 const V1_ENC_TYPE: [number, string][] = [[1, 'Normal Mode'], [2, 'Enhanced Mode'], [3, 'Special Encrypt']];
+// HD2 V1 Contacts mode (derived from the +0x1C value range: 0=None, 100001+=Priority, else Address Book idx)
+const V1_CONTACT_MODE: [number, string][] = [[0, 'None'], [1, 'Priority'], [2, 'Address Book']];
+// HD2 V1 Opt.Signal (analog) dropdown: None / DTMF (= +0x11 b2 DTMF-enable). HW-confirmed 2026-12-02.
+const V1_OPTSIG: [number, string][] = [[0, 'None'], [1, 'DTMF']];
+// Priority-contact <option>s for the channel Contacts picker. The slot stores a POSITIONAL id,
+// 100000 + CALL-number (CALL1 -> 100001, CALL3 -> 100003; HW-confirmed), NOT the contact's own DMR ID.
+// Labels come from the loaded contact list; value is always 100001 + its index.
+function v1PriorityOpts(cur: number): string {
+  const n = Math.max(contacts.length, 4);   // CALL1..CALLn (at least CALL1..4 as the OEM shows)
+  let found = false;
+  let o = '';
+  for (let i = 0; i < n; i++) {
+    const v = 100001 + i;
+    if (v === cur) found = true;
+    const label = (contacts[i] as any)?.alias || `CALL${i + 1}`;
+    o += `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  }
+  if (!found && cur >= 100001) o = `<option value="${cur}" selected>CALL${cur - 100000}</option>` + o;
+  return o;
+}
+// RX Group Lists member panel (digital). The OEM "Available <-> Selected" panel picks RX-group members
+// from Group-type priority contacts (CALL1..) + Address Book contacts. Members store as 100000+0-based
+// priority index (HW-confirmed); address-book members (<100000) are PRESERVED untouched (his address book
+// is empty, so only priority members are selectable here). A member = checked.
+function v1RxGroupPanel(x: any): string {
+  const members: number[] = x.rxGroupMembers ?? [];
+  const groupContacts = contacts.map((ct, i) => ({ ct, i })).filter((o) => (o.ct as any).callType === 0); // Group-type only
+  const rows = groupContacts.map(({ ct, i }) => {
+    const val = 100000 + i;
+    const on = members.includes(val);
+    return `<label class="rxg-row"><input type="checkbox" data-f="rxgMember" data-pri="${i}"${on ? ' checked' : ''}><span>${esc(ct.alias)}</span></label>`;
+  }).join('');
+  const abook = members.filter((v) => v < 100000);
+  const note = abook.length ? `<div class="muted" style="font-size:12px;margin-top:4px">+ ${abook.length} address-book member(s) preserved</div>` : '';
+  return `
+    <div class="sec" data-only="1">RX Group Lists — Selected Members (Custom)</div>
+    <div class="rxg-panel" data-only="1">${rows || '<span class="muted">no Group-type contacts available</span>'}${note}</div>`;
+}
+// ID Setting (+0x2B bits4:0): dropdown of the radio's defined Radio IDs. Stored 0-based; OEM shows
+// them 1-based as No.1..32. Value = the 0-based table index (HW-confirmed No.1->0, No.2->1, No.3->2).
+function v1IdSettingSelect(cur: number): string {
+  if (!radioIds.length) return `<input type="number" min="0" max="31" data-f="idSetting" value="${cur}" style="width:80px">`;
+  let found = false;
+  let o = radioIds.map((r, i) => { if (i === cur) found = true; return `<option value="${i}"${i === cur ? ' selected' : ''}>${esc((r as any).alias || `No.${i + 1}`)}</option>`; }).join('');
+  if (!found) o = `<option value="${cur}" selected>No.${cur + 1}</option>` + o;
+  return `<select data-f="idSetting">${o}</select>`;
+}
+// Priority-contact index picker: 0 = None, else 1-based index into the priority-contact (CALL) list.
+// Used by GPS Timing TX Contacts (+0x12), Kill Code (+0x2c) and WakeUp Code (+0x2e) — all the same
+// None/CALLx dropdown the OEM shows (HW-confirmed 2026-12-02: CALL2 -> 2).
+function v1ContactIdxSelect(field: string, cur: number): string {
+  if (!contacts.length) return `<input type="number" min="0" data-f="${field}" value="${cur}" style="width:80px">`;
+  let found = cur === 0;
+  let o = `<option value="0"${cur === 0 ? ' selected' : ''}>None</option>`;
+  contacts.forEach((ct, i) => { const v = i + 1; if (v === cur) found = true; o += `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(ct.alias)}</option>`; });
+  if (!found) o = `<option value="${cur}" selected>(index ${cur})</option>` + o;
+  return `<select data-f="${field}">${o}</select>`;
+}
 // Encryption Key list depends on Type. Normal/Enhanced = 1..16 (value = key index 0..15). Special =
 // ARC4-1..16, AES128-1..16, AES256-1..16 (value = aesVariant*16 + keyIndex; variant 0/1/2).
 function v1EncKeyOpts(type: number): [number, string][] {
@@ -1896,6 +2228,9 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
   const x = c as any;
   const fam = x.encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
   const keyCombined = typeVal === 3 ? ((x.aesVariant ?? 0) * 16 + (x.encKey ?? 0)) : (x.encKey ?? 0);
+  // Contacts (+0x1C): 0 = None, 100001+ = Priority (positional CALL id), else Address-Book entry number.
+  const ctVal = x.contact ?? 0;
+  const ctMode = ctVal === 0 ? 0 : (ctVal >= 100001 ? 1 : 2);
   return `
     <div class="sec">Digital/Analog Data</div>
     <div class="form4">
@@ -1919,24 +2254,30 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('TX Authority', `<select data-f="txAuthority">${opts(V1_TXAUTH_ANA, x.txAuthority ?? 0)}</select>`)}
       ${fieldRow('PTT ID', `<select data-f="pttId">${opts(V1_PTTID, x.pttId ?? 0)}</select>`)}
       ${fieldRow('Relay', chk('relay', x.relay))}
+      ${fieldRow('Opt.Signal', `<select data-f="optSigMode">${opts(V1_OPTSIG, x.dtmfEnable ? 1 : 0)}</select>`)}
+      ${fieldRow('Opt.Signal No.', `<input type="number" min="1" max="128" data-f="dtmfSignalNum" value="${(x.dtmfSignal ?? 0) + 1}" style="width:90px"${x.dtmfEnable ? '' : ' disabled'}>`, x.dtmfEnable ? '' : ' style="opacity:.4"')}
     </div>
 
     <div class="sec" data-only="1">Digital Data</div>
     <div class="form4" data-only="1">
       ${fieldRow('Work Mode', `<select data-f="dmrMode">${opts(V1_WORKMODE, x.dmrMode ?? 0)}</select>`)}
+      ${fieldRow('RX Group Lists', `<select disabled><option>Custom</option></select>`)}
       ${fieldRow('Encryption', chk('enc', encOn))}
       ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
       ${fieldRow('Encryption Type', `<select data-f="encType">${opts(V1_ENC_TYPE, typeVal)}</select>`)}
-      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('ID Setting', v1IdSettingSelect(x.idSetting ?? 0))}
       ${fieldRow('Encryption Key', `<select data-f="encKeyCombined">${opts(v1EncKeyOpts(typeVal), keyCombined)}</select>`)}
-      ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, x.txAuthDigital ?? 1)}</select>`)}
+      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
       ${fieldRow('Fixed key decryption', chk('fixedKeyDec', x.fixedKeyDec))}
-      ${fieldRow('Kill Code', numField('killCode', x.killCode ?? 0, 70, '0 = None'))}
+      ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, x.txAuthDigital ?? 1)}</select>`)}
       ${fieldRow('Rx all CC', chk('promiscuous', x.promiscuous))}
-      ${fieldRow('WakeUp Code', numField('wakeCode', x.wakeCode ?? 0, 70, '0 = None'))}
+      ${fieldRow('Kill Code', v1ContactIdxSelect('killCode', x.killCode ?? 0))}
       ${fieldRow('RX all private call', chk('rxAllPc', x.rxAllPc))}
-      ${fieldRow('Contacts (DMR ID)', numField('contact', x.contact ?? 0, 110, '0 = None'))}
+      ${fieldRow('WakeUp Code', v1ContactIdxSelect('wakeCode', x.wakeCode ?? 0))}
       ${fieldRow('Promiscuous', chk('promiscuous', x.promiscuous))}
+      ${fieldRow('Contacts', `<select data-f="contactMode">${opts(V1_CONTACT_MODE, ctMode)}</select>`)}
+      ${fieldRow('Priority', `<select data-f="contactPriority"${ctMode === 1 ? '' : ' disabled'}>${v1PriorityOpts(ctMode === 1 ? ctVal : 0)}</select>`, ctMode === 1 ? '' : ' style="opacity:.4"')}
+      ${fieldRow('Input contact NO', `<input type="number" min="1" max="100000" data-f="contactAddrBook" value="${ctMode === 2 ? ctVal : 1}"${ctMode === 2 ? '' : ' disabled'} style="width:110px">`, ctMode === 2 ? '' : ' style="opacity:.4"')}
     </div>
 
     <div class="sec">GPS</div>
@@ -1945,7 +2286,9 @@ function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
       ${fieldRow('Receive GPS Info', chk('rxGpsInfo', x.rxGpsInfo))}
       ${fieldRow('Send GPS Info', chk('txGps', x.txGps))}
       ${fieldRow('GPS Timing Report(s)', `<select data-f="gpsTiming">${opts(V1_GPSTIMING, x.gpsTiming ?? 0)}</select>`)}
-    </div>`;
+      ${fieldRow('GPS Timing Report TX Contacts', v1ContactIdxSelect('gpsContact', x.gpsContact ?? 0))}
+    </div>
+    ${v1RxGroupPanel(x)}`;
 }
 
 // ---- DM-32 channel editor (matches the stock CPS Channel Information screen) ----
@@ -2441,6 +2784,43 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
     v1ApplyEncKey(typeSel ? parseInt(typeSel.value, 10) : 1, parseInt(el.value, 10));
     return;
   }
+  // HD2 V1 Contacts (+0x1C): mode dropdown (None/Priority/Address Book) drives which dependent control
+  // supplies the value. None->0, Priority->100000+CALL, Address Book->1-based entry number.
+  if ((f as string) === 'contactMode') {
+    const mode = parseInt(el.value, 10);
+    const prioSel = $('mBody').querySelector('[data-f="contactPriority"]') as HTMLSelectElement | null;
+    const addrInp = $('mBody').querySelector('[data-f="contactAddrBook"]') as HTMLInputElement | null;
+    if (mode === 0) (draft as any).contact = 0;
+    else if (mode === 1) (draft as any).contact = prioSel ? parseInt(prioSel.value, 10) : 100001;
+    else (draft as any).contact = addrInp ? (parseInt(addrInp.value, 10) || 1) : 1;
+    if (prioSel) { prioSel.disabled = mode !== 1; prioSel.style.opacity = mode === 1 ? '1' : '.4'; }
+    if (addrInp) { addrInp.disabled = mode !== 2; addrInp.style.opacity = mode === 2 ? '1' : '.4'; }
+    return;
+  }
+  if ((f as string) === 'contactPriority') { (draft as any).contact = parseInt(el.value, 10) || 100001; return; }
+  if ((f as string) === 'contactAddrBook') { (draft as any).contact = parseInt(el.value, 10) || 1; return; }
+  // Opt.Signal (analog): dropdown None/DTMF toggles dtmfEnable; the 1..128 number stores 0-based (num-1).
+  if ((f as string) === 'optSigMode') {
+    const on = parseInt(el.value, 10) === 1;
+    (draft as any).dtmfEnable = on;
+    const numInp = $('mBody').querySelector('[data-f="dtmfSignalNum"]') as HTMLInputElement | null;
+    if (numInp) { numInp.disabled = !on; numInp.style.opacity = on ? '1' : '.4'; }
+    return;
+  }
+  if ((f as string) === 'dtmfSignalNum') { (draft as any).dtmfSignal = Math.max(0, (parseInt(el.value, 10) || 1) - 1); return; }
+  // RX Group Lists member checkbox: rebuild the member list (100000 + 0-based priority idx), preserving
+  // any address-book members (<100000) and keeping priority members sorted.
+  if ((f as string) === 'rxgMember') {
+    const pri = parseInt(el.dataset.pri!, 10);
+    const val = 100000 + pri;
+    const cur: number[] = ((draft as any).rxGroupMembers ?? []).slice();
+    const abook = cur.filter((v) => v < 100000);
+    const pris = cur.filter((v) => v >= 100000 && v !== val);
+    if ((el as HTMLInputElement).checked) pris.push(val);
+    pris.sort((a, b) => a - b);
+    (draft as any).rxGroupMembers = [...abook, ...pris];
+    return;
+  }
   if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
   if (f === 'rxMHz' || f === 'txMHz') { (draft as any)[f] = parseFloat(el.value) || 0; return; }  // freq dropdowns (RT97) or number inputs
   if ((el as HTMLInputElement).type === 'checkbox') {
@@ -2628,20 +3008,24 @@ $('write').onclick = async () => {
   }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
   if (v1Mode && v1FromRadio) {
-    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[] } = {};
+    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData } = {};
     if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey, contact: x.contact, killCode: x.killCode, wakeCode: x.wakeCode }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;
     if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
     if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
+    if (v1OneKeyDirty) payload.oneKeyCall = v1OneKey.map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
+    if (v1EncDirty) payload.enc = { normal: v1Enc.normal, enhanced: v1Enc.enhanced, arc4: v1Enc.arc4, aes128: v1Enc.aes128, aes256: v1Enc.aes256 };
+    if (v1DtmfDirty) payload.dtmf = v1Dtmf;
+    if (v1FmDirty) payload.fm = v1Fm;
     const r = await window.radio.writeV1(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false;
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false;
     setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
     return;
   }

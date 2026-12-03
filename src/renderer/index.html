@@ -137,6 +137,9 @@
     .form4 .numcell input { flex: 0 0 auto; }
     .form4 .numcell small { opacity: .6; white-space: nowrap; }
     .form4 .checks { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    .rxg-panel { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 12px; margin: 2px 0 10px; border: 1px solid var(--border, #d0d4da); border-radius: 8px; }
+    .rxg-panel.off { display: none; }
+    .rxg-row { display: inline-flex; align-items: center; gap: 6px; }
     .dualgrid { display: grid; grid-template-columns: max-content minmax(0,1fr) minmax(0,1fr); gap: 9px 14px; align-items: center; margin-top: 4px; }
     .dualgrid select { width: 100%; }
     .dualgrid .dbhead { font-weight: 650; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .6; text-align: center; padding-bottom: 2px; }
@@ -410,14 +413,14 @@
         <div class="navsub collapsed" data-sub="v1Basic">
           <div class="navitem" data-view="settings">General Settings</div>
           <div class="navitem" data-view="freqset">Frequency Range</div>
-          <div class="navitem" data-view="keysetting">Key Setting</div>
-          <div class="navitem" data-view="onetouch">One Touch Call</div>
+          <div class="navitem" data-view="v1keysetting">Key Setting</div>
+          <div class="navitem" data-view="v1onekey">One Key Call</div>
         </div>
         <div class="navgrp collapsed" data-grp="v1Chan">Channels</div>
         <div class="navsub collapsed" data-sub="v1Chan">
           <div class="navitem" data-view="channels">Channel List</div>
           <div class="navitem" data-view="zones">Zone List</div>
-          <div class="navitem" data-view="vfoscan">VFO Scan</div>
+          <div class="navitem" data-view="v1vfoscan">VFO Scan</div>
         </div>
         <div class="navgrp collapsed" data-grp="v1Digital">Digital</div>
         <div class="navsub collapsed" data-sub="v1Digital">
@@ -425,12 +428,12 @@
           <div class="navitem" data-view="contacts">Contacts</div>
           <div class="navitem" data-view="addrbook">Address Book</div>
           <div class="navitem" data-view="rxgroups">RX Group List</div>
-          <div class="navitem" data-view="encryption">Encryption</div>
+          <div class="navitem" data-view="v1enc">Encryption</div>
         </div>
         <div class="navgrp collapsed" data-grp="v1Analog">Analog</div>
         <div class="navsub collapsed" data-sub="v1Analog">
-          <div class="navitem" data-view="dtmf">DTMF List</div>
-          <div class="navitem" data-view="fm">FM List</div>
+          <div class="navitem" data-view="v1dtmf">DTMF</div>
+          <div class="navitem" data-view="v1fm">Radio</div>
         </div>
       </div>
 
@@ -662,6 +665,36 @@
         <div class="gridwrap" style="max-height:calc(100vh - 230px)">
           <table class="grid"><thead><tr><th class="num">#</th><th>Call Mode</th><th>Call List Type</th><th>Call List</th><th>Call Type</th><th>Quick Text</th></tr></thead>
             <tbody id="otRows"><tr><td colspan="6" class="placeholder">Read the radio to list one-touch slots.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section id="view-v1enc" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Encryption</h2>
+          <span class="muted" style="font-size:12px">global key tables — the channel editor's Encrypt Type + Key index point here</span></div>
+        <div class="frow" id="v1encTabs" style="gap:4px;margin-bottom:10px"></div>
+        <div id="v1encBody"></div>
+      </section>
+
+      <section id="view-v1keysetting" hidden></section>
+      <section id="view-v1vfoscan" hidden></section>
+      <section id="view-v1dtmf" hidden></section>
+      <section id="view-v1fm" hidden></section>
+
+      <section id="view-v1onekey" hidden>
+        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">One Key Call</h2>
+          <span class="muted" style="font-size:12px">6 one-key call slots · SMS lead time · 16 one-key messages</span></div>
+        <div class="gridwrap" style="max-height:340px">
+          <table class="grid"><thead><tr><th class="num">No.</th><th>Call Mode</th><th>Call List</th><th>Priority</th><th>Address Book</th><th>Call Type</th><th>Quick Message</th></tr></thead>
+            <tbody id="okcRows"><tr><td colspan="7" class="placeholder">Read the radio to list one-key call slots.</td></tr></tbody></table>
+        </div>
+        <div class="frow" style="margin:10px 0"><label class="name" style="width:140px">SMS Lead Time (s)</label>
+          <input id="okcSmsLead" type="number" step="0.1" min="0" max="20" style="width:120px">
+          <span class="muted" style="font-size:12px">delay before the one-key SMS is sent (0–20.0 s)</span></div>
+        <div class="frow" style="margin:14px 0 6px"><h3 style="margin:0">One Key Messages</h3>
+          <span class="muted" style="font-size:12px">16 quick-text messages (shared with the Quick Text store)</span></div>
+        <div class="gridwrap" style="max-height:calc(100vh - 470px)">
+          <table class="grid"><thead><tr><th class="num">No.</th><th>One Key Message</th></tr></thead>
+            <tbody id="okcMsgRows"><tr><td colspan="2" class="placeholder">Read the radio to list one-key messages.</td></tr></tbody></table>
         </div>
       </section>
 

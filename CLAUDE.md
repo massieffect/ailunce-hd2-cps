@@ -63,6 +63,17 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 ## Codeplug `.json` is self-contained (2026-11-28)
 Save embeds the exact bytes as `_rawBase64` + `_zoneFormat` INSIDE the `.json` (no `.bin` sibling). Open reads them straight from the `.json` — a lone `.json` opens with zero loss (legacy pre-embed `.json` falls back to a `.bin` sibling). `codeplug:open`/`codeplug:save` in `main.ts`. Always "Open the `.json`", never a `.bin`.
 
+## HD2 V1 = Ready (2026-12-06, owner decision)
+Card badge Beta→Ready. Codeplug/settings/encryption(5 tabs)/DTMF/FM/FreqSet/Channel-Dis all
+byte-validated + HW-verified. **New: Tool ▸ Power On Picture** (`v1picModal`, `openV1PowerPic`,
+`c7000.ts` findLogo/writeLogo): image open→cover-fit 160×128→RGB565 encode→preview→Save bin is
+complete & offline-correct. Radio Read/Write is **NOT yet 1:1** — the boot image lives in the
+program/boot flash region (full 0x31 dump = all 0xFF; it's not in the codeplug), and the OEM's
+command address is runtime-computed in the VB6 CPS (not liftable) + absent from all captures.
+Read = non-destructive region scan; Write refuses unless a Read locates a region (it currently
+can't) so it can't fire at a guessed address (brick-safe). Finishing 1:1 needs ONE serial-bridge
+capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `reference_hd2_poweron_logo_re`.
+
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints

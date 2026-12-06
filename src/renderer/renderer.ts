@@ -184,6 +184,8 @@ declare global {
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
+      readV1Logo(): Promise<{ ok: boolean; error?: string; data?: string; bytes?: number; blockOffset?: number; candidates?: Array<{ block: number; ff: number; zero: number; distinct: number; ok: boolean }> }>;
+      writeV1Logo(b64: string, blockOffset: number): Promise<{ ok: boolean; error?: string }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
     };
   }
@@ -1383,6 +1385,7 @@ function runMenuAction(act: string) {
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
     case 'powerpic': openPowerPic(); break;
+    case 'v1PowerPic': openV1PowerPic(); break;
     case 'fwupgrade': $('fwupModal').classList.add('show'); break;
     case 'record': $('recModal').classList.add('show'); break;
     case 'embinfo': $('embModal').classList.add('show'); break;
@@ -4140,6 +4143,68 @@ $('pic-download').onclick = () => { $('picStatus').textContent = 'Download to ra
 $<HTMLInputElement>('pic-reverse').onchange = () => picRender();
 $('picClose').onclick = () => $('picModal').classList.remove('show');
 $('picModal').addEventListener('click', (e) => { if (e.target === $('picModal')) $('picModal').classList.remove('show'); });
+
+// ===== Power On Picture (HD2 V1 Tool) — 160×128 RGB565 boot logo, read/write over the C7000 cable =====
+const V1PIC_W = 160, V1PIC_H = 128, V1PIC_BYTES = V1PIC_W * V1PIC_H * 2;
+let v1picImg: HTMLImageElement | null = null;
+let v1picBin: Uint8Array | null = null;
+const v1picCtx = () => $<HTMLCanvasElement>('v1pic-canvas').getContext('2d')!;
+function v1picClear() { const c = v1picCtx(); c.fillStyle = '#000'; c.fillRect(0, 0, V1PIC_W, V1PIC_H); c.fillStyle = '#555'; c.font = '12px system-ui'; c.textAlign = 'center'; c.fillText('No image', V1PIC_W / 2, V1PIC_H / 2); }
+function v1picDrawImg(img: HTMLImageElement) {
+  const c = v1picCtx(); c.fillStyle = '#000'; c.fillRect(0, 0, V1PIC_W, V1PIC_H);
+  const scale = Math.max(V1PIC_W / img.width, V1PIC_H / img.height);   // cover-fit
+  const w = img.width * scale, h = img.height * scale;
+  c.drawImage(img, (V1PIC_W - w) / 2, (V1PIC_H - h) / 2, w, h);
+}
+function v1picDecodeBin(bytes: Uint8Array) {
+  const c = v1picCtx(); const im = c.createImageData(V1PIC_W, V1PIC_H); const o = im.data;
+  for (let p = 0; p < V1PIC_W * V1PIC_H; p++) {
+    const lo = bytes[p * 2] ?? 0, hi = bytes[p * 2 + 1] ?? 0;
+    const v = (hi << 8) | lo;   // little-endian RGB565
+    o[p * 4] = ((v >> 11) & 0x1f) << 3; o[p * 4 + 1] = ((v >> 5) & 0x3f) << 2; o[p * 4 + 2] = (v & 0x1f) << 3; o[p * 4 + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+}
+function v1picRender() { if (v1picImg) v1picDrawImg(v1picImg); else if (v1picBin) v1picDecodeBin(v1picBin); else v1picClear(); }
+function v1picEncode(): Uint8Array {
+  const d = v1picCtx().getImageData(0, 0, V1PIC_W, V1PIC_H).data;
+  const out = new Uint8Array(V1PIC_BYTES); let j = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = ((d[i] & 0xf8) << 8) | ((d[i + 1] & 0xfc) << 3) | (d[i + 2] >> 3);
+    out[j++] = v & 0xff; out[j++] = (v >> 8) & 0xff;   // little-endian RGB565
+  }
+  return out;
+}
+let v1picLocatedBlock = -1;   // block offset located by the last Read (write-back target); -1 = none
+function openV1PowerPic() { $('v1picModal').classList.add('show'); v1picRender(); }
+$('v1pic-open-img').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { const img = new Image(); img.onload = () => { v1picImg = img; v1picBin = null; v1picRender(); $('v1picStatus').textContent = `loaded ${f.name} → fitted to 160×128`; }; img.src = rd.result as string; }; rd.readAsDataURL(f); };
+  inp.click();
+};
+$('v1pic-read').onclick = async () => {
+  $('v1picStatus').textContent = 'scanning radio for the boot-logo region…';
+  const r = await window.radio.readV1Logo();
+  if (!r.ok) { v1picLocatedBlock = -1; $('v1picStatus').textContent = 'read failed: ' + (r.error ?? ''); return; }
+  v1picBin = b64ToBytes(r.data!); v1picImg = null; v1picRender();
+  v1picLocatedBlock = r.blockOffset ?? -1;
+  $('v1picStatus').textContent = `found boot logo at 0x31 block ${v1picLocatedBlock} (${r.bytes} bytes) — Write will go back here`;
+};
+$('v1pic-write').onclick = async () => {
+  if (!v1picImg && !v1picBin) { $('v1picStatus').textContent = 'open a picture first'; return; }
+  if (v1picLocatedBlock < 0) { $('v1picStatus').textContent = 'click “Read from radio” first — Write only targets the located logo region, never a guessed address'; return; }
+  if (!confirm('Write this boot picture to the radio? The radio will reboot to apply it.')) return;
+  $('v1picStatus').textContent = 'writing logo to radio…';
+  const r = await window.radio.writeV1Logo(bytesToB64(v1picEncode()), v1picLocatedBlock);
+  $('v1picStatus').textContent = r.ok ? 'written ✓ — radio is rebooting to apply' : 'write failed: ' + (r.error ?? '');
+};
+$('v1pic-save-bin').onclick = async () => {
+  if (!v1picImg && !v1picBin) { $('v1picStatus').textContent = 'open a picture first'; return; }
+  const r = await window.radio.picSaveBin(bytesToB64(v1picEncode()));
+  $('v1picStatus').textContent = r.ok ? 'saved ✓ — ' + r.path : (r.error === 'canceled' ? '' : 'save failed: ' + (r.error ?? ''));
+};
+$('v1picClose').onclick = () => $('v1picModal').classList.remove('show');
+$('v1picModal').addEventListener('click', (e) => { if (e.target === $('v1picModal')) $('v1picModal').classList.remove('show'); });
 
 // ===== Firmware Upgrade (DM-32 Tool) — UI shell; the serial flash needs the DM-32 protocol (not yet captured) =====
 let fwupFile: { name: string; size: number } | null = null;

@@ -12,7 +12,7 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
 | HD2 V3 | ✅ **Ready** — every screen + field + option 1:1, all HW-verified (no caveats) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
-| HD2 V1 | ⚠️ Beta — gaps below | HD2 V1 CPS screen list |
+| HD2 V1 | ✅ **Ready** (owner decision 2026-12-06) — codeplug/settings/encryption/DTMF/FM/FreqSet all byte-validated & HW-verified; one known limitation: Power On Picture radio R/W not yet 1:1 (see `docs/POWERON_LOGO.md`) | HD2 V1 CPS screen list |
 | BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
 **RT97S and Anytone D878/GD-AT10G have passed (Ready).** The rest are Beta until their gaps close.

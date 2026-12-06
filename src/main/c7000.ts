@@ -139,6 +139,88 @@ export class C7000Session {
   writeBulk(blockAddr: number, data4096: Buffer): Promise<boolean> { return this.write(0x31, blockAddr, data4096); }
 
   /**
+   * PowerOn Logo (boot picture) — 160×128 RGB565 = 40960 bytes = 40 × 1024-byte blocks.
+   * The OEM V1.10 CPS (frmLOGO) transfers it over the 0x31 "large" bank, 1024-byte blocks,
+   * committed with "END". The exact flash BLOCK OFFSET is NOT statically liftable from the VB6
+   * OEM binary (the address is computed through runtime vtable accessors, not a constant), and
+   * V2.0.x firmware is packed, so we do NOT hard-code a guessed offset — writing 40 KB at a wrong
+   * 0x31 offset would corrupt the codeplug/firmware. Instead we DISCOVER the region on the radio:
+   * findLogo() scans the low 0x31 bank (below the codeplug, which starts ~block 136) for a
+   * contiguous 40-block run that looks like an RGB565 image, and writeLogo() only ever writes back
+   * to a block offset a read actually located. This is the same measure-don't-guess approach Massi
+   * already uses for zone-format auto-detect. Read/scan is fully non-destructive.
+   */
+  static readonly LOGO_W = 160;
+  static readonly LOGO_H = 128;
+  static readonly LOGO_BLOCKS = 40;              // 40 × 1024 = 40960 = 160·128·2
+  static readonly LOGO_BYTES = 40 * 1024;
+  static readonly LOGO_SCAN_BLOCKS = 136;        // scan the region below the codeplug (base ~block 136)
+
+  /** Does a 40960-byte buffer look like a real RGB565 picture (vs erased 0xFF / blank 0x00 / codeplug)? */
+  private static looksLikeImage(buf: Buffer): { ok: boolean; ff: number; zero: number; distinct: number } {
+    let ff = 0, zero = 0;
+    const seen = new Set<number>();
+    for (let i = 0; i + 1 < buf.length; i += 2) {
+      const b0 = buf[i], b1 = buf[i + 1];
+      if (b0 === 0xff && b1 === 0xff) ff++;
+      else if (b0 === 0x00 && b1 === 0x00) zero++;
+      seen.add((b1 << 8) | b0);
+    }
+    const px = buf.length >> 1;
+    // codeplug record delimiter a1 86 01 would appear many times in a config region → disqualify
+    let delim = 0;
+    for (let i = 0; i + 2 < buf.length; i++) if (buf[i] === 0xa1 && buf[i + 1] === 0x86 && buf[i + 2] === 0x01) delim++;
+    const ffFrac = ff / px, zeroFrac = zero / px;
+    const ok = delim < 4 && ffFrac < 0.6 && zeroFrac < 0.92 && (ffFrac + zeroFrac) < 0.95 && seen.size > 800;
+    return { ok, ff: +ffFrac.toFixed(3), zero: +zeroFrac.toFixed(3), distinct: seen.size };
+  }
+
+  /**
+   * Scan the low 0x31 bank for the 40960-byte boot-logo region. Non-destructive (reads only).
+   * Returns the located block offset + image bytes, plus the full scan trace for reporting.
+   */
+  async findLogo(progress?: (done: number, total: number) => void): Promise<{
+    found: boolean; blockOffset?: number; data?: Buffer;
+    candidates: { block: number; ff: number; zero: number; distinct: number; ok: boolean }[];
+  }> {
+    const total = C7000Session.LOGO_SCAN_BLOCKS;
+    const blocks: (Buffer | null)[] = [];
+    for (let i = 0; i < total; i++) {
+      blocks.push(await this.readBlock(i));
+      progress?.(i + 1, total);
+    }
+    const candidates: { block: number; ff: number; zero: number; distinct: number; ok: boolean }[] = [];
+    let best: { blockOffset: number; data: Buffer; distinct: number } | null = null;
+    for (let start = 0; start + C7000Session.LOGO_BLOCKS <= total; start++) {
+      const slice = blocks.slice(start, start + C7000Session.LOGO_BLOCKS);
+      if (slice.some((b) => !b)) continue;
+      const data = Buffer.concat(slice as Buffer[]);
+      const s = C7000Session.looksLikeImage(data);
+      candidates.push({ block: start, ff: s.ff, zero: s.zero, distinct: s.distinct, ok: s.ok });
+      if (s.ok && (!best || s.distinct > best.distinct)) best = { blockOffset: start, data, distinct: s.distinct };
+    }
+    if (best) return { found: true, blockOffset: best.blockOffset, data: best.data, candidates };
+    return { found: false, candidates };
+  }
+
+  /**
+   * Write the 40960-byte logo to a PREVIOUSLY-LOCATED block offset (from findLogo), in 4096-byte
+   * bulk frames, then commit via end() ("END" → reboot/latch). Refuses a negative/unlocated offset.
+   */
+  async writeLogo(blockOffset: number, data: Buffer, progress?: (done: number, total: number) => void): Promise<boolean> {
+    if (data.length !== C7000Session.LOGO_BYTES)
+      throw new Error(`logo must be ${C7000Session.LOGO_BYTES} bytes (160×128 RGB565), got ${data.length}`);
+    if (!Number.isInteger(blockOffset) || blockOffset < 0)
+      throw new Error('refusing to write: no logo region located — Read from radio first');
+    for (let i = 0; i < C7000Session.LOGO_BLOCKS; i += 4) {
+      const ok = await this.writeBulk(blockOffset + i, data.subarray(i * 1024, (i + 4) * 1024));
+      if (!ok) return false;
+      progress?.(Math.min(i + 4, C7000Session.LOGO_BLOCKS), C7000Session.LOGO_BLOCKS);
+    }
+    return true;
+  }
+
+  /**
    * 0x0F write-enable + set-clock GATE. Must be sent once after begin() and before any config-partition
    * (0x0F) writes, or the radio ACKs the writes but drops them on the end()/reboot (this is the "RCDB"
    * write gate — matches the firmware RE and the stock CPS capture). It also sets the radio clock to

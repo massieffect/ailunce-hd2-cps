@@ -301,6 +301,57 @@ ipcMain.handle('radio:readV1', async () => {
   }
 });
 
+// PowerOn Logo (boot picture) for the HD2 V1 — read/write the 160×128 RGB565 image (40960 B)
+// over the C7000 cable protocol (0x31 large bank, 40 blocks, "END" commit). Mirrors the OEM CPS.
+async function openV1Session(): Promise<{ session: C7000Session; version: string } | { error: string }> {
+  const list = await SerialPort.list();
+  const hit = list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
+  if (!hit) return { error: 'no radio serial port found — is the cable plugged in?' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  const session = await C7000Session.open(toCu(hit.path));
+  const version = await session.begin();
+  return { session, version };
+}
+
+// Non-destructive scan: locate the boot-logo region on the radio and return it + the block offset.
+ipcMain.handle('radio:readV1Logo', async () => {
+  let session: C7000Session | null = null;
+  try {
+    const s = await openV1Session();
+    if ('error' in s) return { ok: false, error: s.error };
+    session = s.session;
+    const res = await session.findLogo((done, total) =>
+      win?.webContents.send('read:progress', { phase: 'scanning for logo', done, total }));
+    await session.end(); session = null;
+    if (!res.found)
+      return { ok: false, error: 'no boot-logo region found on the radio (scan was non-destructive — nothing written)', candidates: res.candidates };
+    return { ok: true, data: res.data!.toString('base64'), bytes: res.data!.length, blockOffset: res.blockOffset, candidates: res.candidates };
+  } catch (e: any) {
+    try { await session?.end(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
+// Write the logo ONLY to a block offset a prior read located (never a guessed offset).
+ipcMain.handle('radio:writeV1Logo', async (_e, b64: string, blockOffset: number) => {
+  let session: C7000Session | null = null;
+  try {
+    if (!Number.isInteger(blockOffset) || blockOffset < 0)
+      return { ok: false, error: 'Read from radio first — Write only targets the located logo region, never a guessed address' };
+    const data = Buffer.from(b64, 'base64');
+    const s = await openV1Session();
+    if ('error' in s) return { ok: false, error: s.error };
+    session = s.session;
+    const ok = await session.writeLogo(blockOffset, data, (done, total) =>
+      win?.webContents.send('read:progress', { phase: 'writing logo', done, total }));
+    await session.end(); session = null;   // "END" commits + reboots
+    return ok ? { ok: true } : { ok: false, error: 'logo write was not acknowledged by the radio' };
+  } catch (e: any) {
+    try { await session?.end(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 // Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
 // (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
 // isn't supported here. Requires a prior live Read (the baseline it overlays onto).

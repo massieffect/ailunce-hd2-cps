@@ -29,7 +29,17 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 ## Run / build
 - `npm run build` → esbuild to `dist/`; `npm start` → launch Electron (`dist/main.js`).
 - `npm run typecheck` → `tsc --noEmit`. Keep zero TS errors before shipping.
+- `npm run verify` → codec round-trip self-tests. **Run before every push** (this repo's guard; not `npm run check`).
+- `npm run dist` → `electron-builder` (mac `.dmg` / Win `.exe` / Linux `AppImage`) into `release/`.
 - Node-serialport 12; Electron 33; TypeScript + esbuild.
+- **macOS code-signing (load-bearing, 2026-12-06):** builds are unsigned/ad-hoc (no Apple Dev ID). With
+  `CSC_IDENTITY_AUTO_DISCOVERY=false` and **no** `mac.identity`, electron-builder shipped a BROKEN ad-hoc
+  sig (`Sealed Resources=none`, no `CodeResources`) → macOS reports **"Massi CPS is damaged and can't be
+  opened"** (not the normal "unidentified developer"). Fix (in `package.json` build): `mac.identity:null` +
+  `mac.gatekeeperAssess:false` + **`afterSign: build/afterSign.cjs`** which does `codesign --remove-signature`
+  then `--deep --force --sign -` then `--verify --deep --strict`. Verify any mac build with
+  `codesign --verify --deep --strict "Massi CPS.app"` (must show `Sealed Resources version=2`). Users still
+  right-click → Open (ad-hoc, not notarized), but it no longer says "damaged".
 
 ## Architecture
 - `src/protocol/rdtp.ts` — RDTP serial protocol (115200 baud, CRC-16/ARC byte-swapped, "HD2 " handshake, block read/write by type number). `buildHandshake/buildReadRequest/buildWriteRequest`, `DEFAULT_BAUD`, `HD2_RADIO_ID`.

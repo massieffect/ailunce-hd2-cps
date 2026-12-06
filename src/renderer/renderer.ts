@@ -1340,8 +1340,13 @@ $('radioModel').addEventListener('change', () => {
   location.reload(); // clean page set for the selected radio
 });
 try { const sm = localStorage.getItem('massi.radioModel'); if (sm) { $<HTMLSelectElement>('radioModel').value = sm; prevRadioModel = sm; } } catch { /* ignore */ }
-applyRadioModel();
-renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm();  // settings screens visible before a read (rule)
+// NOTE: the boot call to applyRadioModel() (and the up-front Anytone renders) lives at the END of this
+// module — see "---- boot ----" below. It MUST run after the v1* state vars (v1Dtmf/v1Fm/v1Freqset/
+// v1Enc/v1OneKey …) are initialized: esbuild hoists their `let`→`var` DECLARATIONS but not their
+// initializers, so calling applyRadioModel() here (before those lines) made its init-time render calls
+// (renderV1Dtmf/renderV1Fm/renderFreqset) dereference `undefined` → a TypeError that aborted the rest of
+// renderer init, so NONE of the click handlers below (radio-select, menus) ever attached. ("Can't select
+// radio, does nothing.") Deferring the call to EOF guarantees all state is live first.
 
 // ---- Radio select screen: a card grid so it's obvious which of the 6 radios you're on ----
 function updateCurRadio() { const s = document.getElementById('curRadio'); if (s) s.textContent = RADIO_NAMES[currentRadioModel()] ?? 'Radio'; }
@@ -4150,3 +4155,11 @@ $('embModal').addEventListener('click', (e) => { if (e.target === $('embModal'))
 function toolInfo(title: string, body: string) { $('toolInfoTitle').textContent = title; $('toolInfoBody').textContent = body; $('toolInfoModal').classList.add('show'); }
 $('toolInfoClose').onclick = () => $('toolInfoModal').classList.remove('show');
 $('toolInfoModal').addEventListener('click', (e) => { if (e.target === $('toolInfoModal')) $('toolInfoModal').classList.remove('show'); });
+
+// ---- boot ----
+// Runs LAST, after every module-level state var is initialized (see the note by the localStorage restore
+// above): applyRadioModel() renders the selected radio's up-front screens (which read v1Dtmf/v1Fm/
+// v1Freqset/…), so those vars must already be live or its init-render calls throw and abort the handler
+// wiring above. All functions here are hoisted declarations, so calling them at EOF is safe.
+applyRadioModel();
+renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm();  // settings screens visible before a read (rule)

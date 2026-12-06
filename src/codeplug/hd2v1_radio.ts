@@ -955,6 +955,7 @@ export interface V1ReadResult {
   contacts: V1Contact[]; contactRegion: Buffer;
   settings: Record<string, number | string | boolean>; settingsRegion: Buffer;
   zones: V1Zone[]; zoneRegion: Buffer;
+  rxGroupLists: V1RxGroupList[]; rxGroupListRegion: Buffer;
   quickText: V1QuickText[]; qtRegion: Buffer;
   oneKeyCall: V1OneKeyCall[];
   encryption: V1Encryption;
@@ -991,6 +992,73 @@ export function encodeV1RxGroup(region: Buffer, slotStart: number, members: numb
     if (o + 4 > region.length) break;
     region.writeUInt32LE(i < members.length ? (members[i] >>> 0) : 0xffffffff, o);
   }
+}
+
+// --- Global RX Group Lists (family 0x31, block 0x21D8) — the OEM "RX Group Lists" screen (25 named lists).
+// CRACKED 2026-12-06 from a named-list capture (RXTest1/RXTEST2). Flat array of RXGL_COUNT records, NO
+// count/index header (unused slot = name all-0xFF + id 0xFFFFFFFF). Record (RXGL_STRIDE = 142 bytes):
+//   +0x00  name[10]  ASCII (used: NUL-padded; unused: 0xFF)
+//   +0x0A  id        u32 LE  RCDB record id (preserved on edit; 0xFFFFFFFF = unused slot)
+//   +0x0E  members   32 × 4-byte LE refs, 0xFFFFFFFF = empty/terminator (same raw-ref scheme as
+//                    the per-channel parseV1RxGroup). 10 + 4 + 128 = 142 ✓, 32 matches the editor's RG_MAX.
+// ⚠ member-ref VALUE encoding (DMR-id vs 100000+priority-idx vs 1-based addr-book idx) not yet HW-confirmed
+//   (captured lists were empty); reuse the per-channel raw refs and confirm with one list-with-member.
+export const RXGL_BLOCK = 0x21d8;
+export const RXGL_STRIDE = 0x8e;        // 142 bytes
+export const RXGL_COUNT = 25;
+export const RXGL_REGION_BLOCKS = 4;    // 142*25 = 3550 bytes -> 4 × 1024
+export const RXGL_NAME_OFF = 0x00;
+export const RXGL_NAME_LEN = 10;
+export const RXGL_ID_OFF = 0x0a;
+export const RXGL_MEM_OFF = 0x0e;
+export const RXGL_MEM_MAX = 32;
+export interface V1RxGroupList { num: number; name: string; id: number; members: number[] }
+
+/** Parse the 0x21D8 region into the USED lists (a slot is used when name≠all-0xFF and id≠0xFFFFFFFF). */
+export function parseV1RxGroupLists(region: Buffer): V1RxGroupList[] {
+  const out: V1RxGroupList[] = [];
+  for (let s = 0; s < RXGL_COUNT; s++) {
+    const base = s * RXGL_STRIDE;
+    if (base + RXGL_STRIDE > region.length) break;
+    const id = region.readUInt32LE(base + RXGL_ID_OFF);
+    const nameRaw = region.subarray(base + RXGL_NAME_OFF, base + RXGL_NAME_OFF + RXGL_NAME_LEN);
+    const name = nameRaw.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
+    if (id === 0xffffffff && name === '') continue;   // unused slot
+    const members: number[] = [];
+    for (let i = 0; i < RXGL_MEM_MAX; i++) {
+      const v = region.readUInt32LE(base + RXGL_MEM_OFF + i * 4);
+      if (v === 0xffffffff) break;
+      members.push(v);
+    }
+    out.push({ num: s + 1, name, id, members });
+  }
+  return out;
+}
+
+/** Overlay edited RX group lists back (raw-baseline): rebuild the 25 fixed slots in place, preserving each
+ *  present list's RCDB id and the bytes beyond the 25-record array. An unedited set round-trips byte-identical. */
+export function encodeV1RxGroupLists(orig: Buffer, lists: V1RxGroupList[]): Buffer {
+  const s = Buffer.from(orig);
+  const bySlot = new Map<number, V1RxGroupList>();
+  lists.forEach((g, i) => bySlot.set(g.num ? g.num - 1 : i, g));
+  for (let slot = 0; slot < RXGL_COUNT; slot++) {
+    const base = slot * RXGL_STRIDE;
+    if (base + RXGL_STRIDE > s.length) break;
+    const g = bySlot.get(slot);
+    if (!g || (g.name === '' && g.members.length === 0 && (g.id === 0xffffffff || g.id === undefined))) {
+      s.fill(0xff, base, base + RXGL_STRIDE);          // unused slot
+      continue;
+    }
+    // name (NUL-padded to 10)
+    const nm = Buffer.alloc(RXGL_NAME_LEN, 0x00);
+    Buffer.from((g.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, RXGL_NAME_LEN), 'latin1').copy(nm);
+    nm.copy(s, base + RXGL_NAME_OFF);
+    s.writeUInt32LE((g.id ?? 0xffffffff) >>> 0, base + RXGL_ID_OFF);    // preserve RCDB id
+    for (let i = 0; i < RXGL_MEM_MAX; i++) {
+      s.writeUInt32LE(i < g.members.length ? (g.members[i] >>> 0) : 0xffffffff, base + RXGL_MEM_OFF + i * 4);
+    }
+  }
+  return s;
 }
 
 export async function readV1(
@@ -1049,6 +1117,12 @@ export async function readV1(
   const zoneRegion = Buffer.concat(zoneParts);
   const zones = parseV1Zones(zoneRegion);
 
+  // Global RX Group Lists — bulk block 0x21D8 (4 blocks cover all 25 × 142-byte records).
+  const rglParts: Buffer[] = [];
+  for (let i = 0; i < RXGL_REGION_BLOCKS; i++) rglParts.push((await session.readBlock(RXGL_BLOCK + i)) ?? Buffer.alloc(0x400, 0xff));
+  const rxGroupListRegion = Buffer.concat(rglParts);
+  const rxGroupLists = parseV1RxGroupLists(rxGroupListRegion);
+
   // Quick Text — bulk block 0x1df8.
   const qtParts: Buffer[] = [];
   for (let i = 0; i < QT_REGION_BLOCKS; i++) qtParts.push((await session.readBlock(QT_BLOCK + i)) ?? Buffer.alloc(0x400, 0xff));
@@ -1088,7 +1162,7 @@ export async function readV1(
     date: clean(infoPage.subarray(44, 60)),
   };
 
-  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, freqset, info };
+  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, rxGroupLists, rxGroupListRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, freqset, info };
 }
 
 /**
@@ -1245,6 +1319,22 @@ export async function writeV1Zones(
   next.copy(chunk, 0);
   const ok = await session.writeBulk(ZONE_BLOCK, chunk);
   if (!ok) throw new Error('zone write not acknowledged');
+  return { written: 1 };
+}
+
+/** Write edited global RX Group Lists back (bulk 0x31, one 4-block/4096B chunk at 0x21D8, which is 4-aligned).
+ *  Raw-baseline overlay — an unedited set round-trips byte-identical (HW-verified 2026-12-06). */
+export async function writeV1RxGroupLists(
+  session: C7000Session,
+  baseline: V1ReadResult,
+  lists: V1RxGroupList[],
+): Promise<{ written: number }> {
+  const next = encodeV1RxGroupLists(baseline.rxGroupListRegion, lists);
+  if (next.equals(baseline.rxGroupListRegion)) return { written: 0 };
+  const chunk = Buffer.alloc(0x1000, 0xff);
+  next.copy(chunk, 0);
+  const ok = await session.writeBulk(RXGL_BLOCK, chunk);   // 0x21D8 % 4 === 0
+  if (!ok) throw new Error('RX group list write not acknowledged');
   return { written: 1 };
 }
 

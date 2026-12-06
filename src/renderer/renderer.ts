@@ -159,7 +159,7 @@ declare global {
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
-      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
+      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[]; rxGroupLists?: Array<{ num: number; name: string; id: number; members: number[] }> }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
@@ -172,7 +172,7 @@ declare global {
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
-      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
+      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; rxGroupLists?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -1932,7 +1932,12 @@ $('read').onclick = async () => {
     v1Dtmf = r.dtmf ? { ...r.dtmf, encode: r.dtmf.encode.slice() } : emptyDtmf();
     v1Fm = r.fm ? { vfo: r.fm.vfo, presets: r.fm.presets.slice() } : { vfo: null, presets: Array.from({ length: 16 }, () => null) };
     v1Freqset = r.freqset ? { ...r.freqset } : { vhfLo: null, vhfHi: null, uhfLo: null, uhfHi: null };
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = true;
+    // Global RX Group Lists (V1 0x21D8). Names + list structure are HW-verified; members are kept as raw refs
+    // in `raw` (id + 4B member refs) and passed back untouched on Write, until the member-ref value encoding
+    // is HW-confirmed with a list that has members. So renaming/add/delete is safe; member edits are deferred.
+    rxGroups = (r.rxGroupLists ?? []).map((g) => ({ num: g.num, name: g.name, members: [] as number[], raw: JSON.stringify({ id: g.id, refs: g.members }) }));
+    rgSel = -1;
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = true;
     const ri = r.radioInfo;
     $('infoBox').innerHTML = ri
       ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(ri.model)}</div>
@@ -1942,7 +1947,7 @@ $('read').onclick = async () => {
          <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
          <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
       : $('infoBox').innerHTML;
-    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderRxGroups(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read ${r.channelCount} channels from ${r.version ?? 'the V1 radio'} — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -3073,15 +3078,22 @@ $('write').onclick = async () => {
   }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
   if (v1Mode && v1FromRadio) {
-    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1FreqsetDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !rxGroupsDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1FreqsetDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData } = {};
+    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; rxGroupLists?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData } = {};
     if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey, contact: x.contact, killCode: x.killCode, wakeCode: x.wakeCode }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
     if (settingsDirty) payload.settings = v1Settings;
     if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
+    if (rxGroupsDirty) payload.rxGroupLists = rxGroups
+      .map((g) => {
+        let raw: { id?: number; refs?: number[] } = {};
+        try { raw = JSON.parse(g.raw || '{}'); } catch { /* keep empty */ }
+        return { num: g.num, name: g.name, id: raw.id ?? 0xffffffff, members: raw.refs ?? [] };   // members preserved untouched (ref encoding not yet HW-confirmed)
+      })
+      .filter((g) => (g.id >>> 0) !== 0xffffffff);   // only existing lists (rename-safe); new-list id allocation not yet HW-confirmed
     if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
     if (v1OneKeyDirty) payload.oneKeyCall = v1OneKey.map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
     if (v1EncDirty) payload.enc = { normal: v1Enc.normal, enhanced: v1Enc.enhanced, arc4: v1Enc.arc4, aes128: v1Enc.aes128, aes256: v1Enc.aes256 };
@@ -3367,15 +3379,17 @@ function renderRxGroups() {
   }).join('') : `<tr><td colspan="4" class="placeholder">Click “⬇ Load” (or Open a saved ${codeplugExt()}).</td></tr>`;
   $('rgRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) =>
     tr.addEventListener('click', () => { rgSel = parseInt(tr.dataset.i!, 10); renderRxGroups(); }));
-  ($<HTMLButtonElement>('rg-add')).disabled = false;
-  ($<HTMLButtonElement>('rg-del')).disabled = rgSel < 0;
+  // V1: rename of existing lists is HW-verified; add/delete (new RCDB id allocation) isn't confirmed yet → gate off.
+  ($<HTMLButtonElement>('rg-add')).disabled = v1Mode;
+  ($<HTMLButtonElement>('rg-del')).disabled = v1Mode || rgSel < 0;
   renderRgDetail();
 }
 function renderRgDetail() {
   const d = $('rgdetail');
   if (rgSel < 0 || !rxGroups[rgSel]) { d.className = 'detail empty'; d.textContent = 'Select a group to edit its contact members.'; return; }
   const grp = rxGroups[rgSel]; d.className = 'detail';
-  const note = contacts.length ? '' : '<div class="frow muted" style="font-size:12px">Load Contacts first to see names.</div>';
+  const note = (v1Mode ? '<div class="frow muted" style="font-size:12px">HD2 V1: list <b>names</b> save on Write. Member editing isn’t enabled yet (member-ref encoding pending a with-members capture).</div>' : '')
+    + (contacts.length ? '' : '<div class="frow muted" style="font-size:12px">Load Contacts first to see names.</div>');
   const inSet = new Set(grp.members);
   const avail = contacts.map((_, i) => i).filter((i) => !inSet.has(i));
   const RG_MAX = 32;   // members start at a fixed record offset → 32-member cap (HW-confirmed)

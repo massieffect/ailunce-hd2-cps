@@ -531,7 +531,7 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'scanMode', label: 'Scan Mode', off: 0x2973, kind: 'bits', shift: 0, mask: 0x3, options: SCANMODE_V1, editable: true },
   // (removed speculative DMR TX Beep / FM TX Beep / Show Zone Name — not on the OEM Setting screen.
   //  0x2975 bit1 is No RX Info when Operating Menu; bits 0,3 are other settings, TBD.)
-  { key: 'voxDelay', label: 'VOX Delay', off: 0x2976, kind: 'bits', shift: 0, mask: 0xf, unit: '×0.5s', editable: true },
+  // (removed speculative 'voxDelay' @0x2976 — was an UNVERIFIED V3 copy; 0x2976 is OEM-confirmed to be FM Work CH, see fmWorkCh below.)
   { key: 'timeFormat24', label: 'Time Format Selection', off: 0x299f, kind: 'bits', shift: 0, mask: 0x1, options: TIMEFMT, editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bit0 (12 Hours=0/24 Hours=1)' },
   { key: 'englishVoice', label: 'English Voice', off: 0x2979, kind: 'bool', bit: 2, editable: true },
   { key: 'brightness', label: 'Backlight Brightness', off: 0x299c, kind: 'byte', bias: 1, min: 1, max: 10, unit: '(1–10)', editable: true, note: 'HW-confirmed 2026-12-02: 0x299c, stored value-1 (byte7 -> OEM 8)' },
@@ -554,6 +554,27 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'vfoUhfEnd', label: 'UHF Scan End', off: 0x29ca, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ca' },
   { key: 'priorityScan', label: 'Priority Scan', off: 0x299d, kind: 'bool', bit: 3, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x299d bit3' },
   { key: 'priorityScanCh', label: 'Priority Scan CH', off: 0x29ac, kind: 'byte', bias: 1, min: 1, max: 250, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ac, stored value-1 (CH number)' },
+
+  // ---- FM broadcast "Radio Setup" (own FM screen). Offsets pinned by single-field OEM .tw diffs
+  // 2026-12-05 (fm_func/fm_mode/fm_dw each toggled ONE control; clean single-bit deltas in the settings
+  // scalar region, whose .tw-offset == partition-offset identity is established — same numbering as the
+  // HW-captured 0x2971/0x2975/0x2977 bytes). Supersedes the old ~0x2973 guesses in PARITY_GAPS row 11.
+  //   Radio Functions (onOffStatus) = 0x2975 bit0  (baseline 0x0d→0x0c)
+  //   Work Mode       (iFmMode)      = 0x296f bit2  (baseline 0x94→0x90; bit2=1 → VFO, 0 → CH)
+  //   Radio DW        (Allow_Radio_Rx)= 0x296f bit4 (baseline 0x94→0x84)
+  //   Work CH (iFmChnlIndex)        = 0x2976 whole byte (active FM preset number, 1-based 1..16).
+  // Work CH OEM-CONFIRMED 2026-12-06 at flat partition 0x2976 (the byte right after Radio Functions 0x2975, on
+  // the same settings line as its FM siblings — exactly as Maximus called it). Proof: the OEM CPS screenshot of
+  // THIS radio shows VFO=87.50 + Work CH=1; the live 0x0F partition reads VFO 0x3084=00 00 75 08 (=87.50, same
+  // codeplug) and 0x2976=0x01 — the OEM's displayed "Work CH 1" == the flat byte, 1-based. Baseline.tw 0x2976=6
+  // (=CH6), fm_ch.tw changes anchor exactly here. (0x2977=7 would be CH7 ≠ OEM's "1", so the earlier 0x2977
+  // bits0-6 guess was WRONG; and 'voxDelay' @0x2976 was an unverified V3 copy — both removed.) The OEM .tw
+  // represents the change as a header-blob reflow + a 1-byte seam artifact, which is why func/mode/dw diffed
+  // clean but this didn't; the FLAT partition stores it as a plain byte at 0x2976. ----
+  { key: 'fmRadioFunctions', label: 'Radio Functions', off: 0x2975, kind: 'bool', bit: 0, editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x2975 bit0 (On/Off)' },
+  { key: 'fmWorkMode', label: 'Work Mode', off: 0x296f, kind: 'bits', shift: 2, mask: 0x1, options: [[1, 'VFO'], [0, 'CH']], editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit2 (VFO=1/CH=0)' },
+  { key: 'fmRadioDw', label: 'Radio DW', off: 0x296f, kind: 'bool', bit: 4, editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit4 (Dual Watch On/Off)' },
+  { key: 'fmWorkCh', label: 'Work CH', off: 0x2976, kind: 'byte', min: 1, max: 16, editable: true, screen: 'v1fm', group: 'Radio Setup', note: 'OEM-CONFIRMED 2026-12-06: flat 0x2976 = active FM preset, 1-based (CH1..16). OEM screenshot of this radio showed Work CH=1 + VFO 87.50; live partition reads 0x2976=0x01 and VFO 0x3084=87.50 (same codeplug) → OEM display == flat byte. Baseline.tw=6 (CH6). On the same settings line as Radio Functions (0x2975), exactly where the fm_ch .tw change anchors.' },
   // One Key Call screen — SMS Lead Time. Stored as seconds×10 (20.0s -> 200). Rendered on the v1onekey screen.
   { key: 'smsLeadTime', label: 'SMS Lead Time', off: 0x2997, kind: 'byte', min: 0, max: 200, editable: true, screen: 'v1onekey', note: 'HW-confirmed 2026-12-03: 0x2997, seconds×10 (raw byte 0..200)' },
   { key: 'powerOnPwd', label: 'Power-On Password', off: 0x2989, kind: 'ascii', len: 6, editable: false, note: 'read-only (sensitive); 6-byte ASCII (bytes 0x30 = "000000"), unlike the 3-byte-BCD write/read passwords' },
@@ -568,7 +589,17 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'enableWritePwd', label: 'Enable Write Password', off: 0x2971, kind: 'bool', bit: 7, editable: true, note: 'HW-confirmed 2026-12-02: 0x2971 bit7' },
   { key: 'enableReadPwd', label: 'Enable Read Password', off: 0x2971, kind: 'bool', bit: 6, editable: true, note: 'HW-confirmed 2026-12-02: 0x2971 bit6' },
   { key: 'repeaterConnect', label: 'Repeater Connect', off: 0x299a, kind: 'byte', min: 0, max: 9, editable: true, note: 'likely — value matched; verify with Write' },
-  { key: 'abScanTimeDual', label: 'A/B Scan Time in Dual Band', off: 0x2974, kind: 'byte', min: 0, max: 50, unit: 's', editable: true, note: 'confirmed (=2)' },
+  // 0x2974 is a SHARED byte: bits0-4 = A/B scan time, bits6-5 = Channel Dis A (Display). Both use masked
+  // read-modify-write so neither clobbers the other. (Old 'byte' kind read the whole byte — looked like 42
+  // when Channel Dis bits were set; real scan value is the low 5 bits.)
+  { key: 'abScanTimeDual', label: 'A/B Scan Time in Dual Band', off: 0x2974, kind: 'bits', shift: 0, mask: 0x1f, min: 0, max: 31, unit: 's', editable: true, note: 'HW-confirmed: 0x2974 bits0-4 (shares byte with channelDisA bits6-5)' },
+  { key: 'channelDisA', label: 'Channel Dis (A)', off: 0x2974, kind: 'bits', shift: 5, mask: 0x3, options: [[0, 'CH'], [1, 'CH Alias'], [2, 'CH+Freq']], editable: true, note: 'HW-confirmed via OEM .tw diff 2026-12-05: 0x2974 bits6-5 (CH Alias=1, CH+Freq=2; CH=0 inferred). VFO-A display mode.' },
+  // Channel Dis (B) = VFO-B display mode. HW-PROVEN 2026-12-05 by a committed raw-partition read-pair (change
+  // B on the radio, re-read the 0x0F partition, diff): every B change moved ONLY 0x2978 bits1:0, stepping
+  // 2->1->0 (the 1->0 step was a byte-isolated diff). Parallel to channelDisA; CH=0 HW-confirmed, CH Alias=1 /
+  // CH+Freq=2 mirror A. 0x2978 is SHARED (bit2=nightMode, bit6=noiseTailMode) so this uses masked bits0-1 only.
+  // This is the field the OEM .tw never serialized (why bA/bB were identical) — it lives outside the packed region.
+  { key: 'channelDisB', label: 'Channel Dis (B)', off: 0x2978, kind: 'bits', shift: 0, mask: 0x3, options: [[0, 'CH'], [1, 'CH Alias'], [2, 'CH+Freq']], editable: true, note: 'HW-PROVEN 2026-12-05 via committed raw-partition read-pair: 0x2978 bits1:0 (CH=0; B changes moved only these bits 2->1->0). VFO-B display mode.' },
   { key: 'wakeupSpeed', label: 'Wakeup Speed From Powersave', off: 0x2979, kind: 'bits', shift: 3, mask: 0x1, options: WAKEUPSPEED, editable: true, note: 'HW-confirmed 2026-12-02: 0x2979 bit3 (Fast=1/Slow=0)' },
   { key: 'privGroupResp', label: 'Priv/Group Call Response', off: 0x297a, kind: 'byte', min: 0, max: 10, options: PRIVGROUP, editable: true, note: 'HW-confirmed 2026-12-02: 0x297a (Off=0, 1..10)' },
   { key: 'loneWorkerResp', label: 'Lone Worker Response Time', off: 0x2998, kind: 'byte', bias: 1, min: 1, max: 255, unit: 'm', editable: true, note: 'HW-confirmed 2026-12-02: 0x2998, stored value-1 (OEM 1->byte0, OEM 9->byte8)' },
@@ -892,6 +923,32 @@ export function encodeV1Fm(set: EncSet, fm: V1Fm): void {
   for (let k = 0; k < FM_PRESET_COUNT; k++) fmPut(set, FM_PRESET_BASE + k * 4, fm.presets[k]);
 }
 
+// --- FreqSet "Frequency Range" screen (config 0x0F partition, 0x0000 region) ---
+// The 0x0F config partition keeps a 2-entry table (record ids 100000 / 100002 at 0x0000 =
+// `a0 86 01 00 a2 86 01 00` LE) of band-edge records in the 176-byte channel-record FORMAT but with
+// NO name: LOW edge @+0x14, HIGH edge @+0x18 (4-byte LE packed BCD MHz, same codec as channels/FM).
+//   VHF record @0x0080 -> lo 0x0094, hi 0x0098   (his radio: 136.0 .. 136.0/174.0)
+//   UHF record @0x0130 -> lo 0x0144, hi 0x0148   (his radio: 400.0 .. 480.0  — matches his FreqSet exactly)
+// HW-cracked 2026-12-03 from his full 0x10000 config dump (record 1 = RX 400 / TX 480, an impossible
+// 80 MHz VFO split, so these are band EDGES, not VFO channels; record 0 min==max confirms min/max pair).
+// The radio stores ONE range per band, so the OEM screen's RX and TX columns share the same band edge.
+// All three pages (0x0000/0x0080/0x0100) are already in CONFIG_PAGES, so writes go through the proven
+// whole-partition path. IARU R1/R2/R3 preset selection byte not yet located — UI presets just prefill
+// the range inputs (client-side); see PARITY_GAPS.md row 1.
+export const FREQSET_VHF_LO = 0x0094, FREQSET_VHF_HI = 0x0098, FREQSET_UHF_LO = 0x0144, FREQSET_UHF_HI = 0x0148;
+export const FREQSET_PAGES = [0x0000, 0x0080, 0x0100];
+export interface V1Freqset { vhfLo: number | null; vhfHi: number | null; uhfLo: number | null; uhfHi: number | null; }
+export function parseV1Freqset(get: EncGet): V1Freqset {
+  return {
+    vhfLo: fmDec(get, FREQSET_VHF_LO), vhfHi: fmDec(get, FREQSET_VHF_HI),
+    uhfLo: fmDec(get, FREQSET_UHF_LO), uhfHi: fmDec(get, FREQSET_UHF_HI),
+  };
+}
+export function encodeV1Freqset(set: EncSet, fs: V1Freqset): void {
+  fmPut(set, FREQSET_VHF_LO, fs.vhfLo); fmPut(set, FREQSET_VHF_HI, fs.vhfHi);
+  fmPut(set, FREQSET_UHF_LO, fs.uhfLo); fmPut(set, FREQSET_UHF_HI, fs.uhfHi);
+}
+
 export interface V1ReadResult {
   channels: V1Channel[]; region: Buffer; slotOffsets: number[];
   radioIds: V1RadioId[]; radioIdRegion: Buffer;
@@ -903,6 +960,7 @@ export interface V1ReadResult {
   encryption: V1Encryption;
   dtmf: V1Dtmf;
   fm: V1Fm;
+  freqset: V1Freqset;
   info: { model: string; serial: string; date: string };
 }
 
@@ -1015,6 +1073,12 @@ export async function readV1(
   const fmGet = (addr: number): number => { const p = fmPageMap.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
   const fm = parseV1Fm(fmGet);
 
+  // FreqSet "Frequency Range" — VHF/UHF band edges in the 0x0000 region (pages 0x0000/0x0080/0x0100).
+  const fsPageMap = new Map<number, Buffer>();
+  for (const a of FREQSET_PAGES) fsPageMap.set(a, (await session.readSmall(a)) ?? Buffer.alloc(0x80, 0xff));
+  const fsGet = (addr: number): number => { const p = fsPageMap.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
+  const freqset = parseV1Freqset(fsGet);
+
   // Radio info — serial + manufacture date at 0x0F 0xE000; model name in the settings region @0x295C.
   const clean = (b: Buffer) => b.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
   const infoPage = (await session.readSmall(0xe000)) ?? Buffer.alloc(0x80, 0xff);
@@ -1024,7 +1088,7 @@ export async function readV1(
     date: clean(infoPage.subarray(44, 60)),
   };
 
-  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, info };
+  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, freqset, info };
 }
 
 /**
@@ -1072,6 +1136,7 @@ export function buildConfigWrite(
   enc?: Partial<V1Encryption>,
   dtmf?: V1Dtmf,
   fm?: V1Fm,
+  freqset?: V1Freqset,
 ): { addr: number; data: Buffer }[] {
   const out = new Map<number, Buffer>();
   for (const addr of CONFIG_PAGES) out.set(addr, Buffer.from(img.get(addr) ?? Buffer.alloc(0x80, 0xff)));
@@ -1091,6 +1156,11 @@ export function buildConfigWrite(
   if (fm) {
     const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
     encodeV1Fm(set, fm);
+  }
+  // Overlay FreqSet band edges (VHF/UHF lo/hi, pages 0x0000/0x0080/0x0100) via absolute-address accessor.
+  if (freqset) {
+    const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
+    encodeV1Freqset(set, freqset);
   }
   // Overlay settings + One Key Call — both live in the 0x2900..0x29FF region (two pages). Apply as a
   // raw-baseline overlay so untouched bytes round-trip byte-identical.
@@ -1128,9 +1198,10 @@ export async function writeV1Settings(
   enc?: Partial<V1Encryption>,
   dtmf?: V1Dtmf,
   fm?: V1Fm,
+  freqset?: V1Freqset,
 ): Promise<{ written: number }> {
   const img = await readConfigPartition(session, (d, t) => progress?.('reading config', d, t));
-  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm);
+  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm, freqset);
   let written = 0;
   for (let i = 0; i < pages.length; i++) {
     const ok = await session.writeSmall(pages[i].addr, pages[i].data, i & 0xff);

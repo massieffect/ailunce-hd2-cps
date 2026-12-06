@@ -159,7 +159,7 @@ declare global {
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
-      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
+      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[] }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
@@ -172,7 +172,7 @@ declare global {
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
-      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
+      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -1142,9 +1142,10 @@ function renderV1Dtmf() {
   });
 }
 // HD2 V1 FM broadcast "Radio" screen (own OEM tree node). 1:1 with the OEM "Radio" page's "Radio CH" table
-// (VFO + 16 presets, MHz). Frequency storage HW-confirmed. The "Radio Setup" controls (Radio Functions /
-// Radio DW / Work Mode / Work CH) are NOT yet editable — their offsets need a clean single-field OEM
-// capture-diff before writing (brick-safety). See PARITY_GAPS row 11.
+// (VFO + 16 presets, MHz). Frequency storage HW-confirmed. "Radio Setup" controls: Radio Functions / Radio DW
+// / Work Mode / Work CH are all editable (func/mode/dw pinned by single-field OEM .tw diffs 2026-12-05;
+// Work CH OEM-confirmed 2026-12-06 at flat 0x2976, 1-based CH1..16 — the OEM screenshot's "Work CH 1" matched
+// the live partition byte; all screen:'v1fm' in V1_SETTINGS). See PARITY_GAPS row 11.
 function renderV1Fm() {
   const host = document.getElementById('view-v1fm');
   if (!host) return;
@@ -1163,10 +1164,12 @@ function renderV1Fm() {
       </div>
       <div style="max-width:380px">
         <div style="font-weight:600;margin-bottom:6px">Radio Setup</div>
-        <p class="muted" style="font-size:12px;line-height:1.5">FM band 64–108 MHz. An empty frequency removes that preset. Edit, then click <b>⬆ Write</b> at the top.<br><br>
-        <b>Radio Functions, Radio DW, Work Mode and Work CH</b> are read from the radio but not yet editable here — their storage offsets need one more OEM capture-diff to confirm before Massi will write them (so a wrong write can't disturb the radio).</p>
+        <div class="form4">${v1SettingsSchema.filter((f) => f.screen === 'v1fm').map((f) => `<label title="${esc(f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div>
+        <p class="muted" style="font-size:12px;line-height:1.5;margin-top:10px">FM band 64–108 MHz. An empty frequency removes that preset. Edit, then click <b>⬆ Write</b> at the top.<br><br>
+        <b>Work CH</b> is the active preset (CH1–16).</p>
       </div>
     </div>`;
+  wireSettingInputs(host);
   host.querySelectorAll<HTMLInputElement>('input.v1fm-freq').forEach((inp) => {
     inp.addEventListener('input', () => {
       const id = inp.dataset.id!;
@@ -1174,6 +1177,59 @@ function renderV1Fm() {
       const val = (n != null && Number.isFinite(n)) ? n : null;
       if (id === 'vfo') fm.vfo = val; else fm.presets[parseInt(id.slice(1), 10)] = val;
       v1FmDirty = true;
+    });
+  });
+}
+// FreqSet "Frequency Range" (HD2 V1). The 0x0F config partition stores ONE band edge per band (VHF/UHF),
+// shared by the OEM screen's RX and TX columns — so the four RX/TX cell-pairs are linked to four underlying
+// values (vhfLo/vhfHi/uhfLo/uhfHi @0x0094/0x0098/0x0144/0x0148). The scaffold inputs live in index.html;
+// this just fills + wires them (controls render up front). IARU/Full buttons prefill standard ranges.
+const FREQSET_CELLS: Array<{ id: string; key: keyof V1FreqsetData }> = [
+  { id: 'rxVhfLo', key: 'vhfLo' }, { id: 'txVhfLo', key: 'vhfLo' },
+  { id: 'rxVhfHi', key: 'vhfHi' }, { id: 'txVhfHi', key: 'vhfHi' },
+  { id: 'rxUhfLo', key: 'uhfLo' }, { id: 'txUhfLo', key: 'uhfLo' },
+  { id: 'rxUhfHi', key: 'uhfHi' }, { id: 'txUhfHi', key: 'uhfHi' },
+];
+function freqsetFmt(v: number | null): string {
+  if (v == null) return '';
+  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(5)));
+}
+function renderFreqset() {
+  const host = document.getElementById('view-freqset');
+  if (!host) return;
+  // Fill every cell from the single underlying band edge it maps to (RX and TX share the edge).
+  for (const { id, key } of FREQSET_CELLS) {
+    const inp = document.getElementById(id) as HTMLInputElement | null;
+    if (inp) inp.value = freqsetFmt(v1Freqset[key]);
+  }
+  const apply = (key: keyof V1FreqsetData, val: number | null) => {
+    v1Freqset[key] = val;
+    for (const c of FREQSET_CELLS) if (c.key === key) { const el = document.getElementById(c.id) as HTMLInputElement | null; if (el) el.value = freqsetFmt(val); }
+    v1FreqsetDirty = true;
+  };
+  for (const { id, key } of FREQSET_CELLS) {
+    const inp = document.getElementById(id) as HTMLInputElement | null;
+    if (!inp || inp.dataset.wired) continue;
+    inp.dataset.wired = '1';
+    inp.addEventListener('input', () => {
+      const n = inp.value.trim() === '' ? null : parseFloat(inp.value);
+      apply(key, (n != null && Number.isFinite(n)) ? n : null);
+    });
+  }
+  // IARU / Full-range preset buttons prefill the inputs (client-side); the user then clicks Write.
+  const presets: Record<string, V1FreqsetData> = {
+    iaru1: { vhfLo: 136, vhfHi: 174, uhfLo: 400, uhfHi: 480 },
+    iaru2: { vhfLo: 136, vhfHi: 174, uhfLo: 400, uhfHi: 480 },
+    iaru3: { vhfLo: 136, vhfHi: 174, uhfLo: 400, uhfHi: 480 },
+    full: { vhfLo: 136, vhfHi: 174, uhfLo: 400, uhfHi: 520 },
+  };
+  host.querySelectorAll<HTMLButtonElement>('button[data-p]').forEach((btn) => {
+    if (btn.dataset.wired) return;
+    btn.dataset.wired = '1';
+    btn.addEventListener('click', () => {
+      const p = presets[btn.dataset.p ?? ''];
+      if (!p) return;
+      apply('vhfLo', p.vhfLo); apply('vhfHi', p.vhfHi); apply('uhfLo', p.uhfLo); apply('uhfHi', p.uhfHi);
     });
   });
 }
@@ -1240,7 +1296,7 @@ function applyRadioModel() {
     renderV1Settings();
   }
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
-  if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); }
+  if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
@@ -1429,6 +1485,9 @@ let v1DtmfDirty = false;
 interface V1FmData { vfo: number | null; presets: Array<number | null>; }
 let v1Fm: V1FmData = { vfo: null, presets: Array.from({ length: 16 }, () => null) };
 let v1FmDirty = false;
+interface V1FreqsetData { vhfLo: number | null; vhfHi: number | null; uhfLo: number | null; uhfHi: number | null; }
+let v1Freqset: V1FreqsetData = { vhfLo: null, vhfHi: null, uhfLo: null, uhfHi: null };
+let v1FreqsetDirty = false;
 let scans: ScanList[] = [];
 let dmrBasic: DmrBasic | null = null;
 let alarms: AlarmSys[] = [];
@@ -1867,7 +1926,8 @@ $('read').onclick = async () => {
     v1Enc = r.encryption ? { normal: r.encryption.normal.slice(), enhanced: r.encryption.enhanced.slice(), arc4: r.encryption.arc4.slice(), aes128: r.encryption.aes128.slice(), aes256: r.encryption.aes256.slice() } : { normal: [], enhanced: [], arc4: [], aes128: [], aes256: [] };
     v1Dtmf = r.dtmf ? { ...r.dtmf, encode: r.dtmf.encode.slice() } : emptyDtmf();
     v1Fm = r.fm ? { vfo: r.fm.vfo, presets: r.fm.presets.slice() } : { vfo: null, presets: Array.from({ length: 16 }, () => null) };
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1Mode = true; v1FromRadio = true;
+    v1Freqset = r.freqset ? { ...r.freqset } : { vhfLo: null, vhfHi: null, uhfLo: null, uhfHi: null };
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = true;
     const ri = r.radioInfo;
     $('infoBox').innerHTML = ri
       ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(ri.model)}</div>
@@ -1877,7 +1937,7 @@ $('read').onclick = async () => {
          <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
          <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
       : $('infoBox').innerHTML;
-    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
     selectView('channels');
     setStatus('ok', `Read ${r.channelCount} channels from ${r.version ?? 'the V1 radio'} — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -3008,10 +3068,10 @@ $('write').onclick = async () => {
   }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
   if (v1Mode && v1FromRadio) {
-    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1FreqsetDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData } = {};
+    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData } = {};
     if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey, contact: x.contact, killCode: x.killCode, wakeCode: x.wakeCode }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
@@ -3022,10 +3082,11 @@ $('write').onclick = async () => {
     if (v1EncDirty) payload.enc = { normal: v1Enc.normal, enhanced: v1Enc.enhanced, arc4: v1Enc.arc4, aes128: v1Enc.aes128, aes256: v1Enc.aes256 };
     if (v1DtmfDirty) payload.dtmf = v1Dtmf;
     if (v1FmDirty) payload.fm = v1Fm;
+    if (v1FreqsetDirty) payload.freqset = v1Freqset;
     const r = await window.radio.writeV1(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false;
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false;
     setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
     return;
   }

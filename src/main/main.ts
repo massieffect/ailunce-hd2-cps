@@ -39,7 +39,7 @@ import {
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
 } from '../codeplug/anytone.js';
-import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm } from '../codeplug/hd2v1_radio.js';
+import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm, type V1Freqset } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
 import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, getZoneFormat, detectZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
 
@@ -294,7 +294,7 @@ ipcMain.handle('radio:readV1', async () => {
     }));
     const radioIds = res.radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
     const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
-    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, quickText: res.quickText, oneKeyCall: res.oneKeyCall, encryption: res.encryption, dtmf: res.dtmf, fm: res.fm, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
+    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, quickText: res.quickText, oneKeyCall: res.oneKeyCall, encryption: res.encryption, dtmf: res.dtmf, fm: res.fm, freqset: res.freqset, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
@@ -304,7 +304,7 @@ ipcMain.handle('radio:readV1', async () => {
 // Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
 // (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
 // isn't supported here. Requires a prior live Read (the baseline it overlays onto).
-ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm }) => {
+ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; freqset?: V1Freqset }) => {
   if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
   const path = lastV1Path;
   if (!path) return { ok: false, error: 'no radio port — read again' };
@@ -366,15 +366,15 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
     // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
     // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
     // edits, write all 111 pages). A partial write silently corrupts the committed config.
-    if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm) {
+    if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.freqset) {
       const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
         win?.webContents.send('read:progress', { phase, done, total });
-      }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm);
+      }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.freqset);
       chunks += r.written;
     }
     await session.end(); session = null;   // END commits + reboots the radio
     // Refresh the baseline so the grid reflects what's now on the radio.
-    lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, quickText: payload.quickText ?? lv.quickText, oneKeyCall: payload.oneKeyCall ?? lv.oneKeyCall, encryption: payload.enc ? { ...lv.encryption, ...payload.enc } : lv.encryption, dtmf: payload.dtmf ?? lv.dtmf, fm: payload.fm ?? lv.fm };
+    lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, quickText: payload.quickText ?? lv.quickText, oneKeyCall: payload.oneKeyCall ?? lv.oneKeyCall, encryption: payload.enc ? { ...lv.encryption, ...payload.enc } : lv.encryption, dtmf: payload.dtmf ?? lv.dtmf, fm: payload.fm ?? lv.fm, freqset: payload.freqset ?? lv.freqset };
     return { ok: true, chunksWritten: chunks };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }

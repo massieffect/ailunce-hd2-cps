@@ -24,8 +24,11 @@
       "dm32-default.data"
     ],
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "identity": null,
+      "gatekeeperAssess": false
     },
+    "afterSign": "build/afterSign.cjs",
     "win": {
       "target": "nsis"
     },

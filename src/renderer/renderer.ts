@@ -1935,7 +1935,18 @@ $('read').onclick = async () => {
     // Global RX Group Lists (V1 0x21D8). Names + list structure are HW-verified; members are kept as raw refs
     // in `raw` (id + 4B member refs) and passed back untouched on Write, until the member-ref value encoding
     // is HW-confirmed with a list that has members. So renaming/add/delete is safe; member edits are deferred.
-    rxGroups = (r.rxGroupLists ?? []).map((g) => ({ num: g.num, name: g.name, members: [] as number[], raw: JSON.stringify({ id: g.id, refs: g.members }) }));
+    // Decode the raw member refs into contact-pool indices using the HW-confirmed per-channel RX-group
+    // encoding: priority member = 100000 + 0-based contact index; address-book member = ref < 100000
+    // (preserved untouched since his address book is empty / out of this pool).
+    rxGroups = (r.rxGroupLists ?? []).map((g) => {
+      const members: number[] = [];
+      const abook: number[] = [];
+      for (const ref of g.members ?? []) {
+        if (ref >= 100000) members.push(ref - 100000);   // priority contact index
+        else abook.push(ref);                             // address-book member — preserve raw
+      }
+      return { num: g.num, name: g.name, members, raw: JSON.stringify({ id: g.id, abook }) };
+    });
     rgSel = -1;
     channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = true;
     const ri = r.radioInfo;
@@ -3089,9 +3100,12 @@ $('write').onclick = async () => {
     if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
     if (rxGroupsDirty) payload.rxGroupLists = rxGroups
       .map((g) => {
-        let raw: { id?: number; refs?: number[] } = {};
+        let raw: { id?: number; abook?: number[] } = {};
         try { raw = JSON.parse(g.raw || '{}'); } catch { /* keep empty */ }
-        return { num: g.num, name: g.name, id: raw.id ?? 0xffffffff, members: raw.refs ?? [] };   // members preserved untouched (ref encoding not yet HW-confirmed)
+        // Encode members with the HW-confirmed per-channel RX-group scheme: priority member =
+        // 100000 + 0-based contact index. Preserved address-book refs (<100000) are re-appended untouched.
+        const refs = [...g.members.map((idx) => 100000 + idx), ...(raw.abook ?? [])];
+        return { num: g.num, name: g.name, id: raw.id ?? 0xffffffff, members: refs };
       })
       .filter((g) => (g.id >>> 0) !== 0xffffffff);   // only existing lists (rename-safe); new-list id allocation not yet HW-confirmed
     if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
@@ -3388,10 +3402,11 @@ function renderRgDetail() {
   const d = $('rgdetail');
   if (rgSel < 0 || !rxGroups[rgSel]) { d.className = 'detail empty'; d.textContent = 'Select a group to edit its contact members.'; return; }
   const grp = rxGroups[rgSel]; d.className = 'detail';
-  const note = (v1Mode ? '<div class="frow muted" style="font-size:12px">HD2 V1: list <b>names</b> save on Write. Member editing isn’t enabled yet (member-ref encoding pending a with-members capture).</div>' : '')
+  const note = (v1Mode ? '<div class="frow muted" style="font-size:12px">HD2 V1: list <b>names</b> and <b>members</b> save on Write. Members are picked from the Group-type priority contacts (CALL…); any address-book members are preserved untouched. Add/delete of whole lists is done on the radio.</div>' : '')
     + (contacts.length ? '' : '<div class="frow muted" style="font-size:12px">Load Contacts first to see names.</div>');
   const inSet = new Set(grp.members);
-  const avail = contacts.map((_, i) => i).filter((i) => !inSet.has(i));
+  // V1 RX-group members must be Group-type contacts (OEM rule); other radios allow any contact.
+  const avail = contacts.map((_, i) => i).filter((i) => !inSet.has(i) && (!v1Mode || (contacts[i] as any).callType === 0));
   const RG_MAX = 32;   // members start at a fixed record offset → 32-member cap (HW-confirmed)
   d.innerHTML = `<div class="dualhdr" style="margin-bottom:6px">RX Group List ${rgSel + 1}</div>${note}
     <div class="frow"><label class="name">RX Group Name</label>

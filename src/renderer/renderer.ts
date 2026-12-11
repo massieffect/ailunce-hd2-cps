@@ -171,6 +171,7 @@ declare global {
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
+      openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
       writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; rxGroupLists?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -1376,7 +1377,7 @@ function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
     case 'new': if (currentRadioModel() === 'dm32') { void loadDM32Blank(); } else if (currentRadioModel() === 'v3') { void loadHd2Blank(); } else { setStatus('idle', 'New isn’t available for this radio — Read the radio or Open a file.'); } break;
-    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else { clickBtn('open'); } break;
+    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else { clickBtn('open'); } break;
     case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;
     case 'write': clickBtn('write'); break;
@@ -1754,60 +1755,9 @@ async function saveDM32File() {
 }
 
 // ---- read ----
-$('read').onclick = async () => {
-  if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
-  // Retevis RT97S GMRS repeater: 16 channel presets + settings.
-  if (currentRadioModel() === 'rt97') {
-    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
-    setStatus('idle', 'reading RT97…');
-    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the RT97 repeater — power it on…</td></tr>';
-    const r = await window.radio.readRT97();
-    readBtn.disabled = false;
-    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    rt97Base = (r.channels ?? []) as Array<Record<string, unknown>>;
-    channels = rt97Base.map((c: any) => ({
-      num: c.num, name: '', rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: 0, mode: '', bwCode: c.narrow ? 1 : 0, bandwidth: '', pwCode: c.highPower ? 1 : 0, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
-    })) as unknown as Channel[];
-    rt97Settings = (r.settings ?? {}) as Record<string, number | boolean | string>;
-    // keylock is a single bit in the codec (boolean) but the OEM shows it as a Manual(0)/Auto(1)
-    // dropdown — convert to a number here so the <select> matches, back to a bool at write.
-    v1SettingsSchema = RT97_SETTINGS_SCHEMA; v1Settings = { ...rt97Settings, keylock: rt97Settings.keylock ? 1 : 0 };
-    settingsRadioLabel = 'Retevis RT97S'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the repeater.';
-    selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; settingsDirty = false; rt97Mode = true;
-    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Retevis RT97S')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Type</b>GMRS repeater</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
-    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
-    selectView('channels');
-    setStatus('ok', `Read ${channels.length} repeater channels + settings from the RT97 — edit, then ⬆ Write`);
-    $('progress').textContent = '';
-    ($('save') as HTMLButtonElement).disabled = true;
-    ($('write') as HTMLButtonElement).disabled = false;
-    return;
-  }
-  // Baofeng DM-32UV: read channels over the DM-32 page protocol.
-  if (currentRadioModel() === 'dm32') {
-    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
-    setStatus('idle', 'reading DM-32…');
-    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the DM-32 — power the radio on…</td></tr>';
-    const r = await window.radio.readDM32();
-    readBtn.disabled = false;
-    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    populateDM32(r, 'Read');
-    return;
-  }
-  // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.
-  if (ANYTONE_MODELS.has(currentRadioModel())) {
-    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
-    const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
-    setStatus('idle', `reading ${rn}…`);
-    $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Reading the ${esc(rn)} — set it to PROGRAM mode…</td></tr>`;
-    const r = await window.radio.readAnytone();
-    readBtn.disabled = false;
-    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+// Populate the whole editor from an Anytone/GD-AT10G payload — used by BOTH a radio Read
+// (source 'read') and an OEM .rdt file Open (source 'file'). Same shape in, same UI out.
+function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void {
     anytoneBase = (r.channels ?? []) as Array<Record<string, unknown>>;
     anyContacts = (r.contacts ?? []) as Array<Record<string, unknown>>;
     anyZones = (r.zones ?? []) as Array<Record<string, unknown>>;
@@ -1862,11 +1812,15 @@ $('read').onclick = async () => {
     v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
     renderV1Settings(); renderDM32ScreenFields('anyKeyFuncHost', 'anyKeyFunc', 'Key Function');
     settingsRadioLabel = rn; settingsRadioHint = 'Edit a value, then click ⬆ Write. (Settings field map is from qdmr — verify on your radio after the first write.)';
+    const fileOpen = source === 'file';
     channelsDirty = false; contactsDirty = false; zonesDirty = false; radioIdsDirty = false; rxGroupsDirty = false; scansDirty = false; settingsDirty = false; anytoneMode = true;
     if (r.fwTested === false && r.fwNote) setStatus('idle', 'read OK — ⚠ untested firmware (see Radio Information)');
     const fwBanner = r.fwTested === false && r.fwNote
       ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(217,119,6,.12);border:1px solid rgba(217,119,6,.4);color:#b45309;font-size:12px">⚠️ <b>Untested firmware.</b> ${esc(r.fwNote)}</div>` : '';
-    $('infoBox').innerHTML = `${fwBanner}<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">(reported by radio)</span></div>
+    const fileBanner = fileOpen
+      ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.4);color:#1d4ed8;font-size:12px">📂 <b>Opened from an OEM .rdt file</b> (view / edit). Imported: channel names, RX/TX, repeater offsets, CTCSS/DCS tones, FM/DMR mode, color code, encryption-key index and zones. <b>Writing an imported file to the radio is not enabled</b> — the .rdt carries no radio-slot baseline, so push changes to the radio by editing after a radio <b>Read</b> instead.</div>` : '';
+    const srcNote = fileOpen ? '(from .rdt file)' : '(reported by radio)';
+    $('infoBox').innerHTML = `${fwBanner}${fileBanner}<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">${srcNote}</span></div>
        <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware || '—')}${r.fwTested ? ' <span class="muted">(tested ✓)</span>' : ''}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
@@ -1877,11 +1831,79 @@ $('read').onclick = async () => {
     renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans(); renderV1Settings();
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');
-    setStatus('ok', `Read the full ${rn} codeplug: ${channels.length} ch · ${contacts.length} contacts · ${anyGroupLists.length} TG lists · ${anyScanLists.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
+    setStatus('ok', fileOpen
+      ? `Opened ${esc(r.model ?? rn)} codeplug: ${channels.length} ch · ${zones.length} zones — edit, then Read the radio + ⬆ Write to send it`
+      : `Read the full ${rn} codeplug: ${channels.length} ch · ${contacts.length} contacts · ${anyGroupLists.length} TG lists · ${anyScanLists.length} scan · ${zones.length} zones · ${radioIds.length} IDs — edit, then ⬆ Write`);
+    $('progress').textContent = '';
+    ($('save') as HTMLButtonElement).disabled = true;
+    ($('write') as HTMLButtonElement).disabled = fileOpen;   // a bare file import has no radio baseline to write back onto
+    (['tb-add', 'rid-add', 'zn-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+}
+
+// Open an OEM .rdt codeplug file into the Anytone/GD-AT10G editor.
+async function openAnytoneFile(): Promise<void> {
+  const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
+  setStatus('idle', `opening ${rn} .rdt…`);
+  const r = await window.radio.openAnytoneRdt();
+  if (!r.ok) { if (r.error !== 'canceled') setStatus('bad', `open failed: ${r.error ?? ''}`); return; }
+  applyAnytonePayload(r, rn, 'file');
+}
+
+$('read').onclick = async () => {
+  if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
+  // Retevis RT97S GMRS repeater: 16 channel presets + settings.
+  if (currentRadioModel() === 'rt97') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading RT97…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the RT97 repeater — power it on…</td></tr>';
+    const r = await window.radio.readRT97();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    rt97Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+    channels = rt97Base.map((c: any) => ({
+      num: c.num, name: '', rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: '', bwCode: c.narrow ? 1 : 0, bandwidth: '', pwCode: c.highPower ? 1 : 0, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
+    })) as unknown as Channel[];
+    rt97Settings = (r.settings ?? {}) as Record<string, number | boolean | string>;
+    // keylock is a single bit in the codec (boolean) but the OEM shows it as a Manual(0)/Auto(1)
+    // dropdown — convert to a number here so the <select> matches, back to a bool at write.
+    v1SettingsSchema = RT97_SETTINGS_SCHEMA; v1Settings = { ...rt97Settings, keylock: rt97Settings.keylock ? 1 : 0 };
+    settingsRadioLabel = 'Retevis RT97S'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the repeater.';
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; settingsDirty = false; rt97Mode = true;
+    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Retevis RT97S')}</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Type</b>GMRS repeater</div>
+       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+    selectView('channels');
+    setStatus('ok', `Read ${channels.length} repeater channels + settings from the RT97 — edit, then ⬆ Write`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;
-    (['tb-add', 'rid-add', 'zn-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+    return;
+  }
+  // Baofeng DM-32UV: read channels over the DM-32 page protocol.
+  if (currentRadioModel() === 'dm32') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading DM-32…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the DM-32 — power the radio on…</td></tr>';
+    const r = await window.radio.readDM32();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    populateDM32(r, 'Read');
+    return;
+  }
+  // Anytone D878UVII+ / GD-AT10G: read channels (and contacts/zones) over the dmrconfig protocol.
+  if (ANYTONE_MODELS.has(currentRadioModel())) {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
+    setStatus('idle', `reading ${rn}…`);
+    $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Reading the ${esc(rn)} — set it to PROGRAM mode…</td></tr>`;
+    const r = await window.radio.readAnytone();
+    readBtn.disabled = false;
+    if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
+    applyAnytonePayload(r, rn, 'read');
     return;
   }
   // BF-F8HP: read the 128-channel image over the UV-5R protocol.
@@ -3944,6 +3966,10 @@ $('open').onclick = async () => {
     ($('save') as HTMLButtonElement).disabled = false;  // Save writes a .tw
     return;
   }
+  // Anytone / GD-AT10G selected → open an OEM .rdt file (not an HD2 .bin/.json).
+  if (ANYTONE_MODELS.has(currentRadioModel())) { await openAnytoneFile(); return; }
+  // DM-32 selected → its own .data opener.
+  if (currentRadioModel() === 'dm32') { await openDM32File(); return; }
   v1Mode = false;
   const r = await window.radio.open();
   if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }

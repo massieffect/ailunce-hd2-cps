@@ -72,6 +72,28 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
   D878 ext fields aren't programmable *on the GD* — a hardware limit, not an editor gap. On the real D878UV2
   that sector IS writable.
 
+### OEM `.rdt` FILE import (added 2026-12-10)
+The Open action for D878/GD-AT10G now imports the OEM CPS's own `.rdt` file (the CPS serialization
+format — NOT the radio-flash layout; parser `src/codeplug/rdt.ts`, IPC `codeplug:openAnytoneRdt`).
+This matters most on macOS where the Windows OEM CPS can't run. Reverse-engineered from
+`Maximus Radioddity.rdt` and byte-validated vs the published GMRS table + his real CTCSS/DCS codes.
+- **Record (variable):** `[0x30 header][name NUL-term, max 16][0x19 trailer]`; walk anchored on the
+  longest clean run (⚠ a 16-char name has NO NUL — adding a phantom one drifts the walk).
+- **Mapped & validated (139/139 ch):** index, rx freq (u32 LE ×10 @0x02), tx via offset mode
+  (@0x06: 0 abs / 1 +off / 2 −off, amount u32 @0x07), analog/digital (@0x0b), CTCSS (@0x12 type +
+  @0x13 idx) / DCS (code octal of @0x14), DMR color code (@0x28), encryption-key index (@0x2d),
+  contact ref (@0x1c). Zones: `[name NUL][zone#][count][u16 members]`, members = channel indices
+  (validated ⊆ channel set, which rejects the SMS/APRS/key text in the same file region).
+- **NOT yet mapped (import gaps, honest):** per-channel power & bandwidth bytes (default High/25k),
+  DMR time-slot, talkgroup/contact LIST + radio-ID LIST (contacts/radioIds return empty), APRS /
+  roaming / prefab-SMS / AES-key material sections. The .rdt carries these but offsets aren't
+  isolated — needs more samples or a second .rdt to diff.
+- **WRITE to radio from a bare .rdt = intentionally NOT enabled.** The .rdt has no radio-slot
+  baseline and its indices don't align to 0-based radio slots; `writeAnytone` overlays onto a
+  radio-read baseline. So file-open is view/edit; Write button is disabled on file-open. Finishing
+  write (from-scratch 64-byte record build + channel bitmap, or baseline re-index) MUST be
+  HW-round-trip-validated before shipping — do NOT ship an unvalidated Anytone write.
+
 ## DM-32UV — ⚠️ gaps (audited vs CPS v1.60 label resource)
 **FIXED this pass (codec was ready, UI was missing — a round-trip≠coverage miss):**
 - ✅ Channel modal now has **Scramble + Compander** checkboxes, and **VOX** is wired to `dmVox` (was

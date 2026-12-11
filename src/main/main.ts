@@ -21,10 +21,11 @@ import {
   type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact, type DM32QuickText, type DM32RxGroup, type DM32Vfo, type DM32RoamChannel,
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
+import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
   encodeAnytoneZoneName, encodeAnytoneZoneList, encodeZoneHidden, encodeAnytoneGroupList, encodeAnytoneScanList,
-  parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA,
+  parseAnytoneSettings, encodeAnytoneSettings, ANYTONE_SETTINGS_SCHEMA, SETTINGS_LEN,
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
   encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneTalkAlias, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
@@ -712,6 +713,31 @@ ipcMain.handle('codeplug:saveDM32', async (_e, payload: DM32Edits) => {
 
 // ---- Anytone D878UVII+ / Radioddity GD-AT10G (dmrconfig protocol) ----
 let lastAnytone: AnytoneCodeplug | null = null;   // baseline from the last Anytone read (for write-back)
+
+// Open an OEM .rdt codeplug FILE from disk (the Anytone/Radioddity CPS's own save format — a
+// different layout from the radio flash image). Returns channels/zones in the same shape
+// radio:readAnytone returns, so the editor populates identically. Write-back to the radio still
+// requires a radio Read first (for the raw-record baseline) — see renderer.
+ipcMain.handle('codeplug:openAnytoneRdt', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open Anytone / GD-AT10G codeplug', properties: ['openFile'], filters: [{ name: 'Anytone codeplug', extensions: ['rdt'] }, { name: 'All files', extensions: ['*'] }] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  try {
+    const buf = fs.readFileSync(res.filePaths[0]);
+    const cp = parseRdt(buf);
+    if (!cp.channels.length) return { ok: false, error: `no channels found — "${path.basename(res.filePaths[0])}" does not look like an Anytone/GD-AT10G .rdt codeplug` };
+    return {
+      ok: true, source: 'file', path: res.filePaths[0], model: cp.model || 'D878S', firmware: '',
+      channelCount: cp.channels.length, channels: cp.channels, contacts: cp.contacts,
+      radioIds: cp.radioIds, zones: cp.zones, groupLists: [], scanLists: [],
+      settings: parseAnytoneSettings(Buffer.alloc(SETTINGS_LEN, 0)), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
+    };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 ipcMain.handle('radio:readAnytone', async () => {
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found — plug in the Anytone programming cable and set the radio to PROGRAM mode' };

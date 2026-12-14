@@ -8,10 +8,13 @@ import {
   encodeChannelRecord as encodeTrboChannel,
   channelsFromItems as trboChannelsFromItems,
   applyChannels as trboApplyChannels,
+  rebuildChannelList as trboRebuildChannelList,
+  blankChannelRecord as trboBlankChannelRecord,
   mhzToUnits as trboMhzToUnits,
   MOTOTRBO_CHANNEL_LEN,
   MOTOTRBO_CHANNEL_TYPE,
   MOTOTRBO_CHANNEL_PTR_TYPE,
+  MOTOTRBO_ZONE_HDR_TYPE,
   networkFromItems as trboNetworkFromItems,
   applyNetwork as trboApplyNetwork,
   MOTOTRBO_NETSET_TYPE,
@@ -230,6 +233,61 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const noop = trboApplyChannels(items, [ch]).find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 1)!.data;
   check('MOTOTRBO channel contact/group no-op byte-identical',
     noop.length === out.length && noop.every((b, i) => b === out[i]));
+}
+
+// ── MOTOTRBO structural rebuild: add / delete across per-zone assignment chains ──
+{
+  // Two zones: A = recs [0,1] (lets 0->1), B = rec [2] (let 2). Headers point to head let id.
+  const rec = (id: number) => ({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id, data: new Uint8Array(MOTOTRBO_CHANNEL_LEN) });
+  const assignLet = (letId: number, next: number | null, recId: number) => {
+    const d = new Uint8Array(12);
+    if (next !== null) { d[0] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[1] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff; d[2] = (next >> 8) & 0xff; d[3] = next & 0xff; }
+    d[4] = 0; d[5] = 1; d[6] = (MOTOTRBO_CHANNEL_TYPE >> 8) & 0xff; d[7] = MOTOTRBO_CHANNEL_TYPE & 0xff; d[8] = (recId >> 8) & 0xff; d[9] = recId & 0xff;
+    return { part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: letId, data: d };
+  };
+  const zone = (zid: number, headLet: number) => {
+    const d = new Uint8Array(16);
+    d[8] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[9] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff; d[10] = (headLet >> 8) & 0xff; d[11] = headLet & 0xff;
+    return { part: 0x80, type: MOTOTRBO_ZONE_HDR_TYPE, id: zid, data: d };
+  };
+  const items = [
+    rec(0), rec(1), rec(2),
+    assignLet(0, 1, 0), assignLet(1, null, 1), assignLet(2, null, 2),
+    zone(0, 0), zone(1, 2),
+  ];
+  const chans = trboChannelsFromItems(items);
+  check('MOTOTRBO rebuild reads 3 pooled channels across 2 zones', chans.length === 3);
+
+  // Unchanged rebuild = byte-identical channel-item set.
+  const r0 = trboRebuildChannelList(items, chans);
+  const sig = (a: any[]) => a.filter((it) => it.part === 0x80 && (it.type === MOTOTRBO_CHANNEL_TYPE || it.type === MOTOTRBO_CHANNEL_PTR_TYPE))
+    .map((it) => `${it.type}:${it.id}:${Array.from(it.data as Uint8Array).join(',')}`).sort().join('|');
+  check('MOTOTRBO rebuild unchanged is byte-identical', sig(r0) === sig(items));
+
+  // Delete rec 1 (middle of zone A's chain): let 1 gone, let 0 becomes the tail (null next).
+  const del = chans.filter((c) => c.itemId !== 1);
+  const rDel = trboRebuildChannelList(items, del);
+  const recsLeft = rDel.filter((it) => it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id).sort();
+  const let0 = rDel.find((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.id === 0)!.data;
+  check('MOTOTRBO rebuild delete drops the record', recsLeft.length === 2 && !recsLeft.includes(1));
+  check('MOTOTRBO rebuild delete re-threads the chain (let0 now tail, null next)',
+    let0[0] === 0 && let0[1] === 0 && let0[2] === 0 && let0[3] === 0 && ((let0[8] << 8) | let0[9]) === 0);
+  check('MOTOTRBO rebuild delete removes the orphan let', !rDel.some((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.id === 1));
+
+  // Delete the whole of zone B (rec 2): zone-1 header head pointer must null out.
+  const delB = chans.filter((c) => c.itemId !== 2);
+  const rDelB = trboRebuildChannelList(items, delB);
+  const zB = rDelB.find((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE && it.id === 1)!.data;
+  check('MOTOTRBO rebuild delete nulls an emptied zone head pointer',
+    zB[8] === 0 && zB[9] === 0 && zB[10] === 0 && zB[11] === 0);
+
+  // Add a new pooled channel (itemId < 0): fresh record id = 3, no zone let yet.
+  const add = [...chans, { ...chans[0], itemId: -1, raw: trboBlankChannelRecord(chans[0].raw) }];
+  const rAdd = trboRebuildChannelList(items, add);
+  const addedIds = rAdd.filter((it) => it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id).sort((a, b) => a - b);
+  check('MOTOTRBO rebuild add allocates the next record id (3)', addedIds.length === 4 && addedIds[3] === 3);
+  check('MOTOTRBO rebuild add leaves zone chains untouched',
+    rAdd.filter((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE).length === 3);
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

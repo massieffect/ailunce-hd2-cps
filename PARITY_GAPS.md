@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Remaining: add/delete/reorder of list items (structural — ISH list rebuild)
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Remaining: add/delete ZONES + CONTACTS + a zone-assignment editor (same chain-rebuild technique)
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -592,7 +592,21 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    serialization is the ground truth, no live radio needed. (`.ctb` = XML-wrapped AES-256-CBC + gzip +
    RSA-SHA1 sig; decoded in-scratchpad with the already-RE'd codec. Sample channels are also all-None,
    which is why the no-op is the validating test.)
-4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
-   (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
+4. **Add / delete CHANNELS — DONE 2026-12-14** (byte-validated vs his real codeplug). The channel
+   pool = 0x0FFB records; membership = 0x0FFD assignment lets (ZN_PER_ASGN) in ONE linked chain PER ZONE
+   (zone header 0x0FFC → head let id; 12-byte let `[next.type:2][next.id:2][0x0001][ref.type:2][ref.id:2][0]`,
+   tail = null next). `rebuildChannelList` re-threads every zone chain around a pool add/delete, keeps let
+   ids stable, and fixes/nulls a zone's head pointer when its head let is removed. Delete uses the RE'd
+   **`RcmpDeleteIshIDs` opcode 0x0102** (`01 02 [part][type:2][startId:2][endId:2]`, from CommonIshHandler);
+   create = `WriteIshItem 0x0101` to a fresh id. `radio:mototrboWrite` diffs the rebuilt item set into
+   create/overwrite/delete; `writeItemsStructural` does it with full backup + rollback. Validated on his
+   codeplug: no-op diff = 0/0/0, delete-channel = 1 overwrite (re-threaded predecessor) + 2 deletes (record
+   + its let), add = 1 create; unchanged rebuild byte-identical. UI: channel grid row-select + Add/Dup/Delete
+   (reorder stays per-zone, see below). ⚠️ The structural RADIO write (create/delete items) is RE'd but **not
+   yet hardware-proven** (ordinary field edits ARE) → it is confirm-gated with an honest warning; backup +
+   rollback protect it, first run supervised. **Reorder** is NOT a pool concept on MOTOTRBO (order is per-zone
+   via the chain) — global pool reorder is intentionally not offered. **Still TODO:** add/delete ZONES and
+   CONTACTS (same chain-rebuild technique, their own list types), and a zone↔channel assignment editor (assign
+   an existing/new channel into a specific zone's chain).
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

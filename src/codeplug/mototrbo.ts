@@ -378,6 +378,100 @@ export function applyChannels(items: MototrboItem[], channels: MototrboChannel[]
       ? { ...it, data: edited.get(it.id)! } : it);
 }
 
+// ── Structural list rebuild: add / delete channels (zone-faithful) ──
+// The channel pool = 0x0FFB records. Channel→zone membership = 0x0FFD assignment lets (ZN_PER_ASGN),
+// grouped into ONE linked chain PER ZONE (the zone header 0x0FFC points to its chain's head let id).
+// 12-byte let: [0:2] next.type (0x0FFD, 0 at the tail of that zone's chain)  [2:4] next.id (0 at tail)
+//              [4:6] 0x0001 (marker)  [6:8] ref.type (0x0FFB)  [8:10] ref.id (record id)  [10:12] 0x0000
+// A channel can appear in several zones. A faithful rebuild preserves EACH zone's chain and its head
+// pointer (NOT merge them): add/delete at the pool level, re-thread every zone chain around the change.
+// Validated: rebuilding his unchanged codeplug reproduces every 0x0FFB + 0x0FFD item byte-identically.
+const PTR_LET_LEN = 12;
+const ZONE_HDR_HEAD_OFF = 8;  // zone header prefix: [8:10] = 0x0FFD, [10:12] = head let id (0 = empty)
+
+interface LetRef { letId: number; recId: number; }
+
+/** Read every zone's assignment chain: ordered {letId, recId}, keyed by its head let id. */
+function readAssignChains(items: MototrboItem[]): Map<number, LetRef[]> {
+  const lets = new Map<number, Uint8Array>();
+  for (const it of items) if (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= PTR_LET_LEN) lets.set(it.id, it.data);
+  const pointedTo = new Set<number>();
+  for (const d of lets.values()) if (((d[0] << 8) | d[1]) === MOTOTRBO_CHANNEL_PTR_TYPE) pointedTo.add((d[2] << 8) | d[3]);
+  const chains = new Map<number, LetRef[]>();
+  for (const head of lets.keys()) {
+    if (pointedTo.has(head)) continue;  // only chain heads
+    const chain: LetRef[] = []; const seen = new Set<number>(); let cur: number | null = head;
+    while (cur !== null && lets.has(cur) && !seen.has(cur)) {
+      seen.add(cur); const d: Uint8Array = lets.get(cur)!;
+      chain.push({ letId: cur, recId: (d[8] << 8) | d[9] });
+      cur = ((d[0] << 8) | d[1]) === MOTOTRBO_CHANNEL_PTR_TYPE ? ((d[2] << 8) | d[3]) : null;
+    }
+    chains.set(head, chain);
+  }
+  return chains;
+}
+
+function buildAssignLet(nextLetId: number | null, recordId: number): Uint8Array {
+  const d = new Uint8Array(PTR_LET_LEN);
+  if (nextLetId !== null) { d[0] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[1] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff; d[2] = (nextLetId >> 8) & 0xff; d[3] = nextLetId & 0xff; }
+  d[4] = 0x00; d[5] = 0x01;
+  d[6] = (MOTOTRBO_CHANNEL_TYPE >> 8) & 0xff; d[7] = MOTOTRBO_CHANNEL_TYPE & 0xff;
+  d[8] = (recordId >> 8) & 0xff; d[9] = recordId & 0xff;
+  return d;
+}
+
+/** A blank channel record cloned from an existing one (preserves reserved/feature-gated bytes). */
+export function blankChannelRecord(template: Uint8Array): Uint8Array {
+  return Uint8Array.prototype.slice.call(template);
+}
+
+/**
+ * Rebuild pool + every zone assignment chain from an ordered channel array (the flat pool view).
+ * Existing channels keep their record id; channels with `itemId < 0` are new and get a fresh id.
+ * Deleted records are dropped from EVERY zone chain (re-threaded, head pointer fixed, tail nulled).
+ * New records are added to the pool only (zone assignment is a separate action). Unchanged input
+ * round-trips byte-identically; chains keep their original let ids so zone heads stay valid.
+ */
+export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChannel[]): MototrboItem[] {
+  const existingRecIds = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id);
+  let nextId = (existingRecIds.length ? Math.max(...existingRecIds) : -1) + 1;
+  const recIds = ordered.map((ch) => (ch.itemId >= 0 ? ch.itemId : nextId++));
+  const surviving = new Set(recIds);
+  const records: MototrboItem[] = ordered.map((ch, i) => ({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: recIds[i], data: encodeChannelRecord(ch) }));
+
+  // Re-thread every zone chain, dropping lets whose record was deleted; keep original let ids.
+  const chains = readAssignChains(items);
+  const zoneHeadRemap = new Map<number, number | null>();  // old head let id -> new head (null = empty)
+  const newLets: MototrboItem[] = [];
+  for (const [oldHead, chain] of chains) {
+    const kept = chain.filter((e) => surviving.has(e.recId));
+    zoneHeadRemap.set(oldHead, kept.length ? kept[0].letId : null);
+    kept.forEach((e, i) => {
+      const next = i < kept.length - 1 ? kept[i + 1].letId : null;
+      newLets.push({ part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: e.letId, data: buildAssignLet(next, e.recId) });
+    });
+  }
+
+  // Fix each zone header's head pointer when its chain head was deleted.
+  const zonesFixed = items.map((it) => {
+    if (it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4) {
+      const refType = (it.data[ZONE_HDR_HEAD_OFF] << 8) | it.data[ZONE_HDR_HEAD_OFF + 1];
+      const oldHead = (it.data[ZONE_HDR_HEAD_OFF + 2] << 8) | it.data[ZONE_HDR_HEAD_OFF + 3];
+      if (refType === MOTOTRBO_CHANNEL_PTR_TYPE && zoneHeadRemap.has(oldHead)) {
+        const nh = zoneHeadRemap.get(oldHead)!;
+        const d = Uint8Array.prototype.slice.call(it.data);
+        if (nh === null) { d[ZONE_HDR_HEAD_OFF] = 0; d[ZONE_HDR_HEAD_OFF + 1] = 0; d[ZONE_HDR_HEAD_OFF + 2] = 0; d[ZONE_HDR_HEAD_OFF + 3] = 0; }
+        else { d[ZONE_HDR_HEAD_OFF + 2] = (nh >> 8) & 0xff; d[ZONE_HDR_HEAD_OFF + 3] = nh & 0xff; }
+        return { ...it, data: d };
+      }
+    }
+    return it;
+  });
+
+  const kept = zonesFixed.filter((it) => !(it.part === 0x80 && (it.type === MOTOTRBO_CHANNEL_TYPE || it.type === MOTOTRBO_CHANNEL_PTR_TYPE)));
+  return [...kept, ...records, ...newLets];
+}
+
 // ── Contacts (DIGITAL_UCL / ANALOG_UCL list lets) ──
 // Digital contact let fields (after the 6-byte let prefix): DU_CALLTYPE @0 b2.3, DU_CALLLSTID @6
 // (u32 DMR ID), DU_CALLALIAS @10 (32-byte UTF-16 BE). Analog: AU_CALLALIAS @10. Validated vs his

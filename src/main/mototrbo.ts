@@ -176,6 +176,17 @@ export class MototrboRadio {
     return blob;
   }
 
+  // ── DELETE (RcmpDeleteIshIDs 0x0102) ──
+  // req = 01 02 [part][type:2][startId:2][endId:2] (inclusive id range of ONE type); reply 8102,
+  // result @[2]==0. RE'd from CommonIshHandler.DeleteIshItem + RcmpDeleteIshIDs (Opcode 258). ⚠ RE
+  // only, NOT yet HW-proven — structural callers back up every item before deleting and recreate on
+  // failure (a delete's inverse = WriteIshItem of the backed-up bytes).
+  async deleteIshIds(part: number, type: number, startId: number, endId: number): Promise<boolean> {
+    const body = Buffer.concat([Buffer.from([0x01, 0x02, part]), be16(type), be16(startId), be16(endId)]);
+    const r = await this.xcmp(body);
+    return !!r && r.subarray(0, 2).toString('hex') === '8102' && r[2] === 0;
+  }
+
   // ── WRITE (RcmpWriteIshItem 0x0101) ──
   // req = 01 01 [part][type:2][id:2][nbytes:2][off:2][itemsize:2][data], chunked ≤0x80; reply
   // 8101, result @[2]==0 on success. ⚠ RE'd from the CPS write code but NOT captured from a real
@@ -223,6 +234,59 @@ export class MototrboRadio {
     } catch (err) {
       // best-effort restore of everything we overwrote, then exit without reset
       for (const b of backups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
+      try { await this.programMode(3); } catch { /* ignore */ }
+      throw err;
+    }
+  }
+
+  /**
+   * Structural write: create new items, overwrite changed ones, and delete removed ones in one
+   * session. Byte-safe with full rollback — every create is read-back-verified then deleted on any
+   * later failure; every overwrite/delete is backed up first and restored on any later failure.
+   * ⚠ create/delete are RE'd from the CPS but NOT yet HW-proven — callers gate this behind an
+   * explicit user confirm. `commit` resets the radio to apply.
+   */
+  async writeItemsStructural(
+    creates: IshItem[], overwrites: IshItem[], deletes: IshItem[], progress?: Progress, commit = true,
+  ): Promise<{ written: number; created: number; deleted: number }> {
+    const part = (creates[0] ?? overwrites[0] ?? deletes[0])?.part ?? 0x80;
+    await this.programMode(0);
+    const createdOk: IshItem[] = [];     // to delete on rollback
+    const overBackups: IshItem[] = [];   // to restore on rollback
+    const delBackups: IshItem[] = [];    // to recreate on rollback
+    const total = creates.length + overwrites.length + deletes.length;
+    let done = 0;
+    try {
+      await this.drain(100);
+      await this.unlockPartition(part);
+      for (const e of overwrites) {
+        const live = await this.readItemFull(e.part, e.type, e.id);
+        if (!live) throw new Error(`cannot read item ${e.type.toString(16)}/${e.id} for backup`);
+        overBackups.push({ part: e.part, type: e.type, id: e.id, data: live });
+        if (!(await this.writeItemFull(e.part, e.type, e.id, e.data))) throw new Error(`write refused ${e.type.toString(16)}/${e.id}`);
+        const back = await this.readItemFull(e.part, e.type, e.id);
+        if (!back || !back.equals(e.data)) throw new Error(`verify mismatch ${e.type.toString(16)}/${e.id}`);
+        if (progress) progress('writing', ++done, total);
+      }
+      for (const e of creates) {
+        if (!(await this.writeItemFull(e.part, e.type, e.id, e.data))) throw new Error(`create refused ${e.type.toString(16)}/${e.id}`);
+        const back = await this.readItemFull(e.part, e.type, e.id);
+        if (!back || !back.equals(e.data)) throw new Error(`create verify mismatch ${e.type.toString(16)}/${e.id}`);
+        createdOk.push(e);
+        if (progress) progress('writing', ++done, total);
+      }
+      for (const e of deletes) {
+        const live = await this.readItemFull(e.part, e.type, e.id);
+        if (live) delBackups.push({ part: e.part, type: e.type, id: e.id, data: live });
+        if (!(await this.deleteIshIds(e.part, e.type, e.id, e.id))) throw new Error(`delete refused ${e.type.toString(16)}/${e.id}`);
+        if (progress) progress('writing', ++done, total);
+      }
+      await this.programMode(commit ? 1 : 3);
+      return { written: overwrites.length, created: creates.length, deleted: deletes.length };
+    } catch (err) {
+      for (const b of delBackups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
+      for (const c of createdOk) { try { await this.deleteIshIds(c.part, c.type, c.id, c.id); } catch { /* ignore */ } }
+      for (const b of overBackups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
       try { await this.programMode(3); } catch { /* ignore */ }
       throw err;
     }

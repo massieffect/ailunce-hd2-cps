@@ -628,16 +628,15 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, allowStructural?: boolean) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, rebuildChannelList, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
-    // merge edits (editable fields only) onto the cached typed channels, encode, keep only changed
     const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
       'admit', 'tot', 'rxSquelchTy', 'txSquelchTy', 'rxToneHz', 'txToneHz', 'rxDpl', 'txDpl', 'rxDplInvert',
       'txDplInvert', 'colorCode', 'timeslot', 'autoScan', 'vox', 'loneWorker', 'optionBoard', 'emphasis',
@@ -647,38 +646,57 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       'contactRef', 'groupListRef'];
     const byId = new Map<number, any>();
     for (const c of lastTrboChannels) byId.set(c.itemId, c);
-    const edits: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
-    for (const e of edited) {
-      const base = byId.get(e.itemId); if (!base) continue;
-      const merged = { ...base };
-      for (const k of EDITABLE) if (k in e) (merged as any)[k] = e[k];
-      const data = Buffer.from(encodeChannelRecord(merged));
-      if (!data.equals(Buffer.from(base.raw))) edits.push({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: e.itemId, data });
+    // Build the full ordered channel list the renderer wants: merge edited fields onto the cached
+    // record (existing), or clone a template record for a new channel (itemId < 0).
+    const template = lastTrboChannels[0];
+    const mergedChannels = edited.map((e) => {
+      // Existing channel → its cached record. New channel (itemId<0) → clone a template: the dup
+      // source (srcItemId) when duplicating, else channel 0, so reserved/feature bytes are faithful.
+      const base = e.itemId >= 0 ? byId.get(e.itemId) : (e.srcItemId >= 0 ? byId.get(e.srcItemId) : null) ?? template;
+      if (!base) return null;
+      const merged: any = { ...base };
+      if (e.itemId < 0) { merged.itemId = -1; merged.raw = blankChannelRecord(base.raw); }
+      for (const k of EDITABLE) if (k in e) merged[k] = e[k];
+      return merged;
+    }).filter(Boolean);
+
+    // Apply config-block edits first (shared blocks accumulate), then rebuild the channel pool +
+    // zone chains onto that set. One final item set captures every change (field + structural).
+    let work: any = lastTrboItems;
+    if (settingsEdits && Object.keys(settingsEdits).length) work = applyRadioSettings(work, settingsEdits);
+    if (networkEdits && Object.keys(networkEdits).length) work = applyNetwork(work, networkEdits);
+    if (menuEdits && Object.keys(menuEdits).length) work = applyMenu(work, menuEdits);
+    if (accessoryEdits && Object.keys(accessoryEdits).length) work = applyAccessories(work, accessoryEdits);
+    if (controlButtonEdits && Object.keys(controlButtonEdits).length) work = applyControlButtons(work, controlButtonEdits);
+    if (scanEdits && Object.keys(scanEdits).length) work = applyScanSettings(work, scanEdits);
+    if (digSigEdits && Object.keys(digSigEdits).length) work = applyDigSig(work, digSigEdits);
+    if (digEmerEdits && Object.keys(digEmerEdits).length) work = applyDigEmer(work, digEmerEdits);
+    if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
+    const newItems = rebuildChannelList(work, mergedChannels as any);
+
+    // Diff newItems vs the cached read over part 0x80 → create / overwrite / delete.
+    const origByKey = new Map<string, Buffer>();
+    for (const it of (lastTrboItems as any)) if (it.part === 0x80) origByKey.set(`${it.type}:${it.id}`, Buffer.from(it.data));
+    const newKeys = new Set<string>();
+    const creates: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
+    const overwrites: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
+    for (const it of newItems) {
+      if (it.part !== 0x80) continue;
+      const key = `${it.type}:${it.id}`; newKeys.add(key);
+      const data = Buffer.from(it.data); const orig = origByKey.get(key);
+      if (!orig) creates.push({ part: 0x80, type: it.type, id: it.id, data });
+      else if (!data.equals(orig)) overwrites.push({ part: 0x80, type: it.type, id: it.id, data });
     }
-    // Config-block edits (General Settings, Network, Menu, Accessories) can share a block — General
-    // Settings and Accessories both touch RAD_CFG. Chain every apply on one evolving item set so a
-    // shared block accumulates all its edits, then diff each config block once vs the original and
-    // push only the blocks that actually changed (channels were already queued above).
-    let cfgItems = lastTrboItems as any;
-    if (settingsEdits && Object.keys(settingsEdits).length) cfgItems = applyRadioSettings(cfgItems, settingsEdits);
-    if (networkEdits && Object.keys(networkEdits).length) cfgItems = applyNetwork(cfgItems, networkEdits);
-    if (menuEdits && Object.keys(menuEdits).length) cfgItems = applyMenu(cfgItems, menuEdits);
-    if (accessoryEdits && Object.keys(accessoryEdits).length) cfgItems = applyAccessories(cfgItems, accessoryEdits);
-    if (controlButtonEdits && Object.keys(controlButtonEdits).length) cfgItems = applyControlButtons(cfgItems, controlButtonEdits);
-    if (scanEdits && Object.keys(scanEdits).length) cfgItems = applyScanSettings(cfgItems, scanEdits);
-    if (digSigEdits && Object.keys(digSigEdits).length) cfgItems = applyDigSig(cfgItems, digSigEdits);
-    if (digEmerEdits && Object.keys(digEmerEdits).length) cfgItems = applyDigEmer(cfgItems, digEmerEdits);
-    if (phoneEdits && Object.keys(phoneEdits).length) cfgItems = applyPhoneSystem(cfgItems, phoneEdits);
-    if (cfgItems !== lastTrboItems) {
-      for (const it of cfgItems) {
-        if (it.part !== 0x80 || it.type === MOTOTRBO_CHANNEL_TYPE) continue;
-        const orig = (lastTrboItems as any).find((x: any) => x.part === 0x80 && x.type === it.type && x.id === it.id);
-        if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
-          edits.push({ part: 0x80, type: it.type, id: it.id, data: Buffer.from(it.data) });
-        }
-      }
+    const deletes: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
+    for (const it of (lastTrboItems as any)) {
+      if (it.part !== 0x80) continue;
+      if (!newKeys.has(`${it.type}:${it.id}`)) deletes.push({ part: 0x80, type: it.type, id: it.id, data: Buffer.from(it.data) });
     }
-    if (!edits.length) return { ok: true, written: 0, message: 'no changes to write' };
+    const structural = creates.length > 0 || deletes.length > 0;
+    if (!creates.length && !overwrites.length && !deletes.length) return { ok: true, written: 0, message: 'no changes to write' };
+    if (structural && !allowStructural) {
+      return { ok: false, error: `structural change (+${creates.length} / −${deletes.length} channels) needs explicit confirmation`, needsStructuralConfirm: true, creates: creates.length, deletes: deletes.length };
+    }
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
     const link = new MototrboLink();
     try {
@@ -687,7 +705,11 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       if (!(await radio.authenticate())) throw new Error('XNL authentication failed');
       await radio.drain();
       if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
-      const res = await radio.writeItems(edits as any, (p, d, t) => prog(p, d, t), commit);
+      if (structural) {
+        const res = await radio.writeItemsStructural(creates as any, overwrites as any, deletes as any, (p, d, t) => prog(p, d, t), commit);
+        return { ok: true, written: res.written, created: res.created, deleted: res.deleted };
+      }
+      const res = await radio.writeItems(overwrites as any, (p, d, t) => prog(p, d, t), commit);
       return { ok: true, written: res.written };
     } finally {
       try { await link.close(); } catch { /* ignore */ }

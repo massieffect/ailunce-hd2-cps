@@ -107,6 +107,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO unedited record round-trips byte-identical',
     back.length === rec.length && back.every((b, i) => b === rec[i]));
 
+  // admit-criteria bit fix (CPLayout bits 3..2, not 4..3): byte0 = 0x58 → "Channel Free" (2),
+  // and editing admit must NOT clobber the Busy LED bit (bit4).
+  {
+    const r2 = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+    r2[0] = 0x58;                                   // RXONLY0 TOCEN1 AUTOSCAN0 BUSYLED1 ADMIT(3:2)=2 UNMUTE0
+    const c2 = parseTrboChannel(r2, 1, 0);
+    check('MOTOTRBO admit decodes bits 3..2 (0x58 → Channel Free=2)', c2.admit === 2);
+    check('MOTOTRBO admit decode leaves Busy LED bit (bit4) set in raw', (r2[0] & 0x10) === 0x10);
+    const e2 = encodeTrboChannel({ ...c2, admit: 0 });
+    check('MOTOTRBO admit edit 2→0 touches only byte 0', e2.every((b, i) => i === 0 || b === r2[i]));
+    check('MOTOTRBO admit edit does NOT clobber Busy LED bit4', (e2[0] & 0x10) === 0x10);
+  }
+
   // Edit TX to 467.5625 MHz, confirm only the TX dword (0x24..0x27) changes.
   const edited = { ...ch, txMHz: 467.5625 };
   const out = encodeTrboChannel(edited);

@@ -356,12 +356,28 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   ground truth** used for labels + which fields to expose.
 
 **DONE & byte-validated vs his real 42-channel read (42/42 round-trip byte-identical):**
-- **Channel editor** (double-click a row → `#trboModal`): Channel Name, Channel Type, Power
-  Level, Admit Criteria, TOT (sec), RX Only, Allow Talkaround, Auto Scan, VOX, Lone Worker,
-  Option Board; TX/RX Frequency (@0x24/@0x28, 5 Hz units); Color Code, Repeater/Time Slot,
-  In Call Criteria, Allow Interruption (digital); Channel Bandwidth, Squelch Type RX/TX, TPL
-  Frequency RX/TX (CTCSS), DPL Code RX/TX + Invert, Voice Emphasis, RF AGC, Audio Enhancement,
-  Squelch Level (analog). All labels = exact CPS UINames. All round-trip-safe.
+- **Channel editor** (double-click a row → `#trboModal`), 34 fields across General/TX/RX/Digital/
+  Analog: Channel Name, Channel Type, Power Level, Admit Criteria, TOT, TOT Rekey Delay, RX Only,
+  Allow Talkaround, Auto Scan, VOX, Lone Worker, Option Board, DPL Turn-Off Code, TPL Reverse
+  Burst, PL for Data, TX Interruptible Frequencies; TX/RX Frequency (@0x24/@0x28) + Ref Frequency;
+  RX Signaling Squelch; Color Code, Repeater/Time Slot, In Call Criteria, Allow Interruption,
+  Private Call Confirmed, Data Call Confirmed, Messaging Delay, Privacy, Group List (display)
+  (digital); Channel Bandwidth, Squelch Type RX/TX, TPL Frequency RX/TX (CTCSS), DPL Code RX/TX +
+  Invert, Voice Emphasis, RF AGC, Audio Enhancement, Squelch Level, IF Filter Type (analog). All
+  labels = exact CPS UINames (FieldAttribute.PCR.ConventionalPersonality). 42/42 round-trip
+  byte-identical.
+  - ⚠️ **Fixed a latent bug (2026-12-14):** `admit` (CP_TXINHXPLEN) was decoded at bits 4..3; the
+    CPLayout spec is bits 3..2. His byte0=0x58 → "Channel Free" (2), not "Color Code Free" (3);
+    the old reading also clobbered the Busy LED bit on an admit edit. Fixed + guarded by self-tests.
+  - **Full channel field audit vs the OEM (Matrix ConventionalPersonality):** 106 editable fields,
+    91 with a friendly label, ~46 of those are conventional (non-feature-gated) + have a home in the
+    record. 34 are now exposed. Still missing (tracked): `UNMUTETYPE` (Unmute Rule) and
+    `TXCOMPUDPIPHEADEN` (Compressed UDP Data Header) — their `_Lov` option labels are
+    incomplete/inconsistent in the decrypted metadata, so they're held back rather than shipped with
+    guessed values; the Refer fields (Group List, Contact Name) are display-only pending ref-encoding
+    validation; the ~45 feature-gated fields (Cap+, IP Site Connect, trunking, phone, GPS, emergency
+    systems, enhanced privacy) are hidden by the OEM CPS for a plain conventional channel and his
+    radio doesn't use them.
 - **Zones** (`zonesFromItems`): names + index from `ZN_PER_ASGN` list headers (0x0FFC, 12-byte
   item prefix + 36-byte header area). His 5: Channel Pool / GMRS General A+B / GMRS Analog 1+2.
 - **Contacts** (`contactsFromItems`): digital (0x0FBE) + analog (0x0FBF) UCL lets → alias / DMR

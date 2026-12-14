@@ -73,7 +73,7 @@ interface Field {
 // Offsets/bits straight from CNV_PER_CMP_TYPE (Type=4091). RX/TX confirmed: TXFREQ@0x24, RXFREQ@0x28.
 const F = {
   rxOnly:       { off: 0x00, kind: 'bits', bits: [7, 1] },   // CP_RXONLYEN
-  admit:        { off: 0x00, kind: 'bits', bits: [4, 2] },   // CP_TXINHXPLEN (bit4..3)
+  admit:        { off: 0x00, kind: 'bits', bits: [3, 2] },   // CP_TXINHXPLEN (bits 3..2 — CPLayout; validated vs his byte0=0x58 → "Channel Free")
   channelType:  { off: 0x01, kind: 'byte' },                 // CP_PERSTYPE
   talkaround:   { off: 0x08, kind: 'bits', bits: [3, 1] },   // CP_TALKAROUNDEN
   timeslot:     { off: 0x08, kind: 'bits', bits: [2, 2] },   // CP_SLTASSGMNT (0=slot1,1=slot2)
@@ -105,6 +105,21 @@ const F = {
   squelchLevel: { off: 0x76, kind: 'bits', bits: [7, 4] },   // CP_SQUELCHLEVELSETTING "Squelch Level"
   allowInterrupt:{ off: 0x15, kind: 'bits', bits: [4, 1] },  // CP_VOICECALLINT "Allow Interruption"
   inCallCrit:   { off: 0x15, kind: 'bits', bits: [7, 3] },   // CP_MYCALLADCRTR "In Call Criteria"
+  // More conventional CPS channel fields (FieldAttribute.PCR.ConventionalPersonality Visible+Editable;
+  // offsets/bits from CNV_PER_CMP_TYPE, bit = high bit). All bit-disjoint from the fields above.
+  tocEn:        { off: 0x00, kind: 'bits', bits: [6, 1] },   // CP_TOCEN      "DPL Turn-Off Code"
+  rxRefFreq:    { off: 0x02, kind: 'bits', bits: [3, 4] },   // CP_RXREFFREQ  "Ref Frequency (MHz)"
+  txRefFreq:    { off: 0x02, kind: 'bits', bits: [7, 4] },   // CP_TXREFFREQ  "Ref Frequency (MHz)"
+  totRekeyDelay:{ off: 0x03, kind: 'bits', bits: [7, 8] },   // CP_TOTREKEYDELAY "TOT Rekey Delay (sec)"
+  rxSigSql:     { off: 0x08, kind: 'bits', bits: [6, 1] },   // CP_RXSIGSQL   "Signaling Squelch"
+  voicePrivacy: { off: 0x09, kind: 'bits', bits: [2, 1] },   // CP_VOICEPRIVACYEN "Privacy"
+  intrptMsgDly: { off: 0x09, kind: 'bits', bits: [6, 4] },   // CP_INTRPTMSGDLY "Messaging Delay (ms)"
+  devMedData:   { off: 0x0a, kind: 'bits', bits: [5, 1] },   // CP_DEVMEDFORINDDATACALL "Data Call Confirmed"
+  opOnTich:     { off: 0x0a, kind: 'bits', bits: [4, 1] },   // CP_OPONTICH   "TX Interruptible Frequencies"
+  revBurst:     { off: 0x0b, kind: 'bits', bits: [3, 2] },   // CP_REVBURST   "TPL Reverse Burst"
+  plReqData:    { off: 0x10, kind: 'bits', bits: [7, 1] },   // CP_PLREQDATA  "PL for Data"
+  prvtClStPop:  { off: 0x12, kind: 'bits', bits: [1, 2] },   // CP_PRVTCLSTPOP "Private Call Confirmed"
+  iffilter:     { off: 0x2c, kind: 'bits', bits: [2, 1] },   // CP_IFFILTER   "IF Filter Type"
 } satisfies Record<string, Field>;
 
 export interface MototrboChannel {
@@ -148,6 +163,19 @@ export interface MototrboChannel {
   squelchLevel: number;    // SQUELCHLEVELSETTING 0..9 (analog)
   allowInterrupt: boolean; // VOICECALLINT (digital)
   inCallCrit: number;      // MYCALLADCRTR (digital)
+  tocEn: boolean;          // TOCEN "DPL Turn-Off Code"
+  rxRefFreq: number;       // RXREFFREQ "Ref Frequency (MHz)"
+  txRefFreq: number;       // TXREFFREQ "Ref Frequency (MHz)"
+  totRekeyDelay: number;   // TOTREKEYDELAY (sec)
+  rxSigSql: number;        // RXSIGSQL "Signaling Squelch"
+  voicePrivacy: boolean;   // VOICEPRIVACYEN "Privacy"
+  intrptMsgDly: number;    // INTRPTMSGDLY (ms, digital)
+  devMedData: boolean;     // DEVMEDFORINDDATACALL "Data Call Confirmed" (digital)
+  opOnTich: boolean;       // OPONTICH "TX Interruptible Frequencies"
+  revBurst: number;        // REVBURST "TPL Reverse Burst"
+  plReqData: boolean;      // PLREQDATA "PL for Data"
+  prvtClStPop: boolean;    // PRVTCLSTPOP "Private Call Confirmed" (digital)
+  iffilter: number;        // IFFILTER "IF Filter Type" (analog)
   /** Full 132-byte record, preserved verbatim for byte-identical round-trip. */
   raw: Uint8Array;
 }
@@ -230,6 +258,19 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     squelchLevel: rdBits(raw, F.squelchLevel),
     allowInterrupt: rdBits(raw, F.allowInterrupt) === 1,
     inCallCrit: rdBits(raw, F.inCallCrit),
+    tocEn: rdBits(raw, F.tocEn) === 1,
+    rxRefFreq: rdBits(raw, F.rxRefFreq),
+    txRefFreq: rdBits(raw, F.txRefFreq),
+    totRekeyDelay: rdBits(raw, F.totRekeyDelay),
+    rxSigSql: rdBits(raw, F.rxSigSql),
+    voicePrivacy: rdBits(raw, F.voicePrivacy) === 1,
+    intrptMsgDly: rdBits(raw, F.intrptMsgDly),
+    devMedData: rdBits(raw, F.devMedData) === 1,
+    opOnTich: rdBits(raw, F.opOnTich) === 1,
+    revBurst: rdBits(raw, F.revBurst),
+    plReqData: rdBits(raw, F.plReqData) === 1,
+    prvtClStPop: rdBits(raw, F.prvtClStPop) !== 0,
+    iffilter: rdBits(raw, F.iffilter),
     raw: Uint8Array.from(raw),
   };
 }
@@ -271,6 +312,19 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.squelchLevel, ch.squelchLevel);
   wrBits(out, F.allowInterrupt, ch.allowInterrupt ? 1 : 0);
   wrBits(out, F.inCallCrit, ch.inCallCrit);
+  wrBits(out, F.tocEn, ch.tocEn ? 1 : 0);
+  wrBits(out, F.rxRefFreq, ch.rxRefFreq);
+  wrBits(out, F.txRefFreq, ch.txRefFreq);
+  wrBits(out, F.totRekeyDelay, ch.totRekeyDelay);
+  wrBits(out, F.rxSigSql, ch.rxSigSql);
+  wrBits(out, F.voicePrivacy, ch.voicePrivacy ? 1 : 0);
+  wrBits(out, F.intrptMsgDly, ch.intrptMsgDly);
+  wrBits(out, F.devMedData, ch.devMedData ? 1 : 0);
+  wrBits(out, F.opOnTich, ch.opOnTich ? 1 : 0);
+  wrBits(out, F.revBurst, ch.revBurst);
+  wrBits(out, F.plReqData, ch.plReqData ? 1 : 0);
+  wrBits(out, F.prvtClStPop, ch.prvtClStPop ? 1 : 0);
+  wrBits(out, F.iffilter, ch.iffilter);
   return out;
 }
 

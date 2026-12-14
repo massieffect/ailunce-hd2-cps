@@ -581,6 +581,10 @@ ipcMain.handle('radio:mototrboRead', async () => {
           autoScan: c.autoScan, vox: c.vox, loneWorker: c.loneWorker, optionBoard: c.optionBoard,
           emphasis: c.emphasis, rfAgc: c.rfAgc, audioEnh: c.audioEnh, squelchLevel: c.squelchLevel,
           allowInterrupt: c.allowInterrupt, inCallCrit: c.inCallCrit,
+          tocEn: c.tocEn, rxRefFreq: c.rxRefFreq, txRefFreq: c.txRefFreq, totRekeyDelay: c.totRekeyDelay,
+          rxSigSql: c.rxSigSql, voicePrivacy: c.voicePrivacy, intrptMsgDly: c.intrptMsgDly,
+          devMedData: c.devMedData, opOnTich: c.opOnTich, revBurst: c.revBurst, plReqData: c.plReqData,
+          prvtClStPop: c.prvtClStPop, iffilter: c.iffilter,
         };
       });
       const blk = findPasswordBlock(items);
@@ -625,7 +629,9 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
       'admit', 'tot', 'rxSquelchTy', 'txSquelchTy', 'rxToneHz', 'txToneHz', 'rxDpl', 'txDpl', 'rxDplInvert',
       'txDplInvert', 'colorCode', 'timeslot', 'autoScan', 'vox', 'loneWorker', 'optionBoard', 'emphasis',
-      'rfAgc', 'audioEnh', 'squelchLevel', 'allowInterrupt', 'inCallCrit'];
+      'rfAgc', 'audioEnh', 'squelchLevel', 'allowInterrupt', 'inCallCrit',
+      'tocEn', 'rxRefFreq', 'txRefFreq', 'totRekeyDelay', 'rxSigSql', 'voicePrivacy', 'intrptMsgDly',
+      'devMedData', 'opOnTich', 'revBurst', 'plReqData', 'prvtClStPop', 'iffilter'];
     const byId = new Map<number, any>();
     for (const c of lastTrboChannels) byId.set(c.itemId, c);
     const edits: Array<{ part: number; type: number; id: number; data: Buffer }> = [];

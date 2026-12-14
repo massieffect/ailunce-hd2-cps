@@ -2217,6 +2217,11 @@ const TRBO_AGC_OPTS: [number, string][] = [[0, 'Disabled'], [1, 'Standard'], [2,
 const TRBO_HCS_OPTS: [number, string][] = [[0, 'None'], [1, 'Companding'], [2, 'Flutter Fighter'], [3, 'HearClear']];
 const TRBO_INCALL_OPTS: [number, string][] = [[0, 'Always'], [1, 'Follow Admit Criteria'], [2, 'Transmitter Interrupt']];
 const TRBO_SQLVL_OPTS: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)] as [number, string]);
+// Reference frequency (CP_RXREFFREQ/TXREFFREQ _Lov), Signaling Squelch, TPL Reverse Burst, IF Filter.
+const TRBO_REFFREQ_OPTS: [number, string][] = [[0, 'Default'], [1, '8.4 MHz'], [2, '5.6 MHz'], [3, '4.2 MHz'], [4, '3.36 MHz']];
+const TRBO_SIGSQL_OPTS: [number, string][] = [[0, 'And'], [1, 'Or']];
+const TRBO_REVBURST_OPTS: [number, string][] = [[0, 'None'], [1, 'Non-Standard'], [2, 'Standard']];
+const TRBO_IFFILTER_OPTS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];
 const trboCtcssOpts = (cur: number): string =>
   `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
   TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
@@ -2481,15 +2486,23 @@ function openTrboModal(i: number): void {
       ${fieldRow('VOX', chk('vox', c.vox))}
       ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
       ${fieldRow('Option Board', chk('optionBoard', c.optionBoard))}
+      ${fieldRow('DPL Turn-Off Code', chk('tocEn', c.tocEn))}
+      ${fieldRow('TPL Reverse Burst', `<select data-tf="revBurst">${opts(TRBO_REVBURST_OPTS, c.revBurst)}</select>`)}
+      ${fieldRow('PL for Data', chk('plReqData', c.plReqData))}
+      ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
+      ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
     </div>
 
     <div class="sec">TX</div>
     <div class="form4">
       ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Ref Frequency (MHz)', `<select data-tf="txRefFreq">${opts(TRBO_REFFREQ_OPTS, c.txRefFreq)}</select>`)}
     </div>
     <div class="sec">RX</div>
     <div class="form4">
       ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('Ref Frequency (MHz)', `<select data-tf="rxRefFreq">${opts(TRBO_REFFREQ_OPTS, c.rxRefFreq)}</select>`)}
+      ${fieldRow('Signaling Squelch', `<select data-tf="rxSigSql">${opts(TRBO_SIGSQL_OPTS, c.rxSigSql)}</select>`)}
     </div>
 
     <div class="sec" data-trbo-only="1">Digital (DMR)</div>
@@ -2498,6 +2511,10 @@ function openTrboModal(i: number): void {
       ${fieldRow('Repeater/Time Slot', `<select data-tf="timeslot">${opts(TRBO_SLOT_OPTS, c.timeslot)}</select>`)}
       ${fieldRow('In Call Criteria', `<select data-tf="inCallCrit">${opts(TRBO_INCALL_OPTS, c.inCallCrit)}</select>`)}
       ${fieldRow('Allow Interruption', chk('allowInterrupt', c.allowInterrupt))}
+      ${fieldRow('Private Call Confirmed', chk('prvtClStPop', c.prvtClStPop))}
+      ${fieldRow('Data Call Confirmed', chk('devMedData', c.devMedData))}
+      ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
+      ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
       ${fieldRow('Group List', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact/Group assignment editing is pending write-path validation">`)}
     </div>
 
@@ -2516,6 +2533,7 @@ function openTrboModal(i: number): void {
       ${fieldRow('RF AGC', `<select data-tf="rfAgc">${opts(TRBO_AGC_OPTS, c.rfAgc)}</select>`)}
       ${fieldRow('Audio Enhancement', `<select data-tf="audioEnh">${opts(TRBO_HCS_OPTS, c.audioEnh)}</select>`)}
       ${fieldRow('Squelch Level', `<select data-tf="squelchLevel">${opts(TRBO_SQLVL_OPTS, c.squelchLevel)}</select>`)}
+      ${fieldRow('IF Filter Type', `<select data-tf="iffilter">${opts(TRBO_IFFILTER_OPTS, c.iffilter)}</select>`)}
     </div>`;
   trboModalToggleSections(dig);
   $('tmBody').querySelector('[data-tf="channelType"]')?.addEventListener('change', (e) => {

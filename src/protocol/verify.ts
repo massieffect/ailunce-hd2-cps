@@ -10,6 +10,13 @@ import {
   applyChannels as trboApplyChannels,
   rebuildChannelList as trboRebuildChannelList,
   rebuildZoneAssignments as trboRebuildZoneAssignments,
+  contactsFromItems as trboContactsFromItems,
+  rebuildContactList as trboRebuildContactList,
+  encodeContactLet as trboEncodeContactLet,
+  MOTOTRBO_DIGITAL_CONTACT_TYPE,
+  MOTOTRBO_ANALOG_CONTACT_TYPE,
+  MOTOTRBO_DIGITAL_UCL_HDR,
+  MOTOTRBO_ANALOG_UCL_HDR,
   applyZoneEdits as trboApplyZoneEdits,
   newZoneHeader as trboNewZoneHeader,
   zoneName as trboZoneName,
@@ -360,6 +367,59 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const zeRen = trboApplyZoneEdits(items, keepAll.map((z) => z.itemId === 0 ? { ...z, name: 'RENAMED' } : z));
   const renHdr = zeRen.find((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE && it.id === 0)!;
   check('MOTOTRBO zone rename updates the name', trboZoneName(renHdr.data) === 'RENAMED');
+}
+
+// ── MOTOTRBO contact add / delete / field edits (digital + analog UCL chains) ──
+{
+  // A digital let: next[0:4], marker 0x0001 @4, callType @6 (low 3 bits), DMR id u32 BE @12, name @16.
+  const digLet = (id: number, nextId: number | null, callType: number, dmrId: number, name: string) => {
+    const d = new Uint8Array(52);
+    if (nextId !== null) { d[0] = (MOTOTRBO_DIGITAL_CONTACT_TYPE >> 8) & 0xff; d[1] = MOTOTRBO_DIGITAL_CONTACT_TYPE & 0xff; d[2] = (nextId >> 8) & 0xff; d[3] = nextId & 0xff; }
+    d[4] = 0; d[5] = 1; d[6] = 0x20 | (callType & 0x07);
+    d[12] = (dmrId >>> 24) & 0xff; d[13] = (dmrId >>> 16) & 0xff; d[14] = (dmrId >>> 8) & 0xff; d[15] = dmrId & 0xff;
+    for (let i = 0; i < name.length; i++) { d[16 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[16 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_DIGITAL_CONTACT_TYPE, id, data: d };
+  };
+  const uclHdr = (type: number, letType: number, headId: number | null, count: number) => {
+    const d = new Uint8Array(16); d[0] = 0; d[1] = 1; d[4] = 0x03; d[5] = 0xe8; d[6] = 0; d[7] = 1;
+    if (headId !== null) { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (headId >> 8) & 0xff; d[11] = headId & 0xff; }
+    d[12] = count & 0xff;
+    return { part: 0x80, type, id: 0, data: d };
+  };
+  const items = [
+    uclHdr(MOTOTRBO_DIGITAL_UCL_HDR, MOTOTRBO_DIGITAL_CONTACT_TYPE, 0, 2),
+    uclHdr(MOTOTRBO_ANALOG_UCL_HDR, MOTOTRBO_ANALOG_CONTACT_TYPE, null, 0),
+    digLet(0, 1, 1, 100, 'ALPHA'), digLet(1, null, 2, 200, 'BRAVO'),
+  ];
+  const C = trboContactsFromItems(items);
+  check('MOTOTRBO contact read: 2 digital', C.length === 2 && C[0].name === 'ALPHA' && C[1].callId === 200);
+
+  const sig = (a: any[]) => a.filter((it) => it.part === 0x80 && [MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_ANALOG_CONTACT_TYPE, MOTOTRBO_DIGITAL_UCL_HDR, MOTOTRBO_ANALOG_UCL_HDR].includes(it.type))
+    .map((it) => `${it.type}:${it.id}:${Array.from(it.data as Uint8Array).join(',')}`).sort().join('|');
+  check('MOTOTRBO contact unchanged rebuild byte-identical', sig(trboRebuildContactList(items, C).items) === sig(items));
+
+  // edit name + DMR id of the first contact
+  const rEdit = trboRebuildContactList(items, C.map((c, i) => i === 0 ? { ...c, name: 'ZULU', callId: 777 } : c));
+  const cEdit = trboContactsFromItems(rEdit.items);
+  check('MOTOTRBO contact edit name + DMR id', cEdit[0].name === 'ZULU' && cEdit[0].callId === 777 && rEdit.removedDigitalIds.length === 0);
+
+  // add a digital contact (itemId < 0) → 3 lets, header count 3, fresh id = 2, chain threads
+  const rAdd = trboRebuildContactList(items, [...C, { itemId: -1, kind: 'digital', name: 'NEW', callId: 9, callType: 1 }]);
+  const cAdd = trboContactsFromItems(rAdd.items);
+  const hAdd = rAdd.items.find((it) => it.type === MOTOTRBO_DIGITAL_UCL_HDR)!;
+  check('MOTOTRBO contact add: 3 contacts, header count 3', cAdd.length === 3 && hAdd.data[12] === 3);
+  check('MOTOTRBO contact add: new let got fresh id 2 and threads in order',
+    cAdd[2].name === 'NEW' && rAdd.items.some((it) => it.type === MOTOTRBO_DIGITAL_CONTACT_TYPE && it.id === 2));
+
+  // delete the first digital contact → 1 let, header head re-points, removedDigitalIds=[0]
+  const rDel = trboRebuildContactList(items, [C[1]]);
+  const hDel = rDel.items.find((it) => it.type === MOTOTRBO_DIGITAL_UCL_HDR)!;
+  check('MOTOTRBO contact delete: 1 left, head re-points to id 1, count 1, removed [0]',
+    trboContactsFromItems(rDel.items).length === 1 && ((hDel.data[10] << 8) | hDel.data[11]) === 1 && hDel.data[12] === 1 && rDel.removedDigitalIds.join(',') === '0');
+
+  // encodeContactLet preserves the non-call-type bits of field byte 0 (0x20 route flag kept)
+  const enc = trboEncodeContactLet(items[2].data, { kind: 'digital', name: 'X', callId: 1, callType: 2 });
+  check('MOTOTRBO encodeContactLet preserves field-byte-0 upper bits', (enc[6] & ~0x07) === 0x20 && (enc[6] & 0x07) === 2);
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

@@ -27,6 +27,8 @@ export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let)
 export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list header): zone name + index
 export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
+export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
+export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
@@ -639,6 +641,94 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
     }
   }
   return out;
+}
+
+// ── Contact editing (field edits) + add / delete ──
+// Contacts are the SAME DLH/DLL linked-list pattern as zones: a UCL header (digital 0x0060 / analog
+// 0x005F) whose [8:12] is the head ref (type+id of the first let), followed by let items (digital
+// 0x0FBE / analog 0x0FBF) chained via NTLLISH at the let's [0:4] (next type+id, 0 = tail), with the
+// 0x0001 marker at [4:6] and the field area at [6:]. Header [12:16] = u32 LE live count; header
+// [4:6] = the max count (digital 1000 / analog 500) — left untouched. Digital let fields: call type
+// in the low 3 bits of field byte 0 (upper bits preserved), DMR ID = u32 BE at field+6, name =
+// 32-byte UTF-16 BE at field+10. An analog let keeps a trailing ref to a 0x0FCC analog-system record;
+// a new analog contact reuses its template's (no new 0x0FCC item is created).
+const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
+const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
+
+/** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number }): Uint8Array {
+  const d = Uint8Array.prototype.slice.call(template);
+  for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
+  const nm = (c.name || '').slice(0, 16);
+  for (let i = 0; i < nm.length; i++) { const ch = nm.charCodeAt(i); d[CONTACT_NAME_OFF + i * 2] = (ch >> 8) & 0xff; d[CONTACT_NAME_OFF + i * 2 + 1] = ch & 0xff; }
+  if (c.kind === 'digital') {
+    d[LIST_LET_PREFIX] = (d[LIST_LET_PREFIX] & ~0x07) | (c.callType & 0x07);  // low 3 bits, preserve the rest
+    d[CONTACT_CALLID_OFF] = (c.callId >>> 24) & 0xff; d[CONTACT_CALLID_OFF + 1] = (c.callId >>> 16) & 0xff;
+    d[CONTACT_CALLID_OFF + 2] = (c.callId >>> 8) & 0xff; d[CONTACT_CALLID_OFF + 3] = c.callId & 0xff;  // DMR ID u32 BE
+  }
+  return d;
+}
+
+/** Set a let's NTLLISH next pointer ([0:4]): null = tail (0), else type + id. Marker @[4:6] kept. */
+function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): void {
+  if (nextId === null) { d[0] = 0; d[1] = 0; d[2] = 0; d[3] = 0; return; }
+  d[0] = (nextType >> 8) & 0xff; d[1] = nextType & 0xff; d[2] = (nextId >> 8) & 0xff; d[3] = nextId & 0xff;
+}
+
+/**
+ * Rebuild both contact linked lists (digital + analog) from an ordered contact array. Existing lets
+ * are reused by itemId (field-edited in place → byte-identical when unchanged); new contacts (itemId
+ * < 0) clone a same-kind template and get a fresh id; removed contacts drop out. Each header's head
+ * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
+ * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
+ */
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+  const kinds: Array<{ kind: 'digital' | 'analog'; letType: number; hdrType: number }> = [
+    { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
+    { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },
+  ];
+  const newLets: MototrboItem[] = [];
+  const headByHdrType = new Map<number, number | null>();
+  const countByHdrType = new Map<number, number>();
+  const removedDigitalIds: number[] = [];
+
+  for (const k of kinds) {
+    const existing = items.filter((it) => it.part === 0x80 && it.type === k.letType);
+    const byId = new Map<number, Uint8Array>(); for (const it of existing) byId.set(it.id, it.data);
+    const template = existing.length ? existing[0].data : null;
+    const desired = contacts.filter((c) => c.kind === k.kind);
+    // allocate ids: keep existing ids in place; fresh ids = max+1.. for new (itemId < 0) contacts
+    const usedIds = existing.map((it) => it.id);
+    let nextId = (usedIds.length ? Math.max(...usedIds) : -1) + 1;
+    const keptIds = new Set(desired.filter((c) => c.itemId >= 0).map((c) => c.itemId));
+    for (const it of existing) if (!keptIds.has(it.id) && k.kind === 'digital') removedDigitalIds.push(it.id);
+    const rows = desired.map((c) => {
+      const id = c.itemId >= 0 ? c.itemId : nextId++;
+      const base = c.itemId >= 0 ? byId.get(c.itemId) : template;
+      return base ? { id, data: encodeContactLet(base, c) } : null;
+    }).filter((r): r is { id: number; data: Uint8Array } => r !== null);
+    // thread next-pointers in order
+    rows.forEach((r, i) => { setLetNext(r.data, k.letType, i < rows.length - 1 ? rows[i + 1].id : null); newLets.push({ part: 0x80, type: k.letType, id: r.id, data: r.data }); });
+    headByHdrType.set(k.hdrType, rows.length ? rows[0].id : null);
+    countByHdrType.set(k.hdrType, rows.length);
+  }
+
+  // Rewrite each UCL header's head ref + count; drop old contact lets; keep everything else.
+  const kept = items.filter((it) => !(it.part === 0x80 && (it.type === MOTOTRBO_DIGITAL_CONTACT_TYPE || it.type === MOTOTRBO_ANALOG_CONTACT_TYPE)))
+    .map((it) => {
+      if (it.part === 0x80 && headByHdrType.has(it.type) && it.data.length >= 16) {
+        const d = Uint8Array.prototype.slice.call(it.data);
+        const head = headByHdrType.get(it.type)!;
+        const letType = it.type === MOTOTRBO_DIGITAL_UCL_HDR ? MOTOTRBO_DIGITAL_CONTACT_TYPE : MOTOTRBO_ANALOG_CONTACT_TYPE;
+        if (head === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; }
+        else { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (head >> 8) & 0xff; d[11] = head & 0xff; }
+        const cnt = countByHdrType.get(it.type)!;
+        d[12] = cnt & 0xff; d[13] = (cnt >>> 8) & 0xff; d[14] = (cnt >>> 16) & 0xff; d[15] = (cnt >>> 24) & 0xff;  // u32 LE
+        return { ...it, data: d };
+      }
+      return it;
+    });
+  return { items: [...kept, ...newLets], removedDigitalIds };
 }
 
 // ── Zones (ZN_PER_ASGN list headers) ──

@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). Remaining: add/delete CONTACTS (same chain-rebuild technique)
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). Residual: analog-contact ADD (needs a kind picker + the analog-system 0x0FCC sub-record) — edit/delete of the existing analog contact work.
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -622,8 +622,18 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    keying on [4:6] and only tracing a chain when FTLLISH type = 0x0FFD. `setZoneHead()` now writes type 0x0FFD + head
    when populating and None when emptying, so a freshly-created empty zone is still recognized and can be populated.
    Validated: unchanged zone-edit byte-identical, add = empty non-pool zone, delete drops exactly the victim's lets
-   (pool records untouched), rename changes only name bytes, new-zone populate sets 0x0FFD + a head let. **Still TODO:**
-   add/delete CONTACTS (same chain-rebuild technique, DLH/DLL/DLT) + assigning channels to a brand-new (unsaved) zone
+   (pool records untouched), rename changes only name bytes, new-zone populate sets 0x0FFD + a head let.
+   **CONTACT editor + add/delete DONE 2026-12-14:** contacts are the same DLH/DLL linked list — UCL headers (digital
+   `0x0060` / analog `0x005F`) carry the head ref @[8:12] (type+id of the first let) and the live count @[12] (u32 LE);
+   `[4:6]` is the max count (digital 1000 / analog 500, untouched). Lets (digital 0x0FBE / analog 0x0FBF) chain via
+   NTLLISH @[0:4] (next type+id, 0 = tail), marker 0x0001 @[4:6], fields @[6:] — digital: call type in field-byte-0's
+   low 3 bits (upper bits preserved), DMR ID u32 BE @+6, name 32-byte UTF-16 BE @+10; analog keeps a trailing ref to
+   a `0x0FCC` analog-system sub-record. `rebuildContactList` re-threads both chains (reuse ids in place, fresh id for
+   add, drop deleted, update header head+count) and returns `removedDigitalIds` so `main.ts` clears any channel
+   TX-contact ref pointing at a deleted contact. UI: the contact grid is inline-editable (name / call-type / DMR ID),
+   with the "+ Add" / "Delete" toolbar. Byte-validated on his codeplug: unchanged 0-diff, edit = only that let changes,
+   add = new let + header count/head threaded + parses back, delete = let gone + header None/count 0 + analog list
+   intact. **Still TODO:** analog-contact ADD (kind picker + 0x0FCC) + assigning channels to a brand-new (unsaved) zone
    or channel in one write (today: add zone/channel → write → re-read → assign).
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

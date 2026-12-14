@@ -28,7 +28,7 @@ export interface CtbImportResult {
   radioName?: string; radioId?: number; language?: string;
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
-  oneTouch?: Array<Record<string, any>>; quickText?: string[];
+  oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
@@ -147,6 +147,8 @@ const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, 
 // Per-digital-contact: DU_RINGTYPE_Lov (No Style + Ringer1-10) and DU_ROUTETYPE_Lov.
 const DU_RINGTYPE_MAP: Record<string, number> = { NOSTYLE: 0, RINGER1: 1, RINGER2: 2, RINGER3: 3, RINGER4: 4, RINGER5: 5, RINGER6: 6, RINGER7: 7, RINGER8: 8, RINGER9: 9, RINGER10: 10 };
 const DU_ROUTETYPE_MAP: Record<string, number> = { REGULAR: 0, OPTIONBOARD: 1, NONIP_PERIPHERAL: 2, BROADCAST: 3 };
+// Program Key mode (PGK_KYMDTY_Lov): None / Digital / Capacity Plus / Phone.
+const PGK_KYMDTY_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, PHONECALLMODE: 3 };
 
 // read the first value of a child tag inside an element's inner XML.
 function g(block: string, tag: string): string | null {
@@ -318,6 +320,18 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const quickText: string[] = [];
   for (const { body } of elements(xml, 'QCK_TXT_MSG_DLL_TYPE')) quickText.push(g(body, 'QTMSG_QCKTXTMSG') ?? '');
 
+  // ── Program Key / Number-Key Quick Contact (CP_PGK_CMP_TYPE, keys 0-9) ──
+  const programKeys: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'CP_PGK_CMP_TYPE')) {
+    const mode = mapTok(PGK_KYMDTY_MAP, g(body, 'PGK_KYMDTY'), 0, `program key ${listId(attrs)} mode`);
+    // Digital / Cap+ modes reference a digital contact (0x0FBE); Phone references a phone UCL (not shown here).
+    const uclId = gi(body, 'PGK_UCLITEM');
+    // Digital / Cap+ reference a digital contact (0x0FBE); contact itemId 0 is valid, so gate on mode, not id.
+    const contactRef = (mode === 1 || mode === 2) ? ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | uclId) >>> 0) : 0;
+    programKeys.push({ key: listId(attrs), mode, contactRef });
+  }
+  programKeys.sort((a, b) => a.key - b.key);
+
   // ── settings screens (General Settings / Accessories / Scan-wide / Signaling / Emergency / Menu) ──
   // Each field's `name` IS its XML tag (same key the ISH decoder uses). The `.ctb` stores LOGICAL values
   // (RC_SIT=5000 ms, RC_AMICREFPL=-24 dB), so scalars/bools/strings import directly — no raw→display
@@ -403,7 +417,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys,
     settings, accessories, scan, digSig, digEmer, menu, network,
     controlButtons, phone,
     importGaps: gaps,

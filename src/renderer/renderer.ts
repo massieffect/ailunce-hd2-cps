@@ -355,7 +355,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const TRBO_VIEWS = new Set(['info', 'settings', 'network', 'menu', 'accessories', 'controls', 'scanwide', 'digsig', 'digemer', 'phone', 'onetouch', 'quicktext', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
+const TRBO_VIEWS = new Set(['info', 'settings', 'network', 'menu', 'accessories', 'controls', 'scanwide', 'digsig', 'digemer', 'phone', 'onetouch', 'programkeys', 'quicktext', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -1338,7 +1338,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1910,6 +1910,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   }
   trboSettings = (r.settings ?? []) as any[];
   trboOneTouch = (r.oneTouch ?? []) as any[];
+  trboProgramKeys = (r.programKeys ?? []) as any[];
   trboQuickText = (r.quickText ?? []) as string[];
   trboNetwork = (r.network ?? []) as any[];
   trboMenu = (r.menu ?? []) as any[];
@@ -1928,6 +1929,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   renderTrboRxGroups(trboRxGroups);
   renderTrboSettings(trboSettings);
   renderTrboOneTouch(trboOneTouch);
+  renderTrboProgramKeys(trboProgramKeys);
   renderTrboQuickText(trboQuickText);
   renderTrboNetwork(trboNetwork);
   renderTrboMenu(trboMenu);
@@ -2275,6 +2277,7 @@ let trboRxSel = -1, trboScSel = -1;
 let trboNewRxSeq = -1, trboNewScSeq = -1;
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
 let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
+let trboProgramKeys: Array<{ key: number; mode: number; contactRef: number }> = [];
 let trboQuickText: string[] = [];
 let trboNetwork: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; value: number | string; options?: [number, string][] }> = [];
 const trboNetworkEdits: Record<string, number | string> = {};
@@ -2733,6 +2736,15 @@ function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callT
     <td>${s.contactRef ? esc((trboContacts.find((c) => c.kind === 'digital' && c.itemId === (s.contactRef & 0xffff)) ?? trboCtByItemId(s.contactRef & 0xffff))?.name || '#' + (s.contactRef & 0xffff)) : '<span class="muted">—</span>'}</td>
     <td>${esc(TYPE[s.callType] ?? String(s.callType))}</td>
     <td>${s.textRef ? '#' + (s.textRef & 0xffff) : '<span class="muted">—</span>'}</td></tr>`).join('');
+}
+function renderTrboProgramKeys(keys: Array<{ key: number; mode: number; contactRef: number }>): void {
+  const rows = document.getElementById('pgkRows'); if (!rows) return;
+  const MODE: Record<number, string> = { 0: 'None', 1: 'Digital', 2: 'Capacity Plus', 3: 'Phone' };
+  const data = keys.length ? keys : Array.from({ length: 10 }, (_, i) => ({ key: i, mode: 0, contactRef: 0 }));
+  rows.innerHTML = data.map((k) => `<tr>
+    <td class="num">${k.key}</td>
+    <td>${esc(MODE[k.mode] ?? String(k.mode))}</td>
+    <td>${k.contactRef ? esc((trboContacts.find((c) => c.kind === 'digital' && c.itemId === (k.contactRef & 0xffff)) ?? trboCtByItemId(k.contactRef & 0xffff))?.name || '#' + (k.contactRef & 0xffff)) : '<span class="muted">—</span>'}</td></tr>`).join('');
 }
 function renderTrboQuickText(msgs: string[]): void {
   const rows = document.getElementById('qtRows'); if (!rows) return;

@@ -853,6 +853,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
     + '<ONE_TCH_CALL_CMP_TYPE><OTC_CALLTYPE>GRPCALL</OTC_CALLTYPE><OTC_CALLMODETYPE>DGTLCONV6PT25</OTC_CALLMODETYPE><OTC_UCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</OTC_UCLITEMTYPE><OTC_UCLITEMID>0</OTC_UCLITEMID><OTC_TXTMSGITEMID>0</OTC_TXTMSGITEMID></ONE_TCH_CALL_CMP_TYPE>'
     + '<QCK_TXT_MSG_DLL_TYPE ListID="0"><QTMSG_QCKTXTMSG>Hello</QTMSG_QCKTXTMSG></QCK_TXT_MSG_DLL_TYPE>'
+    + '<CP_PGK_CMP_TYPE ListID="0"><PGK_KYMDTY>NONE</PGK_KYMDTY><PGK_UCLITEM TypeID="NONE">0</PGK_UCLITEM></CP_PGK_CMP_TYPE>'
+    + '<CP_PGK_CMP_TYPE ListID="1"><PGK_KYMDTY>DGTLCONV6PT25</PGK_KYMDTY><PGK_UCLITEM TypeID="DIGITAL_UCL_DLL_TYPE">0</PGK_UCLITEM></CP_PGK_CMP_TYPE>'
     + '<CBP_TOPBTNSHORT>EMERGENCYON</CBP_TOPBTNSHORT><CBP_TOPBTNLONG>PERMMNTR</CBP_TOPBTNLONG><CBP_S1BTNSHORT>TGLMNTRONOFF</CBP_S1BTNSHORT>'
     + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR>'
     + '<CS_CNVSYSALIAS>Sys1</CS_CNVSYSALIAS><DTPSYS_PGID>1</DTPSYS_PGID><DTMFCLELL_ACCCODE>0</DTMFCLELL_ACCCODE><DTMFCLELL_DEACCCODE>0</DTMFCLELL_DEACCCODE>'
@@ -880,6 +882,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
+  check('CTB program keys (key0 None, key1 Digital → contact ref 0x0FBE)',
+    r.programKeys!.length === 2 && (r.programKeys![0] as any).mode === 0 && (r.programKeys![0] as any).contactRef === 0
+    && (r.programKeys![1] as any).mode === 1 && (r.programKeys![1] as any).contactRef === (((0x0fbe << 16) | 0) >>> 0));
   check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
   // one-touch Call Mode from OTC_CALLMODETYPE (DGTLCONV6PT25=1=Call), NOT hardcoded 0/None
   check('CTB oneTouch callMode derived (DGTLCONV6PT25 → 1 Call, not None)',

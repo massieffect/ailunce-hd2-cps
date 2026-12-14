@@ -712,11 +712,18 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    RAD_CFG/NETSET blocks** (shipped peers RC_DISABLEALLT/NETSET_CAINETID *are*), so they don't exist on this radio.
    GPIO/wireline, MDC/QCII signaling, Capacity Plus / Linked Cap Plus, Base Repeater, Data Revert, Trunking/DMR3/Emerald,
    Telemetry, RAS = out of scope (their feature blocks are not presented on the a_MATRIX portable).
-8. **Genuine residual field gaps (real, niche, grounded — TODO):**
-   - **Per-digital-contact behaviors** (DIGITAL_UCL let, all `Applicable="Enabled"` in the sample): **Ring Style**
-     (`DU_RINGTYPE` @let+42 b3 w4 = {0 No Style, 1-10 Ringer1-10}), **Route Type** (`DU_ROUTETYPE` @let+0 b7 w2 =
-     {0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast}), **Call Receive Tone** (`DU_CALLPRCDTNEN` @let+0 b4,
-     bool), **Text Message Alert Tone** (`DU_TXTMSGALTTNTP` @let+0 b5, bool). The contact editor today shows name /
-     call-type / DMR-id; these 4 are the remaining per-contact CPS fields.
-   - **Program Key list** (`CP_PGK_CMP_TYPE`): **Mode** (`PGK_KYMDTY` = {0 None, 1 Digital, 2 Cap+, 3 Phone}) + **Call**
-     target (`PGK_UCLITEM`, a UCL ref, Applicable only when Mode≠None). The long-press number-key quick-contact list.
+8. **Per-digital-contact behaviors — DONE 2026-12-14** (verified on the real app + self-test). Contact detail modal
+   (double-click a digital contact row) adds **Ring Style** (`DU_RINGTYPE` @let+42 b3 w4 = No Style / Ringer 1-10),
+   **Route Type** (`DU_ROUTETYPE` @let+0 b7 w2 = Regular / Option Board / Non-IP Peripheral / Broadcast), **Call Receive
+   Tone** (`DU_CALLPRCDTNEN` @let+0 b4, bool), **Text Message Alert Tone** (`DU_TXTMSGALTTNTP` @let+0 b5 = Momentary /
+   Repetitive). Both input paths + the contact write/encode path (`encodeContactLet` sets the bits, preserving others).
+   On-device: Call1 reads No Style / Regular / Repetitive / Call-Rx-Tone off — matches the codeplug.
+9. **Program Key list — DONE 2026-12-14** (verified on the real app + self-test). New "Program Key" screen (Basic Settings
+   nav) lists the 10 number keys 0-9, each with **Mode** (`PGK_KYMDTY` = None / Digital / Capacity Plus / Phone) and the
+   assigned **Call** (`PGK_UCLITEM`, digital-contact ref 0x0FBE for Digital/Cap+). `CP_PGK_CMP_TYPE` = type 0x0F8C, 8-byte
+   records (mode @0 b1 w2, ref @4 i32). Display-only, matching the sibling One-Touch screen's convention. On-device: all 10
+   keys read "None / —" on the factory sample. Confirmed a real a_MORPHEUS screen (its block's `ExistInModels` includes
+   `a_MORPHEUS`, this radio's family — the same marker the confirmed-surfaced RAD_MENU / ONE_TCH_CALL / DIGITAL_UCL carry).
+
+**→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED.** The only thing holding
+Beta is the structural RADIO WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.

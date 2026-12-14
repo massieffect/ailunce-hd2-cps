@@ -1386,6 +1386,20 @@ export function oneTouchFromItems(items: MototrboItem[]): MototrboOneTouch[] {
   return out.sort((a, b) => a.slot - b.slot);
 }
 
+// ── Program Key / Number-Key Quick Contact (CP_PGK_CMP_TYPE 0x0F8C, 10 keys 0-9, 8 bytes) ──
+// PGK_KYMDTY @0 b1.2 (0 None / 1 Digital / 2 Capacity Plus / 3 Phone); PGK_UCLITEM @4 i32 (contact ref).
+export const MOTOTRBO_PGK_TYPE = 0x0f8c;
+export const PROGRAM_KEY_MODE: Record<number, string> = { 0: 'None', 1: 'Digital', 2: 'Capacity Plus', 3: 'Phone' };
+export interface MototrboProgramKey { key: number; mode: number; contactRef: number; }
+export function programKeysFromItems(items: MototrboItem[]): MototrboProgramKey[] {
+  const out: MototrboProgramKey[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_PGK_TYPE || it.data.length < 8) continue;
+    out.push({ key: it.id, mode: it.data[0] & 0x03, contactRef: rdU32(it.data, 4) });
+  }
+  return out.sort((a, b) => a.key - b.key);
+}
+
 // ── Quick Text messages (QCK_TXT_MSG list @ 0x0FBB) ──
 // QTMSG_QCKTXTMSG @6 String(280) UTF-16 BE (after the 12-byte list header prefix). His one slot is empty.
 export const MOTOTRBO_QUICKTEXT_TYPE = 0x0fbb;

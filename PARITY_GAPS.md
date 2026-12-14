@@ -556,9 +556,10 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    - Method: generate each block's field table from CPLayout offsets + FieldAttribute labels + found
      `*_Lov` enums, filter to his a_MATRIX token set via ModelTiering, byte-validate round-trip vs his
      real block, reuse the generic multi-block settings infra.
-   - ⏸ **Verify-before-building (weak [FA.vis] signal):** `GCAI_MAP_CONNECTOR` GPIO (likely
-     mobile/dual-connector, not a portable screen) and `SITE_SEARCH` (IP-Site-Connect; his
-     CFS_IPSITECON=0).
+   - ✅ **Resolved NOT-gaps (ExistInModels confirms not a_MATRIX):** `GCAI_MAP_CONNECTOR` GPIO
+     (a_MORPHEUS/NEO/a_MATRIXREPEATER — not the portable) and `SITE_SEARCH` (NEO/Morpheus; IP-Site-
+     Connect). Both correctly absent from his XPR 6550. **The settings-screen field-coverage audit is
+     now COMPLETE** — every a_MATRIX-visible, CPS-rendered config field has an editing control.
    - **Correctly NOT shown (verified absent from CPS report+help):** `SC_NUMPRISAM`, `SC_NUIDELEN`
      (the CPS does not expose them — NOT "label unresolved"), `SC_PSDEFSIGEN`, `RC_CPVERIFYFLAG`.
      `RDIS_AUTOLITEEN` ("On User Event") is a real CPS field but ModelTiering limits it to

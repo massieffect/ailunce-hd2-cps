@@ -567,8 +567,16 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      `RDIS_AUTOLITEEN` ("On User Event") is a real CPS field but ModelTiering limits it to
      Paradise/Phoenix-NEO/Bermuda, NOT a_MATRIX, so correctly off his radio.
    (Every built screen shares the write path, now HW-proven per #1.)
-3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
-   TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
+3. **Contact / Group-List assignment editing** — display-only, GENUINELY blocked on data, not laziness.
+   Dug into the authoritative CPLayout: channel field `CP_TGLISTIT` @0x20 is declared
+   `IshType="4021" IshName="RX_TG_LIST_DLH_TYPE"`, `LayoutType="List"`, `Relationship="Selection"` — an
+   RX-group-**list** selection, a more complex reference than the plain `[type:2 BE][id:2 BE]` item-ref
+   the HW-proven zone list / Digital-Emergency revert use. ALL 42 of his channels = None (ref 0), so
+   there is ZERO on-radio example to validate the encoding against, and guessing it is forbidden
+   (never-guess rule). ⚠️ The read path (main.ts) currently resolves this ref as a DIGITAL CONTACT
+   (`MOTOTRBO_DIGITAL_CONTACT_TYPE` 0xFBE) — inconsistent with the declared IshType 4021; harmless today
+   (all None) but must be re-checked against a channel that actually has a contact/group-list assigned
+   before this is made editable OR trusted for display. Needs a codeplug that exercises the field.
 4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
    (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the

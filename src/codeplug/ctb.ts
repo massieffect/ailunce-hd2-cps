@@ -1,0 +1,223 @@
+// MOTOTRBO `.ctb` codeplug FILE importer (read-only).
+//
+// The MOTOTRBO CPS saves/opens codeplugs as `.ctb` files: an outer XML wrapper whose <RADIO> body is
+// an AES-256-CBC + gzip blob that, once decoded, is the full `LTD_CODEPLUG` XML (the same object model
+// the radio read returns as a flat ISH item container — a different *serialization* of the same data).
+// This parser decodes a `.ctb` and maps it into the SAME payload shape `radio:mototrboRead` returns, so
+// the existing editor/apply path populates every screen unchanged — the Motorola analogue of `rdt.ts`
+// (Anytone `.rdt` import). Lets macOS open Motorola codeplugs with no Windows CPS.
+//
+// WRITE-from-file is intentionally gated off (same posture as `.rdt`): importing is non-destructive;
+// writing a file back to a radio would need the signed-XML round-trip + the HW-unproven structural
+// write. Field VALUES in the XML are named enum tokens (HIGHPWR, SLOT1, …); the token→code maps below
+// are grounded on the renderer's `CP_*_Lov`-validated option lists plus every value observed in the
+// decoded sample/real codeplugs. An unmapped token falls back to a sensible default and is recorded in
+// `importGaps` — never silently guessed (CLAUDE.md: "never guess enum values").
+//
+// The AES key/IV are Motorola's and are NOT in this repo (public). They are loaded at runtime from the
+// out-of-repo key store (`~/.massi/mototrbo.json`, keys `ctbKey`/`ctbIv`, base64); absent → import
+// reports "not configured", like the radio link.
+import * as crypto from 'crypto';
+import * as zlib from 'zlib';
+import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE } from './mototrbo.js';
+
+export interface CtbImportResult {
+  ok: boolean; error?: string;
+  model?: string; channelCount?: number; password?: string | null;
+  radioName?: string; radioId?: number; language?: string;
+  channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
+  scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
+  oneTouch?: Array<Record<string, any>>; quickText?: string[];
+  importGaps?: string[];
+}
+
+// cp1252 high-range (0x80-0x9F) codepoint → byte, to reverse the CPS's text encoding of the ciphertext.
+const CP1252: Record<number, number> = {
+  0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
+  0x02c6: 0x88, 0x2030: 0x89, 0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91,
+  0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02dc: 0x98,
+  0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
+};
+
+/**
+ * Decode a `.ctb` file to its inner `LTD_CODEPLUG` XML string.
+ * key = 32 bytes (AES-256), iv = 16 bytes. Throws if the file is not a recognizable `.ctb`.
+ */
+export function decodeCtb(data: Buffer, key: Buffer, iv: Buffer): string {
+  const radioTag = data.indexOf('<RADIO');
+  if (radioTag < 0) throw new Error('not a .ctb file (no <RADIO> element)');
+  const bodyStart = data.indexOf('>', radioTag) + 1;
+  const bodyEnd = data.indexOf('</RADIO>', bodyStart);
+  if (bodyStart <= 0 || bodyEnd < 0) throw new Error('malformed .ctb (<RADIO> body not closed)');
+  let txt = data.slice(bodyStart, bodyEnd).toString('utf8');
+  txt = txt.replace(/&(amp|lt|gt|quot|apos|#x[0-9A-Fa-f]+|#\d+);/g, (g) => {
+    const named: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+    if (named[g]) return named[g];
+    const b = g.slice(1, -1);
+    return b[0] === '#' ? String.fromCharCode(b[1] === 'x' || b[1] === 'X' ? parseInt(b.slice(2), 16) : parseInt(b.slice(1), 10)) : g;
+  });
+  const bytes = Buffer.alloc(txt.length);
+  let n = 0;
+  for (const ch of txt) { const v = ch.codePointAt(0)!; bytes[n++] = v <= 0xff ? v : (CP1252[v] ?? 0x3f); }
+  const buf = bytes.slice(0, n);
+  const dec = crypto.createDecipheriv('aes-256-cbc', key, iv);
+  dec.setAutoPadding(false);
+  const plain = Buffer.concat([dec.update(buf), dec.final()]);
+  // gunzip; the no-padding decrypt leaves trailing bytes that Node reads as a bogus 2nd member, so on
+  // failure fall back to raw-inflate after the gzip header (tolerant of the trailing padding).
+  try {
+    return zlib.gunzipSync(plain).toString('utf8');
+  } catch {
+    if (plain[0] !== 0x1f || plain[1] !== 0x8b) throw new Error('.ctb decrypt did not yield a gzip stream (wrong key?)');
+    let p = 10; const flg = plain[3];
+    if (flg & 4) { const xl = plain[p] | (plain[p + 1] << 8); p += 2 + xl; }
+    if (flg & 8) { while (plain[p]) p++; p++; }
+    if (flg & 16) { while (plain[p]) p++; p++; }
+    if (flg & 2) p += 2;
+    return zlib.inflateRawSync(plain.slice(p), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8');
+  }
+}
+
+// ── token → code maps (grounded on the renderer's CP_*_Lov-validated option lists) ──
+const BW_MAP: Record<string, number> = { STR_12PT5KHZ: 50, STR_20KHZ: 80, STR_25KHZ: 100 };
+const PWR_MAP: Record<string, number> = { LOWPWR: 0, HIGHPWR: 1 };
+const SLOT_MAP: Record<string, number> = { SLOT1: 0, SLOT2: 1 };
+// CP_TXINHXPLEN "Admit Criteria": ALWAYS + ONCHNNLFREE observed; the two tone-based tokens inferred from
+// the CP_*_Lov ordering and left to fall back+gap if a codeplug uses an unseen spelling.
+const ADMIT_MAP: Record<string, number> = { ALWAYS: 0, ONCRCTCC: 1, ONCRCTCCPL: 1, ONCHNNLFREE: 2, ONCLRCDFREE: 3 };
+const SQ_MAP: Record<string, number> = { CSQ: 0, TPL: 1, CTCSS: 1, DPL: 2 };
+const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 2, MDCGPCALL: 2 };
+
+// read the first value of a child tag inside an element's inner XML.
+function g(block: string, tag: string): string | null {
+  const m = block.match(new RegExp('<' + tag + '\\b[^>]*>([^<]*)</' + tag + '>'));
+  return m ? m[1] : null;
+}
+function gi(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseInt(v, 10); return Number.isFinite(n) ? n : dflt; }
+function gf(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseFloat(v); return Number.isFinite(n) ? n : dflt; }
+function listId(openAttrs: string): number { const m = openAttrs.match(/ListID="(\d+)"/); return m ? parseInt(m[1], 10) : 0; }
+function* elements(xml: string, tag: string): Generator<{ attrs: string; body: string }> {
+  const re = new RegExp('<' + tag + '\\b([^>]*)>(.*?)</' + tag + '>', 'gs');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) yield { attrs: m[1], body: m[2] };
+}
+
+/** Parse the decoded `LTD_CODEPLUG` XML into the mototrboRead payload shape. */
+export function parseCtbCodeplug(xml: string): CtbImportResult {
+  const gaps: string[] = [];
+  const mapTok = (map: Record<string, number>, tok: string | null, dflt: number, what: string): number => {
+    if (tok == null || tok === '') return dflt;
+    if (tok in map) return map[tok];
+    gaps.push(`${what}: "${tok}" not mapped (shown as default)`);
+    return dflt;
+  };
+
+  // ── contacts (digital 0x0FBE / analog 0x0FBF) ──
+  const contacts: Array<Record<string, any>> = [];
+  const digById = new Map<number, string>();
+  for (const { attrs, body } of elements(xml, 'DIGITAL_UCL_DLL_TYPE')) {
+    const id = listId(attrs);
+    const name = g(body, 'DU_CALLALIAS') ?? '';
+    const callType = mapTok(CALLTYPE_MAP, g(body, 'DU_CALLTYPE'), 2, `digital contact "${name}" call type`);
+    contacts.push({ itemId: id, kind: 'digital', name, callId: gi(body, 'DU_CALLLSTID'), callType });
+    digById.set(id, name);
+  }
+  for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
+    const id = listId(attrs);
+    contacts.push({ itemId: id, kind: 'analog', name: g(body, 'AU_CALLALIAS') ?? '', callId: 0, callType: 0 });
+  }
+
+  // ── RX group lists + scan lists ──
+  // In the XML serialization the member lets are FLAT SIBLINGS of the DLH header (chained by
+  // FTLLISH/NTLLISH refs), not nested children — unlike the ISH container. The list NAMES import
+  // reliably; per-list MEMBER chains from file are left empty + flagged (no populated-list sample
+  // exists to validate the sibling-chain walk against). List membership is editable after a radio read.
+  const rxGroups: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'RX_TG_LIST_DLH_TYPE'))
+    rxGroups.push({ itemId: listId(attrs), name: g(body, 'RXTG_RXTGLISTALIAS') ?? '', memberCount: 0, memberRefs: [] });
+  const scanLists: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE'))
+    scanLists.push({ itemId: listId(attrs), name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '', memberCount: 0, memberRefs: [], priority1: 0, priority2: 0, designatedTx: 0 });
+  if (rxGroups.length || scanLists.length) gaps.push('scan/RX-group list names imported; per-list members from file not yet mapped');
+  const rxGroupById = new Map<number, string>(); for (const grp of rxGroups) rxGroupById.set(grp.itemId, grp.name);
+
+  // ── channels (CNV_PER_CMP_TYPE) ──
+  const channels: Array<Record<string, any>> = [];
+  let num = 0;
+  for (const { attrs, body } of elements(xml, 'CNV_PER_CMP_TYPE')) {
+    num++;
+    const id = listId(attrs);
+    const name = g(body, 'CP_CNVPERSALIAS') ?? '';
+    const persType = g(body, 'CP_PERSTYPE') ?? '';
+    const channelType = persType.startsWith('DGTL') ? 1 : 0;
+    const rxSquelchTy = mapTok(SQ_MAP, g(body, 'CP_XSQCHTY'), 0, `channel "${name}" RX squelch`);
+    const txSquelchTy = mapTok(SQ_MAP, g(body, 'CP_TXSQCHTY'), 0, `channel "${name}" TX squelch`);
+    const ukType = g(body, 'CP_UKPPERSTYPE') ?? 'NONE';
+    const ukId = gi(body, 'CP_UKPPERSID');
+    const contactRef = ukType.includes('DIGITAL') ? ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | ukId) >>> 0) : 0;
+    const contactName = contactRef ? (digById.get(ukId) ?? `#${ukId}`) : '';
+    const tgType = g(body, 'CP_TGLISTITTYPE') ?? 'NONE';
+    const tgId = gi(body, 'CP_TGLISTITID');
+    const groupListRef = tgType.includes('RX_TG') ? ((MOTOTRBO_RXGROUP_HDR_TYPE << 16 | tgId) >>> 0) : 0;
+    const groupListName = groupListRef ? (rxGroupById.get(tgId) ?? `#${tgId}`) : '';
+    channels.push({
+      number: num, itemId: id, name,
+      rxMHz: gf(body, 'CP_RXFREQ'), txMHz: gf(body, 'CP_TXFREQ'), rxOffGrid: false, txOffGrid: false,
+      channelType, bandwidth: mapTok(BW_MAP, g(body, 'CP_CHNLBWDTH'), 50, `channel "${name}" bandwidth`),
+      power: mapTok(PWR_MAP, g(body, 'CP_TXPWR'), 1, `channel "${name}" power`),
+      rxOnly: g(body, 'CP_RXONLYEN') === '1', talkaround: g(body, 'CP_TALKAROUNDEN') === '1',
+      admit: mapTok(ADMIT_MAP, g(body, 'CP_TXINHXPLEN'), 2, `channel "${name}" admit`),
+      tot: gi(body, 'CP_TOT'),
+      rxSquelchTy, txSquelchTy,
+      rxToneHz: gf(body, 'CP_RXTPLFREQ'), txToneHz: gf(body, 'CP_TXTTPLFREQ'),
+      rxDpl: gi(body, 'CP_RXDPLCD'), txDpl: gi(body, 'CP_TXTDPLCD'),
+      rxDplInvert: g(body, 'CP_RXDPLINV') === '1', txDplInvert: g(body, 'CP_TXDPLINV') === '1',
+      colorCode: gi(body, 'CP_COLORCODE'), timeslot: mapTok(SLOT_MAP, g(body, 'CP_SLTASSGMNT'), 0, `channel "${name}" slot`),
+      contactRef, contactName, groupListRef, groupListName,
+      autoScan: g(body, 'CP_UTOSCANEN') === '1', vox: g(body, 'CP_VOXSTATE') === '1',
+      loneWorker: false, optionBoard: g(body, 'CP_OPBEN') === '1',
+      emphasis: 0, rfAgc: 0, audioEnh: 0, squelchLevel: 0, allowInterrupt: false, inCallCrit: 0,
+      tocEn: g(body, 'CP_TOCEN') === '1', rxRefFreq: 0, txRefFreq: 0, totRekeyDelay: gi(body, 'CP_TOTREKEYDELAY'),
+      rxSigSql: 0, voicePrivacy: g(body, 'CP_VOICEPRIVACYEN') === '1', intrptMsgDly: 0,
+      devMedData: false, opOnTich: false, revBurst: 0, plReqData: g(body, 'CP_PLREQDATA') === '1',
+      prvtClStPop: false, iffilter: 0,
+    });
+  }
+
+  // ── zones (name only; file-import of per-zone channel membership is not yet mapped — see importGaps) ──
+  const zones: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'ZONE_CMP_TYPE')) {
+    const name = g(body, 'ZN_ZONEALIAS') ?? g(body, 'ZONE_ALIAS') ?? '';
+    if (!name) continue;
+    zones.push({ itemId: listId(attrs), name, zoneIndex: gi(body, 'ZN_ZONEINDEX'), zoneType: 1, isPool: false, channelNumbers: [] });
+  }
+  if (zones.length) gaps.push('zones: names imported; per-zone channel membership from file not yet mapped');
+
+  // ── one touch (6 slots) + quick text ──
+  const oneTouch: Array<Record<string, any>> = [];
+  let slot = 0;
+  for (const { body } of elements(xml, 'ONE_TCH_CALL_CMP_TYPE')) {
+    slot++;
+    oneTouch.push({
+      slot, callMode: 0, callType: mapTok(CALLTYPE_MAP, g(body, 'OTC_CALLTYPE'), 2, `one-touch ${slot} call type`),
+      contactRef: (g(body, 'OTC_UCLITEMTYPE') ?? '').includes('DIGITAL') ? ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | gi(body, 'OTC_UCLITEMID')) >>> 0) : 0,
+      textRef: gi(body, 'OTC_TXTMSGITEMID'),
+    });
+  }
+  const quickText: string[] = [];
+  for (const { body } of elements(xml, 'QCK_TXT_MSG_DLL_TYPE')) quickText.push(g(body, 'QTMSG_QCKTXTMSG') ?? '');
+
+  // ── radio identity ──
+  const cs = xml;
+  const radioName = g(cs, 'RC_RADIOALIAS') ?? '';
+  const radioId = gi(cs, 'RC_SUBSCRIBERID');
+  const language = g(cs, 'RC_LANGSELECT') ?? '';
+  const password = g(cs, 'RC_CPPASSWORD') || null;
+
+  return {
+    ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
+    radioName, radioId, language,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText,
+    importGaps: gaps,
+  };
+}

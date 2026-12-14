@@ -182,6 +182,14 @@ declare global {
         digSig?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
         digEmer?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number; options?: [number, string][] }>;
         phone?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> }>;
+      openMototrboCtb(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; channelCount?: number; password?: string | null;
+        radioName?: string; radioId?: number; language?: string;
+        channels?: Array<Record<string, unknown>>;
+        contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
+        zones?: Array<{ itemId: number; name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>;
+        scanLists?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>;
+        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
+        quickText?: string[]; importGaps?: string[] }>;
       mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1403,7 +1411,7 @@ function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
     case 'new': if (currentRadioModel() === 'dm32') { void loadDM32Blank(); } else if (currentRadioModel() === 'v3') { void loadHd2Blank(); } else { setStatus('idle', 'New isn’t available for this radio — Read the radio or Open a file.'); } break;
-    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else { clickBtn('open'); } break;
+    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else { clickBtn('open'); } break;
     case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;
     case 'write': clickBtn('write'); break;
@@ -1875,6 +1883,85 @@ async function openAnytoneFile(): Promise<void> {
   applyAnytonePayload(r, rn, 'file');
 }
 
+// Populate every MOTOTRBO editor screen from a read/import payload (same shape from radio read and
+// `.ctb` file open). `source:'file'` keeps Write/Save disabled — a file import carries no live ISH base
+// to merge a radio write against (matching the Anytone `.rdt` posture).
+function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): void {
+  trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
+  trboContacts = (r.contacts ?? []) as any[];
+  trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
+  trboZones = (r.zones ?? []) as any[];
+  trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1;
+  for (const z of trboZones) if (!z.isPool) trboZoneMembers[z.itemId] = (z.channelNumbers ?? []).map((n: number) => trboChannels[n - 1]?.itemId).filter((v: any) => v != null) as number[];
+  trboScanLists = (r.scanLists ?? []) as any[];
+  trboRxGroups = (r.rxGroups ?? []) as any[];
+  trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false;
+  trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1;
+  for (const g of trboRxGroups) trboRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref: number) => ref & 0xffff);
+  for (const s of trboScanLists) {
+    trboScMembers[s.itemId] = (s.memberRefs ?? []).map((ref: number) => ref & 0xffff);
+    const idOrNone = (ref: number | undefined) => ref ? (ref & 0xffff) : -1;
+    trboScPri[s.itemId] = { p1: idOrNone(s.priority1), p2: idOrNone(s.priority2), dtx: idOrNone(s.designatedTx) };
+  }
+  trboSettings = (r.settings ?? []) as any[];
+  trboOneTouch = (r.oneTouch ?? []) as any[];
+  trboQuickText = (r.quickText ?? []) as string[];
+  trboNetwork = (r.network ?? []) as any[];
+  trboMenu = (r.menu ?? []) as any[];
+  trboAccessories = (r.accessories ?? []) as any[];
+  trboControls = (r.controlButtons ?? []) as any[];
+  trboScan = (r.scan ?? []) as any[];
+  trboDigSig = (r.digSig ?? []) as any[];
+  trboDigEmer = (r.digEmer ?? []) as any[];
+  trboPhone = (r.phone ?? []) as any[];
+  for (const d of [trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits])
+    for (const k of Object.keys(d)) delete d[k];
+  renderTrboRows(trboChannels);
+  renderTrboZones(trboZones);
+  renderTrboContacts(trboContacts);
+  renderTrboScans(trboScanLists);
+  renderTrboRxGroups(trboRxGroups);
+  renderTrboSettings(trboSettings);
+  renderTrboOneTouch(trboOneTouch);
+  renderTrboQuickText(trboQuickText);
+  renderTrboNetwork(trboNetwork);
+  renderTrboMenu(trboMenu);
+  renderTrboAccessories(trboAccessories);
+  renderTrboControls(trboControls);
+  renderTrboScan(trboScan);
+  renderTrboDigSig(trboDigSig);
+  renderTrboDigEmer(trboDigEmer);
+  renderTrboPhone(trboPhone);
+  renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
+  trboSelIdx = -1;
+  // On file import, list-member editing can't thread a chain without the live ISH base, so adding whole
+  // lists/zones/contacts (which need a radio write to persist) stays off; channel/contact field edits
+  // display but Write is gated. On a radio read, all add buttons are enabled.
+  const addOn = source === 'read';
+  (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add', 'rg-add', 'sc-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = !addOn; });
+  { const kp = document.getElementById('ct-kind') as HTMLSelectElement | null; if (kp) kp.hidden = !(addOn && trboContacts.some((x) => x.kind === 'analog')); }
+  setCount('c-channels', String(trboChannels.length));
+  setCount('c-zones', String(trboZones.length));
+  setCount('c-contacts', String(trboContacts.length));
+  selectView('channels');
+  ($('save') as HTMLButtonElement).disabled = true;
+  ($('write') as HTMLButtonElement).disabled = true;
+  if (source === 'read') {
+    setStatus('ok', `Read ${trboChannels.length} channels · ${trboZones.length} zones · ${trboContacts.length} contacts from ${srcLabel}${r.password ? ` · codeplug password: ${r.password}` : ''}`);
+  } else {
+    const gaps: string[] = r.importGaps ?? [];
+    setStatus('ok', `Opened ${srcLabel} · ${trboChannels.length} channels · ${trboContacts.length} contacts · read-only import (writing a file back to a radio isn't supported)${gaps.length ? ` · note: ${gaps.join('; ')}` : ''}`);
+  }
+}
+
+// Open a Motorola `.ctb` codeplug FILE into the editor (read-only import).
+async function openMototrboFile(): Promise<void> {
+  const r = await window.radio.openMototrboCtb();
+  if (!r.ok) { if (r.error !== 'canceled') setStatus('bad', `Open failed: ${r.error ?? ''}`); return; }
+  const label = r.path ? r.path.replace(/^.*[/\\]/, '') : 'codeplug.ctb';
+  applyTrboPayload(r, 'file', label);
+}
+
 $('read').onclick = async () => {
   if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
   // Motorola XPR 6550 (MOTOTRBO): native RNDIS/XNL read + 1:1 channel decode (read-only).
@@ -1889,71 +1976,7 @@ $('read').onclick = async () => {
         $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`;
         return;
       }
-      trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
-      trboContacts = (r.contacts ?? []) as any[];
-      trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
-      trboZones = (r.zones ?? []) as any[];
-      // Build editable zone membership keyed by stable record id (not display position).
-      trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1;
-      for (const z of trboZones) if (!z.isPool) trboZoneMembers[z.itemId] = (z.channelNumbers ?? []).map((n) => trboChannels[n - 1]?.itemId).filter((v) => v != null) as number[];
-      trboScanLists = (r.scanLists ?? []) as any[];
-      trboRxGroups = (r.rxGroups ?? []) as any[];
-      // Build editable list membership by stable record id (ref = type<<16 | id → id). Priorities too.
-      trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false;
-      trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1;
-      for (const g of trboRxGroups) trboRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref) => ref & 0xffff);
-      for (const s of trboScanLists) {
-        trboScMembers[s.itemId] = (s.memberRefs ?? []).map((ref) => ref & 0xffff);
-        const idOrNone = (ref: number | undefined) => ref ? (ref & 0xffff) : -1;
-        trboScPri[s.itemId] = { p1: idOrNone(s.priority1), p2: idOrNone(s.priority2), dtx: idOrNone(s.designatedTx) };
-      }
-      trboSettings = (r.settings ?? []) as any[];
-      trboOneTouch = (r.oneTouch ?? []) as any[];
-      trboQuickText = (r.quickText ?? []) as string[];
-      trboNetwork = (r.network ?? []) as any[];
-      trboMenu = (r.menu ?? []) as any[];
-      trboAccessories = (r.accessories ?? []) as any[];
-      trboControls = (r.controlButtons ?? []) as any[];
-      trboScan = (r.scan ?? []) as any[];
-      trboDigSig = (r.digSig ?? []) as any[];
-      trboDigEmer = (r.digEmer ?? []) as any[];
-      trboPhone = (r.phone ?? []) as any[];
-      for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
-      for (const k of Object.keys(trboNetworkEdits)) delete trboNetworkEdits[k];
-      for (const k of Object.keys(trboMenuEdits)) delete trboMenuEdits[k];
-      for (const k of Object.keys(trboAccessoryEdits)) delete trboAccessoryEdits[k];
-      for (const k of Object.keys(trboControlEdits)) delete trboControlEdits[k];
-      for (const k of Object.keys(trboScanEdits)) delete trboScanEdits[k];
-      for (const k of Object.keys(trboDigSigEdits)) delete trboDigSigEdits[k];
-      for (const k of Object.keys(trboDigEmerEdits)) delete trboDigEmerEdits[k];
-      for (const k of Object.keys(trboPhoneEdits)) delete trboPhoneEdits[k];
-      renderTrboRows(trboChannels);
-      renderTrboZones(trboZones);
-      renderTrboContacts(trboContacts);
-      renderTrboScans(trboScanLists);
-      renderTrboRxGroups(trboRxGroups);
-      renderTrboSettings(trboSettings);
-      renderTrboOneTouch(trboOneTouch);
-      renderTrboQuickText(trboQuickText);
-      renderTrboNetwork(trboNetwork);
-      renderTrboMenu(trboMenu);
-      renderTrboAccessories(trboAccessories);
-      renderTrboControls(trboControls);
-      renderTrboScan(trboScan);
-      renderTrboDigSig(trboDigSig);
-      renderTrboDigEmer(trboDigEmer);
-      renderTrboPhone(trboPhone);
-      renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
-      trboSelIdx = -1;
-      (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add', 'rg-add', 'sc-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
-      { const kp = document.getElementById('ct-kind') as HTMLSelectElement | null; if (kp) kp.hidden = !trboContacts.some((x) => x.kind === 'analog'); }  // analog add only when a template exists
-      setCount('c-channels', String(trboChannels.length));
-      setCount('c-zones', String(trboZones.length));
-      setCount('c-contacts', String(trboContacts.length));
-      selectView('channels');
-      setStatus('ok', `Read ${trboChannels.length} channels · ${trboZones.length} zones · ${trboContacts.length} contacts from the XPR 6550${r.password ? ` · codeplug password: ${r.password}` : ''}`);
-      ($('save') as HTMLButtonElement).disabled = true;
-      ($('write') as HTMLButtonElement).disabled = true;
+      applyTrboPayload(r, 'read', 'the XPR 6550');
     } finally {
       readBtn.disabled = false; setBusy(false); $('progress').textContent = '';
     }
@@ -5009,6 +5032,8 @@ $('open').onclick = async () => {
   if (ANYTONE_MODELS.has(currentRadioModel())) { await openAnytoneFile(); return; }
   // DM-32 selected → its own .data opener.
   if (currentRadioModel() === 'dm32') { await openDM32File(); return; }
+  // MOTOTRBO selected → open an OEM .ctb codeplug file (read-only import).
+  if (currentRadioModel() === 'mototrbo') { await openMototrboFile(); return; }
   v1Mode = false;
   const r = await window.radio.open();
   if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }

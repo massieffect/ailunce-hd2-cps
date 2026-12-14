@@ -1,5 +1,6 @@
 // Protocol self-test — prints the HD2 handshake frame and checks invariants.
 // Run:  npm run verify
+import { parseCtbCodeplug } from '../codeplug/ctb.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame } from './rdtp.js';
 import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel } from '../codeplug/anytone.js';
@@ -820,6 +821,46 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     o[10] === 0x12 && o[11] === 0x3a && o[12] === 0xbc && o[13] === 0xff && o[14] === 0xff && v2('DTMFCLELL_ACCCODE') === '123*#P');
   check('MOTOTRBO Phone empty Deaccess → FF FF FF FF FF → decodes ""',
     o[5] === 0xff && o[6] === 0xff && o[7] === 0xff && o[8] === 0xff && o[9] === 0xff && v2('DTMFCLELL_DEACCCODE') === '');
+}
+
+// ── MOTOTRBO .ctb file import (parseCtbCodeplug) ──
+// Synthetic LTD_CODEPLUG XML (no vendor secrets: the AES decode is separate; this guards only the
+// XML→payload mapping — enum token→code, ref resolution, identity, import-gap flagging).
+{
+  const xml = '<LTD_CODEPLUG VERSION="13.01.03">'
+    + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
+    + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
+    + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
+    + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS></RX_TG_LIST_DLH_TYPE>'
+    + '<CNV_PER_CMP_TYPE ListID="0"><CP_CNVPERSALIAS>Ch1</CP_CNVPERSALIAS><CP_PERSTYPE>DGTLCONV6PT25</CP_PERSTYPE>'
+    + '<CP_RXFREQ>403.025000</CP_RXFREQ><CP_TXFREQ>403.025000</CP_TXFREQ><CP_CHNLBWDTH>STR_12PT5KHZ</CP_CHNLBWDTH>'
+    + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_COLORCODE>3</CP_COLORCODE><CP_SLTASSGMNT>SLOT2</CP_SLTASSGMNT><CP_TOT>60</CP_TOT>'
+    + '<CP_XSQCHTY>CSQ</CP_XSQCHTY><CP_TXSQCHTY>CSQ</CP_TXSQCHTY><CP_TXINHXPLEN>ONCHNNLFREE</CP_TXINHXPLEN>'
+    + '<CP_UKPPERSTYPE>DIGITAL_UCL_DLL_TYPE</CP_UKPPERSTYPE><CP_UKPPERSID>0</CP_UKPPERSID>'
+    + '<CP_TGLISTITTYPE>RX_TG_LIST_DLH_TYPE</CP_TGLISTITTYPE><CP_TGLISTITID>0</CP_TGLISTITID></CNV_PER_CMP_TYPE>'
+    + '<CNV_PER_CMP_TYPE ListID="1"><CP_CNVPERSALIAS>Ch2</CP_CNVPERSALIAS><CP_PERSTYPE>ANLGCONV</CP_PERSTYPE>'
+    + '<CP_RXFREQ>146.520000</CP_RXFREQ><CP_TXFREQ>146.520000</CP_TXFREQ><CP_CHNLBWDTH>STR_99KHZ</CP_CHNLBWDTH>'
+    + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
+    + '<ONE_TCH_CALL_CMP_TYPE><OTC_CALLTYPE>GRPCALL</OTC_CALLTYPE><OTC_UCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</OTC_UCLITEMTYPE><OTC_UCLITEMID>0</OTC_UCLITEMID><OTC_TXTMSGITEMID>0</OTC_TXTMSGITEMID></ONE_TCH_CALL_CMP_TYPE>'
+    + '<QCK_TXT_MSG_DLL_TYPE ListID="0"><QTMSG_QCKTXTMSG>Hello</QTMSG_QCKTXTMSG></QCK_TXT_MSG_DLL_TYPE>'
+    + '</LTD_CODEPLUG>';
+  const r = parseCtbCodeplug(xml);
+  check('CTB identity (name/id/lang/password)', r.radioName === 'TestRadio' && r.radioId === 7 && r.language === 'en-us' && r.password === null);
+  check('CTB 2 channels parsed', r.channelCount === 2 && r.channels!.length === 2);
+  const c1 = r.channels![0] as any;
+  check('CTB ch1 digital enums (type/bw/pwr/cc/slot/admit/tot)',
+    c1.channelType === 1 && c1.bandwidth === 50 && c1.power === 1 && c1.colorCode === 3 && c1.timeslot === 1 && c1.admit === 2 && c1.tot === 60);
+  check('CTB ch1 freq + TX contact + RX group resolved', Math.abs(c1.rxMHz - 403.025) < 1e-4 && c1.contactName === 'TG9' && c1.groupListName === 'Grp1');
+  const c2 = r.channels![1] as any;
+  check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0);
+  check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2
+    && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
+    && (r.contacts![1] as any).kind === 'analog');
+  check('CTB rxGroup + oneTouch(1) + quickText("Hello")', r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1'
+    && r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
+  // unmapped bandwidth token (STR_99KHZ) must fall back to default (50) AND be flagged, never silently guessed
+  check('CTB unmapped enum → default + importGap (no silent guess)',
+    c2.bandwidth === 50 && r.importGaps!.some((g) => g.includes('STR_99KHZ')));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

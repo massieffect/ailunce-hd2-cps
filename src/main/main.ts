@@ -975,6 +975,31 @@ ipcMain.handle('codeplug:openAnytoneRdt', async () => {
   }
 });
 
+// Open a Motorola `.ctb` codeplug FILE (read-only import) — decode AES-256/gzip → LTD_CODEPLUG XML →
+// the same payload shape radio:mototrboRead returns, so the editor populates unchanged. Write-from-file
+// is gated off (non-destructive import), matching the Anytone `.rdt` posture.
+ipcMain.handle('codeplug:openMototrboCtb', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open MOTOTRBO codeplug', properties: ['openFile'], filters: [{ name: 'MOTOTRBO codeplug', extensions: ['ctb'] }, { name: 'All files', extensions: ['*'] }] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  const { loadCtbKeys, keysPath } = await import('./mototrbo_keys.js');
+  const { decodeCtb, parseCtbCodeplug } = await import('../codeplug/ctb.js');
+  const fs = await import('node:fs');
+  const keys = loadCtbKeys();
+  if (!keys) return { ok: false, error: `.ctb decode key not configured (add "ctbKey"/"ctbIv" to ${keysPath()})` };
+  try {
+    const buf = fs.readFileSync(res.filePaths[0]);
+    const xml = decodeCtb(buf, keys.key, keys.iv);
+    const r = parseCtbCodeplug(xml);
+    if (!r.ok) return r;
+    // File imports don't carry the live ISH item set, so a subsequent radio WRITE has no base to merge
+    // against — the renderer gates Write off for source:'file' (same as `.rdt`).
+    return { ...r, source: 'file', path: res.filePaths[0] };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 ipcMain.handle('radio:readAnytone', async () => {
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found — plug in the Anytone programming cable and set the radio to PROGRAM mode' };

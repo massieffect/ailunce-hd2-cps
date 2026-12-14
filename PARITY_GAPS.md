@@ -348,9 +348,16 @@ Codec = `src/codeplug/mototrbo.ts`; driver = `src/main/mototrbo*.ts`. Keys load 
 **Authoritative field map SOURCE cracked (2026-12-13):** `Common.Metadata.dll` ships 728
 AES-256-CBC(+GZip) `*.xml.rm` resources; decrypt key/IV live in `CommonLib.dll`
 `MetaDataEnDecryptHelper`. The XPR channel screen = `PCR.ConventionalPersonality`, Phoenix
-family, **34 user-editable fields**. The metadata gives field names / types / enum refs /
-ranges / visibility but **NO byte offsets** — offsets are empirical (differential vs his radio),
-same as HD2 V1 / DM-32.
+family, **34 user-editable fields** (names / types / enum refs / ranges / visibility).
+
+**⭐ BYTE LAYOUT ALSO CRACKED — no blind captures needed (2026-12-14):** `PCR.Metadata.dll`
+ships the compiled codeplug layout `CompileData.CPLayout.Phoenix.App_Partition` (same AES key).
+Every field carries `ByteOffset`/`BitOffset`/`BitSize`. The channel's variable block
+`CNV_PER_CHAN_OPTN_LIST_TYPE` (vendor type 3870) sits in the 0x0FFB record at **base 0x1A**,
+PROVEN by the freq fields (block RXFREQ@10→0x24, TXFREQ@14→0x28, both exact on all 42). Full
+offset map is in `src/codeplug/mototrbo.ts` `CHANNEL_FIELD_OFFSETS` (bandwidth 0x1C, squelch
+type 0x30, CTCSS idx 0x31/0x32, DPL idx 0x34/0x35, talkaround 0x37, …). So the HD2-V1/DM-32
+"offsets are empirical" note does NOT apply here — the vendor shipped the layout.
 
 **Byte-mapped & round-trip-verified (vs his real 42-channel read):**
 - Channel record = ISH part 0x80 type 0x0FFB, 132 B. Order = 0x0FFD pointer table → 1-based
@@ -358,23 +365,25 @@ same as HD2 V1 / DM-32.
 - **RX Frequency** @0x24, **TX Frequency** @0x28 — 4-byte big-endian, 5 Hz units (raw×5 = Hz).
   Independently confirmed by the schema: `CP_RXFREQ`/`CP_TXFREQ` step = 5E-06 MHz = 5 Hz.
 
-**NOT yet mapped — the 32 remaining editable channel fields (each needs a capture; BLOCKED):**
-Channel Name (`CP_CNVPERSALIAS` — not even present in a part-0x80-only read; stored elsewhere),
-Channel Type analog/digital (`CP_PERSTYPE`), Channel Bandwidth (`CP_CHNLBWDTH`), Power Level
-(`CP_TXPWR`), RX Only, Allow Talkaround, Auto Scan, TOT, Squelch Type RX/TX (`CP_XSQCHTY`/
-`CP_TXSQCHTY`), TPL/DPL tone code + invert + turn-off (`CP_RXTPLFREQINDEX`/`CP_TXTPLFREQINDEX`/
-`CP_RXDPLCDINDEX`/`CP_TXDPLCDINDEX`), Admit Criteria (`CP_TXINHXPLEN`), Unmute Rule
-(`CP_UNMUTETYPE`), Voice Emphasis, Squelch level, Audio Enhancement, Ref Freq, RF AGC, Phone,
-and the digital color-code / timeslot / contact / scan-roam refer fields. Plus zone names +
-zone→channel membership (ISH 0x0F8C/0x0FB1/0x0FFC) and the channel-name block.
+**Mapped-but-not-yet-exposed (offsets known, values unvalidated):** Channel Bandwidth
+(`CP_CHNLBWDTH`@0x1C), Squelch Type RX/TX (`CP_XSQCHTY`/`CP_TXSQCHTY`@0x30), CTCSS idx
+(`CP_RXTPLFREQINDEX`@0x31/`CP_TXTPLFREQINDEX`@0x32), DPL idx+invert (0x34/0x35), Talkaround
+(`CP_TALKAROUNDEN`@0x37), TX deviation, PL deviation — all in `CHANNEL_FIELD_OFFSETS`. The
+analog/digital options, color code, timeslot, contact, scan-roam, name, etc. live in the
+record's OTHER embedded blocks (`CNV_PER_CMP_TYPE` 90 B etc.) — same CPLayout, offsets liftable
+the same way; not yet transcribed.
 
-**Why blocked tonight:** his on-disk read is 42 *homogeneous* GMRS/FRS channels (all Analog,
-25 kHz, no tone, no CC/TG) → the non-freq bytes don't vary, so they can't be differentially
-mapped from it. Enum `_Lov` option values are not in the metadata XML either (they live in the
-CPS GUI resource DLLs — `Motorola.CommonCPS.ResourceRepository.dll` / `resource_handler.dll`).
+**The TWO things still blocking 1:1 (NOT offsets anymore):**
+1. **Enum tables** — `ChoicesMap` option values (which `CP_CHNLBWDTH` byte = 12.5/20/25 kHz,
+   the CTCSS/DPL index→Hz tables, power levels). These are NOT in the decrypted metadata (only
+   the key e.g. Default=`STR_12PT5KHZ`); they're built in compiled CPS logic
+   (`BL.Compile.Metadata.dll` / `ResourceRepository.dll`). Need deeper decompile or the running CPS.
+2. **Per-field value-validation** — his on-disk read is 42 *homogeneous* GMRS/FRS channels
+   (all Analog, 25 kHz, carrier squelch, no tone), so non-freq bytes don't vary and read
+   `02 9e 02 9e` constants that don't look like zeroed tone/squelch — a mapped offset must be
+   confirmed against a VARIED read (his full 209-ch codeplug, analog+digital) before exposure.
 
-**Capture playbook to finish 1:1 (needs the radio on the Mac, or OEM change-one-field diffs):**
-per field — baseline read → change ONE field in CPS (or on-radio) → re-read → diff the 0x0FFB
-record → add offset to the codec + a UI control + the mined enum list → round-trip vs real
-bytes. Same channel-editor playbook as every other radio here. Until all 34 have a control,
-this stays Beta.
+**Playbook to finish 1:1:** read his full varied codeplug on the Mac → for each
+`CHANNEL_FIELD_OFFSETS` entry, confirm the value decodes correctly (cross-ref his CSV) and
+resolve its enum table → add the UI control → round-trip vs real bytes. Offsets are done; this
+is validation + enums + UI. Until all 34 have a validated control, this stays Beta.

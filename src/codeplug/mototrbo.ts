@@ -18,6 +18,26 @@
 // raw and overwrites ONLY the fields the user edited, so an unedited record round-trips
 // byte-identical (same discipline as every other radio in this repo). Never guess a field
 // we have not proven — an unmapped byte is preserved verbatim, not invented.
+//
+// ── Authoritative field map (from the decrypted vendor CPLayout, 2026-12-14) ──
+// The byte layout is NOT guesswork: `PCR.Metadata.dll` ships the compiled codeplug layout
+// `CompileData.CPLayout.Phoenix.App_Partition` (AES-decrypted with the Common.Metadata key).
+// The channel's variable block is `CNV_PER_CHAN_OPTN_LIST_TYPE` (vendor wire type 3870,
+// listEntrySize 30), embedded in the 0x0FFB record at base 0x1A — base PROVEN by the freq
+// fields: block RXFREQ@10 → 0x1A+10 = 0x24, block TXFREQ@14 → 0x28 (both decode exact on all
+// 42 of his channels). So RX@0x24 / TX@0x28 is doubly confirmed (empirical + vendor spec).
+// The rest of this block maps to (ISH offset = 0x1A + block ByteOffset):
+//   0x1C CP_CHNLBWDTH(byte)  0x1D CP_TXDEV(hi4)  0x2C CPCOLELL_DIRTXFREQ(u32)
+//   0x30 CP_XSQCHTY(b7-6)/CP_TXSQCHTY(b5-4)/USELPL(b1)  0x31 CP_RXTPLFREQINDEX(b6..0)
+//   0x32 CP_TXTPLFREQINDEX  0x34 CP_RXDPLINV(b7)+CP_RXDPLCDINDEX(b6..0)  0x35 TX DPL
+//   0x37 CP_USELD(b7)/CP_TALKAROUNDEN(b6)/CP_PLDEV(b3-0)
+// ⚠️ ONLY RX/TX are exposed below. The other offsets are recorded (CHANNEL_FIELD_OFFSETS) but
+// NOT yet parsed/edited: his read is all-homogeneous GMRS (25 kHz, carrier squelch, no tone),
+// so their VALUES can't be validated from it, and the ChoicesMap enum tables (e.g. which
+// CP_CHNLBWDTH byte = 12.5/20/25 kHz) live in compiled CPS logic, not the decrypted metadata.
+// Finishing 1:1 = resolve the enum tables + value-validate each field against a VARIED read
+// (his full 209-channel codeplug, analog+digital). See PARITY_GAPS.md. Do NOT expose a field
+// here until its value is validated — a mapped offset is necessary, not sufficient.
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -26,6 +46,31 @@ export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;
 const RX_OFF = 0x24;
 const TX_OFF = 0x28;
 const FREQ_HZ_PER_UNIT = 5;
+
+/**
+ * Authoritative channel-field offsets inside the 0x0FFB record, lifted from the decrypted
+ * vendor CPLayout (CNV_PER_CHAN_OPTN_LIST_TYPE @ base 0x1A). Recorded for the 1:1 build;
+ * only RX/TX (value-proven) are parsed today. `bit` = [high bit, width]; absent = whole byte.
+ * Do NOT wire a field to UI until its value is validated against a varied read (PARITY_GAPS.md).
+ */
+export const CHANNEL_FIELD_OFFSETS = {
+  rxFreq:       { off: 0x24, size: 4, kind: 'u32', units: 'hz/5' },   // CP_RXFREQ   (PROVEN)
+  txFreq:       { off: 0x28, size: 4, kind: 'u32', units: 'hz/5' },   // CP_TXFREQ   (PROVEN)
+  dirTxFreq:    { off: 0x2c, size: 4, kind: 'u32', units: 'hz/5' },   // CPCOLELL_DIRTXFREQ (unvalidated)
+  bandwidth:    { off: 0x1c, size: 1, kind: 'enum', enumRef: 'CP_CHNLBWDTH_Lov' },
+  txDeviation:  { off: 0x1d, bit: [7, 4], kind: 'enum', enumRef: 'CP_TXDEV_Lov' },
+  rxSquelchTy:  { off: 0x30, bit: [7, 2], kind: 'enum', enumRef: 'CP_XSQCHTY_Lov' },
+  txSquelchTy:  { off: 0x30, bit: [5, 2], kind: 'enum', enumRef: 'CP_TXSQCHTY_Lov' },
+  rxTplIndex:   { off: 0x31, bit: [6, 7], kind: 'enum', enumRef: 'CP_RXTPLFREQINDEX_Lov' },  // CTCSS RX
+  txTplIndex:   { off: 0x32, bit: [6, 7], kind: 'enum', enumRef: 'CP_TXTPLFREQINDEX_Lov' },  // CTCSS TX
+  rxDplInvert:  { off: 0x34, bit: [7, 1], kind: 'bool' },
+  rxDplIndex:   { off: 0x34, bit: [6, 7], kind: 'enum', enumRef: 'CP_RXDPLCDINDEX_Lov' },     // DPL RX
+  txDplInvert:  { off: 0x35, bit: [7, 1], kind: 'bool' },
+  txDplIndex:   { off: 0x35, bit: [6, 7], kind: 'enum', enumRef: 'CP_TXDPLCDINDEX_Lov' },     // DPL TX
+  useLd:        { off: 0x37, bit: [7, 1], kind: 'bool' },
+  talkaround:   { off: 0x37, bit: [6, 1], kind: 'bool' },   // CP_TALKAROUNDEN
+  plDeviation:  { off: 0x37, bit: [3, 4], kind: 'enum', enumRef: 'CP_PLDEV' },
+} as const;
 
 /** Minimal structural shape of an ISH item (matches src/main/mototrbo.ts IshItem). */
 export interface MototrboItem {

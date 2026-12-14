@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, NETSET_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -504,6 +504,45 @@ export function applyRadioSettings(items: MototrboItem[], edits: Record<string, 
       } else if (f.type === 'UInt16' || f.type === 'Int16') { wrU16(d, f.off, Number(v)); }
       else if (f.type === 'UInt32' || f.type === 'Int32') { wrU32(d, f.off, Number(v)); }
       else { d[f.off] = Number(v) & 0xff; }
+    }
+    return { ...it, data: d };
+  });
+}
+
+// ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──
+// Radio data-system config: IDs, IP addresses, UDP ports. Field map = NETSET_FIELDS (CPS ground
+// truth). IP = 4 big-endian bytes rendered as a dotted quad; ports = big-endian u16. Validated vs
+// his real block (Radio IP 192.168.10.1, standard ARS/TMS/Telemetry ports).
+export const MOTOTRBO_NETSET_TYPE = 0x0072;
+export interface MototrboNetField { name: string; label: string; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number; value: number | string; }
+export function networkFromItems(items: MototrboItem[]): MototrboNetField[] {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_NETSET_TYPE);
+  if (!it) return [];
+  const d = it.data; const out: MototrboNetField[] = [];
+  for (const f of NETSET_FIELDS) {
+    const need = f.kind === 'ip' ? 4 : f.kind === 'u16' ? 2 : 1;
+    if (f.off + need > d.length) continue;
+    let value: number | string;
+    if (f.kind === 'ip') value = `${d[f.off]}.${d[f.off + 1]}.${d[f.off + 2]}.${d[f.off + 3]}`;
+    else if (f.kind === 'u16') value = rdU16(d, f.off);
+    else value = d[f.off];
+    out.push({ name: f.name, label: f.label, kind: f.kind, editable: f.editable, min: f.min, max: f.max, value });
+  }
+  return out;
+}
+/** Apply edited Network fields (by name) onto the NETSET item; preserves every unmapped byte. */
+export function applyNetwork(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  const byName = new Map(NETSET_FIELDS.map((f) => [f.name, f] as const));
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_NETSET_TYPE)) return it;
+    const d = Uint8Array.from(it.data);
+    for (const [name, v] of Object.entries(edits)) {
+      const f = byName.get(name); if (!f) continue;
+      if (f.kind === 'ip') {
+        const parts = String(v).split('.').map((n) => parseInt(n, 10) & 0xff);
+        if (parts.length === 4 && f.off + 4 <= d.length) for (let i = 0; i < 4; i++) d[f.off + i] = parts[i] || 0;
+      } else if (f.kind === 'u16') { if (f.off + 2 <= d.length) wrU16(d, f.off, Number(v) & 0xffff); }
+      else { if (f.off < d.length) d[f.off] = Number(v) & 0xff; }
     }
     return { ...it, data: d };
   });

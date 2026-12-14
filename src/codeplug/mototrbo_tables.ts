@@ -232,6 +232,29 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "RC_TXHGHPWR2", label: "Band 2 TX High Power (W)", off: 306, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Numeric" },
   { name: "RC_CODEPLUGPASSWORDPOLICY", label: "Check for Password", off: 310, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: 'RC_CODEPLUGPASSWORDPOLICY' },
 ];
+// ── Network screen (NETSET_CMP_TYPE 0x0072, 68 bytes) ──
+// Ground truth: FieldAttribute.PCR.Network.xml (UITag→UIName, Visible/Editable) crossed with the
+// Matrix CPLayout NETSET field offsets. kind: u8 | u16 (big-endian) | ip (4-byte dotted quad).
+// Only fields the OEM CPS marks Visible are listed; `editable:false` ones the CPS shows read-only
+// (or are system-managed). The two List fields (Max TX PDU Size, Forward to PC) are intentionally
+// omitted — their option labels aren't resolvable from the decrypted metadata, and the rule is
+// never to guess dropdown values (see PARITY_GAPS.md).
+export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number }> = [
+  { name: 'NETSET_CAIGRPNETID', label: 'CAI Group Network', off: 1, kind: 'u8', editable: true, min: 225, max: 239 },
+  { name: 'NETSET_RDIPADDR', label: 'Radio IP', off: 8, kind: 'ip', editable: false },
+  { name: 'NETSET_ACCEIPADDR', label: 'Forward-to-PC (Accessory) IP', off: 16, kind: 'ip', editable: false },
+  { name: 'NETSET_ARSSVRIPADDR', label: 'ARS IP', off: 28, kind: 'ip', editable: true },
+  { name: 'NETSET_TMSGWIPADDR', label: 'TMS IP', off: 24, kind: 'ip', editable: true },
+  { name: 'NETSET_TMEXTUDPPORT', label: 'TMS UDP Port', off: 32, kind: 'u16', editable: true },
+  { name: 'NETSET_TELEXTUDPPORT', label: 'Telemetry UDP Port', off: 34, kind: 'u16', editable: true },
+  { name: 'NETSET_ARSEXTUDPPORT', label: 'ARS UDP Port', off: 36, kind: 'u16', editable: true },
+  { name: 'NETSET_LRRPUDP', label: 'LRRP Port', off: 44, kind: 'u16', editable: false },
+  { name: 'NETSET_AIRTUDP', label: 'LTD Air Tracer UDP Port', off: 42, kind: 'u16', editable: false },
+  { name: 'NETSET_PROGUDPSRCDSTPORT1', label: 'User Defined UDP Port 1', off: 60, kind: 'u16', editable: true },
+  { name: 'NETSET_PROGUDPSRCDSTPORT2', label: 'User Defined UDP Port 2', off: 62, kind: 'u16', editable: true },
+  { name: 'NETSET_PROGUDPSRCDSTPORT3', label: 'User Defined UDP Port 3', off: 64, kind: 'u16', editable: true },
+];
+
 export const GENSET_ENUMS: Record<string, Array<{ value: number; label: string }>> = {
   "RC_MICSELRULE": [{ value: 0, label: "Default" }, { value: 1, label: "Micfollowsptt" }, { value: 2, label: "Externalpttonly" }],
   "RC_VOXSENT": [{ value: 1, label: "1 (low)" }, { value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }, { value: 5, label: "5" }, { value: 6, label: "6" }],

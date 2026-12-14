@@ -12,6 +12,9 @@ import {
   MOTOTRBO_CHANNEL_LEN,
   MOTOTRBO_CHANNEL_TYPE,
   MOTOTRBO_CHANNEL_PTR_TYPE,
+  networkFromItems as trboNetworkFromItems,
+  applyNetwork as trboApplyNetwork,
+  MOTOTRBO_NETSET_TYPE,
 } from '../codeplug/mototrbo.js';
 
 const hex = (b: Uint8Array) =>
@@ -148,6 +151,34 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const newRec = applied.find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 2)!.data;
   check('MOTOTRBO applyChannels no-op is byte-identical',
     newRec.length === origRec.length && newRec.every((b, i) => b === origRec[i]));
+}
+
+// ── MOTOTRBO Network (NETSET 0x0072) round-trip ──
+{
+  // Synthetic 68-byte NETSET: CAI grp 225 @1, Radio IP 192.168.10.1 @8, ARS/TMS ports @32/34/36.
+  const d = new Uint8Array(68);
+  d[0] = 12; d[1] = 225; d[8] = 192; d[9] = 168; d[10] = 10; d[11] = 1;
+  d[32] = 0x0f; d[33] = 0xa7; d[34] = 0x0f; d[35] = 0xa8; d[36] = 0x0f; d[37] = 0xa5;
+  const items = [{ part: 0x80, type: MOTOTRBO_NETSET_TYPE, id: 0, data: d }];
+  const net = trboNetworkFromItems(items as any);
+  check('MOTOTRBO NETSET decodes CAI Group Network 225',
+    net.find((f) => f.name === 'NETSET_CAIGRPNETID')?.value === 225);
+  check('MOTOTRBO NETSET decodes Radio IP 192.168.10.1',
+    net.find((f) => f.name === 'NETSET_RDIPADDR')?.value === '192.168.10.1');
+  check('MOTOTRBO NETSET decodes ARS UDP Port 4005 (big-endian)',
+    net.find((f) => f.name === 'NETSET_ARSEXTUDPPORT')?.value === 4005);
+  // no-op apply is byte-identical
+  const noop: Record<string, number | string> = {};
+  for (const f of net) noop[f.name] = f.value;
+  const out = trboApplyNetwork(items as any, noop).find((x) => x.type === MOTOTRBO_NETSET_TYPE)!.data;
+  check('MOTOTRBO NETSET no-op apply is byte-identical',
+    out.length === d.length && out.every((b, i) => b === d[i]));
+  // edit ARS IP + a port; only those bytes change (bytes that happen to equal stay equal)
+  const out2 = trboApplyNetwork(items as any, { NETSET_ARSSVRIPADDR: '10.1.2.3', NETSET_TMEXTUDPPORT: 5000 })
+    .find((x) => x.type === MOTOTRBO_NETSET_TYPE)!.data;
+  check('MOTOTRBO NETSET edits only the ARS-IP + TMS-port bytes',
+    out2[28] === 10 && out2[29] === 1 && out2[30] === 2 && out2[31] === 3 &&
+    out2[32] === 0x13 && out2[33] === 0x88 && out2[1] === 225 && out2[8] === 192);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

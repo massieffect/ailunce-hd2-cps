@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + edit 1:1, write + more screens pending
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: core screens read+edit 1:1; write not HW-proven, a few feature screens all-default
 
 Native-macOS driver (no Windows CPS): userspace RNDIS + TCP over node-usb, XNL/XCMP auth,
 ISH item-store read. Transport + password recovery HW-PROVEN on his radio. Codec =
@@ -370,19 +370,39 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   password (plaintext @0x6C — a second recovery path), Language.
 - **List serialization resolved:** list item `data` = fixed prefix (header 12 B / let 6 B) then
   the block field area. 0x0FFD channel-pointer parse fixed (ZP_PERSIT at bytes 6..9, not 4..7).
+- **Zone channel membership** (`zonesFromItems`): resolved via the let prefix (letType@8 +
+  startOffset@10, contiguous slices). His zones' channel sets match his CSV exactly (starts
+  0/16/22/32 → 16/6/10/10 channels; boundary freqs verified).
+- **Scan Lists** (0x0FF1) + **RX Group Lists** (0x0FB5): names + member counts.
+- **General Settings** (`radioSettingsFromItems`, RAD_CFG 0x000A): 40 fields mapped from
+  `FieldAttribute.PCR.GeneralSettings` (exact UINames + CPLayout offsets) — data-driven form,
+  controls up front, round-trips byte-identical (password + mic gains verified).
+- **One Touch Calls** (0x0FB1, 6 slots) + **Text Messages / Quick Text** (0x0FBB): parsed + shown.
+- **Network** (`networkFromItems`/`applyNetwork`, NETSET 0x0072, 68 B singleton): CAI Group
+  Network, Radio IP, Forward-to-PC (Accessory) IP, ARS/TMS IP, TMS/Telemetry/ARS UDP ports,
+  LRRP/LTD Air Tracer ports, User-Defined UDP Ports 1–3. Labels + Visible/Editable from
+  `FieldAttribute.PCR.Network`; offsets from CPLayout. Validated vs his real block (Radio IP
+  192.168.10.1, standard ports). No-op apply byte-identical; edits byte-isolated (self-tested).
+- **Write path** (`radio:mototrboWrite`): merges channel + General-Settings + Network edits onto
+  the cached items, encodes, and writes ONLY changed records via the backup→write→read-back-verify
+  driver path (restores on any mismatch). Gated behind an explicit confirm.
 
 **Remaining gaps to full 1:1 (tracked honestly — keep Beta until closed):**
-1. **Write-to-radio** — `WriteIshItem` (0x0101) is RE'd but NOT hardware-proven (brick risk).
-   Editor edits stay in-memory; write must be proven supervised with a backup. Main process
-   already caches the raw items + parsed channels (`lastTrboItems`/`lastTrboChannels`) for a
-   byte-safe merge-and-write when enabled.
-2. **Zone channel membership** — zone names/indices decode; which channels belong to each zone
-   (vs the flat 1–42 pool) needs the zone-let→zone linkage resolved. Shown honestly as "in
-   progress" rather than fabricated.
-3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
+1. **Write-to-radio is NOT hardware-proven** — `WriteIshItem` (0x0101) is RE'd; the whole write
+   path is byte-safe (backup + read-back verify + restore) but has not been run against his radio.
+   Treat the first write as a supervised proving run with a known-good codeplug on hand.
+2. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
    TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
-4. **Other CPS screens** — Scan Lists (0x0FF1), RX Group Lists (0x0FB5), General Settings tabs
-   (RAD_CFG 203 fields — but RadioWide metadata uses synthetic tags that don't map 1:1 to the
-   RC_ field names; needs the right label source), Menu, Buttons, Network, Signaling, Security,
-   Text Messages, One-Touch. Blocks + offsets are all in the CPLayout (`matrix_blocks.json`),
-   so these are transcription + validation, not new RE.
+3. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
+   (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
+4. **Two Network List fields unexposed** — `NETSET_MAXTXPDUSZ` (Max TX PDU Size) and
+   `NETSET_PCFWFLG` (Forward to PC) are enums whose option **labels** reference string constants
+   (STR750 / STR_DISABLED) that aren't resolvable from the decrypted metadata. Per the rule
+   (never guess dropdown values) they're intentionally omitted rather than shown with fabricated
+   labels. Everything else on the Network screen is exposed.
+5. **Feature screens that are all-default on his radio** — Accessory/Buttons (ACCESSORY_CONNECTOR
+   0x005E + button lists 0x0F8C), Menu (RAD_MENU), Signaling Systems (MDC/Quik-Call II/DTMF/5-Tone),
+   Security/Privacy. The block offsets exist in the CPLayout, but his homogeneous analog-GMRS
+   codeplug carries only zeros/defaults for them, so a write layout can't be byte-validated against
+   real data. Per "model hardware faithfully, don't fake," these are left for a codeplug (or OEM
+   capture) that actually exercises them, rather than shipped on unvalidated mappings.

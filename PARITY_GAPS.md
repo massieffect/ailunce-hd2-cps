@@ -529,6 +529,11 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      `RC_QCIISELCALLENCODE`, `RC_SECAHTTIMER`, `RC_QCIIAUTORESETTIMER`).
    - **Phone System** (`CNV_SYS_CMP_TYPE` 0xF88): Access/Deaccess codes, Gateway ID, Pretime, name.
    - **Privacy Type** (`RC_PRVCYSVCTP`, RAD_CFG) + `ENHPRI_CMP_TYPE` (0xFAB) present in his codeplug.
+   - ✅ **Network: CAI Network + Max TX PDU Size** — BUILT 2026-12-14. `NETSET_CAINETID` (CAI Network,
+     Int 1–126, off0 whole byte) and `NETSET_MAXTXPDUSZ` (Max TX PDU Size, List 300/500/750/1500, off2
+     bits3:2 — the Lov labels, previously called "unresolvable", were found in the RF resx). Added to
+     the Network screen (new `enum` kind = sub-byte List with resolved options). Validated vs his real
+     block: CAI Network 12, Max TX PDU Size 500; no-op 0-diff; edits isolated to their own bits.
    - Method: generate each block's field table from CPLayout offsets + FieldAttribute labels + found
      `*_Lov` enums, filter to his a_MATRIX token set via ModelTiering, byte-validate round-trip vs his
      real block, reuse the generic multi-block settings infra.

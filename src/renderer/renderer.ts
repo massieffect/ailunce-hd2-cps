@@ -174,7 +174,7 @@ declare global {
         settings?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }>;
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[];
-        network?: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number; value: number | string }>;
+        network?: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; value: number | string; options?: [number, string][] }>;
         menu?: Array<{ name: string; label: string; ftype: string; value: number | string }>;
         accessories?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
         controlButtons?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
@@ -2213,7 +2213,7 @@ let trboRxGroups: Array<{ name: string; memberCount: number }> = [];
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
 let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
 let trboQuickText: string[] = [];
-let trboNetwork: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number; value: number | string }> = [];
+let trboNetwork: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; value: number | string; options?: [number, string][] }> = [];
 const trboNetworkEdits: Record<string, number | string> = {};
 let trboMenu: Array<{ name: string; label: string; ftype: string; value: number | string }> = [];
 const trboMenuEdits: Record<string, number | string> = {};
@@ -2451,6 +2451,8 @@ function renderTrboNetwork(fields: typeof trboNetwork): void {
     let control: string;
     if (!f.editable) {
       control = `<input type="text" value="${esc(String(f.value))}" disabled>`;
+    } else if (f.kind === 'enum' && (f as any).options) {
+      control = `<select data-nf="${f.name}">${opts((f as any).options, Number(f.value))}</select>`;
     } else if (f.kind === 'ip') {
       control = `<input type="text" data-nf="${f.name}" value="${esc(String(f.value))}" placeholder="0.0.0.0" pattern="\\d{1,3}(\\.\\d{1,3}){3}">`;
     } else {

@@ -704,7 +704,7 @@ export function applyDigEmer(items: MototrboItem[], edits: Record<string, number
 // truth). IP = 4 big-endian bytes rendered as a dotted quad; ports = big-endian u16. Validated vs
 // his real block (Radio IP 192.168.10.1, standard ARS/TMS/Telemetry ports).
 export const MOTOTRBO_NETSET_TYPE = 0x0072;
-export interface MototrboNetField { name: string; label: string; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number; value: number | string; }
+export interface MototrboNetField { name: string; label: string; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; value: number | string; options?: [number, string][]; }
 export function networkFromItems(items: MototrboItem[]): MototrboNetField[] {
   const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_NETSET_TYPE);
   if (!it) return [];
@@ -715,8 +715,9 @@ export function networkFromItems(items: MototrboItem[]): MototrboNetField[] {
     let value: number | string;
     if (f.kind === 'ip') value = `${d[f.off]}.${d[f.off + 1]}.${d[f.off + 2]}.${d[f.off + 3]}`;
     else if (f.kind === 'u16') value = rdU16(d, f.off);
+    else if (f.kind === 'enum') value = rdGenBits(d, f.off, f.bit ?? 7, f.width ?? 8);
     else value = d[f.off];
-    out.push({ name: f.name, label: f.label, kind: f.kind, editable: f.editable, min: f.min, max: f.max, value });
+    out.push({ name: f.name, label: f.label, kind: f.kind, editable: f.editable, min: f.min, max: f.max, value, options: f.options });
   }
   return out;
 }
@@ -732,6 +733,7 @@ export function applyNetwork(items: MototrboItem[], edits: Record<string, number
         const parts = String(v).split('.').map((n) => parseInt(n, 10) & 0xff);
         if (parts.length === 4 && f.off + 4 <= d.length) for (let i = 0; i < 4; i++) d[f.off + i] = parts[i] || 0;
       } else if (f.kind === 'u16') { if (f.off + 2 <= d.length) wrU16(d, f.off, Number(v) & 0xffff); }
+      else if (f.kind === 'enum') { if (f.off < d.length) wrGenBits(d, f.off, f.bit ?? 7, f.width ?? 8, Number(v)); }
       else { if (f.off < d.length) d[f.off] = Number(v) & 0xff; }
     }
     return { ...it, data: d };

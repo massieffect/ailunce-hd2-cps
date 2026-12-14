@@ -361,10 +361,12 @@ export const MENU_FIELDS: Array<{ name: string; label: string; off: number; bit:
 // Ground truth: FieldAttribute.PCR.Network.xml (UITag→UIName, Visible/Editable) crossed with the
 // Matrix CPLayout NETSET field offsets. kind: u8 | u16 (big-endian) | ip (4-byte dotted quad).
 // Only fields the OEM CPS marks Visible are listed; `editable:false` ones the CPS shows read-only
-// (or are system-managed). The two List fields (Max TX PDU Size, Forward to PC) are intentionally
-// omitted — their option labels aren't resolvable from the decrypted metadata, and the rule is
-// never to guess dropdown values (see PARITY_GAPS.md).
-export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number }> = [
+// (or are system-managed). kind 'enum' = a sub-byte List at off/bit/width with resolved options.
+//   CAI Network (NETSET_CAINETID) off0 whole byte, Int 1–126 (default 12).
+//   Max TX PDU Size (NETSET_MAXTXPDUSZ) off2 bits3:2, List NETSET_MAXTXPDUSZ_Lov = 300/500/750/1500
+//     (labels resolved from the RF resx — previously omitted as "unresolvable"; now found).
+export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; bit?: number; width?: number; options?: [number, string][] }> = [
+  { name: 'NETSET_CAINETID', label: 'CAI Network', off: 0, kind: 'u8', editable: true, min: 1, max: 126 },
   { name: 'NETSET_CAIGRPNETID', label: 'CAI Group Network', off: 1, kind: 'u8', editable: true, min: 225, max: 239 },
   { name: 'NETSET_RDIPADDR', label: 'Radio IP', off: 8, kind: 'ip', editable: false },
   { name: 'NETSET_ACCEIPADDR', label: 'Forward-to-PC (Accessory) IP', off: 16, kind: 'ip', editable: false },
@@ -379,6 +381,8 @@ export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; ki
   { name: 'NETSET_PROGUDPSRCDSTPORT1', label: 'User Defined UDP Port 1', off: 60, kind: 'u16', editable: true },
   { name: 'NETSET_PROGUDPSRCDSTPORT2', label: 'User Defined UDP Port 2', off: 62, kind: 'u16', editable: true },
   { name: 'NETSET_PROGUDPSRCDSTPORT3', label: 'User Defined UDP Port 3', off: 64, kind: 'u16', editable: true },
+  { name: 'NETSET_MAXTXPDUSZ', label: 'Max TX PDU Size (bytes)', off: 2, kind: 'enum', editable: true, bit: 3, width: 2,
+    options: [[0, '300'], [1, '500'], [2, '750'], [3, '1500']] },
 ];
 
 export const GENSET_ENUMS: Record<string, Array<{ value: number; label: string }>> = {

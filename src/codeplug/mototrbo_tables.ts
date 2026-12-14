@@ -232,6 +232,46 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "RC_TXHGHPWR2", label: "Band 2 TX High Power (W)", off: 306, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Numeric" },
   { name: "RC_CODEPLUGPASSWORDPOLICY", label: "Check for Password", off: 310, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: 'RC_CODEPLUGPASSWORDPOLICY' },
 ];
+// ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
+// Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
+// offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.
+export const MENU_FIELDS: Array<{ name: string; label: string; off: number; bit: number; width: number; ftype: string }> = [
+  { name: 'MENU_HANGTM', label: "Menu Hang Time (sec)", off: 0, bit: 7, width: 8, ftype: 'Int' },
+  { name: 'MENU_MSG', label: "Text Message", off: 3, bit: 3, width: 1, ftype: 'Bool' },
+  { name: 'MENU_RADCHKSUB', label: "Radio Check", off: 4, bit: 7, width: 1, ftype: 'Bool' },
+  { name: 'MENU_RMTMOTSUB', label: "Remote Monitor", off: 4, bit: 6, width: 1, ftype: 'Bool' },
+  { name: 'MENU_RADENSUB', label: "Radio Enable", off: 4, bit: 5, width: 1, ftype: 'Bool' },
+  { name: 'MENU_RSTYLESUB', label: "Ring Style", off: 4, bit: 4, width: 1, ftype: 'Bool' },
+  { name: 'MENU_RADDISSUB', label: "Radio Disable", off: 4, bit: 3, width: 1, ftype: 'Bool' },
+  { name: 'MENU_EDITENTRY', label: "Edit", off: 4, bit: 2, width: 1, ftype: 'Bool' },
+  { name: 'MENU_CALLALTSUB', label: "Call Alert", off: 4, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_QCKDLSUB', label: "Program Key", off: 4, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_MDIALSUB', label: "Manual Dial", off: 5, bit: 4, width: 1, ftype: 'Bool' },
+  { name: 'MENU_TXTMSGALTSUB', label: "Text Message Alert", off: 5, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_PHOMDIAL', label: "Phone Manual Dial", off: 5, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_EDITLSTSUB', label: "Edit List", off: 6, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_SCANONOFFSUB', label: "Scan", off: 6, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_OUTSUB', label: "Outgoing Radio", off: 10, bit: 2, width: 1, ftype: 'Bool' },
+  { name: 'MENU_ANSWSUB', label: "Answered", off: 10, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_MISSEDSUB', label: "Missed", off: 10, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_WELSCRSUB', label: "Intro Screen", off: 12, bit: 7, width: 1, ftype: 'Bool' },
+  { name: 'MENU_SQUSUB', label: "Squelch", off: 12, bit: 6, width: 1, ftype: 'Bool' },
+  { name: 'MENU_AUTOBLSUB', label: "Backlight", off: 12, bit: 5, width: 1, ftype: 'Bool' },
+  { name: 'MENU_POWERSUB', label: "Power", off: 12, bit: 4, width: 1, ftype: 'Bool' },
+  { name: 'MENU_TKRNDSUB', label: "Talkaround", off: 12, bit: 3, width: 1, ftype: 'Bool' },
+  { name: 'MENU_HORNLGTSUB', label: "Horn/Lights", off: 12, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_PRSVC', label: "Privacy", off: 12, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_CBLMDSUB', label: "Cable Type", off: 13, bit: 7, width: 1, ftype: 'Bool' },
+  { name: 'MENU_TONEALTSUB', label: "Tones/Alerts", off: 13, bit: 6, width: 1, ftype: 'Bool' },
+  { name: 'MENU_STLKSUB', label: "Site Lock", off: 13, bit: 5, width: 1, ftype: 'Bool' },
+  { name: 'MENU_STSRCHSUB', label: "Manual Site Roam", off: 13, bit: 4, width: 1, ftype: 'Bool' },
+  { name: 'MENU_VOXSUB', label: "VOX", off: 13, bit: 3, width: 1, ftype: 'Bool' },
+  { name: 'MENU_LEDINDSUB', label: "LED Indicator", off: 13, bit: 2, width: 1, ftype: 'Bool' },
+  { name: 'MENU_KPLOCKSUB', label: "Keypad Lock", off: 13, bit: 0, width: 1, ftype: 'Bool' },
+  { name: 'MENU_HWLSPRSSUB', label: "AF Suppressor", off: 15, bit: 1, width: 1, ftype: 'Bool' },
+  { name: 'MENU_PSWDLCKSUB', label: "Password and Lock", off: 15, bit: 0, width: 1, ftype: 'Bool' },
+];
+
 // ── Network screen (NETSET_CMP_TYPE 0x0072, 68 bytes) ──
 // Ground truth: FieldAttribute.PCR.Network.xml (UITag→UIName, Visible/Editable) crossed with the
 // Matrix CPLayout NETSET field offsets. kind: u8 | u16 (big-endian) | ip (4-byte dotted quad).

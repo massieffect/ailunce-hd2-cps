@@ -399,7 +399,14 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   LRRP/LTD Air Tracer ports, User-Defined UDP Ports 1–3. Labels + Visible/Editable from
   `FieldAttribute.PCR.Network`; offsets from CPLayout. Validated vs his real block (Radio IP
   192.168.10.1, standard ports). No-op apply byte-identical; edits byte-isolated (self-tested).
-- **Write path** (`radio:mototrboWrite`): merges channel + General-Settings + Network edits onto
+- **Menu** (`menuFromItems`/`applyMenu`, RAD_MENU 0x005E, 16 B singleton): Menu Hang Time + 33
+  menu-item toggles (which items appear on the radio). Labels from `FieldAttribute.PCR.Menu`;
+  offsets/bits from CPLayout. Validated vs his block (Hang Time 10 s); no-op byte-identical, toggles
+  byte-isolated (self-tested). **Definitive ISH-type→block map found:** the CPLayout
+  `<CPLBlockParameter Type="N">` attribute IS the ISH item type — so every singleton is now
+  identifiable (RAD_MENU=0x5E, ACCESSORY_CONNECTOR=0x6D, GPS_CONFIG=0x6F, PSWD=0x7C, SURC=0x7D, …),
+  no more size-match guessing.
+- **Write path** (`radio:mototrboWrite`): merges channel + General-Settings + Network + Menu edits onto
   the cached items, encodes, and writes ONLY changed records via the backup→write→read-back-verify
   driver path (restores on any mismatch). Gated behind an explicit confirm.
 
@@ -416,9 +423,14 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    (STR750 / STR_DISABLED) that aren't resolvable from the decrypted metadata. Per the rule
    (never guess dropdown values) they're intentionally omitted rather than shown with fabricated
    labels. Everything else on the Network screen is exposed.
-5. **Feature screens that are all-default on his radio** — Accessory/Buttons (ACCESSORY_CONNECTOR
-   0x005E + button lists 0x0F8C), Menu (RAD_MENU), Signaling Systems (MDC/Quik-Call II/DTMF/5-Tone),
-   Security/Privacy. The block offsets exist in the CPLayout, but his homogeneous analog-GMRS
-   codeplug carries only zeros/defaults for them, so a write layout can't be byte-validated against
-   real data. Per "model hardware faithfully, don't fake," these are left for a codeplug (or OEM
-   capture) that actually exercises them, rather than shipped on unvalidated mappings.
+5. **Screens still to build (blocks identified via the CPLayout Type map, offsets known):**
+   - **Accessories** (ACCESSORY_CONNECTOR 0x6D, 16 B) — present with real data; buildable next.
+   - **General Settings remaining 14 fields** — they live in OTHER blocks the OEM aggregates into
+     that screen: SURC (0x7D: ARS delay, AF Suppressor, Test Mode, alert-tone durations), GPS_CONFIG
+     (0x6F: GPS enable), PSWD (0x7C: radio lock password), plus RC_NOISESUPPRESSOR / RC_GUITPT /
+     Base-Repeater power. Each needs its block parsed + offset-mapped (transcription, not new RE).
+   - **Control Buttons** (36 editable) — the per-button function block isn't yet pinned to an ISH
+     type (the 0x0F8C button lets are empty on his radio); needs the button-assignment block located.
+   - **Signaling Systems** (MDC/Quik-Call II/DTMF/5-Tone), **Security/Privacy** — mostly default on
+     his conventional analog-GMRS codeplug; built when a codeplug/capture exercises them, per
+     "model hardware faithfully, don't fake."

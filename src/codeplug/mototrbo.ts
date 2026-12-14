@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, NETSET_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -597,6 +597,35 @@ export function applyNetwork(items: MototrboItem[], edits: Record<string, number
         if (parts.length === 4 && f.off + 4 <= d.length) for (let i = 0; i < 4; i++) d[f.off + i] = parts[i] || 0;
       } else if (f.kind === 'u16') { if (f.off + 2 <= d.length) wrU16(d, f.off, Number(v) & 0xffff); }
       else { if (f.off < d.length) d[f.off] = Number(v) & 0xff; }
+    }
+    return { ...it, data: d };
+  });
+}
+
+// ── Menu (RAD_MENU_CMP_TYPE 0x005E, singleton, 16 bytes) ──
+// Which radio-menu items are enabled + Menu Hang Time. Data-driven over MENU_FIELDS, same generic
+// bit/int engine as General Settings. Round-trips byte-identical; edits touch only their own bits.
+export const MOTOTRBO_MENU_TYPE = 0x005e;
+export function menuFromItems(items: MototrboItem[]): MototrboSetting[] {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_MENU_TYPE);
+  if (!it) return [];
+  const d = it.data; const out: MototrboSetting[] = [];
+  for (const f of MENU_FIELDS) {
+    if (f.off >= d.length) continue;
+    const value = f.width >= 8 ? d[f.off] : rdGenBits(d, f.off, f.bit, f.width);
+    out.push({ name: f.name, label: f.label, ftype: f.ftype, value });
+  }
+  return out;
+}
+export function applyMenu(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  const byName = new Map(MENU_FIELDS.map((f) => [f.name, f] as const));
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_MENU_TYPE)) return it;
+    const d = Uint8Array.from(it.data);
+    for (const [name, v] of Object.entries(edits)) {
+      const f = byName.get(name); if (!f || f.off >= d.length) continue;
+      if (f.width >= 8) d[f.off] = Number(v) & 0xff;
+      else wrGenBits(d, f.off, f.bit, f.width, Number(v));
     }
     return { ...it, data: d };
   });

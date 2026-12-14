@@ -15,6 +15,9 @@ import {
   networkFromItems as trboNetworkFromItems,
   applyNetwork as trboApplyNetwork,
   MOTOTRBO_NETSET_TYPE,
+  menuFromItems as trboMenuFromItems,
+  applyMenu as trboApplyMenu,
+  MOTOTRBO_MENU_TYPE,
 } from '../codeplug/mototrbo.js';
 
 const hex = (b: Uint8Array) =>
@@ -192,6 +195,25 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO NETSET edits only the ARS-IP + TMS-port bytes',
     out2[28] === 10 && out2[29] === 1 && out2[30] === 2 && out2[31] === 3 &&
     out2[32] === 0x13 && out2[33] === 0x88 && out2[1] === 225 && out2[8] === 192);
+}
+
+// ── MOTOTRBO Menu (RAD_MENU 0x005E) round-trip ──
+{
+  // Synthetic 16-byte RAD_MENU: Hang Time 10 @0, Scan menu item on @6 bit0.
+  const d = new Uint8Array(16);
+  d[0] = 10; d[6] = 0x01;
+  const items = [{ part: 0x80, type: MOTOTRBO_MENU_TYPE, id: 0, data: d }];
+  const menu = trboMenuFromItems(items as any);
+  check('MOTOTRBO Menu decodes Hang Time 10',
+    menu.find((f) => f.name === 'MENU_HANGTM')?.value === 10);
+  check('MOTOTRBO Menu decodes Scan item on (bit)',
+    menu.find((f) => f.name === 'MENU_SCANONOFFSUB')?.value === 1);
+  const noop: Record<string, number | string> = {};
+  for (const f of menu) noop[f.name] = f.value;
+  const out = trboApplyMenu(items as any, noop).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  check('MOTOTRBO Menu no-op apply is byte-identical', out.every((b, i) => b === d[i]));
+  const out2 = trboApplyMenu(items as any, { MENU_SCANONOFFSUB: 0 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  check('MOTOTRBO Menu toggle touches only its byte', out2.every((b, i) => i === 6 || b === d[i]) && out2[6] === 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

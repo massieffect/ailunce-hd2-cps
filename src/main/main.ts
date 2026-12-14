@@ -536,7 +536,8 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
-      scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
+      MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -595,6 +596,8 @@ ipcMain.handle('radio:mototrboRead', async () => {
           priority1: s.priority1Ref, priority2: s.priority2Ref })),
         rxGroups: rxGroups.map((g) => ({ name: g.name, memberCount: g.memberRefs.length })),
         settings,
+        oneTouch: oneTouchFromItems(items as any),
+        quickText: quickTextFromItems(items as any),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }

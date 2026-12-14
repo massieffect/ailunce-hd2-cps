@@ -170,7 +170,9 @@ declare global {
         zones?: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>;
         scanLists?: Array<{ name: string; memberCount: number; priority1: number; priority2: number }>;
         rxGroups?: Array<{ name: string; memberCount: number }>;
-        settings?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }> }>;
+        settings?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }>;
+        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
+        quickText?: string[] }>;
       mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -331,7 +333,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const TRBO_VIEWS = new Set(['info', 'settings', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
+const TRBO_VIEWS = new Set(['info', 'settings', 'onetouch', 'quicktext', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -1314,7 +1316,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); }
+  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1884,6 +1886,8 @@ $('read').onclick = async () => {
       trboScanLists = (r.scanLists ?? []) as any[];
       trboRxGroups = (r.rxGroups ?? []) as any[];
       trboSettings = (r.settings ?? []) as any[];
+      trboOneTouch = (r.oneTouch ?? []) as any[];
+      trboQuickText = (r.quickText ?? []) as string[];
       for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       renderTrboRows(trboChannels);
       renderTrboZones(trboZones);
@@ -1891,6 +1895,8 @@ $('read').onclick = async () => {
       renderTrboScans(trboScanLists);
       renderTrboRxGroups(trboRxGroups);
       renderTrboSettings(trboSettings);
+      renderTrboOneTouch(trboOneTouch);
+      renderTrboQuickText(trboQuickText);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
@@ -2176,6 +2182,8 @@ let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool
 let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
 let trboRxGroups: Array<{ name: string; memberCount: number }> = [];
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }> = [];
+let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
+let trboQuickText: string[] = [];
 const trboSettingsEdits: Record<string, number | string> = {};
 let trboDirty = false;
 // Enum option lists for General Settings dropdowns (from RC_*_Lov via GENSET_ENUMS at build).
@@ -2351,6 +2359,28 @@ function renderTrboRxGroups(groups: Array<{ name: string; memberCount: number }>
     ? groups.map((g, i) => `<tr><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${g.memberCount}</td><td></td></tr>`).join('')
     : '<tr><td colspan="4" class="placeholder">Read the radio to list RX group lists.</td></tr>';
   const st = document.getElementById('rgStatus'); if (st) st.textContent = groups.length ? `${groups.length} group(s)` : '';
+}
+
+function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>): void {
+  const rows = document.getElementById('otRows'); if (!rows) return;
+  const MODE: Record<number, string> = { 0: 'None', 1: 'Call', 2: 'Text', 3: 'Alert' };
+  const TYPE: Record<number, string> = { 0: 'All Call', 1: 'Private', 2: 'Group' };
+  const data = slots.length ? slots : Array.from({ length: 6 }, (_, i) => ({ slot: i + 1, callMode: 0, callType: 0, contactRef: 0, textRef: 0 }));
+  rows.innerHTML = data.map((s) => `<tr>
+    <td class="num">${s.slot}</td>
+    <td>${esc(MODE[s.callMode] ?? String(s.callMode))}</td>
+    <td>${s.contactRef ? 'Contact' : '<span class="muted">—</span>'}</td>
+    <td>${s.contactRef ? '#' + (s.contactRef & 0xffff) : '<span class="muted">—</span>'}</td>
+    <td>${esc(TYPE[s.callType] ?? String(s.callType))}</td>
+    <td>${s.textRef ? '#' + (s.textRef & 0xffff) : '<span class="muted">—</span>'}</td></tr>`).join('');
+}
+function renderTrboQuickText(msgs: string[]): void {
+  const rows = document.getElementById('qtRows'); if (!rows) return;
+  const nonEmpty = msgs.filter((m) => m && m.length);
+  rows.innerHTML = nonEmpty.length
+    ? nonEmpty.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${esc(m)}</td></tr>`).join('')
+    : '<tr><td colspan="2" class="placeholder">No quick-text messages stored on the radio.</td></tr>';
+  const st = document.getElementById('qtStatus'); if (st) st.textContent = `${nonEmpty.length} message(s)`;
 }
 
 // General Settings: data-driven form over the RAD_CFG fields. Renders controls up front (per the

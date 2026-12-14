@@ -509,6 +509,35 @@ export function applyRadioSettings(items: MototrboItem[], edits: Record<string, 
   });
 }
 
+// ── One Touch Calls (ONE_TCH_CALL_CMP_TYPE 0x0FB1, 6 slots) ──
+// OTC_CALLMODETYPE @0 b5.3, OTC_CALLTYPE @0 b2.3, OTC_UCLITEM @2 i32 (contact ref), OTC_TXTMSGITEM
+// @6 i32 (quick-text ref). Validated vs his 6 default slots (mode 1 / type 1, no refs).
+export const MOTOTRBO_ONETOUCH_TYPE = 0x0fb1;
+export interface MototrboOneTouch { slot: number; callMode: number; callType: number; contactRef: number; textRef: number; }
+export function oneTouchFromItems(items: MototrboItem[]): MototrboOneTouch[] {
+  const out: MototrboOneTouch[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_ONETOUCH_TYPE || it.data.length < 10) continue;
+    const d = it.data;
+    out.push({ slot: it.id + 1, callMode: (d[0] >> 3) & 0x07, callType: d[0] & 0x07, contactRef: rdU32(d, 2), textRef: rdU32(d, 6) });
+  }
+  return out.sort((a, b) => a.slot - b.slot);
+}
+
+// ── Quick Text messages (QCK_TXT_MSG list @ 0x0FBB) ──
+// QTMSG_QCKTXTMSG @6 String(280) UTF-16 BE (after the 12-byte list header prefix). His one slot is empty.
+export const MOTOTRBO_QUICKTEXT_TYPE = 0x0fbb;
+export function quickTextFromItems(items: MototrboItem[]): string[] {
+  const out: string[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_QUICKTEXT_TYPE || it.data.length < LIST_HDR_PREFIX + 8) continue;
+    const d = it.data; const base = LIST_HDR_PREFIX + 6; let s = '';
+    for (let i = 0; i + 1 < 280 && base + i + 1 < d.length; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; s += String.fromCharCode(c); }
+    out.push(s);
+  }
+  return out;
+}
+
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
   const poolSize = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE
     && it.data.length === MOTOTRBO_CHANNEL_LEN).length;

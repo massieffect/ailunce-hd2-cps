@@ -1,0 +1,245 @@
+// MOTOTRBO XNL/XCMP/ISH protocol over the native RNDIS+TCP link (mototrbo_link.ts).
+// Async TS port of the hardware-proven Python reference. Reads the codeplug off a
+// password-locked radio via the fixed Motorola security-unlock handshake (no
+// password), and recovers the stored codeplug password offline.
+import { createHash } from 'crypto';
+import { MototrboLink } from './mototrbo_link';
+import { MototrboKeys } from './mototrbo_keys';
+
+const M = 0xffffffff;
+
+// TEA (32 rounds, BIG-endian — CPS byte-swaps challenge dwords).
+function tea(challenge: Buffer, keys: MototrboKeys): Buffer {
+  const K = [keys.key.readUInt32LE(0), keys.key.readUInt32LE(4), keys.key.readUInt32LE(8), keys.key.readUInt32LE(12)];
+  let v0 = challenge.readUInt32BE(0), v1 = challenge.readUInt32BE(4), s = 0;
+  for (let i = 0; i < 32; i++) {
+    s = (s + keys.delta) >>> 0;
+    v0 = (v0 + ((((v1 << 4) >>> 0) + K[0] ^ (v1 + s) ^ ((v1 >>> 5) + K[1])) >>> 0)) >>> 0;
+    v1 = (v1 + ((((v0 << 4) >>> 0) + K[2] ^ (v0 + s) ^ ((v0 >>> 5) + K[3])) >>> 0)) >>> 0;
+  }
+  const out = Buffer.alloc(8); out.writeUInt32BE(v0 >>> 0, 0); out.writeUInt32BE(v1 >>> 0, 4); return out;
+}
+
+// Fixed security-unlock transform: RadioKey -> UnlockKey (32-byte LFSR, no password).
+function transformRadioKey(rk: Buffer, seqSeed: number): Buffer {
+  let input = rk;
+  if (input.length < 32) input = Buffer.concat([input, Buffer.alloc(32 - input.length)]);
+  const out = Buffer.alloc(32);
+  let state = seqSeed >>> 0;
+  for (let i = 0; i < 32; i++) {
+    let b = input[i];
+    for (let j = 7; j >= 1; j--) {
+      const fb = ((state >>> 9) & 1) ^ ((input[31 - i] >>> j) & 1);
+      state = (((state << 1) >>> 0) + fb) >>> 0;
+      b ^= (fb << j);
+    }
+    out[i] = b & 0xff;
+  }
+  return out;
+}
+
+export interface IshItem { part: number; type: number; id: number; data: Buffer; }
+export type Progress = (phase: string, done: number, total: number) => void;
+
+export class MototrboRadio {
+  private link: MototrboLink;
+  private keys: MototrboKeys;
+  private xnlAddr = Buffer.from([0, 0]);
+  private transId = 0;
+  private flag = 0;
+
+  constructor(link: MototrboLink, keys: MototrboKeys) { this.link = link; this.keys = keys; }
+
+  private async recvFrame(): Promise<Buffer> {
+    const hdr = await this.link.recv(2);
+    const n = hdr.readUInt16BE(0);
+    return this.link.recv(n);
+  }
+  private async send(body: Buffer) {
+    const len = Buffer.alloc(2); len.writeUInt16BE(body.length, 0);
+    await this.link.sendAll(Buffer.concat([len, body]));
+  }
+
+  async authenticate(): Promise<boolean> {
+    const ms = await this.recvFrame();               // master-status broadcast (0x0002)
+    void ms;
+    await this.send(Buffer.from([0, 4, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0])); // key request
+    const kr = await this.recvFrame();
+    if (kr.subarray(0, 2).toString('hex') !== '0005') return false;
+    const tempAddr = kr.subarray(12, 14);
+    const challenge = kr.subarray(14, 22);
+    const resp = tea(Buffer.from(challenge), this.keys);
+    const pkt = Buffer.concat([
+      Buffer.from([0, 6, 0, 0, 0, 6]), tempAddr,
+      Buffer.from([0, 0, 0, 0x0c, 0, 0, 0x0a, this.keys.kid & 0xff]), resp,
+    ]);
+    await this.send(pkt);
+    const cr = await this.recvFrame();
+    this.xnlAddr = Buffer.from(cr.subarray(14, 16));
+    return cr[12] === 0x01;
+  }
+
+  // one XCMP command; returns the matching reply payload (opcode = req|0x8000) or null
+  async xcmp(xcmp: Buffer, timeoutMs = 8000): Promise<Buffer | null> {
+    this.transId = (this.transId + 1) & 0xff;
+    this.flag = (this.flag + 1) & 0x07;
+    const header = Buffer.concat([
+      Buffer.from([0, 0x0b, 0x01, this.flag, 0, 0x06]), this.xnlAddr,
+      Buffer.from([0x01, this.transId]), Buffer.from([(xcmp.length >> 8) & 0xff, xcmp.length & 0xff]),
+    ]);
+    await this.send(Buffer.concat([header, xcmp]));
+    const replyOp = Buffer.from([xcmp[0] | 0x80, xcmp[1]]);
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      let f: Buffer;
+      try { f = await this.recvFrame(); } catch { break; }
+      if (f.subarray(0, 2).toString('hex') === '000b') {       // DATA -> XCMP payload
+        const flag = f.subarray(3, 4), msgId = f.subarray(10, 12);
+        try {
+          await this.send(Buffer.concat([Buffer.from([0, 0x0c, 0x01]), flag, Buffer.from([0, 0x06]), this.xnlAddr, msgId, Buffer.from([0, 0])]));
+        } catch { /* */ }
+        const payload = f.subarray(12);
+        if (payload.subarray(0, 2).equals(replyOp)) return Buffer.from(payload);
+      }
+    }
+    return null;
+  }
+
+  async drain(ms = 400) {
+    const t = Date.now();
+    while (Date.now() - t < ms) {
+      let f: Buffer;
+      try { f = await this.link.recv(2); } catch { break; }
+      // recv(2) consumed a length; read + discard the body
+      try { await this.link.recv(f.readUInt16BE(0)); } catch { break; }
+    }
+  }
+
+  // --- security unlock (no password) ---
+  async readRadioKey(): Promise<Buffer | null> {
+    const r = await this.xcmp(Buffer.from([0x03, 0x00]));
+    if (!r || r.subarray(0, 2).toString('hex') !== '8300' || r[2] !== 0) return null;
+    return Buffer.from(r.subarray(3, 35));
+  }
+  async unlockSecurity(): Promise<boolean> {
+    const rk = await this.readRadioKey();
+    if (!rk) return false;
+    const uk = transformRadioKey(rk, this.keys.seqSeed);
+    const r = await this.xcmp(Buffer.concat([Buffer.from([0x03, 0x01]), uk]));
+    return !!r && r.subarray(0, 2).toString('hex') === '8301' && r[2] === 0;
+  }
+
+  // --- ISH item store ---
+  async programMode(action: number) {
+    const r = await this.xcmp(Buffer.from([0x01, 0x06, action]));
+    return !!r && r.subarray(0, 2).toString('hex') === '8106' && r[2] === 0;
+  }
+  async unlockPartition(part: number) {
+    const r = await this.xcmp(Buffer.from([0x01, 0x08, part]));
+    return !!r && r.subarray(0, 2).toString('hex') === '8108' && r[2] === 0;
+  }
+  async readIshTypes(part: number, want = 0x00ff, offset = 0): Promise<[number[], number] | null> {
+    const body = Buffer.concat([Buffer.from([0x01, 0x05, part]), be16(want), be16(offset)]);
+    const r = await this.xcmp(body);
+    if (!r || r.subarray(0, 2).toString('hex') !== '8105' || r[2] !== 0) return null;
+    const num = r.readUInt16BE(4), total = r.readUInt16BE(6);
+    const types: number[] = [];
+    for (let i = 0; i < num; i++) types.push(r.readUInt16BE(8 + i * 2));
+    return [types, total];
+  }
+  async readIshIds(part: number, type: number, want = 0x80, offset = 0): Promise<[number[], number] | null> {
+    const body = Buffer.concat([Buffer.from([0x01, 0x04, part]), be16(type), be16(want), be16(offset)]);
+    const r = await this.xcmp(body);
+    if (!r || r.subarray(0, 2).toString('hex') !== '8104' || r[2] !== 0) return null;
+    const num = r.readUInt16BE(6), total = r.readUInt16BE(10);
+    const ids: number[] = [];
+    for (let i = 0; i < num; i++) ids.push(r.readUInt16BE(12 + i * 2));
+    return [ids, total];
+  }
+  async readIshItem(part: number, type: number, id: number, nbytes: number, offset: number): Promise<[Buffer, number] | null> {
+    const body = Buffer.concat([Buffer.from([0x01, 0x00, part]), be16(type), be16(id), be16(nbytes), be16(offset)]);
+    const r = await this.xcmp(body);
+    if (!r || r.subarray(0, 2).toString('hex') !== '8100' || r[2] !== 0) return null;
+    return [Buffer.from(r.subarray(14)), r.readUInt16BE(12)];
+  }
+  async readItemFull(part: number, type: number, id: number): Promise<Buffer | null> {
+    const probe = await this.readIshItem(part, type, id, 0, 0);
+    if (!probe) return null;
+    const isize = probe[1];
+    let blob = Buffer.alloc(0), off = 0;
+    while (off < isize) {
+      const n = Math.min(0x80, isize - off);
+      const r = await this.readIshItem(part, type, id, n, off);
+      if (!r || r[0].length === 0) break;
+      blob = Buffer.concat([blob, r[0]]); off += r[0].length;
+    }
+    return blob;
+  }
+
+  async readCodeplug(parts: number[], progress?: Progress): Promise<IshItem[]> {
+    const items: IshItem[] = [];
+    await this.programMode(0); // EnterProgramMode
+    try {
+      for (const part of parts) {
+        await this.drain(100);
+        await this.unlockPartition(part);
+        const tr = await this.readIshTypes(part);
+        if (!tr) continue;
+        let [types, total] = tr;
+        while (types.length < total) {
+          const more = await this.readIshTypes(part, 0x00ff, types.length);
+          if (!more || more[0].length === 0) break;
+          types = types.concat(more[0]); total = more[1];
+        }
+        let done = 0;
+        for (const type of types) {
+          const ir = await this.readIshIds(part, type);
+          if (!ir) { done++; continue; }
+          let [ids, itot] = ir;
+          while (ids.length < itot) {
+            const more = await this.readIshIds(part, type, 0x80, ids.length);
+            if (!more || more[0].length === 0) break;
+            ids = ids.concat(more[0]); itot = more[1];
+          }
+          for (const id of ids) {
+            const data = await this.readItemFull(part, type, id);
+            if (data) items.push({ part, type, id, data });
+          }
+          done++;
+          if (progress) progress(`part 0x${part.toString(16)}`, done, types.length);
+        }
+      }
+    } finally {
+      await this.programMode(3); // ExitWithoutRadioReset
+    }
+    return items;
+  }
+}
+
+function be16(n: number): Buffer { const b = Buffer.alloc(2); b.writeUInt16BE(n & 0xffff, 0); return b; }
+
+// Extract the stored password block from part 0x80 type 0x000A:
+// [AlgorithmID:4=00000001][salt:24][SHA256(salt+pw):32]
+export function findPasswordBlock(items: IshItem[]): { salt: Buffer; hash: Buffer } | null {
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== 0x000a) continue;
+    let blk: Buffer | null = null;
+    for (let off = 0; off + 60 <= it.data.length; off++) {
+      if (it.data.readUInt32BE(off) === 1) blk = it.data.subarray(off, off + 60);
+    }
+    if (blk) return { salt: Buffer.from(blk.subarray(4, 28)), hash: Buffer.from(blk.subarray(28, 60)) };
+  }
+  return null;
+}
+
+export function quickRecover(salt: Buffer, hash: Buffer): string | null {
+  const ok = (pw: string) => createHash('sha256').update(Buffer.concat([salt, Buffer.from(pw, 'utf8')])).digest().equals(hash);
+  const words = ['fun', 'password', 'radio', 'motorola', 'mototrbo', 'trbo', 'admin', 'test', 'arizona', 'xpr', 'xpr6550', 'dmr', 'ham'];
+  const sufs = ['', '1', '12', '123', '1234', '!', '00', '01', '2024', '2025', '2026', '99', '007'];
+  for (const w of words) for (const v of new Set([w, w.toLowerCase(), w.toUpperCase(), w[0].toUpperCase() + w.slice(1)])) for (const s of sufs) if (ok(v + s)) return v + s;
+  for (let L = 1; L <= 6; L++) { // numeric up to 6
+    const max = 10 ** L;
+    for (let n = 0; n < max; n++) { const pw = String(n).padStart(L, '0'); if (ok(pw)) return pw; }
+  }
+  return null;
+}

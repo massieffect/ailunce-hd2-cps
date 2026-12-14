@@ -3,6 +3,16 @@
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame } from './rdtp.js';
 import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel } from '../codeplug/anytone.js';
+import {
+  parseChannelRecord as parseTrboChannel,
+  encodeChannelRecord as encodeTrboChannel,
+  channelsFromItems as trboChannelsFromItems,
+  applyChannels as trboApplyChannels,
+  mhzToUnits as trboMhzToUnits,
+  MOTOTRBO_CHANNEL_LEN,
+  MOTOTRBO_CHANNEL_TYPE,
+  MOTOTRBO_CHANNEL_PTR_TYPE,
+} from '../codeplug/mototrbo.js';
 
 const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -65,6 +75,70 @@ console.log('\nAnytone codec round-trip:');
   const rec2 = Buffer.alloc(64, 0x00); Buffer.from('STD').copy(rec2, 35);
   f.copy(rec2, 0); f.copy(rec2, 4); rec2[9] = 0x01; rec2[11] = 11;                    // standard rx CTCSS index 11
   check('standard-CTCSS channel byte-identical', encodeAnytoneChannel(rec2, parseAnytoneChannel(rec2, 2, 1)).equals(rec2));
+}
+
+// ── MOTOTRBO (XPR 6550 family) channel codec round-trip ──
+// Byte-validated layout: 0x0FFB record, 132 B; RX @0x24 / TX @0x28, 4-byte BE, units of 5 Hz.
+console.log('\nMOTOTRBO channel codec round-trip:');
+{
+  // Build a synthetic GMRS-1 record: RX = TX = 462.5625 MHz (no real radio data).
+  const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+  rec[0x30] = 0x02; rec[0x31] = 0x9e;            // arbitrary preserved flag bytes
+  const u = trboMhzToUnits(462.5625);            // 92512500
+  const wBE = (o: number, v: number) => { rec[o] = (v>>>24)&0xff; rec[o+1]=(v>>>16)&0xff; rec[o+2]=(v>>>8)&0xff; rec[o+3]=v&0xff; };
+  wBE(0x24, u); wBE(0x28, u);
+
+  const ch = parseTrboChannel(rec, 1, 0);
+  check('MOTOTRBO units: 462.5625 MHz == 92512500 units', u === 92512500);
+  check('MOTOTRBO RX decodes 462.5625 MHz', Math.abs(ch.rxMHz - 462.5625) < 1e-6);
+  check('MOTOTRBO TX decodes 462.5625 MHz', Math.abs(ch.txMHz - 462.5625) < 1e-6);
+  check('MOTOTRBO channel number is 1-based (no ch 0)', ch.number === 1);
+
+  const back = encodeTrboChannel(ch);
+  check('MOTOTRBO unedited record round-trips byte-identical',
+    back.length === rec.length && back.every((b, i) => b === rec[i]));
+
+  // Edit TX to 467.5625 MHz, confirm only the TX dword changes.
+  const edited = { ...ch, txMHz: 467.5625 };
+  const out = encodeTrboChannel(edited);
+  let diffs: number[] = [];
+  for (let i = 0; i < out.length; i++) if (out[i] !== rec[i]) diffs.push(i);
+  check('MOTOTRBO TX edit touches only bytes 0x28..0x2b',
+    diffs.length > 0 && diffs.every((i) => i >= 0x28 && i <= 0x2b));
+
+  // Off-grid preservation: a 90 Hz residue (like his real ch0) must survive round-trip exactly.
+  const rec3 = Uint8Array.from(rec);
+  rec3[0x24] = ((u + 18)>>>24)&0xff; rec3[0x25]=((u+18)>>>16)&0xff; rec3[0x26]=((u+18)>>>8)&0xff; rec3[0x27]=(u+18)&0xff;
+  const ch3 = parseTrboChannel(rec3, 1, 0);
+  const back3 = encodeTrboChannel(ch3);
+  check('MOTOTRBO off-grid RX flagged', ch3.rxOffGrid === true);
+  check('MOTOTRBO off-grid RX preserved byte-identical',
+    back3.every((b, i) => b === rec3[i]));
+
+  // Ordering: 0x0FFD pointer table drives display order; apply() is a pass-through no-op when unchanged.
+  const mkRec = (id: number, mhz: number) => {
+    const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+    const uu = trboMhzToUnits(mhz);
+    r[0x28] = (uu>>>24)&0xff; r[0x29]=(uu>>>16)&0xff; r[0x2a]=(uu>>>8)&0xff; r[0x2b]=uu&0xff;
+    r[0x24] = r[0x28]; r[0x25]=r[0x29]; r[0x26]=r[0x2a]; r[0x27]=r[0x2b];
+    return { part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id, data: r };
+  };
+  const mkPtr = (id: number, refId: number) => {
+    const d = new Uint8Array(12);
+    d[4] = (MOTOTRBO_CHANNEL_TYPE>>>8)&0xff; d[5] = MOTOTRBO_CHANNEL_TYPE&0xff;
+    d[6] = (refId>>>8)&0xff; d[7] = refId&0xff;
+    return { part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id, data: d };
+  };
+  const items = [ mkRec(5, 462.6), mkRec(2, 462.5), mkPtr(1, 2), mkPtr(2, 5) ];
+  const chans = trboChannelsFromItems(items);
+  check('MOTOTRBO order follows 0x0FFD pointer table (id2 before id5)',
+    chans.length === 2 && chans[0].itemId === 2 && chans[1].itemId === 5);
+  check('MOTOTRBO display numbers are 1..N', chans[0].number === 1 && chans[1].number === 2);
+  const applied = trboApplyChannels(items, chans);
+  const origRec = items.find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 2)!.data;
+  const newRec = applied.find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 2)!.data;
+  check('MOTOTRBO applyChannels no-op is byte-identical',
+    newRec.length === origRec.length && newRec.every((b, i) => b === origRec[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

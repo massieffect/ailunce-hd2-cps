@@ -849,6 +849,19 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       populated Cap+ data to byte-validate against. Per "only expose fields the CPS shows" + the GPS-Revert precedent, this
       is deferred until a Cap+-provisioned codeplug is available; the offsets + Lov are recorded here for a quick build then.
       (Distinct from Batch A, whose headline flags read `Enabled`/`Disabled` = shown on conventional channels.)
+    - **Full channel-coverage re-verification (2026-12-14) — confirms the item-10/12 audit is genuinely closed, not
+      just assumed.** Swept all **82** distinct `CP_` fields that read `Applicable="Enabled"` across the real sample's two
+      channel blocks and cross-checked each against Massi's channel coverage. Every independently-stored, human-labeled,
+      shown field is covered. The only `Enabled` fields with a real CPS UIName (not `UIName==UITag`, which marks an
+      unlabeled internal/derived field) that Massi does not bind **by that exact tag** are three **virtual/computed fields
+      with NO channel-record storage offset** (absent from `matrix4091.json`), so there is nothing to independently store
+      or byte-validate — they are UI aggregates over fields Massi already covers: **Scan/Roam List** (`CP_SCNROAMLISTIT`)
+      is the display label for the scan/roam ref Massi exposes as `scanListRef` = `CP_SCANPERSLISTIT` (off12) ✅ covered;
+      **ARS** (`CP_ARSPLUS`) wraps `CP_ARSEN` (off52 b2), which the prior audit already documented as internal/not-shown on
+      this radio; **Squelch** (`CP_SQUELCHPLUS`, value `NORMAL`) is a squelch aggregate over the stored squelch fields Massi
+      already covers (level off0x76, RX/TX type CSQ/TPL/DPL off0x34, signaling squelch off0x08). Conclusion: the MOTOTRBO
+      channel + settings field/screen coverage for everything this codeplug exercises is complete; all remaining
+      serialization entries are virtual display aggregates (above) or tiered-out `NA` (Cap+ channel, GPS Revert, RAS, Sig Sys).
     - **Applicability check on the real sample (2026-12-14) — these three are NOT worth a channel dropdown now**
       (applying the item-12 "serialized ≠ shown" lesson): **GPS Revert** reads `Applicable="Disabled"` (digital) / `NA`
       (analog) — not shown; **RAS** reads `Enabled` in serialization but the codeplug has ZERO RASDATA blocks → the

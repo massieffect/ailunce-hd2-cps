@@ -125,14 +125,12 @@ const F = {
   iffilter:     { off: 0x2c, kind: 'bits', bits: [2, 1] },   // CP_IFFILTER   "IF Filter Type"
   unmuteRule:   { off: 0x00, kind: 'bits', bits: [1, 2] },   // CP_UNMUTETYPE "Unmute Rule" (0-2)
   compUdpHeader:{ off: 0x09, kind: 'bits', bits: [7, 1] },   // CP_TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (1-bit on Matrix: None/MSI)
-  // Per-channel list references + feature toggles (FieldAttribute.PCR.ConventionalPersonality Visible+Editable).
+  // Per-channel list references + the Enhanced GPS toggle. Only fields the a_MORPHEUS CPS report emits are
+  // exposed (CP_ARSEN / CP_ALLSYSCALLEN / CP_TOTWRN are internal on this radio — absent from the report).
   scanListRef:  { off: 0x0c, kind: 'i32' },                  // CP_SCANPERSLISTIT — Scan/Roam List ref (IshType 0x0FF1 SCAN_PER_DLH), 0 = None
   emSysRef:     { off: 0x1c, kind: 'i32' },                  // CP_EMSYSIT — Emergency System ref, 0 = None
   phoneSysRef:  { off: 0x78, kind: 'i32' },                  // CP_PHONESYSIT — Phone System ref, 0 = None
-  allSysCall:   { off: 0x08, kind: 'bits', bits: [5, 1] },   // CP_ALLSYSCALLEN "All System Call"
-  ars:          { off: 0x34, kind: 'bits', bits: [2, 1] },   // CP_ARSEN "ARS" (Automatic Registration Service)
-  schedGps:     { off: 0x3a, kind: 'bits', bits: [4, 1] },   // CP_SCHGPSEN "Scheduled GPS"
-  totPreAlert:  { off: 0x0a, kind: 'bits', bits: [3, 4] },   // CP_TOTWRN "TOT Pre-Alert (sec)" (4-bit, 0-15; no _Lov = numeric)
+  enhancedGps:  { off: 0x3a, kind: 'bits', bits: [4, 1] },   // CP_SCHGPSEN "Enhanced GPS"
 } satisfies Record<string, Field>;
 
 export interface MototrboChannel {
@@ -169,10 +167,7 @@ export interface MototrboChannel {
   scanListRef: number;   // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1), 0 = None
   emSysRef: number;      // CP_EMSYSIT @0x1C — Emergency System, 0 = None
   phoneSysRef: number;   // CP_PHONESYSIT @0x78 — Phone System, 0 = None
-  allSysCall: boolean;   // CP_ALLSYSCALLEN "All System Call"
-  ars: boolean;          // CP_ARSEN "ARS"
-  schedGps: boolean;     // CP_SCHGPSEN "Scheduled GPS"
-  totPreAlert: number;   // CP_TOTWRN "TOT Pre-Alert (sec)" (0-15)
+  enhancedGps: boolean;  // CP_SCHGPSEN "Enhanced GPS"
   // additional conventional CPS fields
   autoScan: boolean;
   vox: boolean;
@@ -275,10 +270,7 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     scanListRef: rdU32(raw, F.scanListRef.off),    // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1)
     emSysRef: rdU32(raw, F.emSysRef.off),          // CP_EMSYSIT @0x1C — Emergency System
     phoneSysRef: rdU32(raw, F.phoneSysRef.off),    // CP_PHONESYSIT @0x78 — Phone System
-    allSysCall: rdBits(raw, F.allSysCall) === 1,
-    ars: rdBits(raw, F.ars) === 1,
-    schedGps: rdBits(raw, F.schedGps) === 1,
-    totPreAlert: rdBits(raw, F.totPreAlert),
+    enhancedGps: rdBits(raw, F.enhancedGps) === 1,
     autoScan: rdBits(raw, F.autoScan) === 1,
     vox: rdBits(raw, F.vox) === 1,
     loneWorker: rdBits(raw, F.loneWorker) === 1,
@@ -367,10 +359,7 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.scanListRef.off, (ch.scanListRef ?? 0) >>> 0);
   wrU32(out, F.emSysRef.off, (ch.emSysRef ?? 0) >>> 0);
   wrU32(out, F.phoneSysRef.off, (ch.phoneSysRef ?? 0) >>> 0);
-  wrBits(out, F.allSysCall, ch.allSysCall ? 1 : 0);
-  wrBits(out, F.ars, ch.ars ? 1 : 0);
-  wrBits(out, F.schedGps, ch.schedGps ? 1 : 0);
-  wrBits(out, F.totPreAlert, ch.totPreAlert ?? 0);
+  wrBits(out, F.enhancedGps, ch.enhancedGps ? 1 : 0);
   return out;
 }
 

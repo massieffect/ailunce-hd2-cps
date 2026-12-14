@@ -690,20 +690,26 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    radio, supervised, with a known-good .ctb in hand. Beta stays until that passes.
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.
-6. **Per-channel refs + feature toggles — DONE 2026-12-14** (byte-validated + verified on the real app
-   against the factory `Sample_XPR6550.ctb`). The channel editor now exposes **Scan/Roam List** (CP_SCANPERSLISTIT,
-   ref type 0x0FF1, populated from the radio's scan lists), **Emergency System** (CP_EMSYSIT) + **Phone System**
-   (CP_PHONESYSIT) singleton refs (show None unless assigned), **ARS** (CP_ARSEN @0x34 b2), **Scheduled GPS**
-   (CP_SCHGPSEN @0x3A b4), **All System Call** (CP_ALLSYSCALLEN @0x08 b5), **TOT Pre-Alert (sec)** (CP_TOTWRN
-   @0x0A b3 w4, numeric 0-15). Wired through both input paths (binary read + `.ctb`) and the write/encode path
-   (no-op for unchanged channels). On-device check: TOT Pre-Alert=4, All System Call on, scan/em/phone None —
-   all match the decoded codeplug.
+6. **Per-channel refs + Enhanced GPS — DONE 2026-12-14** (byte-validated + verified on the real app against the
+   factory `Sample_XPR6550.ctb`). The channel editor exposes **Scan/Roam List** (CP_SCANPERSLISTIT, ref type 0x0FF1,
+   populated from the radio's scan lists), **Emergency System** (CP_EMSYSIT) + **Phone System** (CP_PHONESYSIT)
+   singleton refs (show None unless assigned), and **Enhanced GPS** (CP_SCHGPSEN @0x3A b4). Wired through both input
+   paths (binary read + `.ctb`) and the write/encode path.
+   **⚠ CORRECTION (same day):** an earlier build of this item also added ARS (CP_ARSEN), All System Call
+   (CP_ALLSYSCALLEN) and TOT Pre-Alert (CP_TOTWRN) — those were REMOVED. They are NOT shown on the a_MORPHEUS
+   channel screen (absent from the CPS report-token set `reptok`; CP_ARSEN has no FieldAttribute entry at all;
+   CP_ALLSYSCALLEN/CP_TOTWRN have unresolved help labels). They were wrongly added from the weaker
+   "Applicable=Enabled + has a value" signal; the authoritative gate is **report-token membership** (see #7).
+   Also relabeled CP_SCHGPSEN "Scheduled GPS" → the CPS help title **"Enhanced GPS"**.
 7. **FULL settings coverage audit vs the a_MATRIX block layout — 2026-12-14.** Audited every editable field in
    every a_MATRIX block (`moto_re/matrix_blocks.json` = the real byte layout for this radio family) against what
-   Massi ships, using the FA index (`audit_idx.pkl['FA']` = `{token:{ed,vis,un}}`). **Method matters:** a field is a
-   real gap only if it is in an a_MATRIX block AND `ed=true` AND has a resolved UI label (`un != token`). A base-schema
-   field that is `Visible` but `Editable=false`, or that is present in the universal `.ctb`/sample XML with
-   `Applicable="Enabled"` but **absent from the a_MATRIX block layout**, is tiered OUT on this radio and is NOT a gap.
+   Massi ships, using the FA index (`audit_idx.pkl['FA']` = `{token:{ed,vis,un}}`). **Method matters — the AUTHORITATIVE
+   surfacing gate is `audit_idx.pkl['reptok']`** (the set of tokens the CPS report template emits): a field appears on
+   the CPS page IFF its token is in `reptok` AND it is not ModelTiering-hidden on this radio (Applicable != "NA" in the
+   sample). `reptok` ∧ resolved-label are each necessary; `Applicable="Enabled"` ALONE is NOT sufficient (it ignores
+   report-tiering — that is how the ARS/All-System-Call/TOT-Pre-Alert phantoms in #6 slipped in; all three are
+   `reptok=False`). A base-schema field that is `Visible` but `Editable=false`, or present in the universal `.ctb`/sample
+   XML but **absent from the a_MATRIX block layout**, is tiered OUT on this radio and is NOT a gap.
    **Proven false gaps (do NOT re-add):** the ~10 extra **Menu** toggles (MENU_CONTACTS/SCAN/ZONE/CALLLOG/UTILITIES/
    WRITESUB/QTEXTSUB/COMPSUB/LANSUB/RADINFOSUB) are all `Editable=false` (UIName unresolved) — the shipped 34 are
    exactly the `Editable=true` menu toggles; **Privacy/GPS/Site-Search/Display/Accessory-Power-Up-Delay** (ACCY_PWRUPDEL

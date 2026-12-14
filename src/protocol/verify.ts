@@ -846,8 +846,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_UKPPERSTYPE>DIGITAL_UCL_DLL_TYPE</CP_UKPPERSTYPE><CP_UKPPERSID>0</CP_UKPPERSID>'
     + '<CP_TGLISTITTYPE>RX_TG_LIST_DLH_TYPE</CP_TGLISTITTYPE><CP_TGLISTITID>0</CP_TGLISTITID>'
     + '<CP_SCANPERSLISTITTYPE>SCAN_PER_DLH_TYPE</CP_SCANPERSLISTITTYPE><CP_SCANPERSLISTITID>0</CP_SCANPERSLISTITID>'
-    + '<CP_EMSYSITTYPE>NONE</CP_EMSYSITTYPE><CP_PHONESYSITTYPE>NONE</CP_PHONESYSITTYPE>'
-    + '<CP_ALLSYSCALLEN>1</CP_ALLSYSCALLEN><CP_ARSEN>0</CP_ARSEN><CP_SCHGPSEN>0</CP_SCHGPSEN><CP_TOTWRN>4</CP_TOTWRN></CNV_PER_CMP_TYPE>'
+    + '<CP_EMSYSITTYPE>NONE</CP_EMSYSITTYPE><CP_PHONESYSITTYPE>NONE</CP_PHONESYSITTYPE><CP_SCHGPSEN>1</CP_SCHGPSEN></CNV_PER_CMP_TYPE>'
     + '<CNV_PER_CMP_TYPE ListID="1"><CP_CNVPERSALIAS>Ch2</CP_CNVPERSALIAS><CP_PERSTYPE>ANLGCONV</CP_PERSTYPE>'
     + '<CP_RXFREQ>146.520000</CP_RXFREQ><CP_TXFREQ>146.520000</CP_TXFREQ><CP_CHNLBWDTH>STR_99KHZ</CP_CHNLBWDTH>'
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
@@ -868,9 +867,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB ch1 digital enums (type/bw/pwr/cc/slot/admit/tot)',
     c1.channelType === 1 && c1.bandwidth === 50 && c1.power === 1 && c1.colorCode === 3 && c1.timeslot === 1 && c1.admit === 2 && c1.tot === 60);
   check('CTB ch1 freq + TX contact + RX group resolved', Math.abs(c1.rxMHz - 403.025) < 1e-4 && c1.contactName === 'TG9' && c1.groupListName === 'Grp1');
-  check('CTB ch1 scan-list ref + toggles (allSysCall/ars/totPreAlert) + em/phone None',
-    c1.scanListRef === (((0x0ff1 << 16) | 0) >>> 0) && c1.allSysCall === true && c1.ars === false
-    && c1.schedGps === false && c1.totPreAlert === 4 && c1.emSysRef === 0 && c1.phoneSysRef === 0);
+  check('CTB ch1 scan-list ref + Enhanced GPS + em/phone None',
+    c1.scanListRef === (((0x0ff1 << 16) | 0) >>> 0) && c1.enhancedGps === true
+    && c1.emSysRef === 0 && c1.phoneSysRef === 0);
   const c2 = r.channels![1] as any;
   check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0);
   check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2

@@ -2927,11 +2927,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('PL for Data', chk('plReqData', c.plReqData))}
       ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
       ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
-      ${fieldRow('TOT Pre-Alert (sec)', `<input type="number" min="0" max="15" data-tf="totPreAlert" value="${c.totPreAlert ?? 0}">`)}
       ${fieldRow('Scan/Roam List', `<select data-tf="scanListRef">${opts(trboScanListRefOpts(c), (c.scanListRef ?? 0) >>> 0)}</select>`)}
-      ${fieldRow('ARS', chk('ars', c.ars))}
-      ${fieldRow('Scheduled GPS', chk('schedGps', c.schedGps))}
-      ${fieldRow('All System Call', chk('allSysCall', c.allSysCall))}
+      ${fieldRow('Enhanced GPS', chk('enhancedGps', c.enhancedGps))}
     </div>
 
     <div class="sec">TX</div>

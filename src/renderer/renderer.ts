@@ -2589,7 +2589,7 @@ function renderTrboDigEmer(settings: TrboSettingRow[]): void {
 }
 function renderTrboPhone(settings: TrboSettingRow[]): void {
   renderTrboSettingScreen('view-phone', 'Phone System',
-    'DTMF phone-patch system — exact Motorola CPS labels and value ranges. Access/Deaccess Code are shown read-only (the CPS Bch digit encoding is not yet validated against a non-empty capture). Edit the rest and ⬆ Write to send to the radio (backed up + verified).',
+    'DTMF phone-patch system — exact Motorola CPS labels and value ranges. Access/Deaccess Code accept DTMF digits 0–9 plus * # P (decompiled Bch codec). Edit and ⬆ Write to send to the radio (backed up + verified).',
     'Phone System', settings, trboPhoneEdits);
 }
 

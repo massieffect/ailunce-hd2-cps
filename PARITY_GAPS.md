@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX). Remaining: the 2 Phone Bch codes (read-only pending one OEM capture) + add/delete/reorder of list items + contact-ref channel assignment
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Remaining: add/delete/reorder of list items + contact-ref channel assignment (both structural — ISH list rebuild)
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -529,15 +529,17 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      real block: all 8 CPS fields incl. the Revert Channel item-ref dropdown (HW-proven
      `[type:2 BE][id:2 BE]` encoding, None/Selected + live channel list); enums/ranges from `*_Lov` + FA.
    - ✅ **Phone System** (`CNV_SYS_CMP_TYPE` 3976 / 0xF88, All; ModelTiering `CFS_DIGITAL $$ a_MATRIX` =
-     visible) — BUILT 2026-12-14. The CPS renders exactly 7 fields (report∩help ∩ ModelTiering): System
-     Name, Gateway ID, Access Code, Deaccess Code, TX Tone Duration, TX Tone Interval, Pretime. 5 are
-     fully editable + byte-validated vs his block (Sys1 / GW 1 / 140 ms / 100 ms / 500 ms). ⚠️ **Access
-     Code + Deaccess Code are READ-ONLY** — the CPS `Bch` packed-DTMF-digit codec is IL-compiled
-     (`PhoneDigitStringConverter`) and his codes are EMPTY (`0F FF…`), so the non-empty digit map can't
-     be validated here; shown "(not set)", never written (enforced + tested). The 4 ModelTiering-visible
-     but NOT-rendered fields (Pause Duration + 3 internal `DTPSYS_*` with token-only ui_names) are
-     correctly excluded. **Remaining Phone gap: the 2 Bch codes — needs ONE OEM capture of a radio with a
-     real access code to validate the digit map, then they become editable.**
+     visible) — BUILT 2026-12-14, **ALL 7 fields editable + byte-validated** (report∩help∩ModelTiering):
+     System Name, Gateway ID, Access Code, Deaccess Code, TX Tone Duration, TX Tone Interval, Pretime.
+     ✅ **Access/Deaccess Code Bch codec RESOLVED by decompiling the OEM CPS** (no capture needed) —
+     `BL.Compile.Engine.BinaryCodedChar{Encoder,Decoder}` + `PhoneDigitStringConverter` + the CPLayout
+     field attrs (Encoding=Bch, Justification=Left, StringLength=10, StartNibble=Upper, Terminator=0x70
+     'F'). Display↔bytes: digits 0–9 + `*`→A `#`→B `P`→C, PadRight(10,'F'), high-nibble-first pack. His
+     stored `0F FF FF FF FF` = Bch **"0"** (one DTMF '0' — NOT empty; empty = `FF FF FF FF FF`), proven by
+     byte-identical round-trip; `123*#P` → `12 3A BC FF FF` → round-trips. The 4 ModelTiering-visible but
+     NOT-rendered fields (Pause Duration + 3 internal `DTPSYS_*` with token-only ui_names) correctly
+     excluded. **No remaining Phone gap.** (Lesson: mining the DLL beat the "needs a capture" deferral —
+     the earlier read-only call was the lazy failure.)
    - ✅ **Quik-Call II / Sel-Call radio-wide fields (RAD_CFG)** — BUILT 2026-12-14 on General Settings.
      4 fields that ARE a_MATRIX-visible AND rendered even though the QCII system screen isn't:
      `RC_QCIICALLALERTENCODE` (Call Alert Encode), `RC_QCIISELCALLENCODE` (Sel Call Encode),

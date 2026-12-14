@@ -712,24 +712,47 @@ export function applyDigEmer(items: MototrboItem[], edits: Record<string, number
 export const MOTOTRBO_PHONE_TYPE = 0x0f88;
 function phoneScale(raw: number): number { return 40 + raw * 20; }        // TX tone dur/interval
 function phoneUnscale(v: number): number { return Math.max(0, Math.round((v - 40) / 20)) & 0xffff; }
-function bchIsEmpty(d: Uint8Array, off: number, n: number): boolean {
-  // Empty phone code on his radio = 0x0F then 0xFF padding (no digits). Treat a leading 0x0F/0xFF
-  // (or all-0xFF) as "not set". Any other content is shown as raw hex (a fact, not a guessed decode).
-  if (d[off] === 0x0f || d[off] === 0xff) return true;
-  for (let i = 0; i < n; i++) if (d[off + i] !== 0xff) return false;
-  return true;
+// ── Bch (packed-DTMF-digit) codec for the phone Access/Deaccess codes ──
+// AUTHORITATIVE, decompiled from the OEM CPS (BL.Compile.Engine BinaryCodedChar{Encoder,Decoder}
+// + BL.Compile.Interface PhoneDigitStringConverter + the CPLayout field attrs). The field is
+// Encoding="Bch", Justification="Left", StringLength=10 chars (= 5 bytes, 2 nibbles/byte,
+// StartNibble=Upper so high nibble first), Terminator=0x70 ('F'). The display↔stored chain:
+//   display "123*#P" → Pack: *→A #→B P→C, truncate at first non-[0-9A-C] → CPValue "123AB C"
+//     → PadRight(10,'F') → Bch-encode (chars 0-9/A-F → nibbles 0x0-0xF, high-first) → 5 bytes.
+//   bytes → Bch-decode (high-first) over "0123456789ABCDEF" → UnPack: leading 'F' = empty, else
+//     A→* B→# C→P, truncate at first non-[0-9*#P].
+// Validated: his stored `0F FF FF FF FF` = "0F FF…" = CPValue "0FFF…" → decode "0" (a single '0'
+// digit — NOT empty; empty would be FF FF FF FF FF). "0" re-encodes to `0F FF FF FF FF` byte-identical.
+const BCH_CHARS = '0123456789ABCDEF';
+function bchDecodePhone(d: Uint8Array, off: number, sizeBytes: number): string {
+  let raw = '';
+  for (let i = 0; i < sizeBytes; i++) { raw += BCH_CHARS[(d[off + i] >> 4) & 0xf]; raw += BCH_CHARS[d[off + i] & 0xf]; }
+  if (raw.startsWith('F')) return '';                        // Terminator 'F' at the start = empty
+  raw = raw.replace(/A/g, '*').replace(/B/g, '#').replace(/C/g, 'P');
+  let out = ''; for (const c of raw) { if ('0123456789*#P'.includes(c)) out += c; else break; }
+  return out;
+}
+function bchEncodePhone(display: string, sizeBytes: number, stringLen = 10): Uint8Array {
+  let t = String(display).toUpperCase().replace(/\*/g, 'A').replace(/#/g, 'B').replace(/P/g, 'C');
+  let cp = ''; for (const c of t) { if ('0123456789ABC'.includes(c)) cp += c; else break; }
+  // Pack leaves CPValue = the (possibly empty) digit string; PackStringField PadRight's with 'F'.
+  const padded = (cp + 'FFFFFFFFFF').slice(0, stringLen);
+  const out = new Uint8Array(sizeBytes);
+  for (let i = 0; i < sizeBytes; i++) {
+    const hi = BCH_CHARS.indexOf(padded[i * 2]); const lo = BCH_CHARS.indexOf(padded[i * 2 + 1]);
+    out[i] = ((hi & 0xf) << 4) | (lo & 0xf);
+  }
+  return out;
 }
 export function phoneSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
   const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_PHONE_TYPE);
   if (!it || it.data.length < 54) return [];
   const d = it.data;
-  const code = (off: number) => bchIsEmpty(d, off, 5) ? '(not set)'
-    : '0x' + Array.from(d.subarray(off, off + 5)).map((b) => b.toString(16).padStart(2, '0')).join('');
   return [
     { name: 'CS_CNVSYSALIAS', label: 'System Name', ftype: 'String', value: rdU16Z(d, 22, 32) },
     { name: 'DTPSYS_PGID', label: 'Gateway ID', ftype: 'Int', value: rdU32(d, 16), min: 1, max: 65535, step: 1 },
-    { name: 'DTMFCLELL_ACCCODE', label: 'Access Code', ftype: 'ReadOnly', value: code(10) },
-    { name: 'DTMFCLELL_DEACCCODE', label: 'Deaccess Code', ftype: 'ReadOnly', value: code(5) },
+    { name: 'DTMFCLELL_ACCCODE', label: 'Access Code', ftype: 'String', value: bchDecodePhone(d, 10, 5) },
+    { name: 'DTMFCLELL_DEACCCODE', label: 'Deaccess Code', ftype: 'String', value: bchDecodePhone(d, 5, 5) },
     { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 0)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 2)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: d[20] * 20, min: 0, max: 5100, step: 20 },
@@ -748,7 +771,8 @@ export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, nu
       else if (name === 'DVSLELL_DGTDUR') wrU16(d, 0, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_ITDGTDL') wrU16(d, 2, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_INITDL') d[20] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
-      // Access/Deaccess codes are read-only (Bch codec unvalidated) — never written.
+      else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; }
+      else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; }
     }
     return { ...it, data: d };
   });

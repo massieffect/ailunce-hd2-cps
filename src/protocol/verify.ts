@@ -503,7 +503,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const ph = new Uint8Array(56);
   ph[1] = 0x05;   // TX Tone Duration raw 5 → 40 + 5*20 = 140 ms (BE u16 off0)
   ph[3] = 0x03;   // TX Tone Interval raw 3 → 100 ms (BE u16 off2)
-  ph[5] = 0x0f; for (let i = 6; i < 15; i++) ph[i] = 0xff;  // Deacc(off5)+Acc(off10) empty = 0F FF…
+  for (let i = 5; i < 15; i++) ph[i] = 0xff; ph[5] = 0x0f; ph[10] = 0x0f;  // Deacc(off5)+Acc(off10) = 0F FF… = "0" (Bch)
   ph[19] = 0x01;  // Gateway ID = 1 (BE u32 off16)
   ph[20] = 25;    // Pretime raw 25 → 500 ms
   const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) ph[22 + i * 2 + 1] = nm.charCodeAt(i);
@@ -513,23 +513,26 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Phone exposes 7 CPS fields', s.length === 7);
   check('MOTOTRBO Phone System Name = Sys1', val('CS_CNVSYSALIAS') === 'Sys1');
   check('MOTOTRBO Phone Gateway ID = 1', val('DTPSYS_PGID') === 1);
-  check('MOTOTRBO Phone Access Code read-only + not set', val('DTMFCLELL_ACCCODE') === '(not set)'
-    && s.find((f) => f.name === 'DTMFCLELL_ACCCODE')!.ftype === 'ReadOnly');
-  check('MOTOTRBO Phone Deaccess Code read-only + not set', val('DTMFCLELL_DEACCCODE') === '(not set)');
+  // 0F FF FF FF FF = Bch "0" (a single DTMF digit), NOT empty (empty = FF FF FF FF FF)
+  check('MOTOTRBO Phone Access Code Bch 0F.. decodes "0"', val('DTMFCLELL_ACCCODE') === '0'
+    && s.find((f) => f.name === 'DTMFCLELL_ACCCODE')!.ftype === 'String');
+  check('MOTOTRBO Phone Deaccess Code Bch 0F.. decodes "0"', val('DTMFCLELL_DEACCCODE') === '0');
   check('MOTOTRBO Phone TX Tone Duration raw 5 → 140 ms', val('DVSLELL_DGTDUR') === 140);
   check('MOTOTRBO Phone TX Tone Interval raw 3 → 100 ms', val('DVSLELL_ITDGTDL') === 100);
   check('MOTOTRBO Phone Pretime raw 25 → 500 ms', val('DVSLELL_INITDL') === 500);
-  const noop: Record<string, number | string> = {}; for (const f of s) if (f.ftype !== 'ReadOnly') noop[f.name] = f.value;
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyPhone(items as any, noop).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
-  check('MOTOTRBO Phone no-op apply byte-identical', applied.every((b, i) => b === ph[i]));
-  // edits round-trip; Access/Deaccess bytes (off5..14) never written even if passed
-  const o = trboApplyPhone(items as any, { CS_CNVSYSALIAS: 'PhonePatch', DTPSYS_PGID: 1234, DVSLELL_DGTDUR: 100, DVSLELL_ITDGTDL: 60, DVSLELL_INITDL: 1000, DTMFCLELL_ACCCODE: '123', DTMFCLELL_DEACCCODE: '99' }).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
+  check('MOTOTRBO Phone no-op apply byte-identical (codes re-encode exactly)', applied.every((b, i) => b === ph[i]));
+  // edits round-trip, incl the Bch codes
+  const o = trboApplyPhone(items as any, { CS_CNVSYSALIAS: 'PhonePatch', DTPSYS_PGID: 1234, DVSLELL_DGTDUR: 100, DVSLELL_ITDGTDL: 60, DVSLELL_INITDL: 1000, DTMFCLELL_ACCCODE: '123*#P', DTMFCLELL_DEACCCODE: '' }).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
   const r2 = trboPhoneFromItems([{ part: 0x80, type: MOTOTRBO_PHONE_TYPE, id: 0, data: o }] as any);
   const v2 = (n: string) => r2.find((f) => f.name === n)?.value;
-  check('MOTOTRBO Phone edits round-trip', v2('CS_CNVSYSALIAS') === 'PhonePatch' && v2('DTPSYS_PGID') === 1234
+  check('MOTOTRBO Phone scalar edits round-trip', v2('CS_CNVSYSALIAS') === 'PhonePatch' && v2('DTPSYS_PGID') === 1234
     && v2('DVSLELL_DGTDUR') === 100 && v2('DVSLELL_ITDGTDL') === 60 && v2('DVSLELL_INITDL') === 1000);
-  let codeTouched = false; for (let k = 5; k <= 14; k++) if (o[k] !== ph[k]) codeTouched = true;
-  check('MOTOTRBO Phone never writes the read-only Bch codes', !codeTouched);
+  check('MOTOTRBO Phone Access Code 123*#P → Bch 12 3A BC FF FF → round-trips',
+    o[10] === 0x12 && o[11] === 0x3a && o[12] === 0xbc && o[13] === 0xff && o[14] === 0xff && v2('DTMFCLELL_ACCCODE') === '123*#P');
+  check('MOTOTRBO Phone empty Deaccess → FF FF FF FF FF → decodes ""',
+    o[5] === 0xff && o[6] === 0xff && o[7] === 0xff && o[8] === 0xff && o[9] === 0xff && v2('DTMFCLELL_DEACCCODE') === '');
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -533,19 +533,24 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // Analog (MDC) contact: AU_CALLLSTID is a 16-bit MDC ANI id (u16 BE @ field+6 = data[12:13]), AU_CALLTYPE
   // in field byte 0 low 3 bits, AU_MDCSYS ref (0x0FCC) i32 @ field+42 = data[48:51].
   const anLet = new Uint8Array(52); anLet[4] = 0; anLet[5] = 1; anLet[6] = 1; anLet[12] = 0xe0; anLet[13] = 0x01;
+  anLet[8] = 0x0f; anLet[9] = 0xfb; anLet[10] = 0x00; anLet[11] = 0x05; // AU_RVRTPERS ref 0x0FFB id 5 (field+2 = data[8:11])
   anLet[48] = 0x0f; anLet[49] = 0xcc;  // AU_MDCSYS ref 0x0FCC id 0
   for (let i = 0; i < 4; i++) { anLet[16 + i * 2] = 0; anLet[16 + i * 2 + 1] = 'Call'.charCodeAt(i); }
   const anItems = [uclHdr(MOTOTRBO_ANALOG_UCL_HDR, MOTOTRBO_ANALOG_CONTACT_TYPE, 0, 1), { part: 0x80, type: MOTOTRBO_ANALOG_CONTACT_TYPE, id: 0, data: anLet }];
   const anParsed = trboContactsFromItems(anItems).find((c) => c.kind === 'analog')! as any;
   check('MOTOTRBO analog parse: callId u16 (E001), anType (1 MDC Group), MDC-system ref (0x0FCC)',
     anParsed.callId === 0xe001 && anParsed.anType === 1 && anParsed.mdcSysRef === (((0x0fcc << 16) | 0) >>> 0));
-  // edit: a new analog contact with a different call id (F123) + call type (2 MDC Private) + MDC ref.
+  check('MOTOTRBO analog parse: AU_RVRTPERS Revert Channel ref (0x0FFB id 5) @ field+2',
+    anParsed.revertRef === (((0x0ffb << 16) | 5) >>> 0));
+  // edit: a new analog contact with a different call id (F123) + call type (2 MDC Private) + MDC ref + Selected revert.
   const anAdd = trboRebuildContactList(anItems, [
     { itemId: 0, kind: 'analog', name: 'Call', callId: 0xe001, callType: 0, anType: 1 },
-    { itemId: -1, kind: 'analog', name: 'NEW', callId: 0xf123, callType: 0, anType: 2, mdcSysRef: ((0x0fcc << 16) | 0) >>> 0 }]);
+    { itemId: -1, kind: 'analog', name: 'NEW', callId: 0xf123, callType: 0, anType: 2, mdcSysRef: ((0x0fcc << 16) | 0) >>> 0, revertRef: 0x0000ffff }]);
   const anNew = anAdd.items.filter((it) => it.type === MOTOTRBO_ANALOG_CONTACT_TYPE).find((it) => it.id === 1)!;
   check('MOTOTRBO analog add: callId u16 written (F123), anType in byte0 low bits, MDC ref 0x0FCC',
     ((anNew.data[12] << 8) | anNew.data[13]) === 0xf123 && (anNew.data[6] & 0x07) === 2 && ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc);
+  check('MOTOTRBO analog add: AU_RVRTPERS Selected (0x0000ffff) written @ field+2 (data[8:11])',
+    anNew.data[8] === 0 && anNew.data[9] === 0 && anNew.data[10] === 0xff && anNew.data[11] === 0xff);
 }
 
 // ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──

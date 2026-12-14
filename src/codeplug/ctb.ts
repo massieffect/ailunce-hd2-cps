@@ -242,8 +242,13 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     // AU_CALLLSTID is the MDC ANI id, stored as a hex string (e.g. "E001"). AU_CALLTYPE = the MDC call type.
     // AU_MDCSYS → MDC System ref (0x0FCC<<16 | id) when the type is set (not NONE), else 0.
     const mdcType = g(body, 'AU_MDCSYSTYPE');
+    // AU_RVRTPERS (Revert Channel): NONE → 0, SELECTED → 0x0000ffff, else a channel ref (0x0FFB<<16 | id).
+    const rvrtType = g(body, 'AU_RVRTPERSTYPE');
+    const revertRef = rvrtType === 'SELECTED' ? 0x0000ffff
+      : (rvrtType && rvrtType !== 'NONE') ? (((0x0ffb << 16) | gi(body, 'AU_RVRTPERSID')) >>> 0) : 0;
     contacts.push({ itemId: id, kind: 'analog', name: anName, callId: parseInt(g(body, 'AU_CALLLSTID') ?? '0', 16) || 0, callType: 0,
       anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`),
+      revertRef,
       mdcSysRef: mdcType && mdcType !== 'NONE' ? (((0x0fcc << 16) | gi(body, 'AU_MDCSYSID')) >>> 0) : 0 });
   }
 

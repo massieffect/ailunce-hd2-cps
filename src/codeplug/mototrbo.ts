@@ -701,6 +701,7 @@ export interface MototrboContact {
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
   mdcSysRef?: number; // analog only — AU_MDCSYS (MDC System ref, type<<16|id into 0x0FCC), 0 = None
+  revertRef?: number; // analog only — AU_RVRTPERS (Revert Channel ref @field+2; 0 None / 0x0000ffff Selected / 0x0FFB<<16|id)
   // digital-only per-contact behaviours (DIGITAL_UCL let, field byte 0 + field+42)
   ringType?: number;        // DU_RINGTYPE @field+42 b3 w4: 0 No Style, 1-10 Ringer1-10
   routeType?: number;       // DU_ROUTETYPE @field0 b7 w2: 0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast
@@ -741,6 +742,8 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
       // Same let layout as digital: AU_CALLTYPE in field byte 0 low bits, AU_CALLLSTID (MDC ANI id) u32 BE @field+6.
       out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: rdU16(it.data, LIST_LET_PREFIX + 6), callType: 0,
         anType: it.data[LIST_LET_PREFIX] & 0x07,   // AU_CALLLSTID is a 16-bit MDC ANI id (matrix UInt16)
+        // AU_RVRTPERS (Revert Channel) Int32 ItemReference @ field+2 ([refType:2 BE][refId:2 BE]; 0 None / 0x0000ffff Selected / 0x0FFB channel).
+        revertRef: it.data.length >= LIST_LET_PREFIX + 6 ? rdU32(it.data, LIST_LET_PREFIX + 2) : 0,
         mdcSysRef: it.data.length >= LIST_LET_PREFIX + 46 ? rdU32(it.data, LIST_LET_PREFIX + 42) : 0 });
     }
   }
@@ -760,7 +763,7 @@ const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
-export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number }): Uint8Array {
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
   for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
   const nm = (c.name || '').slice(0, 16);
@@ -783,6 +786,8 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     d[LIST_LET_PREFIX] = (d[LIST_LET_PREFIX] & ~0x07) | ((c.anType ?? c.callType) & 0x07);
     // AU_CALLLSTID (MDC ANI id) u16 BE @ field+6 (matrix UInt16, w16).
     wrU16(d, CONTACT_CALLID_OFF, c.callId & 0xffff);
+    // AU_RVRTPERS (Revert Channel) i32 BE @ field+2 ([refType:2 BE][refId:2 BE]; 0 None / 0x0000ffff Selected / 0x0FFB channel).
+    if (c.revertRef !== undefined && d.length >= LIST_LET_PREFIX + 6) wrU32(d, LIST_LET_PREFIX + 2, c.revertRef >>> 0);
     // AU_MDCSYS (MDC System ref) i32 BE @ field+42 ([type][id], 0 = None).
     if (c.mdcSysRef !== undefined && d.length >= LIST_LET_PREFIX + 46) wrU32(d, LIST_LET_PREFIX + 42, c.mdcSysRef >>> 0);
   }
@@ -802,7 +807,7 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
-export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
   const kinds: Array<{ kind: 'digital' | 'analog'; letType: number; hdrType: number }> = [
     { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
     { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },

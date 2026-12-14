@@ -521,6 +521,53 @@ ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]
   }
 });
 
+// ---- Motorola XPR 6550 (MOTOTRBO, first-gen) ----
+// Native-macOS link: userspace RNDIS + TCP over node-usb, XNL/XCMP auth, ISH codeplug read.
+// The usb-touching modules are imported LAZILY so the app launches even when the `usb` native
+// module isn't ABI-rebuilt for Electron; a read then fails gracefully with a clear message.
+ipcMain.handle('radio:mototrboRead', async () => {
+  try {
+    const { MototrboLink } = await import('./mototrbo_link.js');
+    const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
+    const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
+    const { channelsFromItems } = await import('../codeplug/mototrbo.js');
+    const keys = loadMototrboKeys();
+    if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
+    const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
+    const link = new MototrboLink();
+    try {
+      prog('connecting to radio', 0, 4);
+      await link.connect();
+      const radio = new MototrboRadio(link, keys);
+      prog('authenticating', 1, 4);
+      if (!(await radio.authenticate())) throw new Error('XNL authentication failed');
+      await radio.drain();
+      prog('unlocking', 2, 4);
+      if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
+      prog('reading codeplug', 3, 4);
+      const items = await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t));
+      const chans = channelsFromItems(items as any).map((c) => ({
+        number: c.number, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+        rxOffGrid: c.rxOffGrid, txOffGrid: c.txOffGrid,
+        channelType: c.channelType, bandwidth: c.bandwidth, power: c.power,
+        rxOnly: c.rxOnly, talkaround: c.talkaround, admit: c.admit, tot: c.tot,
+        rxSquelchTy: c.rxSquelchTy, txSquelchTy: c.txSquelchTy,
+        rxToneHz: c.rxToneHz, txToneHz: c.txToneHz, rxDpl: c.rxDpl, txDpl: c.txDpl,
+        rxDplInvert: c.rxDplInvert, txDplInvert: c.txDplInvert,
+        colorCode: c.colorCode, timeslot: c.timeslot, contactRef: c.contactRef,
+      }));
+      const blk = findPasswordBlock(items);
+      const password = blk ? quickRecover(blk.salt, blk.hash) : null;
+      prog('done', 4, 4);
+      return { ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans, password };
+    } finally {
+      try { await link.close(); } catch { /* ignore */ }
+    }
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 // ---- Baofeng DM-32UV (DP570UV) ----
 // Extract printable name runs from a logical block (for the read-only CPS screens not yet fully parsed).
 function dm32BlockNames(pages: Map<number, { addr: number; data: Buffer }>, lid: number, min = 3): string[] {

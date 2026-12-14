@@ -15,7 +15,7 @@ await build({
   outfile: 'dist/main.js',
   platform: 'node',
   format: 'cjs',
-  external: ['electron', 'serialport'],
+  external: ['electron', 'serialport', 'usb'],
 });
 
 await build({

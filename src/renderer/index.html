@@ -211,6 +211,7 @@
     <option value="gdat10g">Radioddity GD-AT10G</option>
     <option value="dm32">Baofeng DM-32UV</option>
     <option value="rt97">Retevis RT97S</option>
+    <option value="mototrbo">Motorola XPR 6550</option>
   </select>
 
   <div class="menubar">
@@ -357,6 +358,12 @@
           <div class="rc-sub">Retevis · GMRS repeater</div>
           <div class="rc-tags"><span class="tag analog">Repeater</span><span class="tag ok">Ready</span></div>
         </button>
+        <button class="radio-card ready" data-model="mototrbo">
+          <div class="rc-icon"><svg class="ic"><use href="#ic-ht"></use></svg></div>
+          <div class="rc-name">XPR 6550</div>
+          <div class="rc-sub">Motorola · MOTOTRBO (native)</div>
+          <div class="rc-tags"><span class="tag dmr">DMR</span><span class="tag beta">Beta · read</span></div>
+        </button>
       </div>
     </div>
   </div>
@@ -462,6 +469,16 @@
         </div>
         <div class="navgrp collapsed" data-grp="rtChan">Channels</div>
         <div class="navsub collapsed" data-sub="rtChan">
+          <div class="navitem" data-view="channels">Channel List</div>
+        </div>
+      </div>
+
+      <!-- Motorola XPR 6550 (MOTOTRBO) -->
+      <div id="navTrbo" hidden>
+        <div class="navhdr">Motorola XPR 6550</div>
+        <div class="navitem" data-view="info">Radio Information</div>
+        <div class="navgrp collapsed" data-grp="trboChan">Channels</div>
+        <div class="navsub collapsed" data-sub="trboChan">
           <div class="navitem" data-view="channels">Channel List</div>
         </div>
       </div>

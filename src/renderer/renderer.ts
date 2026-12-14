@@ -163,6 +163,7 @@ declare global {
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
+      mototrboRead(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null; channels?: Array<Record<string, unknown>> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -322,6 +323,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
+const TRBO_VIEWS = new Set(['info', 'channels']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -733,24 +735,26 @@ function renderAnytoneAnalog(): void {
 const ANYTONE_MODELS = new Set(['d878', 'gdat10g']);
 function applyPageVisibility(model: string) {
   // Each radio has its own nav tree; show only the active one.
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97';
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97', trbo = model === 'mototrbo';
   const nv1 = document.getElementById('navV1');
   const nv3 = document.getElementById('navV3');
   const nbf = document.getElementById('navBF');
   const nany = document.getElementById('navAny');
   const ndm = document.getElementById('navDM32');
   const nrt = document.getElementById('navRT97');
+  const ntrbo = document.getElementById('navTrbo');
   if (nv1) nv1.hidden = !v1;
   if (nbf) nbf.hidden = !bf;
   if (nany) nany.hidden = !any;
   if (ndm) ndm.hidden = !dm;
   if (nrt) nrt.hidden = !rt;
-  if (nv3) nv3.hidden = v1 || bf || any || dm || rt;
+  if (ntrbo) ntrbo.hidden = !trbo;
+  if (nv3) nv3.hidden = v1 || bf || any || dm || rt || trbo;
   // Tool-menu items are radio-specific too: show each only for the radio it belongs to (the DM-32's
   // Record/Firmware/Picture/etc. tools mirror its CPS; the HD2 uses its own left-nav Firmware page).
   // data-tool-radio may list several models (space-separated), e.g. the Anytone pair "d878 gdat10g".
   document.querySelectorAll<HTMLElement>('[data-tool-radio]').forEach((el) => { el.hidden = !(el.dataset.toolRadio ?? '').split(/\s+/).includes(model); });
-  const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : null;
+  const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : trbo ? TRBO_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
 }
@@ -1278,10 +1282,11 @@ function currentRadioModel(): string { return $<HTMLSelectElement>('radioModel')
 const RADIO_NAMES: Record<string, string> = {
   v3: 'Ailunce HD2 (V3)', v1: 'Ailunce HD2 (V1)', bff8hp: 'Baofeng BF-F8HP',
   d878: 'Anytone D878UVII+', gdat10g: 'Radioddity GD-AT10G', dm32: 'Baofeng DM-32UV', rt97: 'Retevis RT97S',
+  mototrbo: 'Motorola XPR 6550',
 };
 function applyRadioModel() {
   const model = currentRadioModel();
-  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97';
+  const v1 = model === 'v1', bf = model === 'bff8hp', any = ANYTONE_MODELS.has(model), dm = model === 'dm32', rt = model === 'rt97', trbo = model === 'mototrbo';
   v1Mode = v1; bffMode = bf; anytoneMode = any; dm32Mode = dm; rt97Mode = rt;
   // the d878 nav group is shared by the Anytone D878UVII+ and the Radioddity GD-AT10G — label it with the
   // actual selected radio instead of a hardcoded brand.
@@ -1300,9 +1305,11 @@ function applyRadioModel() {
   }
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
+  // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
+  if (trbo) { renderTrboInfo(null); renderTrboRows([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
-  $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt) ? true : !codeplugLoaded;  // enabled after a read
+  $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
   setStatus('idle', '');
   // Every radio now behaves the same: start empty on Channel List; Read the radio or Open a file to
   // populate, or File > New for an editable blank (HD2/DM-32). No radio auto-loads a template on select.
@@ -1851,6 +1858,31 @@ async function openAnytoneFile(): Promise<void> {
 
 $('read').onclick = async () => {
   if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
+  // Motorola XPR 6550 (MOTOTRBO): native RNDIS/XNL read + 1:1 channel decode (read-only).
+  if (currentRadioModel() === 'mototrbo') {
+    const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
+    setStatus('idle', 'reading XPR 6550…');
+    $('rows').innerHTML = '<tr><td colspan="14" class="placeholder">Reading the XPR 6550 over the native MOTOTRBO link — power it on…</td></tr>';
+    try {
+      const r = await window.radio.mototrboRead();
+      if (!r.ok) {
+        setStatus('bad', 'read failed');
+        $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`;
+        return;
+      }
+      const chans = (r.channels ?? []) as Array<Record<string, any>>;
+      renderTrboRows(chans);
+      renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null });
+      setCount('c-channels', String(chans.length));
+      selectView('channels');
+      setStatus('ok', `Read ${chans.length} channels from the XPR 6550${r.password ? ` · codeplug password: ${r.password}` : ''}`);
+      ($('save') as HTMLButtonElement).disabled = true;
+      ($('write') as HTMLButtonElement).disabled = true;
+    } finally {
+      readBtn.disabled = false; setBusy(false); $('progress').textContent = '';
+    }
+    return;
+  }
   // Retevis RT97S GMRS repeater: 16 channel presets + settings.
   if (currentRadioModel() === 'rt97') {
     const readBtn = $<HTMLButtonElement>('read'); readBtn.disabled = true;
@@ -2110,6 +2142,51 @@ function select(i: number) {
   selIdx = i;
   $('rows').querySelectorAll<HTMLElement>('tr[data-i]').forEach((tr) => tr.classList.toggle('sel', tr.dataset.i === String(i)));
   updateToolbar();
+}
+
+// ── Motorola XPR 6550 (MOTOTRBO) — read-only channel display ──
+// Decoded by src/codeplug/mototrbo.ts (byte-validated vs his real radio). Read-only for now:
+// the ISH write path isn't hardware-proven yet, so we show the 1:1 decode but don't flash.
+const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
+function trboToneLabel(sqTy: number, toneHz: number, dpl: number, inv: boolean): string {
+  if (sqTy === 1) return toneHz ? toneHz.toFixed(1) : '—';                       // TPL = CTCSS
+  if (sqTy === 2) return dpl ? 'D' + String(dpl).padStart(3, '0') + (inv ? 'I' : 'N') : '—';  // DPL
+  return '—';                                                                    // CSQ = carrier
+}
+function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null } | null): void {
+  const box = document.getElementById('infoBox'); if (!box) return;
+  const w = 'display:inline-block;width:150px';
+  box.innerHTML =
+    `<div class="frow"><b style="${w}">Model</b>${esc(info?.model ?? 'Motorola XPR 6550')}</div>
+     <div class="frow"><b style="${w}">Protocol</b>MOTOTRBO · native RNDIS/XNL (no Windows CPS)</div>
+     <div class="frow"><b style="${w}">Channels</b>${info?.channelCount ?? '—'}</div>` +
+    (info && 'password' in info
+      ? `<div class="frow"><b style="${w}">Codeplug password</b>${info.password ? esc(info.password) : '<span class="muted">none / not recovered</span>'}</div>` : '') +
+    `<div class="frow" style="margin-top:8px"><span class="muted">Beta — reads &amp; decodes the codeplug (1:1 channel fields). Writing to the radio is not enabled yet.</span></div>`;
+}
+function renderTrboRows(chans: Array<Record<string, any>>): void {
+  const rows = document.getElementById('rows'); if (!rows) return;
+  document.getElementById('chGrid')?.classList.remove('rt97');
+  const f5 = (n: number) => (n ? n.toFixed(5) : '');
+  rows.innerHTML = chans.length ? chans.map((c) => {
+    const dig = c.channelType === 1;
+    return `<tr>
+      <td class="num">${c.number}</td>
+      <td class="num">${f5(c.rxMHz)}${c.rxOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
+      <td class="num">${f5(c.txMHz)}${c.txOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
+      <td class="col-dmr">${esc(c.name) || '—'}</td>
+      <td class="col-dmr"><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
+      <td>${dig ? '12.5' : (TRBO_BW[c.bandwidth] ?? String(c.bandwidth))}</td>
+      <td>${c.power === 1 ? 'High' : 'Low'}</td>
+      <td>${dig ? '<span class="muted">—</span>' : esc(trboToneLabel(c.rxSquelchTy, c.rxToneHz, c.rxDpl, c.rxDplInvert))}</td>
+      <td>${dig ? '<span class="muted">—</span>' : esc(trboToneLabel(c.txSquelchTy, c.txToneHz, c.txDpl, c.txDplInvert))}</td>
+      <td class="num col-dmr">${dig ? c.colorCode : ''}</td>
+      <td class="col-dmr">${dig ? 'TS' + (c.timeslot + 1) : ''}</td>
+      <td class="col-dmr">${dig && c.contactRef > 0 ? esc(String(c.contactRef)) : ''}</td>
+      <td class="col-dmr"></td>
+      <td></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="14" class="placeholder">Plug the XPR 6550 into this Mac, power it on, and click “Read Radio”.</td></tr>';
 }
 function updateToolbar() {
   const has = selIdx >= 0 && selIdx < channels.length;

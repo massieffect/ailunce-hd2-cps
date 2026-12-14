@@ -813,7 +813,14 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       `trboPrivacyKeys`. verify.ts: 8 new assertions (binary parse/encode/read-back/no-op + `.ctb` key table + channel ref)
       ALL PASS. Driven: the dropdown shows `None` + `Privacy Key1 [SEL]` against the real sample. ⚠ *Creating/editing* a
       key (a new ENHPRI block) is a structural write — not built yet; same confirm-gate + HW-proof requirement as channel-add.
-    - **Still to build (ISH ref types now CONFIRMED via the Type==ISH rule above):** Signaling System TX/RX
+    - **Applicability check on the real sample (2026-12-14) — these three are NOT worth a channel dropdown now**
+      (applying the item-12 "serialized ≠ shown" lesson): **GPS Revert** reads `Applicable="Disabled"` (digital) / `NA`
+      (analog) — not shown; **RAS** reads `Enabled` in serialization but the codeplug has ZERO RASDATA blocks → the
+      dropdown would be permanently empty (None only); **Sig Sys** is `NA` on the digital channel and `Enabled` only on
+      the analog one — it is the standard analog MDC/QuikCall signaling-system selector, not an entitlement unlock, and
+      was already weighed in the item-12 sweep. The ISH ref types are recorded (below) so these can be built quickly IF a
+      future codeplug actually populates the backing systems, but on this radio none has a populated, shown use.
+    - **ISH ref types (recorded for later):** Signaling System TX/RX
       (CP_TXSIGSYSIT off24 / CP_RXSIGSYSIT off92 — multi-target: digital channel → **DIGITAL_SIG_SYS 0x0FBD**, analog →
       **MDC 0x0FCC** / **QCII 0x0F9E**; sample ch1 TYPE token = DIGITAL_SIG_SYS_CMP_TYPE), GPS Revert (CP_GPSRVRTPERSIT
       off4 — modes None / **SELECTED** sentinel / specific channel 0x0FFB; sample = SELECTED, so the binary sentinel value

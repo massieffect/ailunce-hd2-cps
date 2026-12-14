@@ -34,6 +34,9 @@ import {
   digEmerFromItems as trboDigEmerFromItems,
   applyDigEmer as trboApplyDigEmer,
   MOTOTRBO_DIGEMER_TYPE,
+  phoneSystemFromItems as trboPhoneFromItems,
+  applyPhoneSystem as trboApplyPhone,
+  MOTOTRBO_PHONE_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -493,6 +496,40 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO DigEmer Revert=CH7 writes item ref [type:2 BE][id:2 BE]',
     o3[2] === 0x0f && o3[3] === 0xfb && o3[4] === 0x00 && o3[5] === 0x07 && o3.every((b, i) => (i >= 2 && i <= 5) || b === de[i]));
   check('MOTOTRBO DigEmer Revert=CH7 reads back the ref', trboDigEmerFromItems([{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: o3 }] as any, chans).find((f) => f.name === 'DESS_DIGITEMRVRTPERSIT')!.value === refVal);
+}
+
+// ── MOTOTRBO Phone System: CNV_SYS_CMP_TYPE (0xF88) — his real 56-byte block ──
+{
+  const ph = new Uint8Array(56);
+  ph[1] = 0x05;   // TX Tone Duration raw 5 → 40 + 5*20 = 140 ms (BE u16 off0)
+  ph[3] = 0x03;   // TX Tone Interval raw 3 → 100 ms (BE u16 off2)
+  ph[5] = 0x0f; for (let i = 6; i < 15; i++) ph[i] = 0xff;  // Deacc(off5)+Acc(off10) empty = 0F FF…
+  ph[19] = 0x01;  // Gateway ID = 1 (BE u32 off16)
+  ph[20] = 25;    // Pretime raw 25 → 500 ms
+  const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) ph[22 + i * 2 + 1] = nm.charCodeAt(i);
+  const items = [{ part: 0x80, type: MOTOTRBO_PHONE_TYPE, id: 0, data: ph }];
+  const s = trboPhoneFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO Phone exposes 7 CPS fields', s.length === 7);
+  check('MOTOTRBO Phone System Name = Sys1', val('CS_CNVSYSALIAS') === 'Sys1');
+  check('MOTOTRBO Phone Gateway ID = 1', val('DTPSYS_PGID') === 1);
+  check('MOTOTRBO Phone Access Code read-only + not set', val('DTMFCLELL_ACCCODE') === '(not set)'
+    && s.find((f) => f.name === 'DTMFCLELL_ACCCODE')!.ftype === 'ReadOnly');
+  check('MOTOTRBO Phone Deaccess Code read-only + not set', val('DTMFCLELL_DEACCCODE') === '(not set)');
+  check('MOTOTRBO Phone TX Tone Duration raw 5 → 140 ms', val('DVSLELL_DGTDUR') === 140);
+  check('MOTOTRBO Phone TX Tone Interval raw 3 → 100 ms', val('DVSLELL_ITDGTDL') === 100);
+  check('MOTOTRBO Phone Pretime raw 25 → 500 ms', val('DVSLELL_INITDL') === 500);
+  const noop: Record<string, number | string> = {}; for (const f of s) if (f.ftype !== 'ReadOnly') noop[f.name] = f.value;
+  const applied = trboApplyPhone(items as any, noop).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
+  check('MOTOTRBO Phone no-op apply byte-identical', applied.every((b, i) => b === ph[i]));
+  // edits round-trip; Access/Deaccess bytes (off5..14) never written even if passed
+  const o = trboApplyPhone(items as any, { CS_CNVSYSALIAS: 'PhonePatch', DTPSYS_PGID: 1234, DVSLELL_DGTDUR: 100, DVSLELL_ITDGTDL: 60, DVSLELL_INITDL: 1000, DTMFCLELL_ACCCODE: '123', DTMFCLELL_DEACCCODE: '99' }).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
+  const r2 = trboPhoneFromItems([{ part: 0x80, type: MOTOTRBO_PHONE_TYPE, id: 0, data: o }] as any);
+  const v2 = (n: string) => r2.find((f) => f.name === n)?.value;
+  check('MOTOTRBO Phone edits round-trip', v2('CS_CNVSYSALIAS') === 'PhonePatch' && v2('DTPSYS_PGID') === 1234
+    && v2('DVSLELL_DGTDUR') === 100 && v2('DVSLELL_ITDGTDL') === 60 && v2('DVSLELL_INITDL') === 1000);
+  let codeTouched = false; for (let k = 5; k <= 14; k++) if (o[k] !== ph[k]) codeTouched = true;
+  check('MOTOTRBO Phone never writes the read-only Bch codes', !codeTouched);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

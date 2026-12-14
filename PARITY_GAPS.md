@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14); NOT 1:1 — a report-XSL/help audit found a whole missing category (Signaling Systems: MDC, Quik-Call II, Digital Emergency, Digital Signaling + Phone System), plus Privacy Type and 2 Network fields, plus add/delete/reorder
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX). Remaining: the 2 Phone Bch codes (read-only pending one OEM capture) + add/delete/reorder of list items + contact-ref channel assignment
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -515,19 +515,35 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    wasn't exercised in the proving run — the reset just reloads the stored item, but a committed
    edit surviving a power-cycle is the one write behaviour not yet directly observed. The app gates
    writes behind an explicit confirm and backs up + verifies + restores regardless.
-2. **⛔ MISSING SCREENS — the big 1:1 gap (BUILDING).** Confirmed real OEM CPS screens (help section
-   titles) whose blocks are PRESENT in his codeplug — genuine coverage gaps, not "not exercised":
-   - **Signaling Systems** (whole category): **MDC System** (`MDC_SYS_CMP_TYPE` 0xFCC),
-     **Quik-Call II System** (`QCII_SYS_CMP_TYPE` 0xF9E),
-     ✅ **Digital Signaling** (`DIGITAL_SIG_SYS_CMP_TYPE` 0xFBD — BUILT, byte-validated),
-     ✅ **Digital Emergency System** (`DIGITAL_ESS_CMP_TYPE` 0xFB6 — BUILT 2026-12-14, byte-validated
-     vs his real block: all 8 CPS fields incl. the Revert Channel item-ref dropdown; enums Alarm Type /
-     Mode from the found `*_Lov`; Hot Mic / Impolite / Polite ranges from FieldAttribute; Revert Channel
-     uses the HW-proven `[type:2 BE][id:2 BE]` item-ref encoding, None/Selected + live channel list).
-     Still to build: **MDC System**, **Quik-Call II System**. Plus the
-     Sel-Call/Quik-Call-II fields living in RAD_CFG (`RC_QCIICALLALERTENCODE`, `RC_QCIIBASICSELCALL`,
-     `RC_QCIISELCALLENCODE`, `RC_SECAHTTIMER`, `RC_QCIIAUTORESETTIMER`).
-   - **Phone System** (`CNV_SYS_CMP_TYPE` 0xF88): Access/Deaccess codes, Gateway ID, Pretime, name.
+2. **Signaling / Phone 1:1 — NEARLY CLOSED (2026-12-14).** ⚠️ EARLIER ERROR CORRECTED: I had listed
+   MDC System and Quik-Call II System as a_MATRIX gaps because their blocks are present in his codeplug
+   and their tokens appear in the model-agnostic report/help templates. **Block-present ≠ screen-shown.**
+   The authoritative per-model gate is `ExistInModels` on the CPLayout block (same signal that keeps the
+   NEO/Morpheus Accessory connector off his portable):
+   - `MDC_SYS_CMP_TYPE` (4044) and `QCII_SYS_CMP_TYPE` (3998) are `ExistInModels="ae_NEOD,ae_NEOP,
+     a_MORPHEUS,a_MORPHEUSP"` — **NOT a_MATRIX**. His XPR 6550 CPS shows **no MDC System / Quik-Call II
+     System screen**. These were FALSE gaps; they are not part of his 1:1 surface. (The ISH container
+     still allocates the blocks, hence their presence in his read — a trap, not a gap.)
+   - ✅ **Digital Signaling** (`DIGITAL_SIG_SYS` 0xFBD, All) — BUILT, byte-validated.
+   - ✅ **Digital Emergency System** (`DIGITAL_ESS` 0xFB6, All) — BUILT 2026-12-14, byte-validated vs his
+     real block: all 8 CPS fields incl. the Revert Channel item-ref dropdown (HW-proven
+     `[type:2 BE][id:2 BE]` encoding, None/Selected + live channel list); enums/ranges from `*_Lov` + FA.
+   - ✅ **Phone System** (`CNV_SYS_CMP_TYPE` 3976 / 0xF88, All; ModelTiering `CFS_DIGITAL $$ a_MATRIX` =
+     visible) — BUILT 2026-12-14. The CPS renders exactly 7 fields (report∩help ∩ ModelTiering): System
+     Name, Gateway ID, Access Code, Deaccess Code, TX Tone Duration, TX Tone Interval, Pretime. 5 are
+     fully editable + byte-validated vs his block (Sys1 / GW 1 / 140 ms / 100 ms / 500 ms). ⚠️ **Access
+     Code + Deaccess Code are READ-ONLY** — the CPS `Bch` packed-DTMF-digit codec is IL-compiled
+     (`PhoneDigitStringConverter`) and his codes are EMPTY (`0F FF…`), so the non-empty digit map can't
+     be validated here; shown "(not set)", never written (enforced + tested). The 4 ModelTiering-visible
+     but NOT-rendered fields (Pause Duration + 3 internal `DTPSYS_*` with token-only ui_names) are
+     correctly excluded. **Remaining Phone gap: the 2 Bch codes — needs ONE OEM capture of a radio with a
+     real access code to validate the digit map, then they become editable.**
+   - ✅ **Quik-Call II / Sel-Call radio-wide fields (RAD_CFG)** — BUILT 2026-12-14 on General Settings.
+     4 fields that ARE a_MATRIX-visible AND rendered even though the QCII system screen isn't:
+     `RC_QCIICALLALERTENCODE` (Call Alert Encode), `RC_QCIISELCALLENCODE` (Sel Call Encode),
+     `RC_SECAHTTIMER` (Sel Call Hang Time, 0–7000 ms step 500), `RC_QCIIAUTORESETTIMER` (Auto Reset Timer,
+     0–255 s). Validated vs his block (= defaults). `RC_QCIIBASICSELCALL` is ModelTiering-hidden for
+     a_MATRIX → correctly omitted.
    - ✅ **Privacy Type** (`RC_PRVCYSVCTP`, RAD_CFG off3 bits1:0) — BUILT 2026-12-14. List 0 None /
      1 Basic / 2 Enhanced (his CFS_ENHPRIVACY=1 → all 3 apply), on General Settings. Validated vs his
      block (None); set Enhanced round-trips, 1 byte changed. The Enhanced key LIST stays absent —

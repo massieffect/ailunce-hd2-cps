@@ -699,6 +699,61 @@ export function applyDigEmer(items: MototrboItem[], edits: Record<string, number
   return out;
 }
 
+/** Phone System (CNV_SYS_CMP_TYPE 3976 / 0xF88, 56 B, ExistInModels=All). The DTMF phone-patch
+ *  system. ModelTiering: every field gated `CFS_DIGITAL $$ a_MATRIX` (both true for his XPR 6550),
+ *  so the screen IS shown on his model. The CPS renders exactly the 7 fields that appear in its
+ *  report XSL + help (System Name, Gateway ID, Access/Deaccess Code, TX Tone Duration, TX Tone
+ *  Interval, Pretime); the 4 ModelTiering-visible-but-not-rendered fields (Pause Duration + the 3
+ *  internal DTPSYS_* with token-only ui_names) are correctly excluded.
+ *  Access/Deaccess Code use the CPS's `Bch` (packed DTMF-digit) encoding — his are EMPTY
+ *  (0x0F 0xFF…) and the Bch codec is IL-compiled (PhoneDigitStringConverter), so the non-empty
+ *  digit map can't be validated here. Those two are exposed READ-ONLY ("(not set)" when empty)
+ *  pending one OEM capture of a radio with a real code; the other 5 are fully editable + validated. */
+export const MOTOTRBO_PHONE_TYPE = 0x0f88;
+function phoneScale(raw: number): number { return 40 + raw * 20; }        // TX tone dur/interval
+function phoneUnscale(v: number): number { return Math.max(0, Math.round((v - 40) / 20)) & 0xffff; }
+function bchIsEmpty(d: Uint8Array, off: number, n: number): boolean {
+  // Empty phone code on his radio = 0x0F then 0xFF padding (no digits). Treat a leading 0x0F/0xFF
+  // (or all-0xFF) as "not set". Any other content is shown as raw hex (a fact, not a guessed decode).
+  if (d[off] === 0x0f || d[off] === 0xff) return true;
+  for (let i = 0; i < n; i++) if (d[off + i] !== 0xff) return false;
+  return true;
+}
+export function phoneSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_PHONE_TYPE);
+  if (!it || it.data.length < 54) return [];
+  const d = it.data;
+  const code = (off: number) => bchIsEmpty(d, off, 5) ? '(not set)'
+    : '0x' + Array.from(d.subarray(off, off + 5)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return [
+    { name: 'CS_CNVSYSALIAS', label: 'System Name', ftype: 'String', value: rdU16Z(d, 22, 32) },
+    { name: 'DTPSYS_PGID', label: 'Gateway ID', ftype: 'Int', value: rdU32(d, 16), min: 1, max: 65535, step: 1 },
+    { name: 'DTMFCLELL_ACCCODE', label: 'Access Code', ftype: 'ReadOnly', value: code(10) },
+    { name: 'DTMFCLELL_DEACCCODE', label: 'Deaccess Code', ftype: 'ReadOnly', value: code(5) },
+    { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 0)), min: 40, max: 6400, step: 20 },
+    { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 2)), min: 40, max: 6400, step: 20 },
+    { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: d[20] * 20, min: 0, max: 5100, step: 20 },
+  ];
+}
+export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_PHONE_TYPE && it.data.length >= 54)) return it;
+    const d = Uint8Array.from(it.data);
+    for (const [name, v] of Object.entries(edits)) {
+      if (name === 'CS_CNVSYSALIAS') {
+        for (let i = 0; i < 32; i++) d[22 + i] = 0;
+        const s = String(v); const n = Math.min(s.length, 16);
+        for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[22 + i * 2] = (c >> 8) & 0xff; d[22 + i * 2 + 1] = c & 0xff; }
+      } else if (name === 'DTPSYS_PGID') wrU32(d, 16, Number(v) >>> 0);
+      else if (name === 'DVSLELL_DGTDUR') wrU16(d, 0, phoneUnscale(Number(v)));
+      else if (name === 'DVSLELL_ITDGTDL') wrU16(d, 2, phoneUnscale(Number(v)));
+      else if (name === 'DVSLELL_INITDL') d[20] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
+      // Access/Deaccess codes are read-only (Bch codec unvalidated) — never written.
+    }
+    return { ...it, data: d };
+  });
+}
+
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──
 // Radio data-system config: IDs, IP addresses, UDP ports. Field map = NETSET_FIELDS (CPS ground
 // truth). IP = 4 big-endian bytes rendered as a dotted quad; ports = big-endian u16. Validated vs

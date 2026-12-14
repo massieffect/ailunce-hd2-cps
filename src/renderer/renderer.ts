@@ -170,6 +170,7 @@ declare global {
         zones?: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>;
         scanLists?: Array<{ name: string; memberCount: number; priority1: number; priority2: number }>;
         rxGroups?: Array<{ name: string; memberCount: number }> }>;
+      mototrboWrite(edited: any[], commit: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -2425,7 +2426,8 @@ function saveTrboModal(): void {
   });
   trboDirty = true;
   renderTrboRows(trboChannels);
-  setStatus('idle', `Edited channel ${c.number} — edits held in memory (writing to the radio is supervised)`);
+  ($('write') as HTMLButtonElement).disabled = false;   // enable ⬆ Write now there are edits
+  setStatus('idle', `Edited channel ${c.number} — ⬆ Write to send edits to the radio (backed up + verified)`);
   closeTrboModal();
 }
 $('tmClose').onclick = closeTrboModal;
@@ -3315,6 +3317,30 @@ $('mNext').onclick = () => navModal(1);
 $('write').onclick = async () => {
   if (isBusy()) return;                                              // re-entry guard; lock engages at the actual transfer (below)
   const btn = $<HTMLButtonElement>('write');
+  // MOTOTRBO (XPR 6550): write edited channels back over the ISH link. The write protocol is
+  // reverse-engineered but NOT yet hardware-proven, so this is an explicit, backed-up, verified
+  // operation gated behind a clear confirm — it fires ONLY here, never automatically.
+  if (currentRadioModel() === 'mototrbo') {
+    if (!trboDirty) { setStatus('idle', 'no channel edits to write'); return; }
+    const n = trboChannels.length;
+    if (!confirm(
+      'Write your channel edits to the XPR 6550?\n\n' +
+      '⚠ The MOTOTRBO ISH write path is reverse-engineered and NOT yet hardware-proven. ' +
+      'Each changed channel is backed up and read back to verify; on any mismatch it is restored. ' +
+      'Still, treat this as the first proving run — keep a known-good codeplug.\n\n' +
+      `Only changed channels are written (of ${n}). The radio resets to apply.`)) return;
+    btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
+    try {
+      const r = await window.radio.mototrboWrite(trboChannels, true);
+      if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
+      trboDirty = false;
+      setStatus('ok', r.written ? `wrote ${r.written} channel(s) to the XPR 6550 ✓` : (r.message ?? 'no changes'));
+      ($('write') as HTMLButtonElement).disabled = true;
+    } finally {
+      btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
+    }
+    return;
+  }
   // RT97S: write edited repeater channels + settings back.
   if (rt97Mode) {
     if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }

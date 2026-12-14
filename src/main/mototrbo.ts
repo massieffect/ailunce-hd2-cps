@@ -176,6 +176,58 @@ export class MototrboRadio {
     return blob;
   }
 
+  // ── WRITE (RcmpWriteIshItem 0x0101) ──
+  // req = 01 01 [part][type:2][id:2][nbytes:2][off:2][itemsize:2][data], chunked ≤0x80; reply
+  // 8101, result @[2]==0 on success. ⚠ RE'd from the CPS write code but NOT captured from a real
+  // CPS write — so callers MUST back up and verify. (The reset tool's write uses this exact frame.)
+  async writeIshItem(part: number, type: number, id: number, itemsize: number, off: number, chunk: Buffer): Promise<boolean> {
+    const body = Buffer.concat([Buffer.from([0x01, 0x01, part]), be16(type), be16(id), be16(chunk.length), be16(off), be16(itemsize), chunk]);
+    const r = await this.xcmp(body);
+    return !!r && r.subarray(0, 2).toString('hex') === '8101' && r[2] === 0;
+  }
+  /** Write a whole item, chunked ≤0x80. Returns false on the first refused chunk. */
+  async writeItemFull(part: number, type: number, id: number, data: Buffer): Promise<boolean> {
+    const isize = data.length;
+    for (let off = 0; off < isize; off += 0x80) {
+      const chunk = data.subarray(off, Math.min(off + 0x80, isize));
+      if (!(await this.writeIshItem(part, type, id, isize, off, chunk))) return false;
+    }
+    return true;
+  }
+  /**
+   * Write edited items back, byte-safe: for each (part,type,id) in `edits`, read the live item
+   * first as a BACKUP, write the new bytes, read back and verify byte-identical. On ANY failure or
+   * mismatch, restore every already-written item from its backup and throw. `commit` resets the
+   * radio to apply (ExitWithRadioReset); otherwise exits without reset (edits staged, not applied).
+   */
+  async writeItems(edits: IshItem[], progress?: Progress, commit = true): Promise<{ written: number }> {
+    const part = edits.length ? edits[0].part : 0x80;
+    await this.programMode(0); // EnterProgramMode
+    const backups: IshItem[] = [];
+    try {
+      await this.drain(100);
+      await this.unlockPartition(part);
+      let done = 0;
+      for (const e of edits) {
+        const live = await this.readItemFull(e.part, e.type, e.id);
+        if (!live) throw new Error(`cannot read item ${e.type.toString(16)}/${e.id} for backup`);
+        backups.push({ part: e.part, type: e.type, id: e.id, data: live });
+        if (!(await this.writeItemFull(e.part, e.type, e.id, e.data))) throw new Error(`write refused for item ${e.type.toString(16)}/${e.id}`);
+        const back = await this.readItemFull(e.part, e.type, e.id);
+        if (!back || !back.equals(e.data)) throw new Error(`verify mismatch for item ${e.type.toString(16)}/${e.id}`);
+        done++;
+        if (progress) progress('writing', done, edits.length);
+      }
+      await this.programMode(commit ? 1 : 3); // commit (reset) or exit-without-reset
+      return { written: done };
+    } catch (err) {
+      // best-effort restore of everything we overwrote, then exit without reset
+      for (const b of backups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
+      try { await this.programMode(3); } catch { /* ignore */ }
+      throw err;
+    }
+  }
+
   async readCodeplug(parts: number[], progress?: Progress): Promise<IshItem[]> {
     const items: IshItem[] = [];
     await this.programMode(0); // EnterProgramMode

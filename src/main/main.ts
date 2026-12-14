@@ -602,6 +602,53 @@ ipcMain.handle('radio:mototrboRead', async () => {
   }
 });
 
+// Write edited MOTOTRBO channels back to the radio. Merges the renderer's edited field objects
+// onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
+// records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
+// restores on any failure. Fires only on an explicit user Write (never automatically).
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean) => {
+  try {
+    if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
+    const { MototrboLink } = await import('./mototrbo_link.js');
+    const { MototrboRadio } = await import('./mototrbo.js');
+    const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
+    const { encodeChannelRecord, MOTOTRBO_CHANNEL_TYPE } = await import('../codeplug/mototrbo.js');
+    const keys = loadMototrboKeys();
+    if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
+    // merge edits (editable fields only) onto the cached typed channels, encode, keep only changed
+    const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
+      'admit', 'tot', 'rxSquelchTy', 'txSquelchTy', 'rxToneHz', 'txToneHz', 'rxDpl', 'txDpl', 'rxDplInvert',
+      'txDplInvert', 'colorCode', 'timeslot', 'autoScan', 'vox', 'loneWorker', 'optionBoard', 'emphasis',
+      'rfAgc', 'audioEnh', 'squelchLevel', 'allowInterrupt', 'inCallCrit'];
+    const byId = new Map<number, any>();
+    for (const c of lastTrboChannels) byId.set(c.itemId, c);
+    const edits: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
+    for (const e of edited) {
+      const base = byId.get(e.itemId); if (!base) continue;
+      const merged = { ...base };
+      for (const k of EDITABLE) if (k in e) (merged as any)[k] = e[k];
+      const data = Buffer.from(encodeChannelRecord(merged));
+      if (!data.equals(Buffer.from(base.raw))) edits.push({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: e.itemId, data });
+    }
+    if (!edits.length) return { ok: true, written: 0, message: 'no changes to write' };
+    const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
+    const link = new MototrboLink();
+    try {
+      await link.connect();
+      const radio = new MototrboRadio(link, keys);
+      if (!(await radio.authenticate())) throw new Error('XNL authentication failed');
+      await radio.drain();
+      if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
+      const res = await radio.writeItems(edits as any, (p, d, t) => prog(p, d, t), commit);
+      return { ok: true, written: res.written };
+    } finally {
+      try { await link.close(); } catch { /* ignore */ }
+    }
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message ?? err) };
+  }
+});
+
 // ---- Baofeng DM-32UV (DP570UV) ----
 // Extract printable name runs from a logical block (for the read-only CPS screens not yet fully parsed).
 function dm32BlockNames(pages: Map<number, { addr: number; data: Buffer }>, lid: number, min = 3): string[] {

@@ -338,7 +338,20 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: every screen + dropdown + editable field his radio exposes is built & byte-validated against his real codeplug; the only thing left for 1:1 is proving the write path on hardware
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14); NOT 1:1 — a report-XSL/help audit found a whole missing category (Signaling Systems: MDC, Quik-Call II, Digital Emergency, Digital Signaling + Phone System), plus Privacy Type and 2 Network fields, plus add/delete/reorder
+
+> **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
+> for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
+> field token) + help topics (`resources/help_en-us.xml`, `<TOKEN><title>Label</title>`) + UI
+> resources — NOT FieldAttribute `Visible=true` (a generic flag that over-reports). Cross-referencing
+> every field in every block present in his codeplug against that set, gated by ModelTiering for his
+> a_MATRIX token set, found BOTH over- and under-exposure (details below). This is the real coverage
+> test; round-trip and HW write-proof are necessary but not it.
+>
+> **Over-exposure — REMOVED (fields the CPS does NOT show, present only in cptags/Consts DLLs):**
+> `SC_PSDEFSIGEN` ("PL Required", Scan), `RC_CPVERIFYFLAG` ("Codeplug Verification Flag", GenSet),
+> `NETSET_LRRPUDP`/`NETSET_AIRTUDP` (LRRP / LTD Air Tracer ports, also Editable=false). Showing them
+> overstated parity — same class of error as a guessed dropdown.
 
 > **2026-12-14 breakthrough — the enum tables were NOT missing after all.** The earlier
 > "one root blocker: the `*_Lov` value tables are absent from the decrypted metadata" conclusion
@@ -454,24 +467,18 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
     flashcode (read over XCMP, not fully in the codeplug) would confirm; a capture could prune them.
 - **Scan (radio-wide)** (`scanSettingsFromItems`/`applyScanSettings`, SCAN_RAD_CMP_TYPE 0x34, 12 B
   singleton, 2026-12-14): the radio-wide scan parameters (distinct from the per-scan *lists*).
-  Exposes the four a_MATRIX-visible, cleanly-labeled editable fields — **Priority Alert**
-  (`SC_PSCANALERTEN`), **PL Required** (`SC_PSDEFSIGEN`), **Digital Hang Time (ms)**
-  (`SC_HANGTIME_DIGITAL`, ModelTiering a_MATRIX min 500 / step 500 / max 10000), **Analog Hang Time
-  (ms)** (`SC_ALGHANGTIME`, min 0 / step 500 / max 10000). Labels from `FieldAttribute.PCR.Scan`,
-  offsets/bits from the Matrix CPLayout, per-model visibility from ModelTiering vs his token set.
-  Validated vs his real block (`40 08 06 06 00 00 10 03 06 02 00 00` → Priority Alert off, PL
-  Required off, Digital Hang Time 4500 ms, Analog Hang Time 1000 ms); no-op apply 0-diff
-  (whole-codeplug), edits byte-isolated (self-tested, 11 checks).
-  - **Two fields in this block are HELD, not shown** (never guess, per the main rule):
-    `SC_NUMPRISAM` (Number of Priority Samples, `SC_NUMPRISAM_Lov` = STR_ONE 0 / STR_TWO 1) and
-    `SC_NUIDELEN` (a Bool). Both are `Editable=true` in the metadata, but their **`UIName` is the
-    raw field token** and NO `.resx` entry is keyed by that token (candidate strings "Time Between
-    Priority Samples (ms)" / "Nuisance Delete" exist under *other* resource keys, and no
-    AliasItemMap / VirtualCPFieldMap / ModelTiering alias binds them) — so the exact CPS label and,
-    for `SC_NUMPRISAM`, the exact STR_ONE/STR_TWO display text are unresolved in the available
-    metadata. Exposing them would mean guessing labels. His stored values are at the a_MATRIX
-    defaults (NUMPRISAM 0, NUIDELEN 1). Closing this needs the CPS resource binding (or a screenshot
-    of his Matrix Scan page).
+  Exposes exactly the three fields the OEM CPS report+help expose for his a_MATRIX portable —
+  **Priority Alert** (`SC_PSCANALERTEN`), **Digital Hang Time (ms)** (`SC_HANGTIME_DIGITAL`,
+  ModelTiering a_MATRIX min 500 / step 500 / max 10000), **Analog Hang Time (ms)** (`SC_ALGHANGTIME`,
+  min 0 / step 500 / max 10000). Labels are the help `<title>`s; offsets/bits from the Matrix CPLayout;
+  per-model visibility from ModelTiering vs his token set. Validated vs his real block (Priority Alert
+  off, Digital Hang Time 4500 ms, Analog Hang Time 1000 ms); no-op apply 0-diff (whole-codeplug),
+  edits byte-isolated (self-tested).
+  - **Correctly NOT shown (verified against the CPS, not guessed):** `SC_PSDEFSIGEN` (FieldAttribute
+    UIName "PL Required") — removed 2026-12-14 after the audit found it absent from every report XSL
+    and help topic (present only in cptags/Consts DLLs); the CPS does not expose it. Same for
+    `SC_NUMPRISAM` / `SC_NUIDELEN` — the earlier "label unresolved, held" note was wrong; the real
+    reason they don't appear is the CPS never shows them.
   - **Excluded correctly:** `SC_OHSUSPSCAN` ("Off-Hook Suspends") — ModelTiering hides it on
     a_MATRIX (visible only on Morpheus / Paradise-mobile / Tahiti). Six `Editable=false` display-only
     internals (`SC_RADSCANMONHT`/`SC_RADDTCSQ`/`SC_USERINITSCANRT`/`SCAN_RAD_DTPL`/
@@ -479,9 +486,10 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 - **One Touch Calls** (0x0FB1, 6 slots) + **Text Messages / Quick Text** (0x0FBB): parsed + shown.
 - **Network** (`networkFromItems`/`applyNetwork`, NETSET 0x0072, 68 B singleton): CAI Group
   Network, Radio IP, Forward-to-PC (Accessory) IP, ARS/TMS IP, TMS/Telemetry/ARS UDP ports,
-  LRRP/LTD Air Tracer ports, User-Defined UDP Ports 1–3. Labels + Visible/Editable from
-  `FieldAttribute.PCR.Network`; offsets from CPLayout. Validated vs his real block (Radio IP
-  192.168.10.1, standard ports). No-op apply byte-identical; edits byte-isolated (self-tested).
+  User-Defined UDP Ports 1–3. Labels + Visible/Editable from `FieldAttribute.PCR.Network`; offsets
+  from CPLayout. Validated vs his real block. No-op apply byte-identical; edits byte-isolated.
+  ⚠️ Audit found 2 CPS-shown fields still missing here: `NETSET_CAINETID` ("CAI Network") and
+  `NETSET_MAXTXPDUSZ` ("Max TX PDU Size (bytes)", List — needs its Lov values resolved). To add.
 - **Menu** (`menuFromItems`/`applyMenu`, RAD_MENU 0x005E, 16 B singleton): Menu Hang Time + 33
   menu-item toggles (which items appear on the radio). Labels from `FieldAttribute.PCR.Menu`;
   offsets/bits from CPLayout. Validated vs his block (Hang Time 10 s); no-op byte-identical, toggles
@@ -497,27 +505,40 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   another. Gated behind an explicit confirm.
 
 **Remaining gaps to full 1:1 (tracked honestly — keep Beta until closed):**
-1. **Write-to-radio is NOT hardware-proven** — `WriteIshItem` (0x0101) is RE'd; the whole write
-   path is byte-safe (backup + read-back verify + restore) but has not been run against his radio.
-   Treat the first write as a supervised proving run with a known-good codeplug on hand.
-2. **Two Scan fields held for lack of a resolvable label** (`SC_NUMPRISAM`, `SC_NUIDELEN`, in the
-   now-built Scan page) — see the Scan section above. Both are editable in the metadata but neither
-   the field label nor (for NUMPRISAM) the enum display text is keyed by token in the extracted
-   `.resx`, so showing them means guessing. Held per the never-guess rule until the CPS resource
-   binding or a screenshot of his Matrix Scan page resolves them. All other Scan fields are built.
-   - **RAD_DISPLAY (0x0b)** has one editable field the OEM folds into General Settings
-     (`RDIS_AUTOLITEEN`, an auto-backlight Bool; `RDIS_DISLIGHTMR` List is the backlight timer) —
-     but it has the **same label problem**: its `UIName` is the raw token and no `.resx` entry is
-     keyed to it (candidates "Auto Light" / "Backlight Auto On/Off" exist under other keys), so it is
-     HELD for the same never-guess reason, not shown. Resolves with the CPS resource binding or a
-     General-Settings screenshot. The six other RDIS_ fields are Editable=false display internals.
-   (Every built screen — channels, General Settings, Network, Menu, Accessories, Control Buttons,
-   Scan — shares the same byte-safe write path as #1; none HW-proven yet either.)
+1. ✅ **Write-to-radio HARDWARE-PROVEN (2026-12-14, supervised, on his radio).** `WriteIshItem`
+   (0x0101) via the byte-safe driver path (enter program mode → unlock partition → backup item →
+   write chunked ≤0x80 → read-back verify → restore on mismatch). Proving run on the live XPR 6550:
+   no-op write read back byte-identical; a single-bit change written and read back exactly, with only
+   the one byte changed and a neighbor singleton untouched (no cross-item/page wipe); original then
+   restored and verified byte-identical; exited WITHOUT reset so the radio was left exactly as found.
+   The in-session read-back proves the item store accepted and returned the exact bytes. **Still open
+   (minor):** a *committed* write (program-mode exit WITH radio reset, the app's normal apply path)
+   wasn't exercised in the proving run — the reset just reloads the stored item, but a committed
+   edit surviving a power-cycle is the one write behaviour not yet directly observed. The app gates
+   writes behind an explicit confirm and backs up + verifies + restores regardless.
+2. **⛔ MISSING SCREENS — the big 1:1 gap (BUILDING).** Confirmed real OEM CPS screens (help section
+   titles) whose blocks are PRESENT in his codeplug — genuine coverage gaps, not "not exercised":
+   - **Signaling Systems** (whole category): **MDC System** (`MDC_SYS_CMP_TYPE` 0xFCC),
+     **Quik-Call II System** (`QCII_SYS_CMP_TYPE` 0xF9E), **Digital Emergency System**
+     (`DIGITAL_ESS_CMP_TYPE` 0xFB6), **Digital Signaling** (`DIGITAL_SIG_SYS_CMP_TYPE` 0xFBD). Plus the
+     Sel-Call/Quik-Call-II fields living in RAD_CFG (`RC_QCIICALLALERTENCODE`, `RC_QCIIBASICSELCALL`,
+     `RC_QCIISELCALLENCODE`, `RC_SECAHTTIMER`, `RC_QCIIAUTORESETTIMER`).
+   - **Phone System** (`CNV_SYS_CMP_TYPE` 0xF88): Access/Deaccess codes, Gateway ID, Pretime, name.
+   - **Privacy Type** (`RC_PRVCYSVCTP`, RAD_CFG) + `ENHPRI_CMP_TYPE` (0xFAB) present in his codeplug.
+   - Method: generate each block's field table from CPLayout offsets + FieldAttribute labels + found
+     `*_Lov` enums, filter to his a_MATRIX token set via ModelTiering, byte-validate round-trip vs his
+     real block, reuse the generic multi-block settings infra.
+   - ⏸ **Verify-before-building (weak [FA.vis] signal):** `GCAI_MAP_CONNECTOR` GPIO (likely
+     mobile/dual-connector, not a portable screen) and `SITE_SEARCH` (IP-Site-Connect; his
+     CFS_IPSITECON=0).
+   - **Correctly NOT shown (verified absent from CPS report+help):** `SC_NUMPRISAM`, `SC_NUIDELEN`
+     (the CPS does not expose them — NOT "label unresolved"), `SC_PSDEFSIGEN`, `RC_CPVERIFYFLAG`.
+     `RDIS_AUTOLITEEN` ("On User Event") is a real CPS field but ModelTiering limits it to
+     Paradise/Phoenix-NEO/Bermuda, NOT a_MATRIX, so correctly off his radio.
+   (Every built screen shares the write path, now HW-proven per #1.)
 3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
    TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
 4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
    (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
-5. **Signaling Systems** (MDC/Quik-Call II/DTMF/5-Tone), **Privacy keys** — `PRIVACY_SERVICE` (0x73)
-   has 0 Visible+Editable fields in the metadata (the key list lives elsewhere / is read-only here),
-   and MDC/5-Tone/DTMF blocks aren't exercised in his conventional analog-GMRS codeplug; built when a
-   codeplug/capture exercises them, per "model hardware faithfully, don't fake."
+5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
+   key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

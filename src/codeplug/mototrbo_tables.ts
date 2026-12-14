@@ -218,7 +218,6 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "RC_BATTERYSAVEPREEN", label: "Preamble", off: 97, bit: 4, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DELPERSISLRRPREQ", label: "Delete", off: 97, bit: 3, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_SAVEPLRRPREQ", label: "Save", off: 97, bit: 2, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
-  { name: "RC_CPVERIFYFLAG", label: "Codeplug Verification Flag", off: 97, bit: 1, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DCONLYMODE", label: "DC Operation Only", off: 99, bit: 7, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DCADCRWMNTEN", label: "Unlink Monitor", off: 99, bit: 4, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DGTLMICAGCEN", label: "Digital Mic AGC", off: 99, bit: 3, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
@@ -266,15 +265,19 @@ export const ACCY_FIELDS: typeof GENSET_FIELDS = [
 // visibility = ModelTiering against his a_MATRIX / CFS_DIGITAL token set.
 //   Digital Hang Time: ModelTiering MinValue(a_MATRIX)=500, step 500, max 10000.
 //   Analog Hang Time: no a_MATRIX MinValue → 0, step 500, max 10000.
-// EXCLUDED on purpose: SC_OHSUSPSCAN ("Off-Hook Suspends") — ModelTiering hides it on a_MATRIX
-// (visible only on Morpheus/Paradise-mobile/Tahiti). SC_NUMPRISAM + SC_NUIDELEN — editable in the
-// metadata but their UIName is the raw token (no friendly label) and no resx binding resolves it,
-// so per the never-guess rule they are HELD (tracked in PARITY_GAPS.md), not shown with a made-up
-// label. The six Editable=false fields (SC_RADSCANMONHT/SC_RADDTCSQ/SC_USERINITSCANRT/SCAN_RAD_DTPL/
-// SCAN_RAD_DATAHOLDTIME/SC_DGTSCANDTTM) are display-only internals the CPS does not let you edit.
+// AUTHORITATIVE UI SOURCE = the OEM CPS's own help topics + DetailedReport.xsl (keyed by field
+// token). A field appears on the CPS page IFF the report template emits its token. For SCAN_RAD the
+// report emits exactly: SC_PSCANALERTEN, SC_OHSUSPSCAN, SC_HANGTIME_DIGITAL, SC_ALGHANGTIME — and
+// the labels are the help <title>s (verified: "Priority Alert" / "Digital Hang Time (ms)" /
+// "Analog Hang Time (ms)"). On his a_MATRIX portable:
+//   SC_OHSUSPSCAN ("Off-Hook Suspends") is ModelTiering-hidden (Morpheus/Paradise-mobile/Tahiti only).
+// EXCLUDED because the CPS does NOT expose them (absent from help AND the report — present only in
+// the field-definition DLLs cptags/Consts/RFResource): SC_PSDEFSIGEN (the FieldAttribute UIName
+// "PL Required" is NOT a CPS-shown field for any model here), SC_NUMPRISAM, SC_NUIDELEN. The six
+// Editable=false fields (SC_RADSCANMONHT/SC_RADDTCSQ/SC_USERINITSCANRT/SCAN_RAD_DTPL/
+// SCAN_RAD_DATAHOLDTIME/SC_DGTSCANDTTM) are internal, not editable in the CPS.
 export const SCAN_FIELDS: typeof GENSET_FIELDS = [
   { name: "SC_PSCANALERTEN", label: "Priority Alert", off: 0, bit: 5, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x34 },
-  { name: "SC_PSDEFSIGEN", label: "PL Required", off: 0, bit: 4, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x34 },
   { name: "SC_HANGTIME_DIGITAL", label: "Digital Hang Time (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 500, step: 500, max: 10000, blk: 0x34 },
   { name: "SC_ALGHANGTIME", label: "Analog Hang Time (ms)", off: 9, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 500, max: 10000, blk: 0x34 },
 ];
@@ -334,8 +337,9 @@ export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; ki
   { name: 'NETSET_TMEXTUDPPORT', label: 'TMS UDP Port', off: 32, kind: 'u16', editable: true },
   { name: 'NETSET_TELEXTUDPPORT', label: 'Telemetry UDP Port', off: 34, kind: 'u16', editable: true },
   { name: 'NETSET_ARSEXTUDPPORT', label: 'ARS UDP Port', off: 36, kind: 'u16', editable: true },
-  { name: 'NETSET_LRRPUDP', label: 'LRRP Port', off: 44, kind: 'u16', editable: false },
-  { name: 'NETSET_AIRTUDP', label: 'LTD Air Tracer UDP Port', off: 42, kind: 'u16', editable: false },
+  // NETSET_LRRPUDP (LRRP Port) + NETSET_AIRTUDP (LTD Air Tracer UDP Port) removed 2026-12-14: this
+  // first-gen CPS does not surface them (absent from every report XSL, help, and UI resource; present
+  // only in cptags/Consts), and FieldAttribute marks them Editable=false. Exposing them over-stated parity.
   { name: 'NETSET_PROGUDPSRCDSTPORT1', label: 'User Defined UDP Port 1', off: 60, kind: 'u16', editable: true },
   { name: 'NETSET_PROGUDPSRCDSTPORT2', label: 'User Defined UDP Port 2', off: 62, kind: 'u16', editable: true },
   { name: 'NETSET_PROGUDPSRCDSTPORT3', label: 'User Defined UDP Port 3', off: 64, kind: 'u16', editable: true },

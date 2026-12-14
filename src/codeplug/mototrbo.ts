@@ -1326,6 +1326,9 @@ function settingsFromItems(items: MototrboItem[], fields: readonly GenField[], t
     // HexU16: a 16-bit ID shown as fixed-width hex (MDC Primary/Group ID). Digit width = hex length
     // of the field's max (PRMID max 0xFFFF → 4 digits, GRPID max 0xFFF → 3).
     else if (f.ftype === 'HexU16') value = rdU16(d, f.off).toString(16).toUpperCase().padStart((f.max ?? 0xffff).toString(16).length, '0');
+    // RC_GUITPT (Talk Permit Tone) is a UI composite of two RAD_CFG bits: RC_TPTEN (byte1 b5, digital) +
+    // RC_ANLGTPTEN (byte254 b1, analog). No flat field exists on Matrix — see mototrbo_tables.ts.
+    else if (f.name === 'RC_GUITPT') value = ((d[1] >> 5) & 1) | (d.length > 254 ? (((d[254] >> 1) & 1) << 1) : 0);
     else value = genScaleFromRaw(f, genReadRaw(f, d));
     out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value, min: f.min, max: f.max, step: f.step });
   }
@@ -1352,6 +1355,11 @@ function applySettings(items: MototrboItem[], edits: Record<string, number | str
         for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[f.off + i * 2] = (c >> 8) & 0xff; d[f.off + i * 2 + 1] = c & 0xff; }
       } else if (f.ftype === 'HexU16') {
         wrU16(d, f.off, (parseInt(String(v), 16) || 0) & 0xffff);
+      } else if (f.name === 'RC_GUITPT') {
+        // composite → RC_TPTEN (byte1 b5, digital = bit0 of value) + RC_ANLGTPTEN (byte254 b1, analog = bit1)
+        const gv = Number(v) || 0;
+        d[1] = (d[1] & ~(1 << 5)) | ((gv & 1) << 5);
+        if (d.length > 254) d[254] = (d[254] & ~(1 << 1)) | (((gv >> 1) & 1) << 1);
       } else {
         genWriteRaw(f, d, genRawFromScaled(f, Number(v)));
       }

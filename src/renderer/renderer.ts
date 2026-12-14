@@ -2353,6 +2353,9 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   DESS_EMGCYALRMTYPE_Lov: [[0, 'Disabled'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent w/ Voice']],
   DESS_EMALRTSEL_Lov: [[0, 'Emergency Alarm'], [1, 'Emergency Alarm w/ Call'], [2, 'Emergency Alarm w/ Voice To Follow']],
   RC_PRVCYSVCTP_Lov: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
+  // Talk Permit Tone (RC_GUITPT) — composite of RC_TPTEN (digital) + RC_ANLGTPTEN (analog); values from the
+  // decompiled RC_GUITPT_Lov (NONE=0/DIGITALCHOICE=1/ANALOGCHOICE=2/ANALOGANDDIGITAL=3). Labels: tokens + OEM help.
+  RC_GUITPT_Lov: [[0, 'None'], [1, 'Digital'], [2, 'Analog'], [3, 'Analog and Digital']],
   // Quik Call II (QCII) System — call/sidetone type lists (from QCIISYS_*_Lov decompiled consts).
   QCIISYS_CALLTYPE_Lov: [[0, 'None'], [1, 'Call Alert'], [2, 'Call Alert with Voice'], [3, 'Selective Call']],
   QCIISYS_PTTSTTYPE_Lov: [[0, 'None'], [1, 'Short'], [2, 'Long']],

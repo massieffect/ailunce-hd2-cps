@@ -378,6 +378,22 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > OEM Office-style ribbon is rebuilt for this radio (owner decision 2026-12-14 — an intentional MOTOTRBO-only
 > exception to the "one canonical chrome across all radios" rule), AND (c) the structural radio-WRITE path is
 > hardware-proven (field-edit write IS proven, §1). Build in progress.
+>
+> ⚠️⚠️ **DEEP-VALIDATION REFINEMENT 2026-12-14 (follow-up — the ~24 list above was still too coarse).** The
+> ModelTiering sweep proved a field is *visible* on his model, but NOT that it is *stored* on his first-gen
+> Matrix **portable**. Validating each gap against the real **Matrix CPLayout storage map** + his **actual
+> codeplug backup** (172-item read) reclassifies most of them:
+> - **BUILT + byte-validated (real gaps, now closed):**
+>   - **QCII System** — `QCIISYS_FORMATTYPE` (Call Format, 10 opts), `QCIISYS_TONE[ABCD]RF` (Tone A–D Hz, UInt16=Hz×10, paired Code dropdowns), `QCIISYS_ARTIMERTYPE` (Auto Reset Timer Type, 4 opts). Offsets from the Matrix CPLayout `QCII_SYS_CMP_TYPE` block (byte 12 packs ARTIMER/CALLTYPE/FORMATTYPE, no collision); Code A–D have **no storage** in the CPLayout → pure UI pairing of the freq (as the QCII contact modal). Labels verbatim OEM (`help_en-us.xml`).
+>   - **Talk Permit Tone** (`RC_GUITPT`, General Settings) — **no flat field on Matrix**; it is a UI **composite** of `RC_TPTEN` (byte1 b5, digital) + `RC_ANLGTPTEN` (byte254 b1, analog). value = TPTEN | (ANLGTPTEN<<1) → None/Digital/Analog/Analog and Digital. Both bits byte-validated from the Matrix CPLayout; his sample = Digital. Codec special-cases the two-bit read/write by name.
+> - **NOT real gaps on his Matrix portable (reclassified — do NOT build):**
+>   - **Accessories/GPIO** (`AC_GPIO1*`/`AC_GPIO3*`/`AC_DBDURATION`): the GPIO block is `GCAI_MAP_CONNECTOR_CMP_TYPE` (ISH type 108) and the companion `ACCESSORY_CONNECTOR_CMP_TYPE` (type 109). His real codeplug's type-108/109 items contain only a repeating sentinel pattern (`d3 4d 34 …`) — NOT the flat CPLayout layout — so these connector blocks are not materially programmed on the handheld portable. (I fully resolved the GPIO offsets, the exact a_MATRIX **portable option subset** via `MinimalOptions.xml` + the per-option `ValueList`/`ValueListIsVisible` tiering — 27 opts pin-1 / 35 pin-3, repeater/wireline/mobile functions correctly hidden — and all OEM labels; the work is archived in scratchpad `audit/gpio_fs_subset.py` if a connector-equipped Matrix variant ever needs it. But on HIS radio it is not a gap.)
+>   - ⚠️ **LATENT: the EXISTING Accessories screen** (`ACCY_FIELDS`, reads type 109) decodes his real codeplug to **out-of-range values** (Cable Type raw **125**, accessory mic-gain raw **197**). Flag for review — the Accessories screen may itself be over-exposed / reading a block that is sentinel on his portable. (Flagged, not changed — out of scope of this build.)
+>   - **Noise Suppressor** (`RC_NOISESUPPRESSOR`), **Remote Monitor Duration** (`DSS_RMOTDUR`), **ARS Radio ID** (`NETSET_ARSRADIOID`), **TMS Radio ID** (`NETSET_TMSRADIOID`), **Forward to PC** (`NETSET_PCFWFLGPLUS`), **Voice Only** (`SURC_VOICEONLY`): **zero entries in the Matrix App_Partition CPLayout** (present only in the newer Paradise/Phoenix CPLayouts). Not stored on his first-gen Matrix radio → not editable → not gaps.
+> - **Net result:** every field gap that is real on his XPR6550 is now BUILT + byte-validated. The remaining 1:1
+>   item is the **OEM ribbon** (b, owner-requested) and the structural-write HW-proof (c). Lesson reinforced:
+>   `ExistInModels` AND field-visibility both OVER-report — the authoritative "is this editable on HIS radio"
+>   test is **presence in the Matrix CPLayout storage map AND sensible bytes in his real codeplug**.
 > NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
 >
 > **Capacity Plus Calls (`CAPACITY_PLUS_UCL`) — BUILT & validated against real sample data 2026-12-14.**

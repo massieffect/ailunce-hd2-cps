@@ -772,6 +772,16 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO GenSet PSWD_PSWDDATA reads "1111" (PSWD block)', val('PSWD_PSWDDATA') === '1111');
   check('MOTOTRBO GenSet GPS_GPSEN reads on (GPS block)', val('GPS_GPSEN') === 1);
   check('MOTOTRBO GenSet CR_MONTYPE reads 1=Silent (CNV_RAD byte0 bit4)', val('CR_MONTYPE') === 1);
+  // Talk Permit Tone composite: RC_TPTEN(byte1 b5) + RC_ANLGTPTEN(byte254 b1). radcfg starts 0 → None.
+  check('MOTOTRBO GenSet RC_GUITPT composite reads 0 (None) when both bits clear', val('RC_GUITPT') === 0);
+  // write 3 (Analog and Digital) → sets BOTH bits, reads back 3
+  const wT = trboApplySettings(items as any, { RC_GUITPT: 3 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet RC_GUITPT=3 sets TPTEN(b1 b5)+ANLGTPTEN(b254 b1)', ((wT[1] >> 5) & 1) === 1 && ((wT[254] >> 1) & 1) === 1
+    && trboSettingsFromItems([{ part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: wT }, ...items.slice(1)] as any).find((f) => f.name === 'RC_GUITPT')!.value === 3);
+  // write 2 (Analog only) → TPTEN clear, ANLGTPTEN set; no other RAD_CFG byte disturbed except 1 & 254
+  const wA = trboApplySettings(items as any, { RC_GUITPT: 2 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet RC_GUITPT=2 (Analog) → TPTEN=0/ANLGTPTEN=1, only bytes 1 & 254 change',
+    ((wA[1] >> 5) & 1) === 0 && ((wA[254] >> 1) & 1) === 1 && wA.every((b, i) => i === 1 || i === 254 || b === radcfg[i]));
   // no-op apply (every field at its read value) is byte-identical across every block
   const noop: Record<string, number | string> = {};
   for (const f of s) noop[f.name] = f.value;

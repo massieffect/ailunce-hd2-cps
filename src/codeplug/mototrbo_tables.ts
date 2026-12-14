@@ -197,6 +197,14 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "RC_DIGCFIENABLE", label: "Channel Free Indication Tone", off: 1, bit: 7, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DISABLEALLT", label: "Disable All Tones", off: 1, bit: 3, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_ESCALRTEN", label: "Escalert Tone", off: 1, bit: 2, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
+  // Talk Permit Tone — on his Matrix radio the CPS shows ONE dropdown (RC_GUITPT_Lov None/Digital/Analog/
+  // Analog and Digital) but there is NO flat RC_GUITPT field in the Matrix CPLayout: it is a UI COMPOSITE of
+  // two stored bits, RC_TPTEN (byte1 b5 = digital) + RC_ANLGTPTEN (byte254 b1 = analog). value = TPTEN |
+  // (ANLGTPTEN<<1) → matches the lov (NONE=0/DIGITALCHOICE=1/ANALOGCHOICE=2/ANALOGANDDIGITAL=3). Both bit
+  // offsets byte-validated from the Matrix CPLayout; composite read/write is special-cased in the codec by
+  // name (the off/bit here = the digital TPTEN bit, used only as its block/display anchor). His sample reads
+  // TPTEN=1/ANLGTPTEN=0 → "Digital". Labels: lov tokens + OEM help wording ("Analog and Digital").
+  { name: "RC_GUITPT", label: "Talk Permit Tone", off: 1, bit: 5, width: 1, size: 1, type: "Byte", ftype: "List", lov: "RC_GUITPT_Lov" },
   { name: "RC_OORIND", label: "Out of Range Indication", off: 1, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "RC_OORIND" },
   { name: "RC_LBATCHIRPINT", label: "RX Low Battery Interval (sec)", off: 2, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 5, max: 930 },
   { name: "RC_STALRTONE", label: "Self Test Pass Tone", off: 3, bit: 7, width: 1, size: 1, type: "Boolean", ftype: "Bool" },

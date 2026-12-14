@@ -2667,7 +2667,7 @@ function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callT
     <td class="num">${s.slot}</td>
     <td>${esc(MODE[s.callMode] ?? String(s.callMode))}</td>
     <td>${s.contactRef ? 'Contact' : '<span class="muted">—</span>'}</td>
-    <td>${s.contactRef ? '#' + (s.contactRef & 0xffff) : '<span class="muted">—</span>'}</td>
+    <td>${s.contactRef ? esc((trboContacts.find((c) => c.kind === 'digital' && c.itemId === (s.contactRef & 0xffff)) ?? trboCtByItemId(s.contactRef & 0xffff))?.name || '#' + (s.contactRef & 0xffff)) : '<span class="muted">—</span>'}</td>
     <td>${esc(TYPE[s.callType] ?? String(s.callType))}</td>
     <td>${s.textRef ? '#' + (s.textRef & 0xffff) : '<span class="muted">—</span>'}</td></tr>`).join('');
 }

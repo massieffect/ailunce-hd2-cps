@@ -190,7 +190,7 @@ declare global {
         scanLists?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>;
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[]; importGaps?: string[] }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Record<string, number | string>, mdcSysEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1339,7 +1339,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii([]); renderTrboMdcSys([]); renderTrboPhone([]); renderTrboTelemetry([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboTelemetry([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1927,11 +1927,19 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboDigSig = (r.digSig ?? []) as any[];
   trboDigEmer = (r.digEmer ?? []) as any[];
   trboCapPlus = ((r as any).capPlusSystem ?? []) as any[];
-  trboQcii = ((r as any).qciiSystem ?? []) as any[];
-  trboMdcSys = ((r as any).mdcSystem ?? []) as any[];
+  // Multi-system lists. Prefer the per-system lists; fall back to a single-entry list from the legacy
+  // qciiSystem/mdcSystem + the systems-alias list (keeps older payloads working).
+  trboQciiSystemList = (((r as any).qciiSystemList ?? null) as TrboSystem[] | null)
+    ?? (((r as any).qciiSystem ?? []).length ? [{ itemId: trboQciiSystems[0]?.itemId ?? 0, name: trboQciiSystems[0]?.name ?? '', settings: (r as any).qciiSystem }] : []);
+  trboMdcSystemList = (((r as any).mdcSystemList ?? null) as TrboSystem[] | null)
+    ?? (((r as any).mdcSystem ?? []).length ? [{ itemId: trboMdcSystems[0]?.itemId ?? 0, name: trboMdcSystems[0]?.name ?? '', settings: (r as any).mdcSystem }] : []);
+  trboQciiSel = 0; trboMdcSysSel = 0;
+  trboQcii = trboQciiSystemList[0]?.settings ?? [];
+  trboMdcSys = trboMdcSystemList[0]?.settings ?? [];
   trboPhone = (r.phone ?? []) as any[];
   for (const d of [trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits])
     for (const k of Object.keys(d)) delete d[k];
+  for (const by of [trboQciiEditsBy, trboMdcSysEditsBy]) for (const k of Object.keys(by)) delete by[+k];
   renderTrboRows(trboChannels);
   renderTrboZones(trboZones);
   renderTrboContacts(trboContacts);
@@ -1949,8 +1957,8 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   renderTrboDigSig(trboDigSig);
   renderTrboDigEmer(trboDigEmer);
   renderTrboCapPlus(trboCapPlus);
-  renderTrboQcii(trboQcii);
-  renderTrboMdcSys(trboMdcSys);
+  renderTrboQcii();
+  renderTrboMdcSys();
   renderTrboPhone(trboPhone);
   renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
   trboSelIdx = -1;
@@ -2317,6 +2325,16 @@ let trboQcii: TrboSettingRow[] = [];
 const trboQciiEdits: Record<string, number | string> = {};
 let trboMdcSys: TrboSettingRow[] = [];
 const trboMdcSysEdits: Record<string, number | string> = {};
+// Multi-system (XPR6550 allows multiple MDC / Quik-Call II systems). Each entry = { itemId, name, settings }.
+// trboQcii / trboMdcSys above remain = the SELECTED system's settings (so the shared render + write-summary
+// stay unchanged). Edits are tracked per-system in …EditsBy, keyed by the system's itemId.
+type TrboSystem = { itemId: number; name: string; settings: TrboSettingRow[] };
+let trboQciiSystemList: TrboSystem[] = [];
+let trboMdcSystemList: TrboSystem[] = [];
+let trboQciiSel = 0;
+let trboMdcSysSel = 0;
+const trboQciiEditsBy: Record<number, Record<string, number | string>> = {};
+const trboMdcSysEditsBy: Record<number, Record<string, number | string>> = {};
 let trboPhone: TrboSettingRow[] = [];
 const trboPhoneEdits: Record<string, number | string> = {};
 const trboSettingsEdits: Record<string, number | string> = {};
@@ -3030,7 +3048,7 @@ type TrboSettingRow = { name: string; label: string; ftype: string; lov?: string
 // Shared renderer for the data-driven MOTOTRBO settings screens (General Settings, Accessories).
 // Bool→checkbox, List→enum dropdown, String→text, else a number input honoring min/max/step
 // (fractional for 0.1-W power). Edits are written into the supplied edits map.
-function renderTrboSettingScreen(secId: string, title: string, note: string, legend: string, settings: TrboSettingRow[], edits: Record<string, number | string>): void {
+function renderTrboSettingScreen(secId: string, title: string, note: string, legend: string, settings: TrboSettingRow[], edits: Record<string, number | string>, selector?: { systems: Array<{ itemId: number; name: string }>; selIdx: number; onSelect: (i: number) => void }): void {
   const sec = document.getElementById(secId); if (!sec) return;
   const fractional = new Set(settings.filter((f) => f.step != null && f.step < 1).map((f) => f.name));
   const rows = settings.map((f) => {
@@ -3058,9 +3076,17 @@ function renderTrboSettingScreen(secId: string, title: string, note: string, leg
     }
     return `${fieldRow(f.label, control)}`;
   }).join('');
+  const selHtml = (selector && selector.systems.length > 1)
+    ? `<div style="margin-bottom:10px"><label style="margin-right:8px">System</label><select id="${secId}-syssel">${selector.systems.map((s, i) => `<option value="${i}"${i === selector.selIdx ? ' selected' : ''}>${esc(s.name || '#' + s.itemId)}</option>`).join('')}</select></div>`
+    : '';
   sec.innerHTML = `<h2>${title}</h2>
     <p class="muted" style="margin-top:-4px">${note}</p>
+    ${selHtml}
     <fieldset><legend>${legend}</legend><div class="form4">${rows || '<span class="muted">Read the radio to load settings.</span>'}</div></fieldset>`;
+  if (selector && selector.systems.length > 1) {
+    const ss = document.getElementById(`${secId}-syssel`) as HTMLSelectElement | null;
+    if (ss) ss.addEventListener('change', () => selector.onSelect(parseInt(ss.value, 10) || 0));
+  }
   sec.querySelectorAll<HTMLElement>('[data-sf]').forEach((el) => {
     el.addEventListener('change', () => {
       const name = el.dataset.sf!;
@@ -3111,15 +3137,23 @@ function renderTrboCapPlus(settings: TrboSettingRow[]): void {
     'Capacity Plus (single-site trunking) emergency system — exact Motorola CPS labels and value ranges. This feature is entitlement-gated in the Motorola CPS; Massi exposes it. Contact lists this radio’s digital contacts. Edit and ⬆ Write to send to the radio (backed up + verified).',
     'Capacity Plus System', settings, trboCapPlusEdits);
 }
-function renderTrboQcii(settings: TrboSettingRow[]): void {
+function renderTrboQcii(): void {
+  const sys = trboQciiSystemList[trboQciiSel];
+  trboQcii = sys ? sys.settings : [];
+  const edits = sys ? (trboQciiEditsBy[sys.itemId] ??= {}) : trboQciiEdits;
   renderTrboSettingScreen('view-qcii', 'Quik Call II',
-    'Quik Call II (QCII) analog paging/signaling system — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).',
-    'Quik Call II System', settings, trboQciiEdits);
+    'Quik Call II (QCII) analog paging/signaling system — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).' + (trboQciiSystemList.length > 1 ? ' Pick a system above to edit it.' : ''),
+    'Quik Call II System', trboQcii, edits,
+    trboQciiSystemList.length ? { systems: trboQciiSystemList, selIdx: trboQciiSel, onSelect: (i) => { trboQciiSel = i; renderTrboQcii(); } } : undefined);
 }
-function renderTrboMdcSys(settings: TrboSettingRow[]): void {
+function renderTrboMdcSys(): void {
+  const sys = trboMdcSystemList[trboMdcSysSel];
+  trboMdcSys = sys ? sys.settings : [];
+  const edits = sys ? (trboMdcSysEditsBy[sys.itemId] ??= {}) : trboMdcSysEdits;
   renderTrboSettingScreen('view-mdcsys', 'MDC System',
-    'MDC-1200 analog signaling system — exact Motorola CPS labels and value ranges. Primary/Group IDs are hex. Revert Channel lists this radio’s channels (None / Selected / a specific channel). Edit and ⬆ Write to send to the radio (backed up + verified). Edits the first MDC system.',
-    'MDC System', settings, trboMdcSysEdits);
+    'MDC-1200 analog signaling system — exact Motorola CPS labels and value ranges. Primary/Group IDs are hex. Revert Channel lists this radio’s channels (None / Selected / a specific channel). Edit and ⬆ Write to send to the radio (backed up + verified).' + (trboMdcSystemList.length > 1 ? ' Pick a system above to edit it.' : ''),
+    'MDC System', trboMdcSys, edits,
+    trboMdcSystemList.length ? { systems: trboMdcSystemList, selIdx: trboMdcSysSel, onSelect: (i) => { trboMdcSysSel = i; renderTrboMdcSys(); } } : undefined);
 }
 function renderTrboPhone(settings: TrboSettingRow[]): void {
   renderTrboSettingScreen('view-phone', 'Phone System',
@@ -4260,8 +4294,11 @@ $('write').onclick = async () => {
     const nDsig = Object.keys(trboDigSigEdits).length;
     const nDemer = Object.keys(trboDigEmerEdits).length;
     const nCapP = Object.keys(trboCapPlusEdits).length;
-    const nQcii = Object.keys(trboQciiEdits).length;
-    const nMdcSys = Object.keys(trboMdcSysEdits).length;
+    // Per-system QCII / MDC edits → array of { itemId, edits } (only systems actually edited).
+    const qciiSysEditsList = Object.entries(trboQciiEditsBy).map(([id, e]) => ({ itemId: +id, edits: e })).filter((x) => Object.keys(x.edits).length);
+    const mdcSysEditsList = Object.entries(trboMdcSysEditsBy).map(([id, e]) => ({ itemId: +id, edits: e })).filter((x) => Object.keys(x.edits).length);
+    const nQcii = qciiSysEditsList.reduce((a, x) => a + Object.keys(x.edits).length, 0);
+    const nMdcSys = mdcSysEditsList.reduce((a, x) => a + Object.keys(x.edits).length, 0);
     const nPhone = Object.keys(trboPhoneEdits).length;
     if (!trboDirty && !trboZonesDirty && !trboContactsDirty && !trboListsDirty) { setStatus('idle', 'no edits to write'); return; }
     // RX group + scan list edits (members / name / scan priorities). No-op when nothing changed.
@@ -4298,14 +4335,14 @@ $('write').onclick = async () => {
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, false);
+      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, false);
       if (!r.ok && r.needsStructuralConfirm) {
         progressTarget = null; setBusy(false);
         const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} item(s) on the radio (channels and/or zones).\n\n` +
           `Adding/deleting channels and zones is reverse-engineered from the Motorola CPS but has NOT yet been proven on hardware (ordinary field edits have). The app backs up every item first and restores on any failure, but a structural write carries more risk than an edit. Make sure you have a known-good .ctb backup.\n\nProceed with the structural write?`);
         if (!ok) { setStatus('idle', 'structural write cancelled'); return; }
         setBusy(true); progressTarget = { btn, label: '⬆ Writing…' };
-        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true);
+        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true);
       }
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
       trboDirty = false; trboZonesDirty = false; trboContactsDirty = false; trboListsDirty = false;

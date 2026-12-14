@@ -356,9 +356,8 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > **QCII System**, **MDC System** (17 shown fields, built 2026-12-14 — see below), **MDC Calls** + **QCII Calls**
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general/**telemetry**
-> (built 2026-12-14 — see below). REAL GAPS still open:
-> **Cap+ trunking site lists**
-> (structural) and the **2nd–4th MDC/QCII system blocks** (MaxBlockNum=4; the built screens edit the first).
+> (built 2026-12-14 — see below). **Multi-system MDC/QCII (2nd–4th blocks) — BUILT 2026-12-14** (see below).
+> REAL GAPS still open: **Cap+ trunking site lists** (structural; deeper Voice/RX-Group/Data subsystems, no sample data).
 > NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
 > **Telemetry (VIO) — BUILT 2026-12-14.** `TEL_CMP` 0x1000, 6 FIXED composite entries (3 buttons + 3 VIO, the
 > fixed "Feature" labels). Per-entry: Description (String @0), Action (`TEL_IOCONFIG` 11-value enum @42), Mode
@@ -384,7 +383,21 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > Preamble / Impolite+Polite Retries, Emergency PTT Sidetone (bool), and Revert Channel (Int32 item ref, None/Selected/
 > channel — reuses the DESS pattern). Offsets from the CPLayout MDC block; scalings from the `PCR.MDCSystems` FieldAttribute
 > Min/Max/Step. verify.ts +22 asserts PASS; drove the real `Sample_XPR6550.ctb` → renders "Sys1" with every grounded
-> value. Edits the FIRST MDC system (MaxBlockNum=4; 2nd–4th = follow-up).
+> value.
+>
+> **Multiple MDC / QCII systems (2nd–4th blocks) — BUILT 2026-12-14.** MaxBlockNum=4: a codeplug may hold up to 4
+> MDC and 4 QCII systems. Both the MDC System and Quik Call II screens now carry a **System selector** (shown only
+> when >1 system exists) and edit the chosen system. Codec: `settingsFromItems`/`applySettings` (mototrbo.ts) and
+> `mdcSystemFromItems`/`qciiSystemFromItems`/`applyMdcSystem`/`applyQciiSystem` take an optional `targetId` that
+> scopes the block by item id (back-compat: omit = first block). ctb.ts builds per-system lists by parsing each
+> `MDC_SYS_CMP_TYPE`/`QCII_SYS_CMP_TYPE` element's own body (`settingsFromXmlIn(body, …)`), resolving the MDC Revert
+> ref per element. main.ts (radio path) builds the same lists via `*SystemsFromItems` (names) + per-id `*SystemFromItems`.
+> Renderer tracks edits per-system (`trbo{Mdc,Qcii}SysEditsBy[itemId]`); the write IPC `qciiEdits`/`mdcSysEdits` is now
+> `Array<{itemId, edits}>`, applied per block in main. verify.ts: binary-path multi-instance read+write asserts + a
+> CTB multi-system-list assert, all PASS. Driven on the real app with a CRAFTED 2-system `.ctb` (made by the scratchpad
+> encoder, duplicating the system elements): both selectors list both systems, switching re-renders the other system,
+> and editing the 2nd system sends `mdcSysEdits=[{itemId:1, edits:{…}}]` (captured at the main IPC). His own sample has
+> exactly 1 of each → no selector shows (regression-driven: renders identically to before).
 >
 > **MDC Calls + QCII Calls sub-lists — BUILT 2026-12-14.** These are the two analog-signaling contact lists
 > ("Calls" under MDC / Quik-Call II in the OEM tree), integrated into Massi's Contacts screen as a third contact
@@ -976,10 +989,10 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
         (`CP_TRUNKCHANLISTIT` "Voice List" ref target) + new-ESS/Cap+-talkgroup creation. Needed only to fully provision a
         Cap+ channel; the channel-side fields are built (above).
       So the honest state (corrected 2026-12-14 per §0): the settings surface is NOT as closed as this audit claimed.
-      BUILT: ~20 screens + Cap+ ESS + **QCII System** + **MDC System** (17 fields, built 2026-12-14). REAL GAPS still
-      open, by the validated `ProductFamily="Matrix"` gate: **QCII Calls** (10) + **MDC Calls** (6) sub-lists, **GPS
-      fields in the `GPS_CONFIG` sibling block** (General Settings page), **Cap+ trunking site lists** (structural), the
-      **2nd–4th MDC/QCII system blocks** (first is built), and possibly **Telemetry** (10 Matrix — confirm it is shown). NOT gaps:
+      BUILT: ~20 screens + Cap+ ESS + **QCII System** + **MDC System** (17 fields) + **QCII Calls** + **MDC Calls** sub-lists
+      + **Telemetry** + **multiple MDC/QCII systems (2nd–4th blocks, selector)** + GPS (`GPS_GPSEN` already in General
+      Settings via the GPS_CONFIG block) — all built & driven 2026-12-14. REAL GAPS still open, by the validated
+      `ProductFamily="Matrix"` gate: **Cap+ trunking site lists** (structural — deeper Voice/RX-Group/Data subsystems, no sample data). NOT gaps:
       Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams (all 0 Matrix). ✅ **Cap+ ESS is
       genuinely shown** (8 Matrix fields — the earlier "entitlement-superset, maybe not shown" worry is resolved: it IS
       on his radio), though its field map is still only fixture-validated pending a real Cap+-provisioned a_MATRIX read.

@@ -35,6 +35,10 @@ export interface CtbImportResult {
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; mdcSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
+  // Per-system lists (XPR6550 allows multiple MDC / Quik-Call II systems). Each entry = { itemId, name, settings }.
+  // qciiSystem/mdcSystem above stay as the first system's settings for backward compatibility.
+  mdcSystemList?: Array<{ itemId: number; name: string; settings: Array<Record<string, any>> }>;
+  qciiSystemList?: Array<{ itemId: number; name: string; settings: Array<Record<string, any>> }>;
   network?: Array<Record<string, any>>;
   controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
   importGaps?: string[];
@@ -446,10 +450,10 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // (RC_SIT=5000 ms, RC_AMICREFPL=-24 dB), so scalars/bools/strings import directly — no raw→display
   // scaling. Enum fields carry a token → code via SETTINGS_ENUM_TOKENS (unmapped token → flagged, value
   // left raw, never guessed). A field absent from this codeplug's XML is simply omitted.
-  const settingsFromXml = (fields: readonly Record<string, any>[]): Array<Record<string, any>> => {
+  const settingsFromXmlIn = (src: string, fields: readonly Record<string, any>[]): Array<Record<string, any>> => {
     const out: Array<Record<string, any>> = [];
     for (const f of fields) {
-      const raw = g(xml, f.name);
+      const raw = g(src, f.name);
       if (raw == null) continue;
       let value: number | string;
       if (f.type === 'String') value = raw;
@@ -467,6 +471,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     }
     return out;
   };
+  const settingsFromXml = (fields: readonly Record<string, any>[]): Array<Record<string, any>> => settingsFromXmlIn(xml, fields);
   const settings = settingsFromXml(GENSET_FIELDS);
   const accessories = settingsFromXml(ACCY_FIELDS);
   const scan = settingsFromXml(SCAN_FIELDS);
@@ -491,18 +496,25 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const contactRow = { name: 'CAPPLUSESS_CAPPLUSECALLIDITEM', label: 'Contact', ftype: 'Refer', value: refVal, options };
     if (at >= 0) capPlusSystem.splice(at + 1, 0, contactRow); else capPlusSystem.push(contactRow);
   }
-  const qciiSystem = settingsFromXml(QCII_SYS_FIELDS);   // Quik Call II System — scalar-only, shown on XPR6550
-  // MDC System (MDC_SYS_CMP) — shown on the XPR6550. The scalar/enum/string + HexU16 ID fields come from
-  // settingsFromXml; the Revert Channel (MDCSYS_MDCEMGCYPERS) is an item ref resolved from its TypeID (NONE
-  // → 0, SELECTED → 0xFFFF, else a channel ref) with options = None/Selected + this codeplug's channels
-  // — mirroring the radio-read path (mdcSystemFromItems).
-  const mdcSystem = settingsFromXml(MDC_SYS_FIELDS);
-  if (mdcSystem.length) {
-    const revert = mdcSystem.find((r) => r.name === 'MDCSYS_MDCEMGCYPERS');
+  // Quik-Call II systems (QCII_SYS_CMP) — scalar-only, shown on the XPR6550. One entry per system element so the
+  // UI can select among multiple systems; parse each element's own body (settingsFromXmlIn), not a global search.
+  const qciiSystemList: Array<{ itemId: number; name: string; settings: Array<Record<string, any>> }> = [];
+  for (const { attrs, body } of elements(xml, 'QCII_SYS_CMP_TYPE')) {
+    qciiSystemList.push({ itemId: listId(attrs), name: g(body, 'QCIISYS_QCIISYSALIAS') ?? '', settings: settingsFromXmlIn(body, QCII_SYS_FIELDS) });
+  }
+  const qciiSystem = qciiSystemList[0]?.settings ?? [];   // back-compat: first system's settings
+  // MDC Systems (MDC_SYS_CMP) — shown on the XPR6550, one entry per system element. The scalar/enum/string +
+  // HexU16 ID fields come from settingsFromXmlIn(body); the Revert Channel (MDCSYS_MDCEMGCYPERS) is an item ref
+  // resolved from its TypeID (NONE → 0, SELECTED → 0xFFFF, else a channel ref) with options = None/Selected +
+  // this codeplug's channels — mirroring the radio-read path (mdcSystemFromItems), scoped per element.
+  const mdcRevertOptions: Array<[number, string]> = [[0, 'None'], [0x0000ffff, 'Selected']];
+  for (const c of channels) mdcRevertOptions.push([((MOTOTRBO_CHANNEL_TYPE << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);
+  const mdcSystemList: Array<{ itemId: number; name: string; settings: Array<Record<string, any>> }> = [];
+  for (const { attrs, body } of elements(xml, 'MDC_SYS_CMP_TYPE')) {
+    const settings = settingsFromXmlIn(body, MDC_SYS_FIELDS);
+    const revert = settings.find((r) => r.name === 'MDCSYS_MDCEMGCYPERS');
     if (revert) {
-      const options: Array<[number, string]> = [[0, 'None'], [0x0000ffff, 'Selected']];
-      for (const c of channels) options.push([((MOTOTRBO_CHANNEL_TYPE << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);
-      const m = xml.match(/<MDCSYS_MDCEMGCYPERS([^>]*)>([^<]*)</);
+      const m = body.match(/<MDCSYS_MDCEMGCYPERS([^>]*)>([^<]*)</);
       let refVal = 0;
       if (m) {
         const typeId = (m[1].match(/TypeID="([^"]*)"/) || ['', ''])[1];
@@ -510,9 +522,11 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
         if (typeId === 'SELECTED') refVal = 0x0000ffff;
         else if (typeId && typeId !== 'NONE') refVal = ((MOTOTRBO_CHANNEL_TYPE << 16) | (id & 0xffff)) >>> 0;
       }
-      revert.value = refVal; revert.options = options;
+      revert.value = refVal; revert.options = mdcRevertOptions;
     }
+    mdcSystemList.push({ itemId: listId(attrs), name: g(body, 'MDCSYS_MDCSYSALIAS') ?? '', settings });
   }
+  const mdcSystem = mdcSystemList[0]?.settings ?? [];   // back-compat: first system's settings
   const menu = settingsFromXml(MENU_FIELDS);
 
   // ── Control Buttons (CBP_CMP_TYPE): the 10 portable buttons' Short/Long feature + 2 press timers.
@@ -569,7 +583,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
-    settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, menu, network,
+    settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, mdcSystemList, qciiSystemList, menu, network,
     controlButtons, phone,
     importGaps: gaps,
   };

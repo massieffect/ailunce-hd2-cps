@@ -623,6 +623,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
         capPlusSystem: capPlusSystemFromItems(items as any, contacts.filter((c) => c.kind === 'digital').map((c) => ({ itemId: c.itemId, name: c.name }))),
         qciiSystem: qciiSystemFromItems(items as any),
         mdcSystem: mdcSystemFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name }))),
+        // Per-system lists (XPR6550 allows multiple systems): one full settings set per system block.
+        qciiSystemList: qciiSystemsFromItems(items as any).map((s) => ({ itemId: s.itemId, name: s.name, settings: qciiSystemFromItems(items as any, s.itemId) })),
+        mdcSystemList: mdcSystemsFromItems(items as any).map((s) => ({ itemId: s.itemId, name: s.name, settings: mdcSystemFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name })), s.itemId) })),
         phone: phoneSystemFromItems(items as any),
       };
     } finally {
@@ -637,7 +640,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Record<string, number | string>, mdcSysEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
@@ -685,9 +688,10 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (digSigEdits && Object.keys(digSigEdits).length) work = applyDigSig(work, digSigEdits);
     if (digEmerEdits && Object.keys(digEmerEdits).length) work = applyDigEmer(work, digEmerEdits);
     if (capPlusEdits && Object.keys(capPlusEdits).length) work = applyCapPlusSystem(work, capPlusEdits);
-    if (qciiEdits && Object.keys(qciiEdits).length) work = applyQciiSystem(work, qciiEdits);
-    if (mdcSysEdits && Object.keys(mdcSysEdits).length) work = applyMdcSystem(work, mdcSysEdits);
+    if (qciiEdits) for (const s of qciiEdits) if (s.edits && Object.keys(s.edits).length) work = applyQciiSystem(work, s.edits, s.itemId);
+    if (mdcSysEdits) for (const s of mdcSysEdits) if (s.edits && Object.keys(s.edits).length) work = applyMdcSystem(work, s.edits, s.itemId);
     if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
+    if (telemetryEdits && telemetryEdits.length) work = applyTelemetry(work, telemetryEdits);
     // Zone add / delete: apply the desired zone-header set BEFORE the chain rebuilds. New zones
     // (itemId < 0) get a fresh 0x0FFC id + empty chain; existing zones not listed are dropped, and
     // rebuildZoneAssignments then only re-threads chains for the zones that survive (a deleted zone's

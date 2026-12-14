@@ -1089,6 +1089,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO MDC Revert=CH7 writes item ref [type:2 BE][id:2 BE] at off12',
     o4[12] === 0x0f && o4[13] === 0xfb && o4[14] === 0x00 && o4[15] === 0x07
     && trboMdcSysFromItems([{ part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 0, data: o4 }] as any, channels).find((f) => f.name === 'MDCSYS_MDCEMGCYPERS')!.value === ref);
+
+  // Multi-instance (MaxBlockNum=4): targetId addresses the Nth system block. Two MDC systems (id 0 "Sys1",
+  // id 1 "Sys2"); reading/writing id 1 must touch ONLY block 1 and leave block 0 byte-identical.
+  const m0 = Uint8Array.from(m); const m1 = new Uint8Array(52);
+  for (let i = 0; i < 4; i++) { m1[20 + i * 2] = 0; m1[20 + i * 2 + 1] = 'Sys2'.charCodeAt(i); }
+  const multi = [{ part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 0, data: m0 }, { part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 1, data: m1 }];
+  check('MOTOTRBO MDC multi-instance read: targetId 1 reads the 2nd system (Sys2), targetId 0 reads Sys1',
+    (trboMdcSysFromItems(multi as any, channels, 1).find((f) => f.name === 'MDCSYS_MDCSYSALIAS')!.value === 'Sys2')
+    && (trboMdcSysFromItems(multi as any, channels, 0).find((f) => f.name === 'MDCSYS_MDCSYSALIAS')!.value === 'Sys1'));
+  const w1 = trboApplyMdcSys(multi as any, { MDCSYS_PRETIME: 1000 }, 1);
+  const blk0 = w1.find((x) => x.id === 0)!.data; const blk1 = w1.find((x) => x.id === 1)!.data;
+  check('MOTOTRBO MDC multi-instance write: targetId 1 writes block 1 (Pretime raw 40 @8) and leaves block 0 untouched',
+    blk1[8] === 40 && blk0[8] === m0[8] && blk0.every((b, i) => b === m0[i]));
 }
 
 // ── MOTOTRBO Phone System: CNV_SYS_CMP_TYPE (0xF88) — his real 56-byte block ──
@@ -1136,9 +1149,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
     + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS><DU_RINGTYPE>RINGER3</DU_RINGTYPE><DU_ROUTETYPE>OPTIONBOARD</DU_ROUTETYPE><DU_CALLPRCDTNEN>1</DU_CALLPRCDTNEN><DU_TXTMSGALTTNTP>REPETITIVE</DU_TXTMSGALTTNTP></DIGITAL_UCL_DLL_TYPE>'
     + '<MDC_SYS_CMP_TYPE ListID="0"><MDCSYS_MDCSYSALIAS>MdcSys0</MDCSYS_MDCSYSALIAS></MDC_SYS_CMP_TYPE>'
+    + '<MDC_SYS_CMP_TYPE ListID="1"><MDCSYS_MDCSYSALIAS>MdcSys1</MDCSYS_MDCSYSALIAS></MDC_SYS_CMP_TYPE>'
     + '<ENHPRI_CMP_TYPE ListID="0"><ENHPRI_PKEYID>1</ENHPRI_PKEYID><ENHPRI_PKEY>AABBCCDDEE</ENHPRI_PKEY><ENHPRI_PKEYALIAS>Privacy Key1</ENHPRI_PKEYALIAS></ENHPRI_CMP_TYPE>'
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS><AU_MDCSYS>0</AU_MDCSYS><AU_MDCSYSID>0</AU_MDCSYSID><AU_MDCSYSTYPE>MDC_SYS_CMP_TYPE</AU_MDCSYSTYPE></ANALOG_UCL_DLL_TYPE>'
     + '<QCII_SYS_CMP_TYPE ListID="0"><QCIISYS_QCIISYSALIAS>QcSys0</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
+    + '<QCII_SYS_CMP_TYPE ListID="1"><QCIISYS_QCIISYSALIAS>QcSys1</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
     + '<QCII_UCL_DLL_TYPE ListID="0"><QU_CALLFORMAT>TWO_TONE</QU_CALLFORMAT><QU_STRIPPLDPL>0</QU_STRIPPLDPL><QU_RVRTPERS>0</QU_RVRTPERS><QU_RVRTPERSTYPE>SELECTED</QU_RVRTPERSTYPE><QU_RVRTPERSID>0</QU_RVRTPERSID><QU_TONEATXFRE>288.5</QU_TONEATXFRE><QU_TONEBTXFRE>296.5</QU_TONEBTXFRE><QU_CALLENTRYALIAS>QcCall</QU_CALLENTRYALIAS><QU_QCIISYS>0</QU_QCIISYS><QU_QCIISYSID>0</QU_QCIISYSID><QU_QCIISYSTYPE>QCII_SYS_CMP_TYPE</QU_QCIISYSTYPE></QCII_UCL_DLL_TYPE>'
     + '<TEL_CMP_TYPE ListID="0"><TEL_DESC>VIOa</TEL_DESC><TEL_DUCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</TEL_DUCLITEMTYPE><TEL_DUCLITEMID>0</TEL_DUCLITEMID><TEL_QTXTMSGITEMTYPE>NONE</TEL_QTXTMSGITEMTYPE><TEL_QTXTMSGITEMID>0</TEL_QTXTMSGITEMID><TEL_TGTVIO>VIO1</TEL_TGTVIO><TEL_MODETYPE>DGTLCONV6PT25</TEL_MODETYPE><TEL_IOCONFIG>PULSE</TEL_IOCONFIG><TEL_PULWIDTH>1000</TEL_PULWIDTH><TEL_OTTRPITTYPE>SELECTED</TEL_OTTRPITTYPE><TEL_OTTRPITID>0</TEL_OTTRPITID></TEL_CMP_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
@@ -1204,14 +1219,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB QCII contact: name, Two Tone, strip off, revert Selected, tones Hz×10 (2885/2965), QCII-sys ref + systems list',
     !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0x0000ffff
     && qc.toneA === 2885 && qc.toneB === 2965 && qc.qciiSysRef === (((0x0f9e << 16) | 0) >>> 0)
-    && (r as any).qciiSystems!.length === 1 && (r as any).qciiSystems![0].name === 'QcSys0');
+    && (r as any).qciiSystems!.length === 2 && (r as any).qciiSystems![0].name === 'QcSys0');
   check('CTB digital contact per-contact fields (ring/route/tones)',
     (r.contacts![0] as any).ringType === 3 && (r.contacts![0] as any).routeType === 1
     && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);
   check('CTB analog (MDC) contact: call id (hex E001), anType, MDC System ref + systems list',
     (r.contacts![1] as any).callId === 0xe001 && (r.contacts![1] as any).anType === 1
     && (r.contacts![1] as any).mdcSysRef === (((0x0fcc << 16) | 0) >>> 0)
-    && r.mdcSystems!.length === 1 && (r.mdcSystems![0] as any).name === 'MdcSys0');
+    && r.mdcSystems!.length === 2 && (r.mdcSystems![0] as any).name === 'MdcSys0');
+  // Multi-system CTB list builders: one full settings set per MDC / QCII system element, with its own name.
+  check('CTB multi-system lists: mdcSystemList + qciiSystemList each hold both systems with per-system settings',
+    (r as any).mdcSystemList!.length === 2 && (r as any).mdcSystemList![0].name === 'MdcSys0' && (r as any).mdcSystemList![1].name === 'MdcSys1'
+    && Array.isArray((r as any).mdcSystemList![1].settings)
+    && (r as any).qciiSystemList!.length === 2 && (r as any).qciiSystemList![0].name === 'QcSys0' && (r as any).qciiSystemList![1].name === 'QcSys1');
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
   check('CTB scan list per-list behaviors (plType/talkback/marker/sig-hold/prio-sample)',

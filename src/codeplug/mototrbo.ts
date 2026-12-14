@@ -1272,13 +1272,14 @@ function genWriteRaw(f: GenField, d: Uint8Array, raw: number): void {
 /** Generic multi-block settings read: each field names its source block (f.blk, default RAD_CFG),
  *  Int/Numeric values are scaled by min/step, strings decode UTF-16BE. Shared by General Settings
  *  and the Accessories screen. */
-function settingsFromItems(items: MototrboItem[], fields: readonly GenField[]): MototrboSetting[] {
+function settingsFromItems(items: MototrboItem[], fields: readonly GenField[], targetId?: number): MototrboSetting[] {
   const out: MototrboSetting[] = [];
   const blkData = new Map<number, Uint8Array | null>();
   for (const f of fields) {
     const btype = f.blk ?? MOTOTRBO_RADIO_CFG_TYPE;
     if (!blkData.has(btype)) {
-      const it = items.find((x) => x.part === 0x80 && x.type === btype);
+      // targetId addresses a specific instance of a multi-instance block (e.g. the Nth MDC/QCII system).
+      const it = items.find((x) => x.part === 0x80 && x.type === btype && (targetId === undefined || x.id === targetId));
       blkData.set(btype, it ? it.data : null);
     }
     const d = blkData.get(btype);
@@ -1294,10 +1295,13 @@ function settingsFromItems(items: MototrboItem[], fields: readonly GenField[]): 
   return out;
 }
 /** Generic apply: routes each edit to the block its field names; unmapped bytes preserved. */
-function applySettings(items: MototrboItem[], edits: Record<string, number | string>, fields: readonly GenField[]): MototrboItem[] {
+function applySettings(items: MototrboItem[], edits: Record<string, number | string>, fields: readonly GenField[], targetId?: number): MototrboItem[] {
   const byName = new Map(fields.map((f) => [f.name, f] as const));
+  const fieldTypes = new Set(fields.map((f) => f.blk ?? MOTOTRBO_RADIO_CFG_TYPE));
   return items.map((it) => {
     if (it.part !== 0x80) return it;
+    // With targetId, only the named instance of a targeted block type is written (multi-instance systems).
+    if (targetId !== undefined && it.id !== targetId && fieldTypes.has(it.type)) return it;
     const rel = Object.entries(edits).filter(([name]) => {
       const f = byName.get(name); return f && (f.blk ?? MOTOTRBO_RADIO_CFG_TYPE) === it.type;
     });
@@ -1442,11 +1446,11 @@ export function applyCapPlusSystem(items: MototrboItem[], edits: Record<string, 
  *  always-shown fields; the tone/code/format fields are call-type-dependent (NA on the sample) and deferred
  *  pending a configured codeplug — see QCII_SYS_FIELDS + PARITY_GAPS. */
 export const MOTOTRBO_QCII_SYS_TYPE = 0xf9e;
-export function qciiSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
-  return settingsFromItems(items, QCII_SYS_FIELDS);
+export function qciiSystemFromItems(items: MototrboItem[], targetId?: number): MototrboSetting[] {
+  return settingsFromItems(items, QCII_SYS_FIELDS, targetId);
 }
-export function applyQciiSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  return applySettings(items, edits, QCII_SYS_FIELDS);
+export function applyQciiSystem(items: MototrboItem[], edits: Record<string, number | string>, targetId?: number): MototrboItem[] {
+  return applySettings(items, edits, QCII_SYS_FIELDS, targetId);
 }
 
 /** MDC (MDC-1200) analog signaling System (MDC_SYS_CMP 4044 / 0xFCC). SHOWN on the XPR6550 (25 Matrix
@@ -1455,8 +1459,8 @@ export function applyQciiSystem(items: MototrboItem[], edits: Record<string, num
  *  HexU16 ID fields go through the generic infra; MDCSYS_MDCEMGCYPERS (Revert Channel, Int32 item ref,
  *  None 0 / Selected 0xFFFF / channel ref) is a dropdown — caller supplies the channel options. */
 export const MDC_SYS_REVERT_FIELD = 'MDCSYS_MDCEMGCYPERS';
-export function mdcSystemFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[]): MototrboSetting[] {
-  const rows = settingsFromItems(items, MDC_SYS_FIELDS);
+export function mdcSystemFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[], targetId?: number): MototrboSetting[] {
+  const rows = settingsFromItems(items, MDC_SYS_FIELDS, targetId);
   const revert = rows.find((r) => r.name === MDC_SYS_REVERT_FIELD);
   if (revert) {
     const options: [number, string][] = [[0, 'None'], [0x0000ffff, 'Selected']];
@@ -1465,8 +1469,8 @@ export function mdcSystemFromItems(items: MototrboItem[], channels?: { itemId: n
   }
   return rows;
 }
-export function applyMdcSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  return applySettings(items, edits, MDC_SYS_FIELDS);
+export function applyMdcSystem(items: MototrboItem[], edits: Record<string, number | string>, targetId?: number): MototrboItem[] {
+  return applySettings(items, edits, MDC_SYS_FIELDS, targetId);
 }
 
 /** Phone System (CNV_SYS_CMP_TYPE 3976 / 0xF88, 56 B, ExistInModels=All). The DTMF phone-patch

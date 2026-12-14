@@ -2364,6 +2364,24 @@ function trboGroupListRefOpts(c: Record<string, any>): [number, string][] {
   if (cur && !list.some(([v]) => v === cur)) list.push([cur, c.groupListName || '#' + (cur & 0xffff)]);
   return list;
 }
+// Channel Scan/Roam List ref = Int32 [refType:2 BE][refId:2 BE]; 0xFF1 = scan-list header. 0 = None.
+function trboScanListRefOpts(c: Record<string, any>): [number, string][] {
+  const list: [number, string][] = [[0, 'None']];
+  for (const s of trboScanLists) list.push([(((0x0ff1 << 16) | s.itemId) >>> 0), s.name || '#' + s.itemId]);
+  const cur = (c.scanListRef ?? 0) >>> 0;
+  if (cur && !list.some(([v]) => v === cur)) list.push([cur, '#' + (cur & 0xffff)]);
+  return list;
+}
+// Emergency / Phone systems are singletons with no enumerable list on a_MATRIX — show None, plus the
+// current ref if one is assigned (preserved on write; the sample has none, so it reads "None").
+function trboEmSysRefOpts(c: Record<string, any>): [number, string][] {
+  const cur = (c.emSysRef ?? 0) >>> 0;
+  return cur ? [[0, 'None'], [cur, 'Emergency Sys']] : [[0, 'None']];
+}
+function trboPhoneSysRefOpts(c: Record<string, any>): [number, string][] {
+  const cur = (c.phoneSysRef ?? 0) >>> 0;
+  return cur ? [[0, 'None'], [cur, 'Phone Sys']] : [[0, 'None']];
+}
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
   const w = 'display:inline-block;width:150px';
@@ -2853,6 +2871,11 @@ function openTrboModal(i: number): void {
       ${fieldRow('PL for Data', chk('plReqData', c.plReqData))}
       ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
       ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
+      ${fieldRow('TOT Pre-Alert (sec)', `<input type="number" min="0" max="15" data-tf="totPreAlert" value="${c.totPreAlert ?? 0}">`)}
+      ${fieldRow('Scan/Roam List', `<select data-tf="scanListRef">${opts(trboScanListRefOpts(c), (c.scanListRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('ARS', chk('ars', c.ars))}
+      ${fieldRow('Scheduled GPS', chk('schedGps', c.schedGps))}
+      ${fieldRow('All System Call', chk('allSysCall', c.allSysCall))}
     </div>
 
     <div class="sec">TX</div>
@@ -2881,6 +2904,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
       ${fieldRow('Contact Name', `<select data-tf="contactRef">${opts(trboContactRefOpts(c), (c.contactRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Emergency System', `<select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
     </div>
 
     <div class="sec" data-trbo-only="0">Analog (FM)</div>

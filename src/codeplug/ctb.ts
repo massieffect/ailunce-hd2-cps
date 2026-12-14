@@ -19,7 +19,7 @@
 // reports "not configured", like the radio link.
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE } from './mototrbo.js';
+import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE } from './mototrbo.js';
 import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
@@ -246,6 +246,15 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const tgId = gi(body, 'CP_TGLISTITID');
     const groupListRef = tgType.includes('RX_TG') ? ((MOTOTRBO_RXGROUP_HDR_TYPE << 16 | tgId) >>> 0) : 0;
     const groupListName = groupListRef ? (rxGroupById.get(tgId) ?? `#${tgId}`) : '';
+    // Scan/Roam List (CP_SCANPERSLISTIT → 0xFF1 SCAN_PER_DLH). Emergency/Phone systems are singletons
+    // with no enumerable list on this platform; carry a non-NONE ref id for display only (0 = None).
+    const scanType = g(body, 'CP_SCANPERSLISTITTYPE') ?? 'NONE';
+    const scanId = gi(body, 'CP_SCANPERSLISTITID');
+    const scanListRef = scanType.includes('SCAN') ? ((MOTOTRBO_SCAN_HDR_TYPE << 16 | scanId) >>> 0) : 0;
+    const emType = g(body, 'CP_EMSYSITTYPE') ?? 'NONE';
+    const emSysRef = emType !== 'NONE' ? (gi(body, 'CP_EMSYSITID') >>> 0) : 0;
+    const phType = g(body, 'CP_PHONESYSITTYPE') ?? 'NONE';
+    const phoneSysRef = phType !== 'NONE' ? (gi(body, 'CP_PHONESYSITID') >>> 0) : 0;
     channels.push({
       number: num, itemId: id, name,
       rxMHz: gf(body, 'CP_RXFREQ'), txMHz: gf(body, 'CP_TXFREQ'), rxOffGrid: false, txOffGrid: false,
@@ -260,6 +269,9 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       rxDplInvert: g(body, 'CP_RXDPLINV') === '1', txDplInvert: g(body, 'CP_TXDPLINV') === '1',
       colorCode: gi(body, 'CP_COLORCODE'), timeslot: mapTok(SLOT_MAP, g(body, 'CP_SLTASSGMNT'), 0, `channel "${name}" slot`),
       contactRef, contactName, groupListRef, groupListName,
+      scanListRef, emSysRef, phoneSysRef,
+      allSysCall: g(body, 'CP_ALLSYSCALLEN') === '1', ars: g(body, 'CP_ARSEN') === '1',
+      schedGps: g(body, 'CP_SCHGPSEN') === '1', totPreAlert: gi(body, 'CP_TOTWRN'),
       autoScan: g(body, 'CP_UTOSCANEN') === '1', vox: g(body, 'CP_VOXSTATE') === '1',
       loneWorker: false, optionBoard: g(body, 'CP_OPBEN') === '1',
       emphasis: 0, rfAgc: 0, audioEnh: 0, squelchLevel: 0, allowInterrupt: false, inCallCrit: 0,

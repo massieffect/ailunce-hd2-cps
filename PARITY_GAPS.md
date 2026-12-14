@@ -528,7 +528,10 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      Sel-Call/Quik-Call-II fields living in RAD_CFG (`RC_QCIICALLALERTENCODE`, `RC_QCIIBASICSELCALL`,
      `RC_QCIISELCALLENCODE`, `RC_SECAHTTIMER`, `RC_QCIIAUTORESETTIMER`).
    - **Phone System** (`CNV_SYS_CMP_TYPE` 0xF88): Access/Deaccess codes, Gateway ID, Pretime, name.
-   - **Privacy Type** (`RC_PRVCYSVCTP`, RAD_CFG) + `ENHPRI_CMP_TYPE` (0xFAB) present in his codeplug.
+   - ✅ **Privacy Type** (`RC_PRVCYSVCTP`, RAD_CFG off3 bits1:0) — BUILT 2026-12-14. List 0 None /
+     1 Basic / 2 Enhanced (his CFS_ENHPRIVACY=1 → all 3 apply), on General Settings. Validated vs his
+     block (None); set Enhanced round-trips, 1 byte changed. The Enhanced key LIST stays absent —
+     `PRIVACY_SERVICE` (0x73) and `ENHPRI_CMP_TYPE` (0xFAB) expose 0 editable fields in the metadata.
    - ✅ **Network: CAI Network + Max TX PDU Size** — BUILT 2026-12-14. `NETSET_CAINETID` (CAI Network,
      Int 1–126, off0 whole byte) and `NETSET_MAXTXPDUSZ` (Max TX PDU Size, List 300/500/750/1500, off2
      bits3:2 — the Lov labels, previously called "unresolvable", were found in the RF resx). Added to

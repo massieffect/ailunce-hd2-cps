@@ -244,6 +244,11 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "CTMSG_SCANPREAMBLEDUR", label: "TX Preamble Duration (ms)", off: 2, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 60, max: 8640, blk: 0x6b },
   // Monitor Type (CNV_RAD_CMP_TYPE 0x26, "All" models incl. Matrix; CR_MONTYPE byteOff0 bit4 1-bit).
   { name: "CR_MONTYPE", label: "Monitor Type", off: 0, bit: 4, width: 1, size: 1, type: "Byte", ftype: "List", lov: "CR_MONTYPE", blk: 0x26 },
+  // Privacy Type (RC_PRVCYSVCTP, RAD_CFG off3 bits1:0) — the radio's voice-privacy scheme. Shown by
+  // the OEM CPS report+help; his CFS_ENHPRIVACY=1 so all 3 options apply. 0 None / 1 Basic / 2 Enhanced
+  // (Lov RC_PRVCYSVCTP_Lov, labels from RF resx). His = None. The Enhanced key LIST is read-only/absent
+  // here (PRIVACY_SERVICE 0x73 / ENHPRI 0xFAB expose 0 editable fields in the metadata).
+  { name: "RC_PRVCYSVCTP", label: "Privacy Type", off: 3, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "RC_PRVCYSVCTP_Lov" },
 ];
 // ── Accessories screen ── the only accessory-connector fields a portable (XPR 6550) actually
 // exposes: Volume Control (ACCESSORY_CONNECTOR 0x6d), and the accessory mic gains (RAD_CFG).

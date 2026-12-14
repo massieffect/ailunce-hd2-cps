@@ -2239,6 +2239,7 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   CR_MONTYPE: [[0, 'Open Squelch'], [1, 'Silent']],
   DESS_EMGCYALRMTYPE_Lov: [[0, 'Disabled'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent w/ Voice']],
   DESS_EMALRTSEL_Lov: [[0, 'Emergency Alarm'], [1, 'Emergency Alarm w/ Call'], [2, 'Emergency Alarm w/ Voice To Follow']],
+  RC_PRVCYSVCTP_Lov: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
   // Cable Type — single-connector portable subset (MBPTT a_MATRIX-hidden; DEFAULT subscriber-hidden;
   // FRONT/REAR = mobile dual-connector). Values + labels from ACCY_3RDPPCBLMD_Lov + RFResources.
   ACCY_3RDPPCBLMD: [[0, 'Motorola Solutions'], [1, 'PC & Audio'], [2, 'Data Accessory'], [3, 'Telemetry'], [4, 'Generic']],

@@ -643,14 +643,15 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       const data = Buffer.from(encodeChannelRecord(merged));
       if (!data.equals(Buffer.from(base.raw))) edits.push({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: e.itemId, data });
     }
-    // General Settings edits → the RAD_CFG (0x000A) item, written only if its bytes changed.
+    // General Settings edits span several singleton blocks (RAD_CFG + GPS/PSWD/SURC/TXT_MSG); push
+    // every block applyRadioSettings actually changed (unchanged blocks never diff, so this is safe).
     if (settingsEdits && Object.keys(settingsEdits).length) {
       const applied = applyRadioSettings(lastTrboItems as any, settingsEdits);
       for (const it of applied) {
-        if (it.type !== MOTOTRBO_RADIO_CFG_TYPE) continue;
-        const orig = (lastTrboItems as any).find((x: any) => x.type === MOTOTRBO_RADIO_CFG_TYPE && x.id === it.id);
+        if (it.part !== 0x80) continue;
+        const orig = (lastTrboItems as any).find((x: any) => x.part === 0x80 && x.type === it.type && x.id === it.id);
         if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
-          edits.push({ part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: it.id, data: Buffer.from(it.data) });
+          edits.push({ part: 0x80, type: it.type, id: it.id, data: Buffer.from(it.data) });
         }
       }
     }

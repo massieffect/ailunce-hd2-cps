@@ -2189,7 +2189,7 @@ let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: nu
 let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }> = [];
 let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
 let trboRxGroups: Array<{ name: string; memberCount: number }> = [];
-let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }> = [];
+let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
 let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
 let trboQuickText: string[] = [];
 let trboNetwork: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip'; editable: boolean; min?: number; max?: number; value: number | string }> = [];
@@ -2458,8 +2458,9 @@ function renderTrboMenu(fields: typeof trboMenu): void {
 
 // General Settings: data-driven form over the RAD_CFG fields. Renders controls up front (per the
 // "settings visible before read" rule); fills values on Read; edits are tracked + written back.
-function renderTrboSettings(settings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }>): void {
+function renderTrboSettings(settings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>): void {
   const sec = document.getElementById('view-settings'); if (!sec) return;
+  const fractional = new Set(settings.filter((f) => f.step != null && f.step < 1).map((f) => f.name));
   const rows = settings.map((f) => {
     const cur = f.value;
     let control: string;
@@ -2470,12 +2471,16 @@ function renderTrboSettings(settings: Array<{ name: string; label: string; ftype
     } else if (f.ftype === 'String') {
       control = `<input type="text" data-sf="${f.name}" value="${esc(String(cur))}">`;
     } else {
-      control = `<input type="number" data-sf="${f.name}" value="${cur === '' ? '' : Number(cur)}">`;
+      const a = [`type="number"`, `data-sf="${f.name}"`, `value="${cur === '' ? '' : Number(cur)}"`];
+      if (f.min != null) a.push(`min="${f.min}"`);
+      if (f.max != null) a.push(`max="${f.max}"`);
+      if (f.step != null) a.push(`step="${f.step}"`);
+      control = `<input ${a.join(' ')}>`;
     }
     return `${fieldRow(f.label, control)}`;
   }).join('');
   sec.innerHTML = `<h2>General Settings</h2>
-    <p class="muted" style="margin-top:-4px">Radio-wide settings (RAD_CFG) — exact Motorola CPS labels. Edit and ⬆ Write to send to the radio (backed up + verified).</p>
+    <p class="muted" style="margin-top:-4px">Radio-wide settings — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).</p>
     <fieldset><legend>Radio Settings</legend><div class="form4">${rows || '<span class="muted">Read the radio to load settings.</span>'}</div></fieldset>`;
   sec.querySelectorAll<HTMLElement>('[data-sf]').forEach((el) => {
     el.addEventListener('change', () => {
@@ -2483,6 +2488,7 @@ function renderTrboSettings(settings: Array<{ name: string; label: string; ftype
       let v: number | string;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') v = el.checked ? 1 : 0;
       else if (el instanceof HTMLInputElement && el.type === 'text') v = el.value;
+      else if (fractional.has(name)) v = parseFloat((el as HTMLInputElement | HTMLSelectElement).value) || 0;
       else v = parseInt((el as HTMLInputElement | HTMLSelectElement).value, 10) || 0;
       trboSettingsEdits[name] = v;
       trboDirty = true;

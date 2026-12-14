@@ -18,6 +18,9 @@ import {
   menuFromItems as trboMenuFromItems,
   applyMenu as trboApplyMenu,
   MOTOTRBO_MENU_TYPE,
+  radioSettingsFromItems as trboSettingsFromItems,
+  applyRadioSettings as trboApplySettings,
+  MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
 const hex = (b: Uint8Array) =>
@@ -214,6 +217,58 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Menu no-op apply is byte-identical', out.every((b, i) => b === d[i]));
   const out2 = trboApplyMenu(items as any, { MENU_SCANONOFFSUB: 0 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
   check('MOTOTRBO Menu toggle touches only its byte', out2.every((b, i) => i === 6 || b === d[i]) && out2[6] === 0);
+}
+
+// ── MOTOTRBO General Settings: value scaling + multi-block routing ──
+{
+  // Synthetic blocks mirroring his real layout (sizes from his codeplug).
+  const radcfg = new Uint8Array(372);
+  // RC_SIT @94 bits7..4 raw=10 → display 1000+10*500 = 6000 ms
+  radcfg[94] = (10 << 4) | (radcfg[94] & 0x0f);
+  // RC_ALRTONEVOLOFF @20 whole byte (bits7..0) raw=25 → display -25+25 = 0 dB
+  radcfg[20] = 25;
+  // RC_TXHGHPWR1 @128 u16 raw=385 → 38.5 W
+  radcfg[128] = (385 >> 8) & 0xff; radcfg[129] = 385 & 0xff;
+  const surc = new Uint8Array(20);  surc[11] = 5;            // SURC_TXTMSGALTTNDUR raw 5 → 5 min
+  const txt = new Uint8Array(8);    txt[2] = 16;             // CTMSG_SCANPREAMBLEDUR raw 16 → 960 ms
+  const pswd = new Uint8Array(12);                            // PSWD string "1111" UTF-16BE
+  for (let i = 0; i < 4; i++) { pswd[i*2] = 0; pswd[i*2+1] = 0x31; }
+  const gps = new Uint8Array(12);   gps[1] = 0x01;            // GPS_GPSEN on
+  const items = [
+    { part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: radcfg },
+    { part: 0x80, type: 0x7d, id: 0, data: surc },
+    { part: 0x80, type: 0x6b, id: 0, data: txt },
+    { part: 0x80, type: 0x7c, id: 0, data: pswd },
+    { part: 0x80, type: 0x6f, id: 0, data: gps },
+  ];
+  const s = trboSettingsFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO GenSet RC_SIT scales raw 10 → 6000 ms', val('RC_SIT') === 6000);
+  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF signed raw 25 → 0 dB', val('RC_ALRTONEVOLOFF') === 0);
+  check('MOTOTRBO GenSet RC_TXHGHPWR1 raw 385 → 38.5 W', val('RC_TXHGHPWR1') === 38.5);
+  check('MOTOTRBO GenSet CTMSG_SCANPREAMBLEDUR raw 16 → 960 ms (TXT_MSG block)', val('CTMSG_SCANPREAMBLEDUR') === 960);
+  check('MOTOTRBO GenSet SURC_TXTMSGALTTNDUR reads 5 (SURC block)', val('SURC_TXTMSGALTTNDUR') === 5);
+  check('MOTOTRBO GenSet PSWD_PSWDDATA reads "1111" (PSWD block)', val('PSWD_PSWDDATA') === '1111');
+  check('MOTOTRBO GenSet GPS_GPSEN reads on (GPS block)', val('GPS_GPSEN') === 1);
+  // no-op apply (every field at its read value) is byte-identical across every block
+  const noop: Record<string, number | string> = {};
+  for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplySettings(items as any, noop);
+  check('MOTOTRBO GenSet no-op apply byte-identical (all blocks)',
+    applied.every((it) => { const o = items.find((x) => x.type === it.type)!; return it.data.every((b, i) => b === o.data[i]); }));
+  // scaled write round-trip: RC_SIT 6000→3000 ⇒ raw (3000-1000)/500 = 4
+  const w1 = trboApplySettings(items as any, { RC_SIT: 3000 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet RC_SIT 3000 → raw nibble 4', ((w1[94] >> 4) & 0x0f) === 4);
+  check('MOTOTRBO GenSet RC_SIT edit touches only byte 94', w1.every((b, i) => i === 94 || b === radcfg[i]));
+  // signed write: -25 dB ⇒ raw 0
+  const w2 = trboApplySettings(items as any, { RC_ALRTONEVOLOFF: -25 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF -25 dB → raw 0', w2[20] === 0);
+  // cross-block routing: editing a SURC field changes ONLY the SURC block, never RAD_CFG
+  const out = trboApplySettings(items as any, { SURC_TXTMSGALTTNDUR: 30 });
+  const surcOut = out.find((x) => x.type === 0x7d)!.data;
+  const cfgOut = out.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet SURC edit writes the SURC block', surcOut[11] === 30);
+  check('MOTOTRBO GenSet SURC edit leaves RAD_CFG untouched', cfgOut.every((b, i) => b === radcfg[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

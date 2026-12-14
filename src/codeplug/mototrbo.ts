@@ -516,7 +516,7 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
 // GENSET_FIELDS (exact CPS UINames + CPLayout offsets).
 export interface MototrboSetting {
   name: string; label: string; ftype: string; lov?: string;
-  value: number | string;
+  value: number | string; min?: number; max?: number; step?: number;
 }
 function rdGenBits(d: Uint8Array, off: number, hi: number, w: number): number {
   return (d[off] >> (hi - w + 1)) & ((1 << w) - 1);
@@ -525,39 +525,68 @@ function wrGenBits(d: Uint8Array, off: number, hi: number, w: number, v: number)
   const shift = hi - w + 1; const mask = ((1 << w) - 1) << shift;
   d[off] = (d[off] & ~mask) | ((v << shift) & mask);
 }
+type GenField = (typeof GENSET_FIELDS)[number];
+/** Stored raw bitfield/int → CPS-displayed value (min + raw*step), only when the field is scaled. */
+function genScaleFromRaw(f: GenField, raw: number): number {
+  if (f.step == null) return raw;
+  return Number(((f.min ?? 0) + raw * f.step).toFixed(3));
+}
+/** CPS-displayed value → stored raw (inverse of genScaleFromRaw). */
+function genRawFromScaled(f: GenField, disp: number): number {
+  if (f.step == null) return Math.round(disp);
+  return Math.round((disp - (f.min ?? 0)) / f.step);
+}
+function genReadRaw(f: GenField, d: Uint8Array): number {
+  if (f.bit >= 0 && f.width > 0 && f.width <= 8) return rdGenBits(d, f.off, f.bit, f.width);
+  if (f.type === 'UInt16' || f.type === 'Int16') return rdU16(d, f.off);
+  if (f.type === 'UInt32' || f.type === 'Int32') return rdU32(d, f.off);
+  return d[f.off];
+}
+function genWriteRaw(f: GenField, d: Uint8Array, raw: number): void {
+  if (f.bit >= 0 && f.width > 0 && f.width <= 8) wrGenBits(d, f.off, f.bit, f.width, raw);
+  else if (f.type === 'UInt16' || f.type === 'Int16') wrU16(d, f.off, raw);
+  else if (f.type === 'UInt32' || f.type === 'Int32') wrU32(d, f.off, raw);
+  else d[f.off] = raw & 0xff;
+}
+/** General Settings read: fields live across several singleton config blocks (RAD_CFG + GPS/PSWD/SURC/TXT_MSG). */
 export function radioSettingsFromItems(items: MototrboItem[]): MototrboSetting[] {
-  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RADIO_CFG_TYPE);
-  if (!it) return [];
-  const d = it.data; const out: MototrboSetting[] = [];
+  const out: MototrboSetting[] = [];
+  const blkData = new Map<number, Uint8Array | null>();
   for (const f of GENSET_FIELDS) {
-    if (f.off + (f.size || 1) > d.length) continue;
+    const btype = f.blk ?? MOTOTRBO_RADIO_CFG_TYPE;
+    if (!blkData.has(btype)) {
+      const it = items.find((x) => x.part === 0x80 && x.type === btype);
+      blkData.set(btype, it ? it.data : null);
+    }
+    const d = blkData.get(btype);
+    if (!d || f.off + (f.size || 1) > d.length) continue;
     let value: number | string;
     if (f.type === 'String') value = rdU16Z(d, f.off, f.size);
-    else if (f.bit >= 0 && f.width > 0 && f.width <= 8) value = rdGenBits(d, f.off, f.bit, f.width);
-    else if (f.type === 'UInt16' || f.type === 'Int16') value = rdU16(d, f.off);
-    else if (f.type === 'UInt32' || f.type === 'Int32') value = rdU32(d, f.off);
-    else value = d[f.off];
-    out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value });
+    else value = genScaleFromRaw(f, genReadRaw(f, d));
+    out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value, min: f.min, max: f.max, step: f.step });
   }
   return out;
 }
-/** Apply edited settings (by field name) onto the RAD_CFG item; returns a new items list. */
+/** Apply edited settings (by field name) onto their source blocks; returns a new items list.
+ *  Each edit is routed to the block its field names (f.blk, default RAD_CFG); unmapped bytes preserved. */
 export function applyRadioSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   const byName = new Map(GENSET_FIELDS.map((f) => [f.name, f] as const));
   return items.map((it) => {
-    if (!(it.part === 0x80 && it.type === MOTOTRBO_RADIO_CFG_TYPE)) return it;
+    if (it.part !== 0x80) return it;
+    const rel = Object.entries(edits).filter(([name]) => {
+      const f = byName.get(name); return f && (f.blk ?? MOTOTRBO_RADIO_CFG_TYPE) === it.type;
+    });
+    if (!rel.length) return it;
     const d = Uint8Array.from(it.data);
-    for (const [name, v] of Object.entries(edits)) {
-      const f = byName.get(name); if (!f || f.off + (f.size || 1) > d.length) continue;
+    for (const [name, v] of rel) {
+      const f = byName.get(name)!; if (f.off + (f.size || 1) > d.length) continue;
       if (f.type === 'String') {
         const max = f.size; for (let i = 0; i < max; i++) d[f.off + i] = 0;
         const s = String(v); const n = Math.min(s.length, max / 2);
         for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[f.off + i * 2] = (c >> 8) & 0xff; d[f.off + i * 2 + 1] = c & 0xff; }
-      } else if (f.bit >= 0 && f.width > 0 && f.width <= 8) {
-        wrGenBits(d, f.off, f.bit, f.width, Number(v));
-      } else if (f.type === 'UInt16' || f.type === 'Int16') { wrU16(d, f.off, Number(v)); }
-      else if (f.type === 'UInt32' || f.type === 'Int32') { wrU32(d, f.off, Number(v)); }
-      else { d[f.off] = Number(v) & 0xff; }
+      } else {
+        genWriteRaw(f, d, genRawFromScaled(f, Number(v)));
+      }
     }
     return { ...it, data: d };
   });

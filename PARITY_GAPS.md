@@ -505,8 +505,12 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    the field label nor (for NUMPRISAM) the enum display text is keyed by token in the extracted
    `.resx`, so showing them means guessing. Held per the never-guess rule until the CPS resource
    binding or a screenshot of his Matrix Scan page resolves them. All other Scan fields are built.
-   - **RAD_DISPLAY (0x0b)** has one additional editable field (Auto Backlight, `RDIS_AUTOLITEEN`)
-     the OEM folds into General Settings — minor; fold in when confirmed.
+   - **RAD_DISPLAY (0x0b)** has one editable field the OEM folds into General Settings
+     (`RDIS_AUTOLITEEN`, an auto-backlight Bool; `RDIS_DISLIGHTMR` List is the backlight timer) —
+     but it has the **same label problem**: its `UIName` is the raw token and no `.resx` entry is
+     keyed to it (candidates "Auto Light" / "Backlight Auto On/Off" exist under other keys), so it is
+     HELD for the same never-guess reason, not shown. Resolves with the CPS resource binding or a
+     General-Settings screenshot. The six other RDIS_ fields are Editable=false display internals.
    (Every built screen — channels, General Settings, Network, Menu, Accessories, Control Buttons,
    Scan — shares the same byte-safe write path as #1; none HW-proven yet either.)
 3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the

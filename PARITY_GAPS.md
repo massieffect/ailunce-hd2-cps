@@ -337,3 +337,44 @@ the OEM exe strings are in a compressed overlay, not minable):**
 - **Encryption** (`…6.06.43`): 5 tabs — Normal / Enhanced / ARC4 / AES128 / AES256. Normal tab = 16 rows Key No.+Key Value (his: 1000,2000…9000,1100…1700). ARC4/AES tabs = hex keys.
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
+
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Phoenix family) — ⚠️ Beta: foundation only, NOT 1:1
+
+Native-macOS driver (no Windows CPS): userspace RNDIS + TCP over node-usb, XNL/XCMP auth,
+ISH item-store read/write. Transport + password recovery are HW-PROVEN on his radio.
+Codec = `src/codeplug/mototrbo.ts`; driver = `src/main/mototrbo*.ts`. Keys load from
+`~/.massi/mototrbo.json` (never in this public repo).
+
+**Authoritative field map SOURCE cracked (2026-12-13):** `Common.Metadata.dll` ships 728
+AES-256-CBC(+GZip) `*.xml.rm` resources; decrypt key/IV live in `CommonLib.dll`
+`MetaDataEnDecryptHelper`. The XPR channel screen = `PCR.ConventionalPersonality`, Phoenix
+family, **34 user-editable fields**. The metadata gives field names / types / enum refs /
+ranges / visibility but **NO byte offsets** — offsets are empirical (differential vs his radio),
+same as HD2 V1 / DM-32.
+
+**Byte-mapped & round-trip-verified (vs his real 42-channel read):**
+- Channel record = ISH part 0x80 type 0x0FFB, 132 B. Order = 0x0FFD pointer table → 1-based
+  channels, 16/zone (there is no channel 0).
+- **RX Frequency** @0x24, **TX Frequency** @0x28 — 4-byte big-endian, 5 Hz units (raw×5 = Hz).
+  Independently confirmed by the schema: `CP_RXFREQ`/`CP_TXFREQ` step = 5E-06 MHz = 5 Hz.
+
+**NOT yet mapped — the 32 remaining editable channel fields (each needs a capture; BLOCKED):**
+Channel Name (`CP_CNVPERSALIAS` — not even present in a part-0x80-only read; stored elsewhere),
+Channel Type analog/digital (`CP_PERSTYPE`), Channel Bandwidth (`CP_CHNLBWDTH`), Power Level
+(`CP_TXPWR`), RX Only, Allow Talkaround, Auto Scan, TOT, Squelch Type RX/TX (`CP_XSQCHTY`/
+`CP_TXSQCHTY`), TPL/DPL tone code + invert + turn-off (`CP_RXTPLFREQINDEX`/`CP_TXTPLFREQINDEX`/
+`CP_RXDPLCDINDEX`/`CP_TXDPLCDINDEX`), Admit Criteria (`CP_TXINHXPLEN`), Unmute Rule
+(`CP_UNMUTETYPE`), Voice Emphasis, Squelch level, Audio Enhancement, Ref Freq, RF AGC, Phone,
+and the digital color-code / timeslot / contact / scan-roam refer fields. Plus zone names +
+zone→channel membership (ISH 0x0F8C/0x0FB1/0x0FFC) and the channel-name block.
+
+**Why blocked tonight:** his on-disk read is 42 *homogeneous* GMRS/FRS channels (all Analog,
+25 kHz, no tone, no CC/TG) → the non-freq bytes don't vary, so they can't be differentially
+mapped from it. Enum `_Lov` option values are not in the metadata XML either (they live in the
+CPS GUI resource DLLs — `Motorola.CommonCPS.ResourceRepository.dll` / `resource_handler.dll`).
+
+**Capture playbook to finish 1:1 (needs the radio on the Mac, or OEM change-one-field diffs):**
+per field — baseline read → change ONE field in CPS (or on-radio) → re-read → diff the 0x0FFB
+record → add offset to the codec + a UI control + the mined enum list → round-trip vs real
+bytes. Same channel-editor playbook as every other radio here. Until all 34 have a control,
+this stays Beta.

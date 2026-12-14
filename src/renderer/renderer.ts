@@ -182,7 +182,7 @@ declare global {
         digSig?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
         digEmer?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number; options?: [number, string][] }>;
         phone?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1325,7 +1325,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1893,7 +1893,7 @@ $('read').onclick = async () => {
       trboContacts = (r.contacts ?? []) as any[];
       trboZones = (r.zones ?? []) as any[];
       // Build editable zone membership keyed by stable record id (not display position).
-      trboZoneMembers = {}; trboZonesDirty = false;
+      trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1;
       for (const z of trboZones) if (!z.isPool) trboZoneMembers[z.itemId] = (z.channelNumbers ?? []).map((n) => trboChannels[n - 1]?.itemId).filter((v) => v != null) as number[];
       trboScanLists = (r.scanLists ?? []) as any[];
       trboRxGroups = (r.rxGroups ?? []) as any[];
@@ -1935,7 +1935,7 @@ $('read').onclick = async () => {
       renderTrboPhone(trboPhone);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       trboSelIdx = -1;
-      (['tb-add', 'tb-dup', 'tb-del'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+      (['tb-add', 'tb-dup', 'tb-del', 'zn-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
       setCount('c-contacts', String(trboContacts.length));
@@ -2220,6 +2220,8 @@ let trboZones: Array<{ itemId: number; name: string; zoneIndex: number; zoneType
 // Editable per-zone membership by stable record id (zone itemId -> record ids). Built on read.
 let trboZoneMembers: Record<number, number[]> = {};
 let trboZonesDirty = false;
+let trboZoneSelIdx = -1;      // selected zone row index (into trboZones)
+let trboNewZoneSeq = -1;      // temp itemId for not-yet-written zones (decrements per add)
 let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
 let trboRxGroups: Array<{ itemId: number; name: string; memberCount: number }> = [];
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
@@ -2385,13 +2387,21 @@ function renderTrboZones(zones: Array<{ itemId: number; name: string; zoneIndex:
       row.addEventListener('click', () => {
         list.querySelectorAll('.row').forEach((r) => r.classList.remove('sel'));
         row.classList.add('sel');
-        renderTrboZoneDetail(zones[Number(row.dataset.trboZone)]);
+        const i = Number(row.dataset.trboZone); trboZoneSelIdx = i;
+        const b = document.getElementById('zn-del') as HTMLButtonElement | null; if (b) b.disabled = !!zones[i]?.isPool;
+        renderTrboZoneDetail(zones[i]);
       });
     });
   }
   if (detail) {
-    if (!zones.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list zones.'; }
-    else renderTrboZoneDetail(zones[0], list?.querySelector('.row') as HTMLElement | null);
+    if (!zones.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list zones.'; trboZoneSelIdx = -1; }
+    else {
+      const i = trboZoneSelIdx >= 0 && trboZoneSelIdx < zones.length ? trboZoneSelIdx : 0;
+      trboZoneSelIdx = i;
+      const row = list?.querySelector(`.row[data-trbo-zone="${i}"]`) as HTMLElement | null;
+      renderTrboZoneDetail(zones[i], row);
+      const b = document.getElementById('zn-del') as HTMLButtonElement | null; if (b) b.disabled = !!zones[i]?.isPool;
+    }
   }
 }
 function trboChByRec(recId: number): Record<string, any> | undefined { return trboChannels.find((c) => c.itemId === recId); }
@@ -2404,6 +2414,23 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
     const rows = (z.channelNumbers ?? []).map((n) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${n}</td><td>${esc(c?.name || '(unnamed)')}</td><td class="num">${c?.rxMHz ? c.rxMHz.toFixed(5) : ''}</td></tr>`; }).join('');
     detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— master channel pool (all channels)</span></div>
       <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="placeholder">No channels.</td></tr>'}</tbody></table>`;
+    return;
+  }
+  const isNew = z.itemId < 0;  // added this session, not yet written to the radio
+  const nameField =
+    `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Zone name</b>
+       <input id="znName" type="text" maxlength="16" value="${esc(z.name)}" style="width:220px">
+       <span class="muted">zone ${z.zoneIndex}${isNew ? ' · new (unsaved)' : ''}</span></div>`;
+  if (isNew) {
+    // A brand-new zone has no id yet; assigning channels needs the radio to allocate its id. Save first,
+    // then Read to populate it. (Keeps the temp-id ↔ real-id mapping out of the write path.)
+    detail.innerHTML = nameField +
+      `<div class="placeholder" style="margin-top:8px">New zone. Write it to the radio and Read again, then you can add channels to it.</div>`;
+    const nm = document.getElementById('znName') as HTMLInputElement | null;
+    if (nm) nm.oninput = () => {
+      z.name = nm.value; trboZonesDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+      const selRow = document.querySelector('#znlist .row.sel span'); if (selRow) selRow.textContent = z.name || '(unnamed)';
+    };
     return;
   }
   const members = trboZoneMembers[z.itemId] ?? [];
@@ -2420,8 +2447,8 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   const inZone = new Set(members);
   const addOpts = trboChannels.filter((c) => !inZone.has(c.itemId))
     .map((c, idx) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
-  detail.innerHTML =
-    `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— zone ${z.zoneIndex}, ${members.length} channel(s)</span></div>
+  detail.innerHTML = nameField +
+    `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s)</span></div>
      <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="placeholder">No channels in this zone.</td></tr>'}</tbody></table>
      <div class="frow" style="margin-top:8px;gap:6px">
        <select id="znAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already in zone</option>'}</select>
@@ -2440,6 +2467,11 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   });
   const addBtn = document.getElementById('znAddBtn'); const addSel = document.getElementById('znAddSel') as HTMLSelectElement | null;
   if (addBtn && addSel) addBtn.onclick = () => { const rec = Number(addSel.value); if (!Number.isNaN(rec)) { members.push(rec); rerender(); } };
+  const nm = document.getElementById('znName') as HTMLInputElement | null;
+  if (nm) nm.oninput = () => {
+    z.name = nm.value; trboZonesDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+    const selRow = document.querySelector('#znlist .row.sel span'); if (selRow) selRow.textContent = z.name || '(unnamed)';
+  };
 }
 
 function renderTrboContacts(contacts: Array<{ kind: string; name: string; callId: number; callType: number }>): void {
@@ -3754,6 +3786,11 @@ $('write').onclick = async () => {
     const zoneAssignEdits = trboZonesDirty
       ? Object.entries(trboZoneMembers).map(([zid, recs]) => ({ zoneItemId: Number(zid), recordIds: recs }))
       : undefined;
+    // Zone add / delete / rename: the desired non-pool zone set (itemId < 0 = a new zone to create).
+    // Sent whenever zones are dirty; when nothing structural changed it is a no-op (all zones kept).
+    const zoneEdits = trboZonesDirty
+      ? trboZones.filter((z) => !z.isPool).map((z) => ({ itemId: z.itemId, name: z.name }))
+      : undefined;
     const n = trboChannels.length;
     const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboZonesDirty ? 'zone channel assignments' : ''].filter(Boolean).join(' + ');
     if (!confirm(
@@ -3764,14 +3801,14 @@ $('write').onclick = async () => {
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, false);
+      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, false);
       if (!r.ok && r.needsStructuralConfirm) {
         progressTarget = null; setBusy(false);
-        const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} channel(s) on the radio.\n\n` +
-          `Adding/deleting channels is reverse-engineered from the Motorola CPS but has NOT yet been proven on hardware (ordinary field edits have). The app backs up every item first and restores on any failure, but a structural write carries more risk than an edit. Make sure you have a known-good .ctb backup.\n\nProceed with the structural write?`);
+        const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} item(s) on the radio (channels and/or zones).\n\n` +
+          `Adding/deleting channels and zones is reverse-engineered from the Motorola CPS but has NOT yet been proven on hardware (ordinary field edits have). The app backs up every item first and restores on any failure, but a structural write carries more risk than an edit. Make sure you have a known-good .ctb backup.\n\nProceed with the structural write?`);
         if (!ok) { setStatus('idle', 'structural write cancelled'); return; }
         setBusy(true); progressTarget = { btn, label: '⬆ Writing…' };
-        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, true);
+        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, true);
       }
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
       trboDirty = false; trboZonesDirty = false;
@@ -4124,8 +4161,30 @@ function selectAt(id: string, idx: number) {
   el.selectedIndex = Math.min(idx, el.options.length - 1);
   el.focus();
 }
-$('zn-add').onclick = () => { zones.push({ name: 'Zone ' + (zones.length + 1), channels: [] }); znSel = zones.length - 1; zonesDirty = true; renderZones(); };
-$('zn-del').onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones(); };
+$('zn-add').onclick = () => {
+  if (trboIsMode()) {
+    const nextIdx = (trboZones.reduce((m, z) => Math.max(m, z.zoneIndex), 0)) + 1;
+    const z = { itemId: trboNewZoneSeq--, name: 'Zone ' + (trboZones.filter((zz) => !zz.isPool).length + 1), zoneIndex: nextIdx, zoneType: 1, isPool: false, channelNumbers: [] as number[] };
+    trboZones.push(z); trboZoneMembers[z.itemId] = []; trboZoneSelIdx = trboZones.length - 1;
+    trboZonesDirty = true; ($('write') as HTMLButtonElement).disabled = false; renderTrboZones(trboZones);
+    setCount('c-zones', String(trboZones.length));
+    return;
+  }
+  zones.push({ name: 'Zone ' + (zones.length + 1), channels: [] }); znSel = zones.length - 1; zonesDirty = true; renderZones();
+};
+$('zn-del').onclick = () => {
+  if (trboIsMode()) {
+    const i = trboZoneSelIdx; const z = trboZones[i];
+    if (!z || z.isPool) { setStatus('idle', 'Select a zone to delete (the channel pool cannot be deleted).'); return; }
+    if (!confirm(`Delete zone "${z.name || '(unnamed)'}"?\n\nThe channels themselves stay in the pool; only this zone and its channel assignments are removed.`)) return;
+    trboZones.splice(i, 1); delete trboZoneMembers[z.itemId];
+    trboZoneSelIdx = Math.min(i, trboZones.length - 1);
+    trboZonesDirty = true; ($('write') as HTMLButtonElement).disabled = false; renderTrboZones(trboZones);
+    setCount('c-zones', String(trboZones.length));
+    return;
+  }
+  if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderZones();
+};
 $('zn-up').onclick = () => moveZone(-1);
 $('zn-dn').onclick = () => moveZone(1);
 // MassiOS 32-ch zone mode is AUTO-DETECTED from the data on Read/Open (stock 48-byte vs MassiOS 80-byte

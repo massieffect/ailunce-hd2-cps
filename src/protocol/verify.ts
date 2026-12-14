@@ -10,6 +10,9 @@ import {
   applyChannels as trboApplyChannels,
   rebuildChannelList as trboRebuildChannelList,
   rebuildZoneAssignments as trboRebuildZoneAssignments,
+  applyZoneEdits as trboApplyZoneEdits,
+  newZoneHeader as trboNewZoneHeader,
+  zoneName as trboZoneName,
   zonesFromItems as trboZonesFromItems,
   blankChannelRecord as trboBlankChannelRecord,
   mhzToUnits as trboMhzToUnits,
@@ -249,7 +252,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   };
   const zone = (zid: number, headLet: number) => {
     const d = new Uint8Array(48);  // 12-byte header prefix + 32-byte name + type/index (>= LIST_HDR_PREFIX+36)
+    d[4] = 0x00; d[5] = 0x10;      // [4:6]=0x0010 = user zone (the reliable pool/user discriminator)
     d[8] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[9] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff; d[10] = (headLet >> 8) & 0xff; d[11] = headLet & 0xff;
+    d[12 + 32] = 0x01;             // zoneType = user
     d[12 + 34] = (zid >> 8) & 0xff; d[12 + 35] = zid & 0xff;  // zoneIndex = zid (keeps read order stable)
     return { part: 0x80, type: MOTOTRBO_ZONE_HDR_TYPE, id: zid, data: d };
   };
@@ -310,6 +315,51 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const rzAdd = trboRebuildZoneAssignments(items, memOf(zA.itemId, [0, 1, 2]));
   check('MOTOTRBO zone-assign add lengthens the total let count',
     rzAdd.filter((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE).length === 4);
+
+  // ── Zone add / delete / rename (applyZoneEdits) ──
+  const zHdrIds = (a: any[]) => a.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE).map((it) => it.id).sort((x: number, y: number) => x - y);
+  const keepAll = zones0.filter((z) => !z.isPool).map((z) => ({ itemId: z.itemId, name: z.name }));
+  // unchanged zone set → byte-identical zone headers (names preserved)
+  const ze0 = trboApplyZoneEdits(items, keepAll);
+  check('MOTOTRBO zone add/del unchanged keeps the same header ids', JSON.stringify(zHdrIds(ze0)) === JSON.stringify(zHdrIds(items)));
+  const ze0hdrs = ze0.filter((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE);
+  check('MOTOTRBO zone add/del unchanged is byte-identical per header',
+    ze0hdrs.every((it) => { const o = items.find((x) => x.type === MOTOTRBO_ZONE_HDR_TYPE && x.id === it.id)!; return JSON.stringify(Array.from(it.data as Uint8Array)) === JSON.stringify(Array.from(o.data as Uint8Array)); }));
+  // add a new zone (itemId < 0) → one extra header, fresh id = max+1, empty head pointer
+  const zeAdd = trboApplyZoneEdits(items, [...keepAll, { itemId: -1, name: 'NEWZONE' }]);
+  const newHdr = zeAdd.filter((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE).find((it) => !zHdrIds(items).includes(it.id))!;
+  check('MOTOTRBO zone add allocates a fresh header id', !!newHdr && newHdr.id === Math.max(...zHdrIds(items)) + 1);
+  // An empty zone is FTLLISH None ([8:12]=0) — NOT 0x0FFD+head 0, which would alias the valid let id 0.
+  check('MOTOTRBO zone add is empty (FTLLISH None [8:12]=0)',
+    newHdr.data[8] === 0 && newHdr.data[9] === 0 && newHdr.data[10] === 0 && newHdr.data[11] === 0);
+  check('MOTOTRBO zone add names the new zone', trboZoneName(newHdr.data) === 'NEWZONE');
+  check('MOTOTRBO zone add is a user zone ([4:6]=0x0010)', ((newHdr.data[4] << 8) | newHdr.data[5]) === 0x0010);
+  check('MOTOTRBO zone add parses back as an empty, non-pool zone',
+    (() => { const z = trboZonesFromItems(zeAdd).find((x) => x.name === 'NEWZONE'); return !!z && !z.isPool && z.channelNumbers.length === 0; })());
+  // delete zone B (id 1) → header gone; rebuildZoneAssignments then drops its let (rec 2's let)
+  const zeDel = trboApplyZoneEdits(items, keepAll.filter((z) => z.itemId !== 1));
+  check('MOTOTRBO zone delete removes the header', !zHdrIds(zeDel).includes(1));
+  const memNoB = new Map<number, number[]>(); for (const z of zones0) if (!z.isPool && z.itemId !== 1) memNoB.set(z.itemId, z.channelNumbers.map((n) => chans[n - 1].itemId));
+  const zeDelThreaded = trboRebuildZoneAssignments(zeDel, memNoB);
+  check('MOTOTRBO zone delete drops the deleted zone’s assignment lets (let 2 gone)',
+    !zeDelThreaded.some((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.id === 2));
+  // populating a freshly-created empty zone: rebuildZoneAssignments must recognize it by [4:6] even
+  // though its FTLLISH is None, assign a let, and set the head to 0x0FFD + the new let id.
+  const newId = newHdr.id;
+  const memNew = new Map<number, number[]>();
+  for (const z of zones0) if (!z.isPool) memNew.set(z.itemId, z.channelNumbers.map((n) => chans[n - 1].itemId));
+  memNew.set(newId, [2]);   // put rec 2 into the new zone
+  const zeAddPop = trboRebuildZoneAssignments(zeAdd, memNew);
+  const popHdr = zeAddPop.find((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE && it.id === newId)!;
+  check('MOTOTRBO new-zone populate sets FTLLISH 0x0FFD + a head let',
+    ((popHdr.data[8] << 8) | popHdr.data[9]) === MOTOTRBO_CHANNEL_PTR_TYPE);
+  check('MOTOTRBO new-zone populate parses the assigned channel back',
+    (() => { const z = trboZonesFromItems(zeAddPop).find((x) => x.itemId === newId); return !!z && z.channelNumbers.length === 1; })());
+
+  // rename a kept zone (id 0) → only its name bytes change
+  const zeRen = trboApplyZoneEdits(items, keepAll.map((z) => z.itemId === 0 ? { ...z, name: 'RENAMED' } : z));
+  const renHdr = zeRen.find((it) => it.type === MOTOTRBO_ZONE_HDR_TYPE && it.id === 0)!;
+  check('MOTOTRBO zone rename updates the name', trboZoneName(renHdr.data) === 'RENAMED');
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

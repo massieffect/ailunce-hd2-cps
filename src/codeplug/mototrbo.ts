@@ -387,7 +387,19 @@ export function applyChannels(items: MototrboItem[], channels: MototrboChannel[]
 // pointer (NOT merge them): add/delete at the pool level, re-thread every zone chain around the change.
 // Validated: rebuilding his unchanged codeplug reproduces every 0x0FFB + 0x0FFD item byte-identically.
 const PTR_LET_LEN = 12;
-const ZONE_HDR_HEAD_OFF = 8;  // zone header prefix: [8:10] = 0x0FFD, [10:12] = head let id (0 = empty)
+const ZONE_HDR_HEAD_OFF = 8;  // zone header FTLLISH: [8:10] = ref type (0x0FFD list / 0 = None), [10:12] = head let id
+// Zone kind discriminator @ [4:6]: 0x0010 = a user zone, 0x00a0 = the master Channel Pool. This is the
+// RELIABLE pool/user test — NOT the FTLLISH type, because an EMPTY user zone has FTLLISH None ([8:12]=0)
+// just like the pool, and a non-empty zone's head let id may legitimately be 0 (his "GMRS General A").
+const ZONE_KIND_OFF = 4;
+const ZONE_KIND_USER = 0x0010;
+const isUserZone = (d: Uint8Array): boolean => ((d[ZONE_KIND_OFF] << 8) | d[ZONE_KIND_OFF + 1]) === ZONE_KIND_USER;
+// Set a zone header's FTLLISH head: null = None ([8:12]=0), else type 0x0FFD + the let id.
+function setZoneHead(d: Uint8Array, headLetId: number | null): void {
+  if (headLetId === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; return; }
+  d[8] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[9] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff;
+  d[10] = (headLetId >> 8) & 0xff; d[11] = headLetId & 0xff;
+}
 
 interface LetRef { letId: number; recId: number; }
 
@@ -425,6 +437,69 @@ export function blankChannelRecord(template: Uint8Array): Uint8Array {
   return Uint8Array.prototype.slice.call(template);
 }
 
+// ── Zone add / delete ──
+// Zones are an ISH item set (0x0FFC headers), ordered by the zoneIndex field @ hdr+34; they are NOT
+// chained among themselves (every header's [0:8] prefix is the same constant). A zone header holds a
+// name (@12, 32-byte UTF-16 BE), zoneType (@44), zoneIndex (@46 u16) and its own assignment-chain head
+// pointer (FTLLISH: type @8 = 0x0FFD, head let id @10). Adding = a new 0x0FFC item (empty chain);
+// deleting = dropping the item (its 0x0FFD lets are dropped by rebuildZoneAssignments, which only
+// rebuilds chains for zones still present).
+const ZONE_NAME_OFF = LIST_HDR_PREFIX;        // 12
+const ZONE_TYPE_OFF = LIST_HDR_PREFIX + 32;   // 44
+const ZONE_INDEX_OFF = LIST_HDR_PREFIX + 34;  // 46
+
+/** Read a zone header's name (32-byte UTF-16 BE, null-padded). */
+export function zoneName(data: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < 16; i++) { const c = (data[ZONE_NAME_OFF + i * 2] << 8) | data[ZONE_NAME_OFF + i * 2 + 1]; if (!c) break; s += String.fromCharCode(c); }
+  return s;
+}
+
+/** Write a zone header's name into a clone (16 chars max, UTF-16 BE, null-padded). */
+function setZoneName(d: Uint8Array, name: string): void {
+  for (let i = 0; i < 32; i++) d[ZONE_NAME_OFF + i] = 0;
+  const nm = (name || '').slice(0, 16);
+  for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[ZONE_NAME_OFF + i * 2] = (c >> 8) & 0xff; d[ZONE_NAME_OFF + i * 2 + 1] = c & 0xff; }
+}
+
+/** Build a new user-zone header cloned from a template (an existing user zone), empty chain. */
+export function newZoneHeader(template: Uint8Array, name: string, zoneIndex: number): Uint8Array {
+  const d = Uint8Array.prototype.slice.call(template);  // cloned from a user zone ⇒ [4:6]=0x0010 kept
+  setZoneHead(d, null);     // empty: FTLLISH None ([8:12]=0) — NOT 0x0FFD+0, which would alias let id 0
+  setZoneName(d, name);
+  d[ZONE_TYPE_OFF] = 0x01;  // user zone
+  wrU16(d, ZONE_INDEX_OFF, zoneIndex);
+  return d;
+}
+
+/**
+ * Apply zone add / delete to the item set. `zones` is the desired list of zone headers by itemId
+ * (>= 0 = keep an existing zone; < 0 = a new zone to create, named by `name`). Existing zones not
+ * listed are deleted. New zones are cloned from the first existing user zone (empty chain) and get a
+ * fresh 0x0FFC id + the next zoneIndex. Returns the items with 0x0FFC replaced; the pool zone (if any)
+ * is always kept. Chains are left to rebuildZoneAssignments (call it after this).
+ */
+export function applyZoneEdits(items: MototrboItem[], zones: Array<{ itemId: number; name: string }>): MototrboItem[] {
+  const hdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE);
+  const userTemplate = hdrs.find((it) => isUserZone(it.data));
+  if (!userTemplate) return items;  // nothing to clone from
+  const poolHdrs = hdrs.filter((it) => !isUserZone(it.data));
+  const nameById = new Map(zones.filter((z) => z.itemId >= 0).map((z) => [z.itemId, z.name] as const));
+  let nextId = (hdrs.length ? Math.max(...hdrs.map((it) => it.id)) : -1) + 1;
+  let nextIndex = (hdrs.length ? Math.max(...hdrs.map((it) => rdU16(it.data, ZONE_INDEX_OFF))) : 0) + 1;
+  // Existing zones that survive; apply a rename in place (byte-identical when the name is unchanged).
+  const kept = hdrs.filter((it) => nameById.has(it.id)).map((it) => {
+    const want = nameById.get(it.id)!;
+    if (want === zoneName(it.data)) return it;
+    const d = Uint8Array.prototype.slice.call(it.data); setZoneName(d, want);
+    return { ...it, data: d };
+  });
+  const created: MototrboItem[] = zones.filter((z) => z.itemId < 0)
+    .map((z) => ({ part: 0x80, type: MOTOTRBO_ZONE_HDR_TYPE, id: nextId++, data: newZoneHeader(userTemplate.data, z.name, nextIndex++) }));
+  const others = items.filter((it) => !(it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE));
+  return [...others, ...poolHdrs, ...kept, ...created];
+}
+
 /**
  * Rebuild pool + every zone assignment chain from an ordered channel array (the flat pool view).
  * Existing channels keep their record id; channels with `itemId < 0` are new and get a fresh id.
@@ -460,8 +535,7 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
       if (refType === MOTOTRBO_CHANNEL_PTR_TYPE && zoneHeadRemap.has(oldHead)) {
         const nh = zoneHeadRemap.get(oldHead)!;
         const d = Uint8Array.prototype.slice.call(it.data);
-        if (nh === null) { d[ZONE_HDR_HEAD_OFF] = 0; d[ZONE_HDR_HEAD_OFF + 1] = 0; d[ZONE_HDR_HEAD_OFF + 2] = 0; d[ZONE_HDR_HEAD_OFF + 3] = 0; }
-        else { d[ZONE_HDR_HEAD_OFF + 2] = (nh >> 8) & 0xff; d[ZONE_HDR_HEAD_OFF + 3] = nh & 0xff; }
+        setZoneHead(d, nh);   // None ([8:12]=0) when the chain emptied, else 0x0FFD + new head
         return { ...it, data: d };
       }
     }
@@ -486,10 +560,13 @@ export function rebuildZoneAssignments(items: MototrboItem[], membership: Map<nu
   let nextFree = (allLetIds.length ? Math.max(...allLetIds) : -1) + 1;
   const freeList: number[] = [];                                // let ids freed by removals, reused for adds
   const allocId = () => (freeList.length ? freeList.sort((a, b) => a - b).shift()! : nextFree++);
-  // Zones that own a chain (letType 0x0FFD at header [8:10]), in head-let-id order.
-  const zoneHdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4
-    && ((it.data[ZONE_HDR_HEAD_OFF] << 8) | it.data[ZONE_HDR_HEAD_OFF + 1]) === MOTOTRBO_CHANNEL_PTR_TYPE)
-    .sort((a, b) => ((a.data[ZONE_HDR_HEAD_OFF + 2] << 8) | a.data[ZONE_HDR_HEAD_OFF + 3]) - ((b.data[ZONE_HDR_HEAD_OFF + 2] << 8) | b.data[ZONE_HDR_HEAD_OFF + 3]));
+  // Every user zone ([4:6]=0x0010), chained zones first in head-let-id order, then empty zones (no chain
+  // yet). Keyed by [4:6], NOT the FTLLISH type, so a freshly-created empty zone (FTLLISH None) is still
+  // recognized and can be populated. Empty zones own no lets, so their position does not affect output.
+  const headSortKey = (d: Uint8Array) => ((d[ZONE_HDR_HEAD_OFF] << 8) | d[ZONE_HDR_HEAD_OFF + 1]) === MOTOTRBO_CHANNEL_PTR_TYPE
+    ? ((d[ZONE_HDR_HEAD_OFF + 2] << 8) | d[ZONE_HDR_HEAD_OFF + 3]) : Number.MAX_SAFE_INTEGER;
+  const zoneHdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4 && isUserZone(it.data))
+    .sort((a, b) => headSortKey(a.data) - headSortKey(b.data));
   const headByZone = new Map<number, number | null>();
   const perZoneLets = new Map<number, Array<{ id: number; recId: number }>>();
   // Pass 1: assign let ids per zone, reusing each zone's OWN existing let ids in place first (minimal
@@ -515,8 +592,7 @@ export function rebuildZoneAssignments(items: MototrboItem[], membership: Map<nu
     if (it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && headByZone.has(it.id)) {
       const nh = headByZone.get(it.id)!;
       const d = Uint8Array.prototype.slice.call(it.data);
-      if (nh === null) { d[ZONE_HDR_HEAD_OFF + 2] = 0; d[ZONE_HDR_HEAD_OFF + 3] = 0; }
-      else { d[ZONE_HDR_HEAD_OFF + 2] = (nh >> 8) & 0xff; d[ZONE_HDR_HEAD_OFF + 3] = nh & 0xff; }
+      setZoneHead(d, nh);   // sets FTLLISH type 0x0FFD + head when non-null, None ([8:12]=0) when empty
       return { ...it, data: d };
     }
     return it;
@@ -572,9 +648,8 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
 // master Channel Pool) [10..12]=START OFFSET into the flat channel-pool table. Channel membership
 // = the contiguous slice [startOffset, nextZoneStart). PROVEN: his zone starts 0/16/22/32 give
 // member counts 16/6/10/10 and the channel freqs at each boundary match his own channel CSV
-// exactly (GMRS A = ch 1-16, GMRS B = 17-22, …). The Channel Pool (letType 0) holds all channels
-// and is not itself a user-selectable zone.
-const ZONE_POOL_LET_TYPE = 0x0000;
+// exactly (GMRS A = ch 1-16, GMRS B = 17-22, …). The Channel Pool ([4:6]=0x00a0) holds all channels
+// and is not itself a user-selectable zone; user zones are [4:6]=0x0010 (see isUserZone).
 export interface MototrboZone {
   itemId: number;
   name: string;
@@ -1034,7 +1109,7 @@ export function quickTextFromItems(items: MototrboItem[]): string[] {
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
   const poolSize = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE
     && it.data.length === MOTOTRBO_CHANNEL_LEN).length;
-  const raw: Array<{ itemId: number; name: string; zoneType: number; zoneIndex: number; letType: number; startOffset: number }> = [];
+  const raw: Array<{ itemId: number; name: string; zoneType: number; zoneIndex: number; letType: number; startOffset: number; kind: number }> = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ZONE_HDR_TYPE) continue;
     if (it.data.length < LIST_HDR_PREFIX + 36) continue;
@@ -1043,7 +1118,7 @@ export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
     for (let i = 0; i < 32; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; name += String.fromCharCode(c); }
     raw.push({
       itemId: it.id, name, zoneType: d[base + 32], zoneIndex: rdU16(d, base + 34),
-      letType: rdU16(d, 8), startOffset: rdU16(d, 10),
+      letType: rdU16(d, 8), startOffset: rdU16(d, 10), kind: rdU16(d, ZONE_KIND_OFF),
     });
   }
   // Zone membership is the per-zone assignment chain (ZN_PER_ASGN lets), traced from the zone
@@ -1056,11 +1131,13 @@ export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
   const recToNum = new Map<number, number>();
   order.forEach((c, i) => recToNum.set(c.itemId, i + 1));
   const out: MototrboZone[] = raw.map((z) => {
-    const isPool = z.letType === ZONE_POOL_LET_TYPE;
+    const isPool = z.kind !== ZONE_KIND_USER;   // [4:6]=0x0010 user / 0x00a0 pool (reliable; not letType)
     const channelNumbers: number[] = [];
     if (isPool) {
       for (let i = 0; i < poolSize; i++) channelNumbers.push(i + 1);
-    } else {
+    } else if (z.letType === MOTOTRBO_CHANNEL_PTR_TYPE) {
+      // Non-empty user zone: trace its chain from the head let id. (An empty zone has FTLLISH None ⇒
+      // letType 0 ⇒ no chain; head id 0 there must NOT be read as a pointer to the valid let id 0.)
       const chain = chains.get(z.startOffset) ?? [];  // startOffset field = head let id
       for (const e of chain) { const n = recToNum.get(e.recId); if (n) channelNumbers.push(n); }
     }

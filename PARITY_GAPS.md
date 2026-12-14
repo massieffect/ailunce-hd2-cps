@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Remaining: add/delete ZONES + CONTACTS + a zone-assignment editor (same chain-rebuild technique)
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). Remaining: add/delete CONTACTS (same chain-rebuild technique)
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -610,8 +610,20 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    re-emits that zone's ZN_PER_ASGN chain **minimal-diff** (reuses the zone's own let ids in place, frees surplus,
    pulls a fresh/freed id for an add, re-threads next-pointers, updates the head pointer). Byte-validated on his
    codeplug: no-op 0/0/0, reorder = overwrites of only that zone's lets (non-structural → proven write path),
-   remove = a few overwrites + 1 let delete (structural → confirm-gated), add = 1 let create. **Still TODO:**
-   add/delete ZONES and CONTACTS (same chain-rebuild technique, their own list types) + assigning a brand-new
-   (unsaved) channel into a zone in one write (today: add channel → write → re-read → assign).
+   remove = a few overwrites + 1 let delete (structural → confirm-gated), add = 1 let create. **Add/delete/rename
+   ZONES DONE 2026-12-14:** `applyZoneEdits` creates a new 0x0FFC header (cloned from an existing user zone, fresh
+   id = max+1, next zoneIndex, empty chain), drops a deleted zone's header (its ZN_PER_ASGN lets fall out via
+   `rebuildZoneAssignments`, which only re-threads surviving zones), and renames a kept zone in place. UI: "+ Add
+   Zone" / "Delete Zone" toolbar + an inline zone-name field (`zoneEdits` on the write path). **KEY ENCODING FIX
+   (byte-validated on his real codeplug):** the user/pool discriminator is the header's **[4:6] field** (0x0010 user
+   / 0x00a0 pool), NOT the FTLLISH type — because an EMPTY user zone is FTLLISH **None** (`[8:12]=0`, like the pool),
+   and a non-empty zone's head let id may legitimately be **0** (his "GMRS General A" head = let 0). Using the old
+   FTLLISH-type test, a new empty zone with head 0 ALIASED let 0's chain and showed 16 phantom channels; fixed by
+   keying on [4:6] and only tracing a chain when FTLLISH type = 0x0FFD. `setZoneHead()` now writes type 0x0FFD + head
+   when populating and None when emptying, so a freshly-created empty zone is still recognized and can be populated.
+   Validated: unchanged zone-edit byte-identical, add = empty non-pool zone, delete drops exactly the victim's lets
+   (pool records untouched), rename changes only name bytes, new-zone populate sets 0x0FFD + a head let. **Still TODO:**
+   add/delete CONTACTS (same chain-rebuild technique, DLH/DLL/DLT) + assigning channels to a brand-new (unsaved) zone
+   or channel in one write (today: add zone/channel → write → re-read → assign).
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

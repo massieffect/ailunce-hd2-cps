@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -1309,6 +1309,40 @@ export function applyDigEmer(items: MototrboItem[], edits: Record<string, number
       if (!(it.part === 0x80 && it.type === MOTOTRBO_DIGEMER_TYPE && it.data.length >= DIGEMER_REVERT_OFF + 4)) return it;
       const d = Uint8Array.from(it.data);
       wrU32(d, DIGEMER_REVERT_OFF, (Number(revert) >>> 0));
+      return { ...it, data: d };
+    });
+  }
+  return out;
+}
+
+/** Capacity Plus System — emergency config (CAPACITY_PLUS_ESS_CMP_TYPE 0x0F9F). The 6 scalar/enum/
+ *  string fields go through the generic infra; the Contact (emergency-call) is an item reference
+ *  (Int32 = [refType:2 BE][refId:2 BE] → 0x0FBE digital contact) exposed as a dropdown, the caller
+ *  supplies the contact options via `contacts` (None is built-in). Entitlement-gated in the OEM CPS;
+ *  Massi exposes it. Reads the FIRST ESS block (like Phone/DigEmer treat their multi-instance block). */
+export const MOTOTRBO_CAPPLUS_ESS_TYPE = 0xf9f;
+export const CAPPLUS_ESS_CONTACT_FIELD = 'CAPPLUSESS_CAPPLUSECALLIDITEM';
+const CAPPLUS_ESS_CONTACT_OFF = 2;
+export function capPlusSystemFromItems(items: MototrboItem[], contacts?: { itemId: number; name: string }[]): MototrboSetting[] {
+  const rows = settingsFromItems(items, CAPPLUS_ESS_FIELDS);
+  if (!rows.length) return rows;   // no ESS block present on this radio
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_CAPPLUS_ESS_TYPE);
+  const raw = it && it.data.length >= CAPPLUS_ESS_CONTACT_OFF + 4 ? rdU32(it.data, CAPPLUS_ESS_CONTACT_OFF) : 0;
+  const options: [number, string][] = [[0, 'None']];
+  for (const c of contacts ?? []) options.push([((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
+  const contact: MototrboSetting = { name: CAPPLUS_ESS_CONTACT_FIELD, label: 'Contact', ftype: 'Refer', value: raw, options };
+  const at = rows.findIndex((r) => r.name === 'CAPPLUSESS_EMALRTSEL');  // Contact sits after Mode, per OEM CPS order
+  if (at >= 0) rows.splice(at + 1, 0, contact); else rows.push(contact);
+  return rows;
+}
+export function applyCapPlusSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  const { [CAPPLUS_ESS_CONTACT_FIELD]: contact, ...scalar } = edits;
+  let out = applySettings(items, scalar, CAPPLUS_ESS_FIELDS);
+  if (contact !== undefined) {
+    out = out.map((it) => {
+      if (!(it.part === 0x80 && it.type === MOTOTRBO_CAPPLUS_ESS_TYPE && it.data.length >= CAPPLUS_ESS_CONTACT_OFF + 4)) return it;
+      const d = Uint8Array.from(it.data);
+      wrU32(d, CAPPLUS_ESS_CONTACT_OFF, (Number(contact) >>> 0));
       return { ...it, data: d };
     });
   }

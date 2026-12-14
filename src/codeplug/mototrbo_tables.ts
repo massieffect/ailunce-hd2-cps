@@ -332,6 +332,28 @@ export const DIGEMER_FIELDS: typeof GENSET_FIELDS = [
   { name: "DESS_IMPOLITERETRYNUM", label: "Impolite Retries", off: 6, bit: 7, width: 4, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 15, blk: 0xfb6 },
   { name: "DESS_POLITERETRYNUM", label: "Polite Retries", off: 6, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 15, blk: 0xfb6 },
 ];
+// ── Capacity Plus Emergency System (CAPACITY_PLUS_ESS_CMP_TYPE 0x0F9F, 40 B) ──
+// The Capacity Plus System's emergency config. Same field family as the Digital Emergency System
+// (DIGEMER) — identical enum VALUES (CAPPLUSESS_*_Lov == DESS_*_Lov), so we reuse the DESS_*_Lov
+// label maps the renderer already ships. Labels + ranges from FieldAttribute.PCR.CapacityPlusEmergencySystems
+// (System Name, Alarm Type, Mode, TX Interrupt, Hot Mic Duration (sec) 10-120 step10, Number of Retries 0-15).
+// CAPPLUSESS_CAPPLUSEAWT (off7, Editable=false, token-only UIName) is an internal non-user field → excluded.
+// CAPPLUSESS_CAPPLUSECALLIDITEM (off2, "Contact", Int32 ref) is an emergency-call contact ref — appended as a
+// Refer dropdown by capPlusSystemFromItems (same mechanism as the DigEmer Revert Channel).
+// Field order mirrors the OEM CPS (FieldAttribute.PCR.CapacityPlusEmergencySystems):
+// System Name → Alarm Type → Mode → [Contact, inserted at runtime] → Number of Retries →
+// Hot Mic Duration → TX Interrupt. (off/bit are byte positions, independent of this display order.)
+// EMHOTMICCLCNT / TXDUR / RXDUR are Paradise-family-only (no Matrix OriginalVersion) ⇒ not on the
+// XPR6550; CAPPLUSEAWT is Editable=false / IsNonCPSField ⇒ not shown. Both correctly omitted.
+export const CAPPLUS_ESS_FIELDS: typeof GENSET_FIELDS = [
+  { name: "CAPPLUSESS_ALIAS", label: "System Name", off: 8, bit: 7, width: 8, size: 32, type: "String", ftype: "String", blk: 0xf9f },
+  { name: "CAPPLUSESS_EMGCYALRMTYPE", label: "Alarm Type", off: 0, bit: 4, width: 2, size: 1, type: "Byte", ftype: "List", lov: "DESS_EMGCYALRMTYPE_Lov", blk: 0xf9f },
+  { name: "CAPPLUSESS_EMALRTSEL", label: "Mode", off: 1, bit: 2, width: 3, size: 1, type: "Byte", ftype: "List", lov: "DESS_EMALRTSEL_Lov", blk: 0xf9f },
+  { name: "CAPPLUSESS_POLITERETRYNUM", label: "Number of Retries", off: 6, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 15, blk: 0xf9f },
+  { name: "CAPPLUSESS_EMHOTMICDUR", label: "Hot Mic Duration (sec)", off: 1, bit: 7, width: 4, size: 1, type: "Byte", ftype: "Int", min: 10, step: 10, max: 120, blk: 0xf9f },
+  { name: "CAPPLUSESS_EMERINT", label: "TX Interrupt", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xf9f },
+];
+
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

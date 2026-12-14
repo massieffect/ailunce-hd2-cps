@@ -20,7 +20,7 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
-import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -32,7 +32,7 @@ export interface CtbImportResult {
   mdcSystems?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
-  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
+  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
   controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
   importGaps?: string[];
@@ -58,6 +58,8 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   ACCY_3RDPPCBLMD: { MOTOSTR: 0, DEFAULT: 0, IP: 1, NONIP: 2, TELEMETRY: 3, GENERIC: 4, MBPTT: 5, FRONTIP: 1, FRONTNONIP: 2, REARIP: 16, REARNONIP: 32 },
   DESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
   DESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
+  CAPPLUSESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
+  CAPPLUSESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
 };
 
 // Control-button feature token→code, the unified set mined from every `CBP_*BTN{SHORT,LONG}_Lov`
@@ -395,6 +397,25 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const scan = settingsFromXml(SCAN_FIELDS);
   const digSig = settingsFromXml(DIGSIG_FIELDS);
   const digEmer = settingsFromXml(DIGEMER_FIELDS);
+  const capPlusSystem = settingsFromXml(CAPPLUS_ESS_FIELDS);   // Capacity Plus System (ESS) — entitlement unlock
+  if (capPlusSystem.length) {
+    // CAPPLUSESS_CAPPLUSECALLIDITEM is a DBRefField → PCRContacts (a digital contact). settingsFromXml
+    // builds only scalar fields, so add the Contact dropdown here the same way the radio-read path
+    // (capPlusSystemFromItems) does: options = None + this codeplug's digital contacts; resolve the
+    // stored ref from the element's TypeID attr (TypeID="NONE" ⇒ None) + id, as a [type:2][id:2] ref.
+    const options: Array<[number, string]> = [[0, 'None']];
+    for (const c of contacts) if (c.kind === 'digital') options.push([((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);
+    const m = xml.match(/<CAPPLUSESS_CAPPLUSECALLIDITEM([^>]*)>([^<]*)</);
+    let refVal = 0;
+    if (m) {
+      const typeId = (m[1].match(/TypeID="([^"]*)"/) || ['', ''])[1];
+      const id = parseInt(m[2], 10) || 0;
+      if (typeId && typeId !== 'NONE') refVal = ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | (id & 0xffff)) >>> 0;
+    }
+    const at = capPlusSystem.findIndex((r) => r.name === 'CAPPLUSESS_EMALRTSEL');  // Contact sits after Mode, per OEM CPS order
+    const contactRow = { name: 'CAPPLUSESS_CAPPLUSECALLIDITEM', label: 'Contact', ftype: 'Refer', value: refVal, options };
+    if (at >= 0) capPlusSystem.splice(at + 1, 0, contactRow); else capPlusSystem.push(contactRow);
+  }
   const menu = settingsFromXml(MENU_FIELDS);
 
   // ── Control Buttons (CBP_CMP_TYPE): the 10 portable buttons' Short/Long feature + 2 press timers.
@@ -451,7 +472,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, privacyKeys,
-    settings, accessories, scan, digSig, digEmer, menu, network,
+    settings, accessories, scan, digSig, digEmer, capPlusSystem, menu, network,
     controlButtons, phone,
     importGaps: gaps,
   };

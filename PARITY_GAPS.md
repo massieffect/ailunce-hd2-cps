@@ -813,6 +813,28 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       `trboPrivacyKeys`. verify.ts: 8 new assertions (binary parse/encode/read-back/no-op + `.ctb` key table + channel ref)
       ALL PASS. Driven: the dropdown shows `None` + `Privacy Key1 [SEL]` against the real sample. ⚠ *Creating/editing* a
       key (a new ENHPRI block) is a structural write — not built yet; same confirm-gate + HW-proof requirement as channel-add.
+    - **Capacity Plus System (ESS) screen — BUILT + 1:1 field-audited + driven on the real app (2026-12-14).** New
+      "Capacity Plus" nav item + `#view-capplus` settings screen (shared `renderTrboSettingScreen` engine). Backing
+      block = `CAPACITY_PLUS_ESS_CMP` (ISH type **0x0F9F**, 40-byte component). **Field coverage audited against the OEM
+      CPS metadata in his Motorola folder** (`moto_re/xml/Common.Metadata.IA.FieldAttribute.PCR.CapacityPlusEmergencySystems.xml`):
+      that FieldAttribute lists 11 record fields, but only those carrying a `ProductFamily="Matrix"` `OriginalVersion` are
+      shown on the XPR 6550 (a_MATRIX family). The 7 Matrix-shown fields are **exactly** what Massi exposes, in CPS order:
+      System Name (`CAPPLUSESS_ALIAS`), Alarm Type (`EMGCYALRMTYPE`, DESS_EMGCYALRMTYPE_Lov), Mode (`EMALRTSEL`,
+      DESS_EMALRTSEL_Lov), Contact (`CAPPLUSECALLIDITEM` — DBRefField→PCRContacts, resolved to a digital-contact 0x0FBE
+      ref dropdown), Number of Retries (`POLITERETRYNUM` 0–15), Hot Mic Duration (`EMHOTMICDUR` 10–120 s), TX Interrupt
+      (`EMERINT`). **Correctly OMITTED** (verified, not guessed): `EMHOTMICCLCNT`/`EMHOTMICTXDUR`/`EMHOTMICRXDUR` have NO
+      Matrix OriginalVersion (Paradise/ParadiseLight-only — newer radios, same as the DESS Hot-Mic sub-fields), and
+      `CAPPLUSEAWT` is `Editable="false" IsNonCPSField="true"` (the internal Alert Wait Time). Reuses the DESS enum Lovs
+      (identical value sets). Built across `mototrbo_tables.ts` (`CAPPLUS_ESS_FIELDS`), `mototrbo.ts`
+      (`capPlusSystemFromItems`/`applyCapPlusSystem` + Contact ref off2 i32), `ctb.ts` (`.ctb` import incl. the Contact
+      dropdown resolved from the file's TypeID attr + its digital contacts), `main.ts` (read `capPlusSystem` + write
+      `capPlusEdits`), `preload.ts`, and the renderer (view/state/edits/dirty-count/write-summary). verify.ts: 13 new
+      round-trip assertions ALL PASS. **Driven on the real Sample_XPR6550.ctb:** the screen renders "Sys1" with Alarm
+      Type Disabled / Mode Emergency Alarm / Contact None / Retries 5 / Hot Mic 10 / TX Interrupt off — matches the
+      sample's one factory-default ESS exactly, both the `.ctb`-open and radio-read paths (same 7 fields). ⚠ The sample's
+      Cap+ data is factory-default placeholder (all channels conventional/`NA`, trunking off); *creating* a new ESS
+      system / Cap+ talkgroup / per-channel Cap+ trunking fields (CP_CAPPLUSBEACONINTERVAL etc, `Applicable="NA"` here)
+      are later structural increments, not needed for this screen's 1:1.
     - **Applicability check on the real sample (2026-12-14) — these three are NOT worth a channel dropdown now**
       (applying the item-12 "serialized ≠ shown" lesson): **GPS Revert** reads `Applicable="Disabled"` (digital) / `NA`
       (analog) — not shown; **RAS** reads `Enabled` in serialization but the codeplug has ZERO RASDATA blocks → the
@@ -839,5 +861,7 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
 which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
 **Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B
-Enhanced Privacy done; remaining Batch-B refs = Signaling System TX/RX, GPS Revert, RAS still to build].** The only thing holding Beta is the structural RADIO WRITE not yet being
+Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audited; remaining Batch-B refs = Signaling
+System TX/RX, GPS Revert, RAS still to build (all `NA`/empty on this radio), plus later structural Cap+ increments
+(new ESS / Cap+ talkgroup / per-channel Cap+ trunking)].** The only thing holding Beta is the structural RADIO WRITE not yet being
 hardware-proven (item 4's blocker), NOT any missing field/screen.

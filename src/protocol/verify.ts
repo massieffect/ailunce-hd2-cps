@@ -60,6 +60,10 @@ import {
   digEmerFromItems as trboDigEmerFromItems,
   applyDigEmer as trboApplyDigEmer,
   MOTOTRBO_DIGEMER_TYPE,
+  capPlusSystemFromItems as trboCapPlusFromItems,
+  applyCapPlusSystem as trboApplyCapPlus,
+  MOTOTRBO_CAPPLUS_ESS_TYPE,
+  CAPPLUS_ESS_CONTACT_FIELD,
   phoneSystemFromItems as trboPhoneFromItems,
   applyPhoneSystem as trboApplyPhone,
   MOTOTRBO_PHONE_TYPE,
@@ -864,6 +868,48 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO DigEmer Revert=CH7 writes item ref [type:2 BE][id:2 BE]',
     o3[2] === 0x0f && o3[3] === 0xfb && o3[4] === 0x00 && o3[5] === 0x07 && o3.every((b, i) => (i >= 2 && i <= 5) || b === de[i]));
   check('MOTOTRBO DigEmer Revert=CH7 reads back the ref', trboDigEmerFromItems([{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: o3 }] as any, chans).find((f) => f.name === 'DESS_DIGITEMRVRTPERSIT')!.value === refVal);
+}
+
+// ── MOTOTRBO Capacity Plus System (ESS): CAPACITY_PLUS_ESS_CMP (0xF9F) — 40-byte block ──
+{
+  const es = new Uint8Array(40);
+  // off0: AlarmType(b4:2)=0 Disabled, TXInterrupt(b0)=0
+  // off1: HotMic(b7:4)=0 → 10s; Mode(b2:0)=0 Emergency Alarm
+  // off2..5: Contact ref = 0 (None)
+  es[6] = 0x05;   // Number of Retries (b3:0) = 5
+  const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) { es[8 + i * 2] = 0; es[8 + i * 2 + 1] = nm.charCodeAt(i); }
+  // a digital contact to populate the Contact dropdown (itemId 1, name "Call1")
+  const items = [{ part: 0x80, type: MOTOTRBO_CAPPLUS_ESS_TYPE, id: 0, data: es }];
+  const contacts = [{ itemId: 1, name: 'Call1' }];
+  const s = trboCapPlusFromItems(items as any, contacts);
+  const row = (n: string) => s.find((f) => f.name === n);
+  const val = (n: string) => row(n)?.value;
+  check('MOTOTRBO Cap+ ESS exposes 7 fields (6 scalar + Contact)', s.length === 7);
+  check('MOTOTRBO Cap+ ESS System Name = Sys1', val('CAPPLUSESS_ALIAS') === 'Sys1');
+  check('MOTOTRBO Cap+ ESS Alarm Type = 0 (Disabled)', val('CAPPLUSESS_EMGCYALRMTYPE') === 0);
+  check('MOTOTRBO Cap+ ESS Mode = 0 (Emergency Alarm)', val('CAPPLUSESS_EMALRTSEL') === 0);
+  check('MOTOTRBO Cap+ ESS TX Interrupt = 0', val('CAPPLUSESS_EMERINT') === 0);
+  check('MOTOTRBO Cap+ ESS Hot Mic raw 0 → 10 s', val('CAPPLUSESS_EMHOTMICDUR') === 10);
+  check('MOTOTRBO Cap+ ESS Number of Retries = 5', val('CAPPLUSESS_POLITERETRYNUM') === 5);
+  const con = row(CAPPLUS_ESS_CONTACT_FIELD);
+  check('MOTOTRBO Cap+ ESS Contact = None (0)', con?.value === 0);
+  check('MOTOTRBO Cap+ ESS Contact dropdown = None + Call1', !!con?.options && con.options.length === 2
+    && con.options[0][1] === 'None' && con.options[1][1] === 'Call1');
+  // no-op apply byte-identical
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyCapPlus(items as any, noop).find((x) => x.type === MOTOTRBO_CAPPLUS_ESS_TYPE)!.data;
+  check('MOTOTRBO Cap+ ESS no-op apply byte-identical', applied.every((b, i) => b === es[i]));
+  // set Hot Mic 120 → raw 11; only off1 top nibble changes
+  const o2 = trboApplyCapPlus(items as any, { CAPPLUSESS_EMHOTMICDUR: 120 }).find((x) => x.type === MOTOTRBO_CAPPLUS_ESS_TYPE)!.data;
+  check('MOTOTRBO Cap+ ESS set Hot Mic 120 → raw 11', ((o2[1] >> 4) & 0xf) === 11
+    && trboCapPlusFromItems([{ part: 0x80, type: MOTOTRBO_CAPPLUS_ESS_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'CAPPLUSESS_EMHOTMICDUR')!.value === 120);
+  // set Contact to Call1 → item ref (0x0FBE<<16)|1 at off2 (BE), only 4 bytes change
+  const refVal = ((0x0fbe << 16) | 1) >>> 0;
+  const o3 = trboApplyCapPlus(items as any, { [CAPPLUS_ESS_CONTACT_FIELD]: refVal }).find((x) => x.type === MOTOTRBO_CAPPLUS_ESS_TYPE)!.data;
+  check('MOTOTRBO Cap+ ESS Contact=Call1 writes item ref [type:2 BE][id:2 BE]',
+    o3[2] === 0x0f && o3[3] === 0xbe && o3[4] === 0x00 && o3[5] === 0x01 && o3.every((b, i) => (i >= 2 && i <= 5) || b === es[i]));
+  check('MOTOTRBO Cap+ ESS Contact=Call1 reads back the ref',
+    trboCapPlusFromItems([{ part: 0x80, type: MOTOTRBO_CAPPLUS_ESS_TYPE, id: 0, data: o3 }] as any, contacts).find((f) => f.name === CAPPLUS_ESS_CONTACT_FIELD)!.value === refVal);
 }
 
 // ── MOTOTRBO Phone System: CNV_SYS_CMP_TYPE (0xF88) — his real 56-byte block ──

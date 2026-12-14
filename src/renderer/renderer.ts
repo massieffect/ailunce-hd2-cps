@@ -242,6 +242,7 @@ function isBusy(): boolean { return _busy; }
 const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status'); e.className = k; e.textContent = t; if (k !== 'idle') setBusy(false); };
 
 // ---- enum tables (match the Retevis CPS) ----
+const ANALOG_CTYPES: Record<number, string> = { 1: 'MDC Group Call', 2: 'MDC Private Call', 3: 'Analog All System Call' };
 const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
 const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
 const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
@@ -2249,7 +2250,7 @@ function select(i: number) {
 // step (RE'd but not yet hardware-proven, so the ⬆ Write path stays supervised — see renderTrboInfo).
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
 let trboChannels: Array<Record<string, any>> = [];
-let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }> = [];
+let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number }> = [];
 let trboContactSel = -1;        // selected contact row index
 let trboContactsDirty = false;
 let trboNewContactSeq = -1;     // temp itemId for not-yet-written contacts
@@ -2518,7 +2519,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   };
 }
 
-function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>): void {
+function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number }>): void {
   const rows = document.getElementById('ctRows'); if (!rows) return;
   // MOTOTRBO native call type: 0 = All Call, 1 = Private Call, 2 = Group Call (CONTACT_CALL_TYPE).
   const ctOpts = [[1, 'Private Call'], [2, 'Group Call'], [0, 'All Call']] as const;
@@ -2528,10 +2529,10 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
         <td><input type="text" class="tc-name" maxlength="16" value="${esc(c.name)}" style="width:170px"></td>
         <td>${c.kind === 'digital'
           ? `<select class="tc-ctype">${ctOpts.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select>`
-          : '<span class="muted">Analog</span>'}</td>
+          : `<span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span>`}</td>
         <td class="num">${c.kind === 'digital'
           ? `<input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px">`
-          : '<span class="muted">—</span>'}</td>
+          : (c.callId ? `<span class="muted">${(c.callId & 0xffff).toString(16).toUpperCase().padStart(4, '0')}</span>` : '<span class="muted">—</span>')}</td>
         <td></td><td></td><td></td></tr>`).join('')
     : '<tr><td colspan="7" class="placeholder">Read the radio to list contacts.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => {

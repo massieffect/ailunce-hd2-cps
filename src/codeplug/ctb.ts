@@ -142,6 +142,8 @@ const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 
 // the radio read packs into one-touch byte0 bits5:3 (callMode), so the file import matches that path.
 // NONE=0 (slot off), DGTLCONV6PT25=1 (digital call), CapPlus=2, Home Revert=3, MDC=4, DMR3=6.
 const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, HOME_REVERT: 3, MDCMODE: 4, DMR3MODE: 6 };
+// Analog-contact call type (AU_CALLTYPE_Lov): MDC group / MDC private / analog all-system call.
+const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
 
 // read the first value of a child tag inside an element's inner XML.
 function g(block: string, tag: string): string | null {
@@ -201,7 +203,10 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
     const id = listId(attrs);
-    contacts.push({ itemId: id, kind: 'analog', name: g(body, 'AU_CALLALIAS') ?? '', callId: 0, callType: 0 });
+    const anName = g(body, 'AU_CALLALIAS') ?? '';
+    // AU_CALLLSTID is the MDC ANI id, stored as a hex string (e.g. "E001"). AU_CALLTYPE = the MDC call type.
+    contacts.push({ itemId: id, kind: 'analog', name: anName, callId: parseInt(g(body, 'AU_CALLLSTID') ?? '0', 16) || 0, callType: 0,
+      anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`) });
   }
 
   // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──

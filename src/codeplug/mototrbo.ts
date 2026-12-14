@@ -613,9 +613,12 @@ export interface MototrboContact {
   itemId: number;
   kind: 'digital' | 'analog';
   name: string;
-  callId: number;    // digital: DMR ID; analog: unused
+  callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
+  anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
 }
+// Analog-contact call type (AU_CALLTYPE_Lov), display labels.
+export const ANALOG_CALL_TYPE: Record<number, string> = { 1: 'MDC Group Call', 2: 'MDC Private Call', 3: 'Analog All System Call' };
 
 function rdLetStrBE(d: Uint8Array, fieldOff: number, len: number): string {
   const base = LIST_LET_PREFIX + fieldOff;
@@ -637,7 +640,8 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
         callType: (d[LIST_LET_PREFIX] >> 0) & 0x07, // DU_CALLTYPE b2.3
       });
     } else if (it.type === MOTOTRBO_ANALOG_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 42) {
-      out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: 0, callType: 0 });
+      // Same let layout as digital: AU_CALLTYPE in field byte 0 low bits, AU_CALLLSTID (MDC ANI id) u32 BE @field+6.
+      out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: rdU32(it.data, LIST_LET_PREFIX + 6), callType: 0, anType: it.data[LIST_LET_PREFIX] & 0x07 });
     }
   }
   return out;

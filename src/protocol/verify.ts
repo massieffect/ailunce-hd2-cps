@@ -830,7 +830,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const xml = '<LTD_CODEPLUG VERSION="13.01.03">'
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
     + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
-    + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
+    + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
     + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="0"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>1</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
@@ -867,7 +867,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0);
   check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
-    && (r.contacts![1] as any).kind === 'analog');
+    && (r.contacts![1] as any).kind === 'analog'
+    && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
   check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');

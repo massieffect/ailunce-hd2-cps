@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -626,6 +626,17 @@ export function controlButtonsFromItems(items: MototrboItem[]): MototrboSetting[
 }
 export function applyControlButtons(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   return applySettings(items, edits, CBP_FIELDS);
+}
+
+/** Scan (radio-wide) — the global scan parameters (SCAN_RAD_CMP_TYPE 0x34): Priority Alert, PL
+ *  Required, Digital/Analog Hang Time. These are the a_MATRIX-visible, cleanly-labeled editable
+ *  fields; two raw-labeled fields in the same block are held (see SCAN_FIELDS comment). */
+export const MOTOTRBO_SCAN_TYPE = 0x34;
+export function scanSettingsFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, SCAN_FIELDS);
+}
+export function applyScanSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, SCAN_FIELDS);
 }
 
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──

@@ -25,6 +25,9 @@ import {
   controlButtonsFromItems as trboControlsFromItems,
   applyControlButtons as trboApplyControls,
   MOTOTRBO_CBP_TYPE,
+  scanSettingsFromItems as trboScanFromItems,
+  applyScanSettings as trboApplyScan,
+  MOTOTRBO_SCAN_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -378,6 +381,42 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Controls duration edit touches only RAD_CFG byte 7', rcOut.every((b, i) => i === 7 || b === radcfg[i]));
   const cbpUntouched = out2.find((x) => x.type === MOTOTRBO_CBP_TYPE)!.data;
   check('MOTOTRBO Controls duration edit leaves CBP untouched', cbpUntouched.every((b, i) => b === cbp[i]));
+}
+
+// ── MOTOTRBO Scan (radio-wide): SCAN_RAD_CMP_TYPE (0x34) — his real 12-byte block ──
+{
+  // His actual codeplug SCAN_RAD block: 40 08 06 06 00 00 10 03 06 02 00 00
+  //   off0 0x40 = NUIDELEN(b6)=1 (held, not exposed), Priority Alert(b5)=0, PL Required(b4)=0
+  //   off1 Digital Hang Time raw 8 → 500 + 8*500 = 4500 ms ; off9 Analog Hang Time raw 2 → 0 + 2*500 = 1000 ms
+  const scan = Uint8Array.from([0x40, 0x08, 0x06, 0x06, 0x00, 0x00, 0x10, 0x03, 0x06, 0x02, 0x00, 0x00]);
+  const radcfg = new Uint8Array(372); radcfg[3] = 0x5a;   // unrelated block, must stay untouched
+  const items = [
+    { part: 0x80, type: MOTOTRBO_SCAN_TYPE, id: 0, data: scan },
+    { part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: radcfg },
+  ];
+  const s = trboScanFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO Scan exposes 4 a_MATRIX-visible labeled fields', s.length === 4);
+  check('MOTOTRBO Scan Priority Alert = 0 (off0 bit5)', val('SC_PSCANALERTEN') === 0);
+  check('MOTOTRBO Scan PL Required = 0 (off0 bit4)', val('SC_PSDEFSIGEN') === 0);
+  check('MOTOTRBO Scan Digital Hang Time raw 8 → 4500 ms', val('SC_HANGTIME_DIGITAL') === 4500);
+  check('MOTOTRBO Scan Analog Hang Time raw 2 → 1000 ms', val('SC_ALGHANGTIME') === 1000);
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyScan(items as any, noop);
+  const scanNoop = applied.find((x) => x.type === MOTOTRBO_SCAN_TYPE)!.data;
+  check('MOTOTRBO Scan no-op apply byte-identical', scanNoop.every((b, i) => b === scan[i]));
+  // Priority Alert on → only off0 bit5 set
+  const out = trboApplyScan(items as any, { SC_PSCANALERTEN: 1 });
+  const scanOut = out.find((x) => x.type === MOTOTRBO_SCAN_TYPE)!.data;
+  check('MOTOTRBO Scan Priority Alert on sets off0 bit5 only',
+    scanOut[0] === (scan[0] | 0x20) && scanOut.every((b, i) => i === 0 || b === scan[i]));
+  // Digital Hang Time → 3000 ms → raw (3000-500)/500 = 5 at off1 only
+  const out2 = trboApplyScan(items as any, { SC_HANGTIME_DIGITAL: 3000 });
+  const scanOut2 = out2.find((x) => x.type === MOTOTRBO_SCAN_TYPE)!.data;
+  check('MOTOTRBO Scan Digital Hang Time 3000 ms → raw 5 at off1 only',
+    scanOut2[1] === 5 && scanOut2.every((b, i) => i === 1 || b === scan[i]));
+  check('MOTOTRBO Scan edit leaves RAD_CFG untouched',
+    out2.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data.every((b, i) => b === radcfg[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

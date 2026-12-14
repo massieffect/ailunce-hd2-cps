@@ -260,6 +260,24 @@ export const ACCY_FIELDS: typeof GENSET_FIELDS = [
   { name: "RC_EXTANLGFX", label: "Analog Accessory Mic Gain (dB)", off: 27, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
   { name: "RC_EXTDIGFX", label: "Digital Accessory Mic Gain (dB)", off: 29, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
 ];
+// ── Scan (radio-wide) screen (SCAN_RAD_CMP_TYPE 0x34, 12 bytes, singleton) ──
+// The radio-wide scan parameters (NOT per-scan-list). Fields + labels = FieldAttribute.PCR.Scan.xml
+// (UIName, Visible+Editable); offsets/bits = SCAN_RAD_CMP_TYPE in the Matrix CPLayout; per-model
+// visibility = ModelTiering against his a_MATRIX / CFS_DIGITAL token set.
+//   Digital Hang Time: ModelTiering MinValue(a_MATRIX)=500, step 500, max 10000.
+//   Analog Hang Time: no a_MATRIX MinValue → 0, step 500, max 10000.
+// EXCLUDED on purpose: SC_OHSUSPSCAN ("Off-Hook Suspends") — ModelTiering hides it on a_MATRIX
+// (visible only on Morpheus/Paradise-mobile/Tahiti). SC_NUMPRISAM + SC_NUIDELEN — editable in the
+// metadata but their UIName is the raw token (no friendly label) and no resx binding resolves it,
+// so per the never-guess rule they are HELD (tracked in PARITY_GAPS.md), not shown with a made-up
+// label. The six Editable=false fields (SC_RADSCANMONHT/SC_RADDTCSQ/SC_USERINITSCANRT/SCAN_RAD_DTPL/
+// SCAN_RAD_DATAHOLDTIME/SC_DGTSCANDTTM) are display-only internals the CPS does not let you edit.
+export const SCAN_FIELDS: typeof GENSET_FIELDS = [
+  { name: "SC_PSCANALERTEN", label: "Priority Alert", off: 0, bit: 5, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x34 },
+  { name: "SC_PSDEFSIGEN", label: "PL Required", off: 0, bit: 4, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x34 },
+  { name: "SC_HANGTIME_DIGITAL", label: "Digital Hang Time (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 500, step: 500, max: 10000, blk: 0x34 },
+  { name: "SC_ALGHANGTIME", label: "Analog Hang Time (ms)", off: 9, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 500, max: 10000, blk: 0x34 },
+];
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

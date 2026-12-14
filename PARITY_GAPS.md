@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: every screen + dropdown his radio exposes is built & byte-validated against his real codeplug; write not HW-proven; one radio-wide Scan-settings page still to build
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: every screen + dropdown + editable field his radio exposes is built & byte-validated against his real codeplug; the only thing left for 1:1 is proving the write path on hardware
 
 > **2026-12-14 breakthrough — the enum tables were NOT missing after all.** The earlier
 > "one root blocker: the `*_Lov` value tables are absent from the decrypted metadata" conclusion
@@ -452,6 +452,30 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
     `CFS_TRANSINT`) and `TGPRVSERVONOFF` (needs `CFS_ENHPRIVACY`) are INCLUDED based on his codeplug
     evidence (digital radio; a named privacy key "Privacy Key 1" present). The radio's actual
     flashcode (read over XCMP, not fully in the codeplug) would confirm; a capture could prune them.
+- **Scan (radio-wide)** (`scanSettingsFromItems`/`applyScanSettings`, SCAN_RAD_CMP_TYPE 0x34, 12 B
+  singleton, 2026-12-14): the radio-wide scan parameters (distinct from the per-scan *lists*).
+  Exposes the four a_MATRIX-visible, cleanly-labeled editable fields — **Priority Alert**
+  (`SC_PSCANALERTEN`), **PL Required** (`SC_PSDEFSIGEN`), **Digital Hang Time (ms)**
+  (`SC_HANGTIME_DIGITAL`, ModelTiering a_MATRIX min 500 / step 500 / max 10000), **Analog Hang Time
+  (ms)** (`SC_ALGHANGTIME`, min 0 / step 500 / max 10000). Labels from `FieldAttribute.PCR.Scan`,
+  offsets/bits from the Matrix CPLayout, per-model visibility from ModelTiering vs his token set.
+  Validated vs his real block (`40 08 06 06 00 00 10 03 06 02 00 00` → Priority Alert off, PL
+  Required off, Digital Hang Time 4500 ms, Analog Hang Time 1000 ms); no-op apply 0-diff
+  (whole-codeplug), edits byte-isolated (self-tested, 11 checks).
+  - **Two fields in this block are HELD, not shown** (never guess, per the main rule):
+    `SC_NUMPRISAM` (Number of Priority Samples, `SC_NUMPRISAM_Lov` = STR_ONE 0 / STR_TWO 1) and
+    `SC_NUIDELEN` (a Bool). Both are `Editable=true` in the metadata, but their **`UIName` is the
+    raw field token** and NO `.resx` entry is keyed by that token (candidate strings "Time Between
+    Priority Samples (ms)" / "Nuisance Delete" exist under *other* resource keys, and no
+    AliasItemMap / VirtualCPFieldMap / ModelTiering alias binds them) — so the exact CPS label and,
+    for `SC_NUMPRISAM`, the exact STR_ONE/STR_TWO display text are unresolved in the available
+    metadata. Exposing them would mean guessing labels. His stored values are at the a_MATRIX
+    defaults (NUMPRISAM 0, NUIDELEN 1). Closing this needs the CPS resource binding (or a screenshot
+    of his Matrix Scan page).
+  - **Excluded correctly:** `SC_OHSUSPSCAN` ("Off-Hook Suspends") — ModelTiering hides it on
+    a_MATRIX (visible only on Morpheus / Paradise-mobile / Tahiti). Six `Editable=false` display-only
+    internals (`SC_RADSCANMONHT`/`SC_RADDTCSQ`/`SC_USERINITSCANRT`/`SCAN_RAD_DTPL`/
+    `SCAN_RAD_DATAHOLDTIME`/`SC_DGTSCANDTTM`) — the CPS does not let you edit them.
 - **One Touch Calls** (0x0FB1, 6 slots) + **Text Messages / Quick Text** (0x0FBB): parsed + shown.
 - **Network** (`networkFromItems`/`applyNetwork`, NETSET 0x0072, 68 B singleton): CAI Group
   Network, Radio IP, Forward-to-PC (Accessory) IP, ARS/TMS IP, TMS/Telemetry/ARS UDP ports,
@@ -466,7 +490,7 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   identifiable (RAD_MENU=0x5E, ACCESSORY_CONNECTOR=0x6D, GPS_CONFIG=0x6F, PSWD=0x7C, SURC=0x7D, …),
   no more size-match guessing.
 - **Write path** (`radio:mototrboWrite`): merges channel + General-Settings + Network + Menu +
-  Accessories + Control-Buttons edits onto the cached items, encodes, and writes ONLY changed records
+  Accessories + Control-Buttons + Scan edits onto the cached items, encodes, and writes ONLY changed records
   via the backup→write→read-back-verify driver path (restores on any mismatch). Config-block edits
   are chained on one evolving item set before diffing, so a block shared by two screens (RAD_CFG,
   touched by General / Accessories / Control Buttons) accumulates all edits instead of one clobbering
@@ -476,22 +500,15 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 1. **Write-to-radio is NOT hardware-proven** — `WriteIshItem` (0x0101) is RE'd; the whole write
    path is byte-safe (backup + read-back verify + restore) but has not been run against his radio.
    Treat the first write as a supervised proving run with a known-good codeplug on hand.
-2. **Radio-wide Scan settings page (SCAN_RAD 0x34)** — the one user-facing editable config page his
-   codeplug has that Massi doesn't yet render. (Massi has scan *lists*; this is the radio-wide Scan
-   *settings*: Priority Alert, PL Required, Digital/Analog Hang Time, Priority Sample, Nuisance
-   Delete.) Block + offsets known (`SCAN_RAD_CMP_TYPE`, All models, 12 B). Not yet built because it
-   needs its own careful cycle like the buttons: (a) per-field a_MATRIX applicability — several Scan
-   fields are vote-scan / IPSC-gated and must be excluded (e.g. `SC_OHSUSPSCAN` is a_MATRIX-hidden);
-   (b) two fields (`SC_NUMPRISAM`, `SC_NUIDELEN`) have NO friendly label keyed by token in the
-   extracted `.resx` (the strings "Priority Sample Time (ms)" / "Nuisance Delete" exist but under a
-   different resource binding) — must trace the UIName→resource binding, NOT guess. Cleanly-labeled
-   applicable fields today: Priority Alert, PL Required, Digital Hang Time, Analog Hang Time. **Next
-   RE task:** resolve the 2 label bindings + the applicability gating, then build (reusing the
-   generic multi-block settings infra).
+2. **Two Scan fields held for lack of a resolvable label** (`SC_NUMPRISAM`, `SC_NUIDELEN`, in the
+   now-built Scan page) — see the Scan section above. Both are editable in the metadata but neither
+   the field label nor (for NUMPRISAM) the enum display text is keyed by token in the extracted
+   `.resx`, so showing them means guessing. Held per the never-guess rule until the CPS resource
+   binding or a screenshot of his Matrix Scan page resolves them. All other Scan fields are built.
    - **RAD_DISPLAY (0x0b)** has one additional editable field (Auto Backlight, `RDIS_AUTOLITEEN`)
      the OEM folds into General Settings — minor; fold in when confirmed.
-   (The new dropdowns + Control Buttons all share the same byte-safe write path as #1 — none
-   HW-proven yet either.)
+   (Every built screen — channels, General Settings, Network, Menu, Accessories, Control Buttons,
+   Scan — shares the same byte-safe write path as #1; none HW-proven yet either.)
 3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
    TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
 4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt

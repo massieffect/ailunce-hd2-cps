@@ -144,6 +144,9 @@ const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 
 const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, HOME_REVERT: 3, MDCMODE: 4, DMR3MODE: 6 };
 // Analog-contact call type (AU_CALLTYPE_Lov): MDC group / MDC private / analog all-system call.
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
+// Per-digital-contact: DU_RINGTYPE_Lov (No Style + Ringer1-10) and DU_ROUTETYPE_Lov.
+const DU_RINGTYPE_MAP: Record<string, number> = { NOSTYLE: 0, RINGER1: 1, RINGER2: 2, RINGER3: 3, RINGER4: 4, RINGER5: 5, RINGER6: 6, RINGER7: 7, RINGER8: 8, RINGER9: 9, RINGER10: 10 };
+const DU_ROUTETYPE_MAP: Record<string, number> = { REGULAR: 0, OPTIONBOARD: 1, NONIP_PERIPHERAL: 2, BROADCAST: 3 };
 
 // read the first value of a child tag inside an element's inner XML.
 function g(block: string, tag: string): string | null {
@@ -198,7 +201,11 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const id = listId(attrs);
     const name = g(body, 'DU_CALLALIAS') ?? '';
     const callType = mapTok(CALLTYPE_MAP, g(body, 'DU_CALLTYPE'), 2, `digital contact "${name}" call type`);
-    contacts.push({ itemId: id, kind: 'digital', name, callId: gi(body, 'DU_CALLLSTID'), callType });
+    contacts.push({ itemId: id, kind: 'digital', name, callId: gi(body, 'DU_CALLLSTID'), callType,
+      ringType: mapTok(DU_RINGTYPE_MAP, g(body, 'DU_RINGTYPE'), 0, `digital contact "${name}" ring style`),
+      routeType: mapTok(DU_ROUTETYPE_MAP, g(body, 'DU_ROUTETYPE'), 0, `digital contact "${name}" route type`),
+      callRxTone: g(body, 'DU_CALLPRCDTNEN') === '1',
+      txMsgAlertTone: g(body, 'DU_TXTMSGALTTNTP') === 'REPETITIVE' ? 1 : 0 });
     digById.set(id, name);
   }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {

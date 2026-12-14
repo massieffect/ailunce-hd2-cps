@@ -829,7 +829,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
 {
   const xml = '<LTD_CODEPLUG VERSION="13.01.03">'
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
-    + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
+    + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS><DU_RINGTYPE>RINGER3</DU_RINGTYPE><DU_ROUTETYPE>OPTIONBOARD</DU_ROUTETYPE><DU_CALLPRCDTNEN>1</DU_CALLPRCDTNEN><DU_TXTMSGALTTNTP>REPETITIVE</DU_TXTMSGALTTNTP></DIGITAL_UCL_DLL_TYPE>'
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
@@ -875,6 +875,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'
     && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
+  check('CTB digital contact per-contact fields (ring/route/tones)',
+    (r.contacts![0] as any).ringType === 3 && (r.contacts![0] as any).routeType === 1
+    && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
   check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');

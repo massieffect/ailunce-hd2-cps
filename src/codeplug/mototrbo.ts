@@ -645,9 +645,18 @@ export interface MototrboContact {
   callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
+  // digital-only per-contact behaviours (DIGITAL_UCL let, field byte 0 + field+42)
+  ringType?: number;        // DU_RINGTYPE @field+42 b3 w4: 0 No Style, 1-10 Ringer1-10
+  routeType?: number;       // DU_ROUTETYPE @field0 b7 w2: 0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast
+  callRxTone?: boolean;     // DU_CALLPRCDTNEN @field0 b4: Call Receive Tone (on/off)
+  txMsgAlertTone?: number;  // DU_TXTMSGALTTNTP @field0 b5: Text Message Alert Tone (0 Momentary, 1 Repetitive)
 }
 // Analog-contact call type (AU_CALLTYPE_Lov), display labels.
 export const ANALOG_CALL_TYPE: Record<number, string> = { 1: 'MDC Group Call', 2: 'MDC Private Call', 3: 'Analog All System Call' };
+// DU_RINGTYPE_Lov (digital contact Ring Style) + DU_ROUTETYPE_Lov (Route Type) — decompiled CPS enums.
+export const CONTACT_RING_TYPE: Record<number, string> = { 0: 'No Style', 1: 'Ringer 1', 2: 'Ringer 2', 3: 'Ringer 3', 4: 'Ringer 4', 5: 'Ringer 5', 6: 'Ringer 6', 7: 'Ringer 7', 8: 'Ringer 8', 9: 'Ringer 9', 10: 'Ringer 10' };
+export const CONTACT_ROUTE_TYPE: Record<number, string> = { 0: 'Regular', 1: 'Option Board', 2: 'Non-IP Peripheral', 3: 'Broadcast' };
+export const CONTACT_TXT_ALERT: Record<number, string> = { 0: 'Momentary', 1: 'Repetitive' };
 
 function rdLetStrBE(d: Uint8Array, fieldOff: number, len: number): string {
   const base = LIST_LET_PREFIX + fieldOff;
@@ -667,6 +676,10 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
         name: rdLetStrBE(d, 10, 32),
         callId: rdU32(d, LIST_LET_PREFIX + 6),
         callType: (d[LIST_LET_PREFIX] >> 0) & 0x07, // DU_CALLTYPE b2.3
+        routeType: (d[LIST_LET_PREFIX] >> 6) & 0x03,       // DU_ROUTETYPE b7 w2
+        txMsgAlertTone: (d[LIST_LET_PREFIX] >> 5) & 1,      // DU_TXTMSGALTTNTP b5 (0 Momentary / 1 Repetitive)
+        callRxTone: ((d[LIST_LET_PREFIX] >> 4) & 1) === 1,     // DU_CALLPRCDTNEN b4
+        ringType: d.length > LIST_LET_PREFIX + 42 ? (d[LIST_LET_PREFIX + 42] & 0x0f) : 0, // DU_RINGTYPE b3 w4
       });
     } else if (it.type === MOTOTRBO_ANALOG_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 42) {
       // Same let layout as digital: AU_CALLTYPE in field byte 0 low bits, AU_CALLLSTID (MDC ANI id) u32 BE @field+6.
@@ -689,15 +702,24 @@ const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
-export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number }): Uint8Array {
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
   for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
   const nm = (c.name || '').slice(0, 16);
   for (let i = 0; i < nm.length; i++) { const ch = nm.charCodeAt(i); d[CONTACT_NAME_OFF + i * 2] = (ch >> 8) & 0xff; d[CONTACT_NAME_OFF + i * 2 + 1] = ch & 0xff; }
   if (c.kind === 'digital') {
-    d[LIST_LET_PREFIX] = (d[LIST_LET_PREFIX] & ~0x07) | (c.callType & 0x07);  // low 3 bits, preserve the rest
+    // field byte 0: b2.0 call type, b4 call-rx tone, b5 txt-msg alert tone, b7.6 route type (preserve b3).
+    let b0 = d[LIST_LET_PREFIX];
+    b0 = (b0 & ~0x07) | (c.callType & 0x07);
+    if (c.routeType !== undefined) b0 = (b0 & ~0xc0) | ((c.routeType & 0x03) << 6);
+    if (c.callRxTone !== undefined) b0 = (b0 & ~0x10) | (c.callRxTone ? 0x10 : 0);
+    if (c.txMsgAlertTone !== undefined) b0 = (b0 & ~0x20) | ((c.txMsgAlertTone & 1) << 5);
+    d[LIST_LET_PREFIX] = b0;
     d[CONTACT_CALLID_OFF] = (c.callId >>> 24) & 0xff; d[CONTACT_CALLID_OFF + 1] = (c.callId >>> 16) & 0xff;
     d[CONTACT_CALLID_OFF + 2] = (c.callId >>> 8) & 0xff; d[CONTACT_CALLID_OFF + 3] = c.callId & 0xff;  // DMR ID u32 BE
+    if (c.ringType !== undefined && d.length > LIST_LET_PREFIX + 42) {
+      d[LIST_LET_PREFIX + 42] = (d[LIST_LET_PREFIX + 42] & ~0x0f) | (c.ringType & 0x0f);  // DU_RINGTYPE b3 w4
+    }
   }
   return d;
 }
@@ -715,7 +737,7 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
-export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
   const kinds: Array<{ kind: 'digital' | 'analog'; letType: number; hdrType: number }> = [
     { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
     { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },

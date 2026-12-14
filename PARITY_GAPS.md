@@ -769,6 +769,17 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    the scan list editor as a dropdown (SP_SCPLTYPE_Lov: 0 Disabled / 1 Non-Priority Channel / 2 Priority Channel / 3 Priority and
    Non-Priority Channel; header @52 bits7:6, folded into `applyScanHeaderRefs` behaviors). Parsed/written both paths; verify.ts
    PASS; driven on the real app vs Sample_XPR6550.ctb → reads "Priority and Non-Priority Channel" (sample value 3).
+   - **Channel (CNV_PER_CMP) block re-swept too (same pass):** re-derived all 57 reptok+labeled channel fields that carry a
+     non-NA `Applicable` on the sample, and diffed against the 51-field channel editor. The 11 not in the editor
+     (GPS Revert, IP Site Connect, Option Board Trunking, Enhanced Channel Access, RX/TX Signaling System, Emergency
+     Call/Alarm Indication + Ack, Privacy Alias, RAS Alias) are exactly the **feature-gated** set the prior channel audit
+     (below) already excluded — NOT new gaps. **Method refinement (important): `.ctb Applicable != NA` is NOT the same as
+     "shown on the CPS screen."** Proof: the sample defines ZERO digital emergency systems and every channel's CP_EMSYSIT =
+     NONE, yet CP_EMCALINDEN/EMALRMINDEN serialize as `Applicable="Enabled"`. So `Applicable` means the field applies to the
+     record's serialization, while the OEM CPS still hides it until its parent feature/system is configured. The authoritative
+     gate therefore stays **reptok ∧ resolved-label ∧ (not model-tiered NA) ∧ not dynamically feature-gated** — the last clause
+     needs the OEM's dynamic-visibility rules (domain knowledge / the prior audit), which `Applicable` alone can't supply.
+     Building the 11 on the `Applicable` signal would have re-created the ARS/All-System-Call phantom class.
 
 **→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED** (the #7 reptok-gated audit's
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,

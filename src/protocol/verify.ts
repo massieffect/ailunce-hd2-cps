@@ -129,16 +129,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     r[0x28] = r[0x24]; r[0x29]=r[0x25]; r[0x2a]=r[0x26]; r[0x2b]=r[0x27];
     return { part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id, data: r };
   };
+  // Real list-let layout: 6-byte prefix, then ZP_PERSIT Int32 @0 = [refType:2 BE][refId:2 BE].
   const mkPtr = (id: number, refId: number) => {
     const d = new Uint8Array(12);
-    d[4] = (MOTOTRBO_CHANNEL_TYPE>>>8)&0xff; d[5] = MOTOTRBO_CHANNEL_TYPE&0xff;
-    d[6] = (refId>>>8)&0xff; d[7] = refId&0xff;
+    d[6] = (MOTOTRBO_CHANNEL_TYPE>>>8)&0xff; d[7] = MOTOTRBO_CHANNEL_TYPE&0xff;
+    d[8] = (refId>>>8)&0xff; d[9] = refId&0xff;
     return { part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id, data: d };
   };
-  const items = [ mkRec(5, 462.6), mkRec(2, 462.5), mkPtr(1, 2), mkPtr(2, 5) ];
+  // Pointer order (id1→ref5, id2→ref2) REVERSES the record ids, so a pass proves the pointer path
+  // drives ordering, not the ascending-id fallback.
+  const items = [ mkRec(5, 462.6), mkRec(2, 462.5), mkPtr(1, 5), mkPtr(2, 2) ];
   const chans = trboChannelsFromItems(items);
-  check('MOTOTRBO order follows 0x0FFD pointer table (id2 before id5)',
-    chans.length === 2 && chans[0].itemId === 2 && chans[1].itemId === 5);
+  check('MOTOTRBO order follows 0x0FFD pointer table (ref5 before ref2)',
+    chans.length === 2 && chans[0].itemId === 5 && chans[1].itemId === 2);
   check('MOTOTRBO display numbers are 1..N', chans[0].number === 1 && chans[1].number === 2);
   const applied = trboApplyChannels(items, chans);
   const origRec = items.find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 2)!.data;

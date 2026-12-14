@@ -525,12 +525,18 @@ ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]
 // Native-macOS link: userspace RNDIS + TCP over node-usb, XNL/XCMP auth, ISH codeplug read.
 // The usb-touching modules are imported LAZILY so the app launches even when the `usb` native
 // module isn't ABI-rebuilt for Electron; a read then fails gracefully with a clear message.
+// Cache of the last MOTOTRBO read: the raw ISH items (for a byte-safe write-back) and the parsed
+// channels (so the editor's edits merge onto the exact bytes we read).
+let lastTrboItems: Array<{ part: number; type: number; id: number; data: Uint8Array }> | null = null;
+let lastTrboChannels: any[] | null = null;
+
 ipcMain.handle('radio:mototrboRead', async () => {
   try {
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { channelsFromItems } = await import('../codeplug/mototrbo.js');
+    const { channelsFromItems, contactsFromItems, zonesFromItems,
+      MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -546,20 +552,37 @@ ipcMain.handle('radio:mototrboRead', async () => {
       if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
       prog('reading codeplug', 3, 4);
       const items = await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t));
-      const chans = channelsFromItems(items as any).map((c) => ({
-        number: c.number, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-        rxOffGrid: c.rxOffGrid, txOffGrid: c.txOffGrid,
-        channelType: c.channelType, bandwidth: c.bandwidth, power: c.power,
-        rxOnly: c.rxOnly, talkaround: c.talkaround, admit: c.admit, tot: c.tot,
-        rxSquelchTy: c.rxSquelchTy, txSquelchTy: c.txSquelchTy,
-        rxToneHz: c.rxToneHz, txToneHz: c.txToneHz, rxDpl: c.rxDpl, txDpl: c.txDpl,
-        rxDplInvert: c.rxDplInvert, txDplInvert: c.txDplInvert,
-        colorCode: c.colorCode, timeslot: c.timeslot, contactRef: c.contactRef,
-      }));
+      const contacts = contactsFromItems(items as any);
+      const zones = zonesFromItems(items as any);
+      // digital contact itemId → name, to resolve a channel's TGLISTIT reference to a readable name.
+      const digContactById = new Map<number, string>();
+      for (const ct of contacts) if (ct.kind === 'digital') digContactById.set(ct.itemId, ct.name);
+      const parsed = channelsFromItems(items as any);
+      lastTrboItems = items as any;
+      lastTrboChannels = parsed;
+      const chans = parsed.map((c) => {
+        const refType = (c.contactRef >>> 16) & 0xffff, refId = c.contactRef & 0xffff;
+        const contactName = c.contactRef === 0 ? ''
+          : (refType === MOTOTRBO_DIGITAL_CONTACT_TYPE ? (digContactById.get(refId) ?? `#${refId}`) : `#${refId}`);
+        return {
+          number: c.number, itemId: c.itemId, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+          rxOffGrid: c.rxOffGrid, txOffGrid: c.txOffGrid,
+          channelType: c.channelType, bandwidth: c.bandwidth, power: c.power,
+          rxOnly: c.rxOnly, talkaround: c.talkaround, admit: c.admit, tot: c.tot,
+          rxSquelchTy: c.rxSquelchTy, txSquelchTy: c.txSquelchTy,
+          rxToneHz: c.rxToneHz, txToneHz: c.txToneHz, rxDpl: c.rxDpl, txDpl: c.txDpl,
+          rxDplInvert: c.rxDplInvert, txDplInvert: c.txDplInvert,
+          colorCode: c.colorCode, timeslot: c.timeslot, contactRef: c.contactRef, contactName,
+        };
+      });
       const blk = findPasswordBlock(items);
       const password = blk ? quickRecover(blk.salt, blk.hash) : null;
       prog('done', 4, 4);
-      return { ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans, password };
+      return {
+        ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans, password,
+        contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
+        zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType })),
+      };
     } finally {
       try { await link.close(); } catch { /* ignore */ }
     }

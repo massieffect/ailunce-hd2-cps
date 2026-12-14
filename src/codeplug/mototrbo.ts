@@ -21,7 +21,18 @@
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
-export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;
+export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let): channel pool order
+export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list header): zone name + index
+export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
+export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
+
+// ── ISH list serialization (decrypted vendor CPLayout CPLListBlock) ──
+// Every list item's `data` = a fixed PREFIX then the block's field area. The header item (…_DLH)
+// carries headerDataAreaSize bytes of fields after a 12-byte prefix; the let item (…_DLL) carries
+// listEntrySize bytes after a 6-byte prefix. Validated vs his real codeplug (zone names, contact
+// aliases, channel-pool refs all land exactly).
+const LIST_HDR_PREFIX = 12;
+const LIST_LET_PREFIX = 6;
 
 const FREQ_HZ_PER_UNIT = 5;
 
@@ -227,11 +238,13 @@ export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
   }
   const order: number[] = [];
   const ptrs = items
-    .filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= 8)
+    .filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= LIST_LET_PREFIX + 4)
     .sort((a, b) => a.id - b.id);
   for (const p of ptrs) {
-    const refType = (p.data[4] << 8) | p.data[5];
-    const refId = (p.data[6] << 8) | p.data[7];
+    // let = [6-byte prefix][ZP_PERSIT Int32 @0 = refType:2 BE, refId:2 BE]. (The old 4/6 offsets
+    // read the prefix, not the ref — ordering only worked via the ascending-id fallback below.)
+    const refType = (p.data[LIST_LET_PREFIX] << 8) | p.data[LIST_LET_PREFIX + 1];
+    const refId = (p.data[LIST_LET_PREFIX + 2] << 8) | p.data[LIST_LET_PREFIX + 3];
     if (refType === MOTOTRBO_CHANNEL_TYPE && records.has(refId) && !order.includes(refId)) order.push(refId);
   }
   for (const id of [...records.keys()].sort((a, b) => a - b)) if (!order.includes(id)) order.push(id);
@@ -245,4 +258,69 @@ export function applyChannels(items: MototrboItem[], channels: MototrboChannel[]
   return items.map((it) =>
     (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE && edited.has(it.id))
       ? { ...it, data: edited.get(it.id)! } : it);
+}
+
+// ── Contacts (DIGITAL_UCL / ANALOG_UCL list lets) ──
+// Digital contact let fields (after the 6-byte let prefix): DU_CALLTYPE @0 b2.3, DU_CALLLSTID @6
+// (u32 DMR ID), DU_CALLALIAS @10 (32-byte UTF-16 BE). Analog: AU_CALLALIAS @10. Validated vs his
+// real codeplug ("BACKUP 1" = DMR ID 17; analog "Call1").
+export const CONTACT_CALL_TYPE: Record<number, string> = { 1: 'Private', 2: 'Group', 0: 'All Call' };
+
+export interface MototrboContact {
+  itemId: number;
+  kind: 'digital' | 'analog';
+  name: string;
+  callId: number;    // digital: DMR ID; analog: unused
+  callType: number;  // digital only (CONTACT_CALL_TYPE)
+}
+
+function rdLetStrBE(d: Uint8Array, fieldOff: number, len: number): string {
+  const base = LIST_LET_PREFIX + fieldOff;
+  let s = '';
+  for (let i = 0; i < len; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; s += String.fromCharCode(c); }
+  return s;
+}
+
+export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
+  const out: MototrboContact[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80) continue;
+    if (it.type === MOTOTRBO_DIGITAL_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 42) {
+      const d = it.data;
+      out.push({
+        itemId: it.id, kind: 'digital',
+        name: rdLetStrBE(d, 10, 32),
+        callId: rdU32(d, LIST_LET_PREFIX + 6),
+        callType: (d[LIST_LET_PREFIX] >> 0) & 0x07, // DU_CALLTYPE b2.3
+      });
+    } else if (it.type === MOTOTRBO_ANALOG_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 42) {
+      out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: 0, callType: 0 });
+    }
+  }
+  return out;
+}
+
+// ── Zones (ZN_PER_ASGN list headers) ──
+// Zone header fields (after the 12-byte header prefix): ZP_ZONEALIAS @0 (32-byte UTF-16 BE name),
+// ZP_ZONETYPE @32, ZP_ZI @34 (u16 zone index). The channel *pool* order is the 0x0FFD let table
+// (see channelsFromItems); per-zone channel membership is not yet resolved, so zones expose names
+// and index only (honest — we don't fabricate membership we can't verify).
+export interface MototrboZone {
+  itemId: number;
+  name: string;
+  zoneType: number;
+  zoneIndex: number;
+}
+
+export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
+  const out: MototrboZone[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_ZONE_HDR_TYPE) continue;
+    if (it.data.length < LIST_HDR_PREFIX + 36) continue;
+    const d = it.data; const base = LIST_HDR_PREFIX;
+    let name = '';
+    for (let i = 0; i < 32; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; name += String.fromCharCode(c); }
+    out.push({ itemId: it.id, name, zoneType: d[base + 32], zoneIndex: rdU16(d, base + 34) });
+  }
+  return out.sort((a, b) => a.zoneIndex - b.zoneIndex);
 }

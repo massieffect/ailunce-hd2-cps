@@ -163,7 +163,10 @@ declare global {
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
-      mototrboRead(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null; channels?: Array<Record<string, unknown>> }>;
+      mototrboRead(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null;
+        channels?: Array<Record<string, unknown>>;
+        contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
+        zones?: Array<{ name: string; zoneIndex: number; zoneType: number }> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -323,7 +326,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const TRBO_VIEWS = new Set(['info', 'channels']);
+const TRBO_VIEWS = new Set(['info', 'channels', 'zones', 'contacts']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -1306,7 +1309,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { renderTrboInfo(null); renderTrboRows([]); }
+  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1870,12 +1873,18 @@ $('read').onclick = async () => {
         $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`;
         return;
       }
-      const chans = (r.channels ?? []) as Array<Record<string, any>>;
-      renderTrboRows(chans);
+      trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
+      trboContacts = (r.contacts ?? []) as any[];
+      trboZones = (r.zones ?? []) as any[];
+      renderTrboRows(trboChannels);
+      renderTrboZones(trboZones);
+      renderTrboContacts(trboContacts);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null });
-      setCount('c-channels', String(chans.length));
+      setCount('c-channels', String(trboChannels.length));
+      setCount('c-zones', String(trboZones.length));
+      setCount('c-contacts', String(trboContacts.length));
       selectView('channels');
-      setStatus('ok', `Read ${chans.length} channels from the XPR 6550${r.password ? ` · codeplug password: ${r.password}` : ''}`);
+      setStatus('ok', `Read ${trboChannels.length} channels · ${trboZones.length} zones · ${trboContacts.length} contacts from the XPR 6550${r.password ? ` · codeplug password: ${r.password}` : ''}`);
       ($('save') as HTMLButtonElement).disabled = true;
       ($('write') as HTMLButtonElement).disabled = true;
     } finally {
@@ -2144,14 +2153,39 @@ function select(i: number) {
   updateToolbar();
 }
 
-// ── Motorola XPR 6550 (MOTOTRBO) — read-only channel display ──
-// Decoded by src/codeplug/mototrbo.ts (byte-validated vs his real radio). Read-only for now:
-// the ISH write path isn't hardware-proven yet, so we show the 1:1 decode but don't flash.
+// ── Motorola XPR 6550 (MOTOTRBO) — editable channel editor + zones + contacts ──
+// Decoded/encoded by src/codeplug/mototrbo.ts (byte-validated vs his real 42-channel radio read).
+// Channels are fully editable in-memory; writing back to the radio over the ISH link is the next
+// step (RE'd but not yet hardware-proven, so the ⬆ Write path stays supervised — see renderTrboInfo).
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
+let trboChannels: Array<Record<string, any>> = [];
+let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }> = [];
+let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number }> = [];
+let trboDirty = false;
+
+// Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
+const TRBO_TYPE_OPTS: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
+const TRBO_BW_OPTS: [number, string][] = [[50, '12.5 kHz'], [80, '20 kHz'], [100, '25 kHz']];
+const TRBO_PWR_OPTS: [number, string][] = [[0, 'Low'], [1, 'High']];
+const TRBO_ADMIT_OPTS: [number, string][] = [[0, 'Always'], [1, 'Correct PL / Color Code'], [2, 'Channel Free'], [3, 'Color Code Free']];
+const TRBO_SQ_OPTS: [number, string][] = [[0, 'None (CSQ)'], [1, 'TPL / CTCSS'], [2, 'DPL']];
+const TRBO_SLOT_OPTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
+const TRBO_CC_OPTS: [number, string][] = Array.from({ length: 16 }, (_, i) => [i, String(i)] as [number, string]);
+const TRBO_TOT_OPTS: [number, string][] = [[0, 'Infinite (off)'], ...Array.from({ length: 33 }, (_, i) => [(i + 1) * 15, `${(i + 1) * 15} s`] as [number, string])];
+const TRBO_CTCSS: number[] = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+const trboCtcssOpts = (cur: number): string =>
+  `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
+  TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
+
 function trboToneLabel(sqTy: number, toneHz: number, dpl: number, inv: boolean): string {
   if (sqTy === 1) return toneHz ? toneHz.toFixed(1) : '—';                       // TPL = CTCSS
   if (sqTy === 2) return dpl ? 'D' + String(dpl).padStart(3, '0') + (inv ? 'I' : 'N') : '—';  // DPL
   return '—';                                                                    // CSQ = carrier
+}
+function trboContactName(c: Record<string, any>): string {
+  if (c.channelType !== 1) return '';
+  if (c.contactName) return String(c.contactName);
+  return c.contactRef ? '#' + String(c.contactRef & 0xffff) : 'None';
 }
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
@@ -2159,18 +2193,24 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
   box.innerHTML =
     `<div class="frow"><b style="${w}">Model</b>${esc(info?.model ?? 'Motorola XPR 6550')}</div>
      <div class="frow"><b style="${w}">Protocol</b>MOTOTRBO · native RNDIS/XNL (no Windows CPS)</div>
-     <div class="frow"><b style="${w}">Channels</b>${info?.channelCount ?? '—'}</div>` +
+     <div class="frow"><b style="${w}">Channels</b>${info?.channelCount ?? '—'}</div>
+     <div class="frow"><b style="${w}">Zones</b>${trboZones.length || '—'}</div>
+     <div class="frow"><b style="${w}">Contacts</b>${trboContacts.length || '—'}</div>` +
     (info && 'password' in info
       ? `<div class="frow"><b style="${w}">Codeplug password</b>${info.password ? esc(info.password) : '<span class="muted">none / not recovered</span>'}</div>` : '') +
-    `<div class="frow" style="margin-top:8px"><span class="muted">Beta — reads &amp; decodes the codeplug (1:1 channel fields). Writing to the radio is not enabled yet.</span></div>`;
+    `<div class="frow" style="margin-top:8px"><span class="muted">Beta — reads &amp; decodes the codeplug and edits every channel field 1:1. Double-click a channel to edit. Writing edits back to the radio is the next step (done supervised, with a backup, because the ISH write isn't hardware-proven yet).</span></div>`;
 }
 function renderTrboRows(chans: Array<Record<string, any>>): void {
   const rows = document.getElementById('rows'); if (!rows) return;
   document.getElementById('chGrid')?.classList.remove('rt97');
   const f5 = (n: number) => (n ? n.toFixed(5) : '');
-  rows.innerHTML = chans.length ? chans.map((c) => {
+  if (!chans.length) {
+    rows.innerHTML = '<tr><td colspan="14" class="placeholder">Plug the XPR 6550 into this Mac, power it on, and click “Read Radio”.</td></tr>';
+    return;
+  }
+  rows.innerHTML = chans.map((c, i) => {
     const dig = c.channelType === 1;
-    return `<tr>
+    return `<tr data-trbo="${i}" title="Double-click to edit">
       <td class="num">${c.number}</td>
       <td class="num">${f5(c.rxMHz)}${c.rxOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
       <td class="num">${f5(c.txMHz)}${c.txOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
@@ -2182,12 +2222,128 @@ function renderTrboRows(chans: Array<Record<string, any>>): void {
       <td>${dig ? '<span class="muted">—</span>' : esc(trboToneLabel(c.txSquelchTy, c.txToneHz, c.txDpl, c.txDplInvert))}</td>
       <td class="num col-dmr">${dig ? c.colorCode : ''}</td>
       <td class="col-dmr">${dig ? 'TS' + (c.timeslot + 1) : ''}</td>
-      <td class="col-dmr">${dig && c.contactRef > 0 ? esc(String(c.contactRef)) : ''}</td>
+      <td class="col-dmr">${dig ? esc(trboContactName(c)) : ''}</td>
       <td class="col-dmr"></td>
-      <td></td>
+      <td><button class="pencil" data-trbo-edit="${i}" title="Edit channel">✎</button></td>
     </tr>`;
-  }).join('') : '<tr><td colspan="14" class="placeholder">Plug the XPR 6550 into this Mac, power it on, and click “Read Radio”.</td></tr>';
+  }).join('');
+  rows.querySelectorAll('tr[data-trbo]').forEach((tr) => {
+    const i = Number((tr as HTMLElement).dataset.trbo);
+    tr.addEventListener('dblclick', () => openTrboModal(i));
+  });
+  rows.querySelectorAll('[data-trbo-edit]').forEach((btn) => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); openTrboModal(Number((btn as HTMLElement).dataset.trboEdit)); });
+  });
 }
+
+function renderTrboZones(zones: Array<{ name: string; zoneIndex: number; zoneType: number }>): void {
+  const list = document.getElementById('znlist'); const detail = document.getElementById('zndetail');
+  const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'XPR 6550 zones — 1–16 channels per zone';
+  if (list) {
+    list.innerHTML = zones.length
+      ? zones.map((z) => `<div class="row" data-trbo-zone="${z.zoneIndex}"><span>${esc(z.name) || '(unnamed)'}</span><span class="c">zone ${z.zoneIndex}</span></div>`).join('')
+      : '<div class="placeholder">Read the radio to list zones.</div>';
+  }
+  if (detail) {
+    detail.classList.add('empty');
+    detail.textContent = zones.length
+      ? 'Zone names read 1:1 from the codeplug. Per-zone channel membership mapping is in progress.'
+      : 'Select a zone to view it.';
+  }
+}
+
+function renderTrboContacts(contacts: Array<{ kind: string; name: string; callId: number; callType: number }>): void {
+  const rows = document.getElementById('ctRows'); if (!rows) return;
+  const ctLabel: Record<number, string> = { 0: 'All Call', 1: 'Private Call', 2: 'Group Call' };
+  rows.innerHTML = contacts.length
+    ? contacts.map((c, i) => `<tr>
+        <td class="num">${i + 1}</td>
+        <td>${esc(c.name) || '—'}</td>
+        <td>${c.kind === 'digital' ? esc(ctLabel[c.callType] ?? String(c.callType)) : 'Analog'}</td>
+        <td class="num">${c.kind === 'digital' ? c.callId : '<span class="muted">—</span>'}</td>
+        <td></td><td></td><td></td></tr>`).join('')
+    : '<tr><td colspan="7" class="placeholder">Read the radio to list contacts.</td></tr>';
+  const st = document.getElementById('ctStatus');
+  if (st) st.textContent = contacts.length ? `${contacts.length} contact(s)` : '';
+}
+
+// ── MOTOTRBO channel edit modal ──
+let trboDraftIdx = -1;
+function openTrboModal(i: number): void {
+  if (i < 0 || i >= trboChannels.length) return;
+  trboDraftIdx = i;
+  const c = trboChannels[i];
+  const dig = c.channelType === 1;
+  $('tmTitle').textContent = `Channel ${c.number} — ${c.name || '(unnamed)'}`;
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-tf="${f}"${v ? ' checked' : ''}></span>`;
+  $('tmBody').innerHTML = `
+    <div class="sec">General</div>
+    <div class="form4">
+      ${fieldRow('Channel Type', `<select data-tf="channelType">${opts(TRBO_TYPE_OPTS, c.channelType)}</select>`)}
+      ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-tf="name" value="${esc(c.name)}">`)}
+      ${fieldRow('RX Frequency [MHz]', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('TX Frequency [MHz]', `<input type="number" step="0.00001" data-tf="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('TX Power', `<select data-tf="power">${opts(TRBO_PWR_OPTS, c.power)}</select>`)}
+      ${fieldRow('TX Admit Criteria', `<select data-tf="admit">${opts(TRBO_ADMIT_OPTS, c.admit)}</select>`)}
+      ${fieldRow('TOT [s]', `<select data-tf="tot">${opts(TRBO_TOT_OPTS, c.tot)}</select>`)}
+      ${fieldRow('RX Only', chk('rxOnly', c.rxOnly))}
+      ${fieldRow('Talkaround', chk('talkaround', c.talkaround))}
+    </div>
+
+    <div class="sec" data-trbo-only="1">Digital (DMR)</div>
+    <div class="form4" data-trbo-only="1">
+      ${fieldRow('Color Code', `<select data-tf="colorCode">${opts(TRBO_CC_OPTS, c.colorCode)}</select>`)}
+      ${fieldRow('Time Slot', `<select data-tf="timeslot">${opts(TRBO_SLOT_OPTS, c.timeslot)}</select>`)}
+      ${fieldRow('Contact', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact assignment editing is pending write-path validation">`)}
+    </div>
+
+    <div class="sec" data-trbo-only="0">Analog (FM)</div>
+    <div class="form4" data-trbo-only="0">
+      ${fieldRow('Band Width', `<select data-tf="bandwidth">${opts(TRBO_BW_OPTS, c.bandwidth)}</select>`)}
+      ${fieldRow('RX Signaling', `<select data-tf="rxSquelchTy">${opts(TRBO_SQ_OPTS, c.rxSquelchTy)}</select>`)}
+      ${fieldRow('TX Signaling', `<select data-tf="txSquelchTy">${opts(TRBO_SQ_OPTS, c.txSquelchTy)}</select>`)}
+      ${fieldRow('RX CTCSS [Hz]', `<select data-tf="rxToneHz">${trboCtcssOpts(c.rxToneHz)}</select>`)}
+      ${fieldRow('TX CTCSS [Hz]', `<select data-tf="txToneHz">${trboCtcssOpts(c.txToneHz)}</select>`)}
+      ${fieldRow('RX DPL Code', `<input type="number" min="0" max="777" data-tf="rxDpl" value="${c.rxDpl || 0}">`)}
+      ${fieldRow('TX DPL Code', `<input type="number" min="0" max="777" data-tf="txDpl" value="${c.txDpl || 0}">`)}
+      ${fieldRow('RX DPL Invert', chk('rxDplInvert', c.rxDplInvert))}
+      ${fieldRow('TX DPL Invert', chk('txDplInvert', c.txDplInvert))}
+    </div>`;
+  trboModalToggleSections(dig);
+  $('tmBody').querySelector('[data-tf="channelType"]')?.addEventListener('change', (e) => {
+    trboModalToggleSections((e.target as HTMLSelectElement).value === '1');
+  });
+  ($('trboModal')).classList.add('show');
+}
+function trboModalToggleSections(dig: boolean): void {
+  $('tmBody').querySelectorAll('[data-trbo-only]').forEach((el) => {
+    (el as HTMLElement).style.display = ((el as HTMLElement).dataset.trboOnly === (dig ? '1' : '0')) ? '' : 'none';
+  });
+}
+function closeTrboModal(): void { ($('trboModal')).classList.remove('show'); trboDraftIdx = -1; }
+function saveTrboModal(): void {
+  if (trboDraftIdx < 0) return;
+  const c = trboChannels[trboDraftIdx];
+  const body = $('tmBody');
+  body.querySelectorAll<HTMLElement>('[data-tf]').forEach((el) => {
+    const f = el.dataset.tf!;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') { c[f] = el.checked; return; }
+    const v = (el as HTMLInputElement | HTMLSelectElement).value;
+    if (f === 'name') c[f] = v;
+    else if (f === 'rxMHz' || f === 'txMHz') c[f] = parseFloat(v) || 0;
+    else if (f === 'rxToneHz' || f === 'txToneHz') c[f] = parseFloat(v) || 0;
+    else c[f] = parseInt(v, 10) || 0;
+  });
+  trboDirty = true;
+  renderTrboRows(trboChannels);
+  setStatus('idle', `Edited channel ${c.number} — edits held in memory (writing to the radio is supervised)`);
+  closeTrboModal();
+}
+$('tmClose').onclick = closeTrboModal;
+$('tmCancel').onclick = closeTrboModal;
+$('tmOk').onclick = saveTrboModal;
+$('tmPrev').onclick = () => { const i = trboDraftIdx; saveTrboModal(); if (i > 0) openTrboModal(i - 1); };
+$('tmNext').onclick = () => { const i = trboDraftIdx; saveTrboModal(); if (i + 1 < trboChannels.length) openTrboModal(i + 1); };
 function updateToolbar() {
   const has = selIdx >= 0 && selIdx < channels.length;
   (['tb-dup', 'tb-del', 'tb-up', 'tb-down'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = !has);

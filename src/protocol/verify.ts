@@ -850,6 +850,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
     + '<ONE_TCH_CALL_CMP_TYPE><OTC_CALLTYPE>GRPCALL</OTC_CALLTYPE><OTC_UCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</OTC_UCLITEMTYPE><OTC_UCLITEMID>0</OTC_UCLITEMID><OTC_TXTMSGITEMID>0</OTC_TXTMSGITEMID></ONE_TCH_CALL_CMP_TYPE>'
     + '<QCK_TXT_MSG_DLL_TYPE ListID="0"><QTMSG_QCKTXTMSG>Hello</QTMSG_QCKTXTMSG></QCK_TXT_MSG_DLL_TYPE>'
+    + '<CBP_TOPBTNSHORT>EMERGENCYON</CBP_TOPBTNSHORT><CBP_TOPBTNLONG>PERMMNTR</CBP_TOPBTNLONG><CBP_S1BTNSHORT>TGLMNTRONOFF</CBP_S1BTNSHORT>'
+    + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR>'
+    + '<CS_CNVSYSALIAS>Sys1</CS_CNVSYSALIAS><DTPSYS_PGID>1</DTPSYS_PGID><DTMFCLELL_ACCCODE>0</DTMFCLELL_ACCCODE><DTMFCLELL_DEACCCODE>0</DTMFCLELL_DEACCCODE>'
+    + '<DVSLELL_DGTDUR Applicable="Enabled">100</DVSLELL_DGTDUR><DVSLELL_DGTDUR_REPEATER Applicable="NA">100</DVSLELL_DGTDUR_REPEATER><DVSLELL_ITDGTDL>60</DVSLELL_ITDGTDL><DVSLELL_INITDL>500</DVSLELL_INITDL>'
+    + '<RC_OORIND>STR_DISABLED</RC_OORIND><CR_MONTYPE>OPENSQUELCH</CR_MONTYPE><DESS_EMALRTSEL>EMERALRONLY</DESS_EMALRTSEL><DESS_EMGCYALRMTYPE>STR_DISABLED</DESS_EMGCYALRMTYPE><RC_PRVCYSVCTP>BASICPRVCY</RC_PRVCYSVCTP><ACCY_3RDPPCBLMD>MOTOSTR</ACCY_3RDPPCBLMD>'
     + '</LTD_CODEPLUG>';
   const r = parseCtbCodeplug(xml);
   check('CTB identity (name/id/lang/password)', r.radioName === 'TestRadio' && r.radioId === 7 && r.language === 'en-us' && r.password === null);
@@ -872,6 +877,24 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // unmapped bandwidth token (STR_99KHZ) must fall back to default (50) AND be flagged, never silently guessed
   check('CTB unmapped enum → default + importGap (no silent guess)',
     c2.bandwidth === 50 && r.importGaps!.some((g) => g.includes('STR_99KHZ')));
+  // Control Buttons: feature tokens → codes (EMERGENCYON=136, PERMMNTR=176, TGLMNTRONOFF=129) + ms timers; `_REPEATER` sibling skipped
+  const cb = (n: string) => (r.controlButtons!.find((x) => (x as any).name === n) as any);
+  check('CTB control buttons (token→code + timers)',
+    cb('CBP_TOPBTNSHORT').value === 136 && cb('CBP_TOPBTNLONG').value === 176 && cb('CBP_S1BTNSHORT').value === 129
+    && cb('RC_EMSHRTKEYDUR').value === 100 && cb('RC_LONGKEYDUR').value === 1000);
+  // Phone: 7 fields, logical values direct (no Bch/scale), `_REPEATER` sibling not picked up
+  const ph = (n: string) => (r.phone!.find((x) => (x as any).name === n) as any);
+  check('CTB phone system (7 fields, logical values)',
+    r.phone!.length === 7 && ph('CS_CNVSYSALIAS').value === 'Sys1' && ph('DTPSYS_PGID').value === 1
+    && ph('DVSLELL_DGTDUR').value === 100 && ph('DVSLELL_ITDGTDL').value === 60 && ph('DVSLELL_INITDL').value === 500
+    && ph('DTMFCLELL_ACCCODE').value === '0');
+  // newly-mapped settings enums must resolve (renderer-grounded codes), not land in importGaps
+  const findSetting = (n: string) => [r.settings!, r.accessories!, r.scan!, r.digSig!, r.digEmer!, r.menu!]
+    .flat().find((x) => (x as any).name === n) as any;
+  check('CTB settings enums resolve (OORIND/MONTYPE/EMALRTSEL/EMGCYALRMTYPE/PRVCYSVCTP/3RDPPCBLMD)',
+    findSetting('RC_OORIND').value === 0 && findSetting('CR_MONTYPE').value === 0 && findSetting('DESS_EMALRTSEL').value === 0
+    && findSetting('DESS_EMGCYALRMTYPE').value === 0 && findSetting('RC_PRVCYSVCTP').value === 1 && findSetting('ACCY_3RDPPCBLMD').value === 0
+    && !['RC_OORIND', 'CR_MONTYPE', 'DESS_EMALRTSEL', 'DESS_EMGCYALRMTYPE', 'RC_PRVCYSVCTP', 'ACCY_3RDPPCBLMD'].some((n) => r.importGaps!.some((g) => g.includes(n))));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -20,7 +20,7 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE } from './mototrbo.js';
-import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -32,6 +32,7 @@ export interface CtbImportResult {
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
+  controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
   importGaps?: string[];
 }
 
@@ -43,9 +44,42 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   RC_ACTMICSRC: { ACCSSRYMIC: 0, INTRNLMIC: 2, REARACCSSRYMIC: 0, FRONTACCSSRYMIC: 1 },
   RC_CODEPLUGPASSWORDPOLICY: { NONE: 0, BASIC_PASSWORD_POLICY: 1, ENHANCED_PASSWORD_POLICY: 2 },
   RC_MICSELRULE: { DEFAULT: 0, MICFOLLOWSPTT: 1, EXTERNALPTTONLY: 2 },
-  RC_OORIND: { ALERTONLY: 1, DISPLAYONLY: 2, NOINDICATIONDISABLE: 0, ALERTDISPLAY: 3 },
+  // STR_DISABLED is the vendor's universal "disabled" token; RC_OORIND's code-0 slot is NOINDICATIONDISABLE,
+  // labeled "Disabled" in the shipped renderer dropdown — so STR_DISABLED → 0 lands exactly, not guessed.
+  RC_OORIND: { ALERTONLY: 1, DISPLAYONLY: 2, NOINDICATIONDISABLE: 0, STR_DISABLED: 0, ALERTDISPLAY: 3 },
   RC_VOXSENT: { VOXLEVEL1: 1, VOXLEVEL2: 2, VOXLEVEL3: 3, VOXLEVEL4: 4, VOXLEVEL5: 5, VOXLEVEL6: 6 },
   NETSET_MAXTXPDUSZ: { STR300: 0, STR500: 1, STR750: 2, STR1500: 3 },
+  // Monitor Type — 1-bit field; codes are the renderer's option-list positions (OEM _Lov leaves them null).
+  CR_MONTYPE: { OPENSQUELCH: 0, SILENT: 1 },
+  RC_PRVCYSVCTP: { NONE: 0, BASICPRVCY: 1, ENHPRVCY: 2 },
+  // 3rd-party cable mode: base codes + the OEM FRONT/REAR dual-connector aliases (REARIP/REARNONIP mobile-only).
+  ACCY_3RDPPCBLMD: { MOTOSTR: 0, DEFAULT: 0, IP: 1, NONIP: 2, TELEMETRY: 3, GENERIC: 4, MBPTT: 5, FRONTIP: 1, FRONTNONIP: 2, REARIP: 16, REARNONIP: 32 },
+  DESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
+  DESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
+};
+
+// Control-button feature token→code, the unified set mined from every `CBP_*BTN{SHORT,LONG}_Lov`
+// class in `PCR.RadioFeatures.Consts.dll` (KeyValuePair<string,int?>). The codes are globally
+// consistent across all 20 button dropdowns (no conflicts), so one map serves every button; the
+// renderer's per-button BUTTON_ENUMS[lov] then supplies the label for the resolved code. A `.ctb`
+// button value is a token (e.g. "PERMMNTR"); an unmapped token is flagged, never guessed.
+const CBP_ENUM_TOKENS: Record<string, number> = {
+  TGLBCKLGHTONOFF: 128, TGLMNTRONOFF: 129, TGLRPTRTLKARD: 130, TGLSCANONOFF: 131, TGLHILOWPWR: 132, NUISANCEDEL: 133,
+  KYPDLOCK: 134, UNASSIGNED: 135, EMERGENCYON: 136, EMERGENCYOFF: 137, TGLTGHTNORMSQLCH: 138, REMOTE_VOICE_DEKEY: 140,
+  TGPRVSERVONOFF: 141, MESSAGE: 143, QUCKTEXT: 143, REMTEMNTR: 144, RADIOCHCK: 145, RADIOENABLE: 146,
+  RADIODISABLED: 147, UCL: 148, ZONESCROLL: 149, MANUALDIALPRVTE: 151, TOGGLEVOX: 152, PHONEMANUALDIAL: 153,
+  ZONETOGGLE: 155, RADIOALIAS: 157, ONETCHCALL1: 160, ONETCHCALL2: 161, ONETCHCALL3: 162, ONETCHCALL4: 163,
+  ONETCHCALL5: 164, ONETCHCALL6: 165, TGOPTBOARD1: 167, TGOPTBOARD2: 168, TGOPTBOARD3: 169, TGOPTBOARD4: 170,
+  TGOPTBOARD5: 171, TGOPTBOARD6: 172, SITELOCKONOFF: 173, ROAMONOFF: 174, TGLRADIOACCSPK: 175, PERMMNTR: 176,
+  BLUTTHDISCTOG: 177, BLUTTHCNN: 178, BLUTTHDCNN: 179, BLUTTHHEADAUDSWCH: 180, CHNANNCMNT: 181, TOGDAYNIGHTDISP: 182,
+  TOGCALLFWDSTT: 184, TOGMIKEAGCONOFF: 185, TOGVOXANNONOFF: 186, VIOBTN1: 189, VIOBTN2: 190, VIOBTN3: 191,
+  BATTINDICATOR: 192, TGALTTONEONOFF: 193, STATUSLST: 194, CALLLOGACC: 195, CALLALERT: 196, IATOG: 197,
+  PHONE: 197, PHONECALL: 198, PHONEEXIT: 199, TXINHIBIT: 201, BRIGHTNESS: 202, GPSONOFF: 203,
+  BTN_PRESS_FUNC_ACTION_LIST: 204, BTN_PRESS_FUNC_JOB_TICKETS: 205, TGLHOWLINGSUPRESSOR: 206, DISPSITEALIAS: 207, RINGTONESTYLE: 208, NOTIFICATIONS: 209,
+  MANDOWN: 210, TGLSCRAMLING: 211, TOGSCMBLCODE: 212, TGLDYNAMICDISTORTIONCONTROL: 213, FLEXIBLERXLIST: 214, CP_BATTERY_SELECTION: 215,
+  REPLAYTTSMSG: 216, CANCEL: 217, BTN_PRESS_FUNC_TOGNA_ACTION_LIST: 218, TOGEXTERNALAUDIO: 219, TOGTRILLENHANCE: 220, CONFIRM: 221,
+  HOMECHANNELREMINDERSILENCED: 222, HOMECHANNELRESET: 223, TOGGLEWIFIONOFF: 224, WIFISTATUSANNOUNCEMENT: 225, TOGGLEVIBRATESTRENGTH: 226, INDOORLOCATIONONOFF: 227,
+  TOGGLETRANSMITINHIBITONOFF: 228, REKEY: 229, TOGGLEMUTEONOFF: 230, TOGGLERESPONSEINHIBITONOFF: 232, WAVECHANNELLIST: 233, TOGGLECALLPRIORITYLEVEL: 237,
 };
 
 // cp1252 high-range (0x80-0x9F) codepoint → byte, to reverse the CPS's text encoding of the ciphertext.
@@ -287,6 +321,39 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const digEmer = settingsFromXml(DIGEMER_FIELDS);
   const menu = settingsFromXml(MENU_FIELDS);
 
+  // ── Control Buttons (CBP_CMP_TYPE): the 10 portable buttons' Short/Long feature + 2 press timers.
+  // The two timers (RC_EMSHRTKEYDUR/RC_LONGKEYDUR) are plain ms ints; every button Short/Long is a
+  // feature token resolved via CBP_ENUM_TOKENS to the code the renderer's BUTTON_ENUMS[lov] labels.
+  const controlButtons: Array<Record<string, any>> = [];
+  for (const f of CBP_FIELDS) {
+    const raw = g(xml, f.name);
+    if (raw == null) continue;
+    let value: number | string;
+    if (f.ftype === 'List') {
+      if (raw in CBP_ENUM_TOKENS) value = CBP_ENUM_TOKENS[raw];
+      else { gaps.push(`${f.name}: button feature "${raw}" not mapped`); value = raw; }
+    } else {
+      const n = parseFloat(raw);
+      if (Number.isFinite(n)) value = n;
+      else { value = raw; gaps.push(`${f.name}: non-numeric "${raw}" not mapped`); }
+    }
+    controlButtons.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value, min: f.min, max: f.max, step: f.step });
+  }
+
+  // ── Phone System (CNV_SYS_CMP_TYPE): same 7 fields the CPS renders. The `.ctb` stores LOGICAL
+  // values (durations in ms, Access/Deaccess as the display digit string), so each imports directly —
+  // no raw scaling and no Bch decode (those apply only to the on-radio ISH serialization).
+  const phone: Array<Record<string, any>> =
+    g(xml, 'CS_CNVSYSALIAS') == null && g(xml, 'DTPSYS_PGID') == null ? [] : [
+      { name: 'CS_CNVSYSALIAS', label: 'System Name', ftype: 'String', value: g(xml, 'CS_CNVSYSALIAS') ?? '' },
+      { name: 'DTPSYS_PGID', label: 'Gateway ID', ftype: 'Int', value: gi(xml, 'DTPSYS_PGID', 1), min: 1, max: 65535, step: 1 },
+      { name: 'DTMFCLELL_ACCCODE', label: 'Access Code', ftype: 'String', value: g(xml, 'DTMFCLELL_ACCCODE') ?? '' },
+      { name: 'DTMFCLELL_DEACCCODE', label: 'Deaccess Code', ftype: 'String', value: g(xml, 'DTMFCLELL_DEACCCODE') ?? '' },
+      { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_DGTDUR'), min: 40, max: 6400, step: 20 },
+      { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_ITDGTDL'), min: 40, max: 6400, step: 20 },
+      { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_INITDL'), min: 0, max: 5100, step: 20 },
+    ];
+
   // ── Network (NETSET): IPs are a clean dotted-quad element; ports/ids are u8/u16; one enum ──
   const network: Array<Record<string, any>> = [];
   for (const f of NETSET_FIELDS) {
@@ -309,6 +376,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText,
     settings, accessories, scan, digSig, digEmer, menu, network,
+    controlButtons, phone,
     importGaps: gaps,
   };
 }

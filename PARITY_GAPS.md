@@ -599,9 +599,19 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    the Anytone `.rdt` import, and the whole point of a native-Mac CPS. Validated end-to-end against the
    OEM's own `Sample_XPR6550.ctb`: identity (name/id/lang/password), both channels (digital + analog with
    correct enums), digital+analog contacts, **zones WITH per-zone channel membership** (Zone1 → channels
-   1,2; Channel Pool flagged), **scan-list + RX-group names WITH members**, 6 one-touch slots, quick text
-   — all parse correctly (0 gaps on the sample); guarded by synthetic-XML self-tests in `verify.ts`
-   (incl. the chain walks). List/zone members are read by walking the **FTLLISH/NTLLISH linked list** in
+   1,2; Channel Pool flagged), **scan-list + RX-group names WITH members**, 6 one-touch slots, quick text,
+   **all settings screens** (General / Accessories / Scan-wide / Digital Signaling / Digital Emergency /
+   Menu), **Network**, **Control Buttons** (20 button Short/Long feature dropdowns + 2 press-duration
+   timers — feature token→code mined from the unified `CBP_*BTN{SHORT,LONG}_Lov` set, 96 tokens, no
+   conflicts; codes cross-checked against the renderer's `BUTTON_ENUMS` labels), and **Phone System**
+   (7 CPS-rendered fields; the `.ctb` stores logical display values so no Bch/scale decode is needed) —
+   **every screen the radio read surfaces, 0 import gaps on the real `Sample_XPR6550.ctb`** (2026-12-14).
+   Six settings enums whose XML tokens differ from their `_Lov` keys (`RC_OORIND` STR_DISABLED→0 =
+   renderer's "Disabled" slot, `CR_MONTYPE`, `DESS_EMALRTSEL`, `DESS_EMGCYALRMTYPE`, `RC_PRVCYSVCTP`,
+   `ACCY_3RDPPCBLMD`) were resolved by reading each field's `_Lov` AND its shipped renderer dropdown
+   codes (grounded, never guessed). Guarded by synthetic-XML self-tests in `verify.ts`
+   (incl. the chain walks, control-button token→code, phone fields, and the settings-enum resolution).
+   List/zone members are read by walking the **FTLLISH/NTLLISH linked list** in
    the XML (DLL lets are flat siblings carrying `ListID`=owner + `ListLetID`=own id; `walkChain` threads
    head→next scoped per list — the same linked list as the ISH read). Enum token→code maps are grounded
    on the renderer's `CP_*_Lov`-validated lists; an **unobserved** token falls back to a sensible default

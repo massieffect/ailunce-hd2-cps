@@ -164,6 +164,7 @@ declare global {
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
       mototrboRead(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null;
+        radioName?: string; radioId?: number; language?: string;
         channels?: Array<Record<string, unknown>>;
         contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
         zones?: Array<{ name: string; zoneIndex: number; zoneType: number }> }>;
@@ -1879,7 +1880,7 @@ $('read').onclick = async () => {
       renderTrboRows(trboChannels);
       renderTrboZones(trboZones);
       renderTrboContacts(trboContacts);
-      renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null });
+      renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
       setCount('c-contacts', String(trboContacts.length));
@@ -2193,13 +2194,16 @@ function trboContactName(c: Record<string, any>): string {
   if (c.contactName) return String(c.contactName);
   return c.contactRef ? '#' + String(c.contactRef & 0xffff) : 'None';
 }
-function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null } | null): void {
+function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
   const w = 'display:inline-block;width:150px';
   box.innerHTML =
     `<div class="frow"><b style="${w}">Model</b>${esc(info?.model ?? 'Motorola XPR 6550')}</div>
-     <div class="frow"><b style="${w}">Protocol</b>MOTOTRBO · native RNDIS/XNL (no Windows CPS)</div>
-     <div class="frow"><b style="${w}">Channels</b>${info?.channelCount ?? '—'}</div>
+     <div class="frow"><b style="${w}">Protocol</b>MOTOTRBO · native RNDIS/XNL (no Windows CPS)</div>` +
+    (info?.radioName ? `<div class="frow"><b style="${w}">Radio Name</b>${esc(info.radioName)}</div>` : '') +
+    (info?.radioId ? `<div class="frow"><b style="${w}">Radio ID</b>${info.radioId}</div>` : '') +
+    (info?.language ? `<div class="frow"><b style="${w}">Language</b>${esc(info.language)}</div>` : '') +
+    `<div class="frow"><b style="${w}">Channels</b>${info?.channelCount ?? '—'}</div>
      <div class="frow"><b style="${w}">Zones</b>${trboZones.length || '—'}</div>
      <div class="frow"><b style="${w}">Contacts</b>${trboContacts.length || '—'}</div>` +
     (info && 'password' in info

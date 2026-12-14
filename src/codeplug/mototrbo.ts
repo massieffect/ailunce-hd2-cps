@@ -355,6 +355,33 @@ export interface MototrboZone {
   zoneIndex: number;
 }
 
+// ── Radio-wide config (RAD_CFG_CMP_TYPE, ISH type 0x000A) ──
+// His 372-byte item = 312-byte RAD_CFG + the 60-byte password struct. Identity fields validated
+// vs his real codeplug: RC_RADIOALIAS @0x82 (32-byte UTF-16 BE = "Massimo"), RC_SUBSCRIBERID @0xA2
+// (u32 DMR radio ID = 1795), RC_CPPASSWORD @0x6C (ASCII CPS password = "fun"), RC_LANGSELECT @0xAE.
+export const MOTOTRBO_RADIO_CFG_TYPE = 0x000a;
+export interface MototrboRadioConfig {
+  radioName: string;
+  radioId: number;
+  cpsPassword: string;
+  language: string;
+}
+function rdU16Z(d: Uint8Array, off: number, maxBytes: number): string {
+  let s = ''; for (let i = 0; i < maxBytes; i += 2) { const c = (d[off + i] << 8) | d[off + i + 1]; if (!c) break; s += String.fromCharCode(c); }
+  return s;
+}
+export function radioConfigFromItems(items: MototrboItem[]): MototrboRadioConfig | null {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RADIO_CFG_TYPE && x.data.length >= 0xb4);
+  if (!it) return null;
+  const d = it.data;
+  return {
+    radioName: rdU16Z(d, 0x82, 32),
+    radioId: rdU32(d, 0xa2),
+    cpsPassword: rdU16Z(d, 0x6c, 16),   // RC_CPPASSWORD (UTF-16 BE)
+    language: rdU16Z(d, 0xae, 10),      // RC_LANGSELECT (UTF-16 BE, e.g. "en-us")
+  };
+}
+
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
   const out: MototrboZone[] = [];
   for (const it of items) {

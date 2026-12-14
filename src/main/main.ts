@@ -535,7 +535,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { channelsFromItems, contactsFromItems, zonesFromItems,
+    const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
@@ -554,6 +554,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const items = await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t));
       const contacts = contactsFromItems(items as any);
       const zones = zonesFromItems(items as any);
+      const radioCfg = radioConfigFromItems(items as any);
       // digital contact itemId → name, to resolve a channel's TGLISTIT reference to a readable name.
       const digContactById = new Map<number, string>();
       for (const ct of contacts) if (ct.kind === 'digital') digContactById.set(ct.itemId, ct.name);
@@ -582,7 +583,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const password = blk ? quickRecover(blk.salt, blk.hash) : null;
       prog('done', 4, 4);
       return {
-        ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans, password,
+        ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans,
+        password: password ?? radioCfg?.cpsPassword ?? null,
+        radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
         zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType })),
       };

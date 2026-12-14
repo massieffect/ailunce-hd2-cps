@@ -96,6 +96,28 @@ function g(block: string, tag: string): string | null {
 function gi(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseInt(v, 10); return Number.isFinite(n) ? n : dflt; }
 function gf(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseFloat(v); return Number.isFinite(n) ? n : dflt; }
 function listId(openAttrs: string): number { const m = openAttrs.match(/ListID="(\d+)"/); return m ? parseInt(m[1], 10) : 0; }
+function attrNum(openAttrs: string, name: string): number { const m = openAttrs.match(new RegExp(name + '="(\\d+)"')); return m ? parseInt(m[1], 10) : 0; }
+const isTail = (t: string | null) => !t || t === 'NULL' || t === 'NONE' || t === '';
+// Walk one DLH→DLL FTLLISH/NTLLISH member chain and return each let's `memberTag` value in order.
+// DLLs are flat siblings carrying ListID (owner list) + ListLetID (own id); the chain threads by
+// ListLetID scoped to ownerListId — the same linked list as the ISH read. headType tail/empty → [].
+function walkChain(xml: string, dllType: string, memberTag: string, ownerListId: number, headLetId: number, headType: string | null): number[] {
+  if (isTail(headType)) return [];
+  const byLet = new Map<number, { member: number; nextId: number; nextType: string }>();
+  for (const { attrs, body } of elements(xml, dllType)) {
+    if (attrNum(attrs, 'ListID') !== ownerListId) continue;
+    byLet.set(attrNum(attrs, 'ListLetID'), { member: gi(body, memberTag), nextId: gi(body, dllType + '_NTLLISHID'), nextType: g(body, dllType + '_NTLLISHTYPE') ?? 'NULL' });
+  }
+  const out: number[] = []; const seen = new Set<number>(); let id = headLetId;
+  while (!seen.has(id)) {
+    seen.add(id);
+    const node = byLet.get(id); if (!node) break;
+    out.push(node.member);
+    if (isTail(node.nextType)) break;
+    id = node.nextId;
+  }
+  return out;
+}
 function* elements(xml: string, tag: string): Generator<{ attrs: string; body: string }> {
   const re = new RegExp('<' + tag + '\\b([^>]*)>(.*?)</' + tag + '>', 'gs');
   let m: RegExpExecArray | null;
@@ -127,18 +149,22 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     contacts.push({ itemId: id, kind: 'analog', name: g(body, 'AU_CALLALIAS') ?? '', callId: 0, callType: 0 });
   }
 
-  // ── RX group lists + scan lists ──
-  // In the XML serialization the member lets are FLAT SIBLINGS of the DLH header (chained by
-  // FTLLISH/NTLLISH refs), not nested children — unlike the ISH container. The list NAMES import
-  // reliably; per-list MEMBER chains from file are left empty + flagged (no populated-list sample
-  // exists to validate the sibling-chain walk against). List membership is editable after a radio read.
+  // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──
   const rxGroups: Array<Record<string, any>> = [];
-  for (const { attrs, body } of elements(xml, 'RX_TG_LIST_DLH_TYPE'))
-    rxGroups.push({ itemId: listId(attrs), name: g(body, 'RXTG_RXTGLISTALIAS') ?? '', memberCount: 0, memberRefs: [] });
+  for (const { attrs, body } of elements(xml, 'RX_TG_LIST_DLH_TYPE')) {
+    const id = listId(attrs);
+    const members = walkChain(xml, 'RX_TG_LIST_DLL_TYPE', 'RXTG_DGUCLCOMPID', id, gi(body, 'RX_TG_LIST_DLH_TYPE_FTLLISHID'), g(body, 'RX_TG_LIST_DLH_TYPE_FTLLISHTYPE'));
+    const memberRefs = members.map((m) => (MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | m) >>> 0);
+    rxGroups.push({ itemId: id, name: g(body, 'RXTG_RXTGLISTALIAS') ?? '', memberCount: memberRefs.length, memberRefs });
+  }
   const scanLists: Array<Record<string, any>> = [];
-  for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE'))
-    scanLists.push({ itemId: listId(attrs), name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '', memberCount: 0, memberRefs: [], priority1: 0, priority2: 0, designatedTx: 0 });
-  if (rxGroups.length || scanLists.length) gaps.push('scan/RX-group list names imported; per-list members from file not yet mapped');
+  for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE')) {
+    const id = listId(attrs);
+    const memberRefs = walkChain(xml, 'SCAN_PER_DLL_TYPE', 'SP_CNVPERCOMPID', id, gi(body, 'SCAN_PER_DLH_TYPE_FTLLISHID'), g(body, 'SCAN_PER_DLH_TYPE_FTLLISHTYPE'));
+    scanLists.push({ itemId: id, name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '',
+      memberCount: memberRefs.length, memberRefs,
+      priority1: gi(body, 'SP_PR1MEMID'), priority2: gi(body, 'SP_PR2MEMID'), designatedTx: gi(body, 'SP_DSGTXMEMID') });
+  }
   const rxGroupById = new Map<number, string>(); for (const grp of rxGroups) rxGroupById.set(grp.itemId, grp.name);
 
   // ── channels (CNV_PER_CMP_TYPE) ──
@@ -184,14 +210,19 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     });
   }
 
-  // ── zones (name only; file-import of per-zone channel membership is not yet mapped — see importGaps) ──
+  // ── zones (ZN_PER_ASGN_DLH: name + per-zone channel membership via the chain walk) ──
+  // ZP_ZONETYPE 1 = user zone, 0 = Channel Pool. Members (ZP_PERSITID) are channel CNV_PER_CMP_TYPE
+  // ListIDs; the renderer expects 1-based positions in the channel display order, so map id→position.
+  const chanPosById = new Map<number, number>();
+  channels.forEach((c, i) => chanPosById.set((c as any).itemId, i + 1));
   const zones: Array<Record<string, any>> = [];
-  for (const { attrs, body } of elements(xml, 'ZONE_CMP_TYPE')) {
-    const name = g(body, 'ZN_ZONEALIAS') ?? g(body, 'ZONE_ALIAS') ?? '';
-    if (!name) continue;
-    zones.push({ itemId: listId(attrs), name, zoneIndex: gi(body, 'ZN_ZONEINDEX'), zoneType: 1, isPool: false, channelNumbers: [] });
+  for (const { attrs, body } of elements(xml, 'ZN_PER_ASGN_DLH_TYPE')) {
+    const id = listId(attrs);
+    const ztype = gi(body, 'ZP_ZONETYPE');
+    const memberChanIds = walkChain(xml, 'ZN_PER_ASGN_DLL_TYPE', 'ZP_PERSITID', id, gi(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHID'), g(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE'));
+    const channelNumbers = memberChanIds.map((cid) => chanPosById.get(cid)).filter((n): n is number => n != null);
+    zones.push({ itemId: id, name: g(body, 'ZP_ZONEALIAS') ?? '', zoneIndex: gi(body, 'ZP_ZI'), zoneType: ztype, isPool: ztype === 0, channelNumbers });
   }
-  if (zones.length) gaps.push('zones: names imported; per-zone channel membership from file not yet mapped');
 
   // ── one touch (6 slots) + quick text ──
   const oneTouch: Array<Record<string, any>> = [];

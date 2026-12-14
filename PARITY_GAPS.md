@@ -598,17 +598,18 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    radio read returns**, so every editor screen populates with no live radio — the Motorola analogue of
    the Anytone `.rdt` import, and the whole point of a native-Mac CPS. Validated end-to-end against the
    OEM's own `Sample_XPR6550.ctb`: identity (name/id/lang/password), both channels (digital + analog with
-   correct enums), digital+analog contacts, RX-group/scan-list names, 6 one-touch slots, quick text — all
-   parse correctly (0 gaps on the sample); guarded by a synthetic-XML self-test in `verify.ts`. Enum
-   token→code maps are grounded on the renderer's `CP_*_Lov`-validated lists; an **unobserved** token
-   falls back to a sensible default and is flagged in `importGaps` (never silently guessed). Import gaps,
-   all honestly surfaced in the status line: (a) per-zone channel membership and (b) scan/RX-group
-   members are **not** mapped from a file (the XML chains members as flat FTLLISH/NTLLISH siblings and no
-   populated-list sample exists to validate the walk) — names import, membership is editable after a
-   radio read. **WRITE-from-file is intentionally gated off** (same as `.rdt`): a file import carries no
-   live ISH base to merge a radio write against, so Write/Save + the add buttons stay disabled for
-   `source:'file'`. The `.ctb` AES key/IV are Motorola's — loaded at runtime from the out-of-repo key
-   store (`~/.massi/mototrbo.json`: `ctbKey`/`ctbIv`, base64), never in the public repo.
+   correct enums), digital+analog contacts, **zones WITH per-zone channel membership** (Zone1 → channels
+   1,2; Channel Pool flagged), **scan-list + RX-group names WITH members**, 6 one-touch slots, quick text
+   — all parse correctly (0 gaps on the sample); guarded by synthetic-XML self-tests in `verify.ts`
+   (incl. the chain walks). List/zone members are read by walking the **FTLLISH/NTLLISH linked list** in
+   the XML (DLL lets are flat siblings carrying `ListID`=owner + `ListLetID`=own id; `walkChain` threads
+   head→next scoped per list — the same linked list as the ISH read). Enum token→code maps are grounded
+   on the renderer's `CP_*_Lov`-validated lists; an **unobserved** token falls back to a sensible default
+   and is flagged in `importGaps` (never silently guessed). **WRITE-from-file is intentionally gated off**
+   (same as `.rdt`): a file import carries no live ISH base to merge a radio write against, so Write/Save
+   + the add buttons stay disabled for `source:'file'`. The `.ctb` AES key/IV are Motorola's — loaded at
+   runtime from the out-of-repo key store (`~/.massi/mototrbo.json`: `ctbKey`/`ctbIv`, base64), never in
+   the public repo.
 4. **Add / delete CHANNELS — DONE 2026-12-14** (byte-validated vs his real codeplug). The channel
    pool = 0x0FFB records; membership = 0x0FFD assignment lets (ZN_PER_ASGN) in ONE linked chain PER ZONE
    (zone header 0x0FFC → head let id; 12-byte let `[next.type:2][next.id:2][0x0001][ref.type:2][ref.id:2][0]`,

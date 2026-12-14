@@ -831,7 +831,14 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
     + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
-    + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS></RX_TG_LIST_DLH_TYPE>'
+    + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
+    + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
+    + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="0"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>1</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
+    + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="1"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>NULL</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>0</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
+    + '<ZN_PER_ASGN_DLH_TYPE ListID="0"><ZP_ZONEALIAS>Zone1</ZP_ZONEALIAS><ZP_ZI>1</ZP_ZI><ZP_ZONETYPE>1</ZP_ZONETYPE>'
+    + '<ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE>ZN_PER_ASGN_DLL_TYPE</ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE><ZN_PER_ASGN_DLH_TYPE_FTLLISHID>0</ZN_PER_ASGN_DLH_TYPE_FTLLISHID></ZN_PER_ASGN_DLH_TYPE>'
+    + '<ZN_PER_ASGN_DLL_TYPE ListID="0" ListLetID="0"><ZP_PERSITID>0</ZP_PERSITID><ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE>ZN_PER_ASGN_DLL_TYPE</ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE><ZN_PER_ASGN_DLL_TYPE_NTLLISHID>1</ZN_PER_ASGN_DLL_TYPE_NTLLISHID></ZN_PER_ASGN_DLL_TYPE>'
+    + '<ZN_PER_ASGN_DLL_TYPE ListID="0" ListLetID="1"><ZP_PERSITID>1</ZP_PERSITID><ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE>NULL</ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE><ZN_PER_ASGN_DLL_TYPE_NTLLISHID>0</ZN_PER_ASGN_DLL_TYPE_NTLLISHID></ZN_PER_ASGN_DLL_TYPE>'
     + '<CNV_PER_CMP_TYPE ListID="0"><CP_CNVPERSALIAS>Ch1</CP_CNVPERSALIAS><CP_PERSTYPE>DGTLCONV6PT25</CP_PERSTYPE>'
     + '<CP_RXFREQ>403.025000</CP_RXFREQ><CP_TXFREQ>403.025000</CP_TXFREQ><CP_CHNLBWDTH>STR_12PT5KHZ</CP_CHNLBWDTH>'
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_COLORCODE>3</CP_COLORCODE><CP_SLTASSGMNT>SLOT2</CP_SLTASSGMNT><CP_TOT>60</CP_TOT>'
@@ -856,8 +863,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog');
-  check('CTB rxGroup + oneTouch(1) + quickText("Hello")', r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1'
-    && r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
+  check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
+    r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
+  check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
+  check('CTB zone membership via chain (Zone1 → channels [1,2], Pool flagged)',
+    r.zones!.length === 1 && (r.zones![0] as any).name === 'Zone1' && !(r.zones![0] as any).isPool
+    && JSON.stringify((r.zones![0] as any).channelNumbers) === '[1,2]');
   // unmapped bandwidth token (STR_99KHZ) must fall back to default (50) AND be flagged, never silently guessed
   check('CTB unmapped enum → default + importGap (no silent guess)',
     c2.bandwidth === 50 && r.importGaps!.some((g) => g.includes('STR_99KHZ')));

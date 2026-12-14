@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -615,6 +615,17 @@ export function accessoriesFromItems(items: MototrboItem[]): MototrboSetting[] {
 }
 export function applyAccessories(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   return applySettings(items, edits, ACCY_FIELDS);
+}
+
+/** Control Buttons — the 10 portable buttons (CBP_CMP_TYPE 0x19: Orange/Side 1-3/P1/P2 + 4 accessory
+ *  buttons, each Short + Long press) plus the two press-duration timers (RAD_CFG). Each button's
+ *  feature dropdown is its own CBP_*BTN{SHORT,LONG}_Lov filtered to his a_MATRIX radio (BUTTON_ENUMS). */
+export const MOTOTRBO_CBP_TYPE = 0x19;
+export function controlButtonsFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, CBP_FIELDS);
+}
+export function applyControlButtons(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, CBP_FIELDS);
 }
 
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──

@@ -537,7 +537,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -605,6 +605,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         network: networkFromItems(items as any),
         menu: menuFromItems(items as any),
         accessories: accessoriesFromItems(items as any),
+        controlButtons: controlButtonsFromItems(items as any),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }
@@ -618,13 +619,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     // merge edits (editable fields only) onto the cached typed channels, encode, keep only changed
@@ -653,6 +654,7 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (networkEdits && Object.keys(networkEdits).length) cfgItems = applyNetwork(cfgItems, networkEdits);
     if (menuEdits && Object.keys(menuEdits).length) cfgItems = applyMenu(cfgItems, menuEdits);
     if (accessoryEdits && Object.keys(accessoryEdits).length) cfgItems = applyAccessories(cfgItems, accessoryEdits);
+    if (controlButtonEdits && Object.keys(controlButtonEdits).length) cfgItems = applyControlButtons(cfgItems, controlButtonEdits);
     if (cfgItems !== lastTrboItems) {
       for (const it of cfgItems) {
         if (it.part !== 0x80 || it.type === MOTOTRBO_CHANNEL_TYPE) continue;

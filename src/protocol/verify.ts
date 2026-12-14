@@ -22,6 +22,9 @@ import {
   applyRadioSettings as trboApplySettings,
   accessoriesFromItems as trboAccessoriesFromItems,
   applyAccessories as trboApplyAccessories,
+  controlButtonsFromItems as trboControlsFromItems,
+  applyControlButtons as trboApplyControls,
+  MOTOTRBO_CBP_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -335,6 +338,46 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const acc3 = out3.find((x) => x.type === 0x6d)!.data;
   check('MOTOTRBO Accessories Cable Type edit touches only 0x6d byte 1',
     acc3[1] === 4 && acc3.every((b, i) => i === 1 || b === acc[i]));
+}
+
+// ── MOTOTRBO Control Buttons: CBP (0x19) button assignments + RAD_CFG press-duration timers ──
+{
+  const cbp = new Uint8Array(32);
+  cbp[4] = 132;   // CBP_S1BTNSHORT = High/Low Power
+  cbp[5] = 132;   // CBP_S1BTNLONG
+  cbp[1] = 135;   // CBP_TOPBTNSHORT = Unassigned
+  cbp[0] = 96;    // CBP_TOPBTNBCO (read-only, must be preserved)
+  cbp[3] = 96;    // CBP_S1BTNBCO (read-only)
+  const radcfg = new Uint8Array(372);
+  radcfg[4] = (radcfg[4] & 0xf0) | 1;  // RC_EMSHRTKEYDUR bits3:0 raw 1 → 50 ms
+  radcfg[7] = 4;                        // RC_LONGKEYDUR raw 4 → 250+4*250 = 1250 ms
+  const items = [
+    { part: 0x80, type: MOTOTRBO_CBP_TYPE, id: 0, data: cbp },
+    { part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: radcfg },
+  ];
+  const s = trboControlsFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO Controls has 22 fields (20 buttons + 2 timers)', s.length === 22);
+  check('MOTOTRBO Controls Side Button 1 short = 132 (High/Low Power)', val('CBP_S1BTNSHORT') === 132);
+  check('MOTOTRBO Controls Orange short = 135 (Unassigned)', val('CBP_TOPBTNSHORT') === 135);
+  check('MOTOTRBO Controls Emergency Short Press raw 1 → 50 ms', val('RC_EMSHRTKEYDUR') === 50);
+  check('MOTOTRBO Controls Long Press raw 4 → 1250 ms', val('RC_LONGKEYDUR') === 1250);
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyControls(items as any, noop);
+  check('MOTOTRBO Controls no-op apply byte-identical (CBP + RAD_CFG)',
+    applied.every((it) => { const o = items.find((x) => x.type === it.type)!; return it.data.every((b, i) => b === o.data[i]); }));
+  // edit S1 short → Monitor (129); only CBP byte 4, BCO bytes preserved
+  const out = trboApplyControls(items as any, { CBP_S1BTNSHORT: 129 });
+  const cbpOut = out.find((x) => x.type === MOTOTRBO_CBP_TYPE)!.data;
+  check('MOTOTRBO Controls S1 short edit → byte 4 only', cbpOut[4] === 129 && cbpOut.every((b, i) => i === 4 || b === cbp[i]));
+  check('MOTOTRBO Controls S1 edit preserves read-only BCO bytes', cbpOut[0] === 96 && cbpOut[3] === 96);
+  // edit long-press duration → 2000 ms (raw 7); only RAD_CFG byte 7
+  const out2 = trboApplyControls(items as any, { RC_LONGKEYDUR: 2000 });
+  const rcOut = out2.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO Controls Long Press 2000 ms → raw 7 at byte 7', rcOut[7] === 7);
+  check('MOTOTRBO Controls duration edit touches only RAD_CFG byte 7', rcOut.every((b, i) => i === 7 || b === radcfg[i]));
+  const cbpUntouched = out2.find((x) => x.type === MOTOTRBO_CBP_TYPE)!.data;
+  check('MOTOTRBO Controls duration edit leaves CBP untouched', cbpUntouched.every((b, i) => b === cbp[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

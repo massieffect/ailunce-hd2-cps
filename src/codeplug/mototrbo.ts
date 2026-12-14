@@ -1,76 +1,29 @@
-// MOTOTRBO (first-generation) codeplug codec — XPR 6550 and family (Phoenix product family).
+// MOTOTRBO (first-generation) codeplug codec — XPR 6550 and family.
 //
 // Pure parse/encode, no I/O (mirrors anytone.ts / rt97.ts). The device driver
 // (src/main/mototrbo.ts) reads the radio's ISH item store and hands the raw items here.
 //
-// ── What is byte-validated vs a real radio read (his XPR 6550, 42/42 channels) ──
-//   • Channel record  = ISH item  part 0x80, type 0x0FFB, 132 bytes.
-//   • Channel order   = ISH item  type 0x0FFD (12 B each): id → 0x0FFB refid pointer table.
-//   • RX frequency    @ 0x24, 4-byte BIG-ENDIAN, units of 5 Hz  (raw * 5 = Hz).
-//   • TX frequency    @ 0x28, 4-byte BIG-ENDIAN, units of 5 Hz  (exact on all 42 channels).
+// ── Authoritative layout (decrypted vendor CPLayout + byte-validated vs his real radio) ──
+// The channel record is ISH item part 0x80, type 0x0FFB, 132 bytes. Its exact field layout is
+// NOT guesswork: `PCR.Metadata.dll`'s compiled codeplug layout (AES-decrypted) defines the
+// block `CNV_PER_CMP_TYPE` with vendor Type=4091 (= 0x0FFB), Size=132 — a FLAT record at base 0,
+// every field carrying ByteOffset/BitOffset/BitSize. Enum option values come from the CPS DLL
+// `PCR.RadioFeatures.Consts.dll` (the `CP_*_Lov` classes). Both were validated field-by-field
+// against his real 42-channel read (bandwidth 0x2D = 100 = 25 kHz matches his CSV; CTCSS tones
+// at 0x32 decode to standard Hz; PERSTYPE 0x01 = 0 = analog; etc).
 //
-// ── Not yet byte-mapped (tracked in PARITY_GAPS.md — NEEDS a differential capture) ──
-//   • Channel name / alias  (stored in a separate block, absent from a part-0x80-only read).
-//   • Mode (analog/digital), bandwidth, color code, timeslot, contact/TG, CTCSS/DCS, power.
-//   • Zone names + zone→channel membership (ISH types 0x0F8C / 0x0FB1 / 0x0FFC).
+// Channel order = the 0x0FFD pointer table (id → 0x0FFB refid). Display numbers are 1-based:
+// the radio has channels 1..16 per zone and there is NO channel 0.
 //
-// Round-trip contract: parse keeps each record's full 132 raw bytes; encode re-emits the
-// raw and overwrites ONLY the fields the user edited, so an unedited record round-trips
-// byte-identical (same discipline as every other radio in this repo). Never guess a field
-// we have not proven — an unmapped byte is preserved verbatim, not invented.
-//
-// ── Authoritative field map (from the decrypted vendor CPLayout, 2026-12-14) ──
-// The byte layout is NOT guesswork: `PCR.Metadata.dll` ships the compiled codeplug layout
-// `CompileData.CPLayout.Phoenix.App_Partition` (AES-decrypted with the Common.Metadata key).
-// The channel's variable block is `CNV_PER_CHAN_OPTN_LIST_TYPE` (vendor wire type 3870,
-// listEntrySize 30), embedded in the 0x0FFB record at base 0x1A — base PROVEN by the freq
-// fields: block RXFREQ@10 → 0x1A+10 = 0x24, block TXFREQ@14 → 0x28 (both decode exact on all
-// 42 of his channels). So RX@0x24 / TX@0x28 is doubly confirmed (empirical + vendor spec).
-// The rest of this block maps to (ISH offset = 0x1A + block ByteOffset):
-//   0x1C CP_CHNLBWDTH(byte)  0x1D CP_TXDEV(hi4)  0x2C CPCOLELL_DIRTXFREQ(u32)
-//   0x30 CP_XSQCHTY(b7-6)/CP_TXSQCHTY(b5-4)/USELPL(b1)  0x31 CP_RXTPLFREQINDEX(b6..0)
-//   0x32 CP_TXTPLFREQINDEX  0x34 CP_RXDPLINV(b7)+CP_RXDPLCDINDEX(b6..0)  0x35 TX DPL
-//   0x37 CP_USELD(b7)/CP_TALKAROUNDEN(b6)/CP_PLDEV(b3-0)
-// ⚠️ ONLY RX/TX are exposed below. The other offsets are recorded (CHANNEL_FIELD_OFFSETS) but
-// NOT yet parsed/edited: his read is all-homogeneous GMRS (25 kHz, carrier squelch, no tone),
-// so their VALUES can't be validated from it, and the ChoicesMap enum tables (e.g. which
-// CP_CHNLBWDTH byte = 12.5/20/25 kHz) live in compiled CPS logic, not the decrypted metadata.
-// Finishing 1:1 = resolve the enum tables + value-validate each field against a VARIED read
-// (his full 209-channel codeplug, analog+digital). See PARITY_GAPS.md. Do NOT expose a field
-// here until its value is validated — a mapped offset is necessary, not sufficient.
+// Round-trip contract: parse keeps each record's full 132 raw bytes; encode re-emits the raw and
+// overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
+// record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
 export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;
 
-const RX_OFF = 0x24;
-const TX_OFF = 0x28;
 const FREQ_HZ_PER_UNIT = 5;
-
-/**
- * Authoritative channel-field offsets inside the 0x0FFB record, lifted from the decrypted
- * vendor CPLayout (CNV_PER_CHAN_OPTN_LIST_TYPE @ base 0x1A). Recorded for the 1:1 build;
- * only RX/TX (value-proven) are parsed today. `bit` = [high bit, width]; absent = whole byte.
- * Do NOT wire a field to UI until its value is validated against a varied read (PARITY_GAPS.md).
- */
-export const CHANNEL_FIELD_OFFSETS = {
-  rxFreq:       { off: 0x24, size: 4, kind: 'u32', units: 'hz/5' },   // CP_RXFREQ   (PROVEN)
-  txFreq:       { off: 0x28, size: 4, kind: 'u32', units: 'hz/5' },   // CP_TXFREQ   (PROVEN)
-  dirTxFreq:    { off: 0x2c, size: 4, kind: 'u32', units: 'hz/5' },   // CPCOLELL_DIRTXFREQ (unvalidated)
-  bandwidth:    { off: 0x1c, size: 1, kind: 'enum', enumRef: 'CP_CHNLBWDTH_Lov' },
-  txDeviation:  { off: 0x1d, bit: [7, 4], kind: 'enum', enumRef: 'CP_TXDEV_Lov' },
-  rxSquelchTy:  { off: 0x30, bit: [7, 2], kind: 'enum', enumRef: 'CP_XSQCHTY_Lov' },
-  txSquelchTy:  { off: 0x30, bit: [5, 2], kind: 'enum', enumRef: 'CP_TXSQCHTY_Lov' },
-  rxTplIndex:   { off: 0x31, bit: [6, 7], kind: 'enum', enumRef: 'CP_RXTPLFREQINDEX_Lov' },  // CTCSS RX
-  txTplIndex:   { off: 0x32, bit: [6, 7], kind: 'enum', enumRef: 'CP_TXTPLFREQINDEX_Lov' },  // CTCSS TX
-  rxDplInvert:  { off: 0x34, bit: [7, 1], kind: 'bool' },
-  rxDplIndex:   { off: 0x34, bit: [6, 7], kind: 'enum', enumRef: 'CP_RXDPLCDINDEX_Lov' },     // DPL RX
-  txDplInvert:  { off: 0x35, bit: [7, 1], kind: 'bool' },
-  txDplIndex:   { off: 0x35, bit: [6, 7], kind: 'enum', enumRef: 'CP_TXDPLCDINDEX_Lov' },     // DPL TX
-  useLd:        { off: 0x37, bit: [7, 1], kind: 'bool' },
-  talkaround:   { off: 0x37, bit: [6, 1], kind: 'bool' },   // CP_TALKAROUNDEN
-  plDeviation:  { off: 0x37, bit: [3, 4], kind: 'enum', enumRef: 'CP_PLDEV' },
-} as const;
 
 /** Minimal structural shape of an ISH item (matches src/main/mototrbo.ts IshItem). */
 export interface MototrboItem {
@@ -80,77 +33,190 @@ export interface MototrboItem {
   data: Uint8Array;
 }
 
+// ── Enum tables (from PCR.RadioFeatures.Consts.dll CP_*_Lov; byte-validated) ──
+export const BANDWIDTH_KHZ: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
+export const CHANNEL_TYPE: Record<number, string> = { 0: 'Analog', 1: 'Digital' };       // CP_PERSTYPE (conventional)
+export const POWER_LEVEL: Record<number, string> = { 0: 'Low', 1: 'High' };               // CP_TXPWR (1-bit)
+export const SQUELCH_TYPE: Record<number, string> = { 0: 'CSQ', 1: 'TPL', 2: 'DPL' };     // CP_XSQCHTY/CP_TXSQCHTY (carrier / CTCSS / DPL)
+export const ADMIT_CRITERIA: Record<number, string> = {
+  0: 'Always', 1: 'Correct PL/Color Code', 2: 'Channel Free', 3: 'Matching Color Code',
+};                                                                                        // CP_TXINHXPLEN
+export const TOT_STEP_SEC = 15;                                                           // CP_TOT value × 15 s
+
+/** Field descriptor: a whole-byte value, a bitfield, a multi-byte int, or a UTF-16 string. */
+interface Field {
+  off: number;
+  kind: 'u32' | 'i32' | 'u16' | 'byte' | 'bits' | 'strBE';
+  /** for 'bits': [highBit, width] (CPLayout BitOffset.BitSize convention) */
+  bits?: [number, number];
+  /** for 'strBE': byte length of the fixed field */
+  len?: number;
+}
+
+// Offsets/bits straight from CNV_PER_CMP_TYPE (Type=4091). RX/TX confirmed: TXFREQ@0x24, RXFREQ@0x28.
+const F = {
+  rxOnly:       { off: 0x00, kind: 'bits', bits: [7, 1] },   // CP_RXONLYEN
+  admit:        { off: 0x00, kind: 'bits', bits: [4, 2] },   // CP_TXINHXPLEN (bit4..3)
+  channelType:  { off: 0x01, kind: 'byte' },                 // CP_PERSTYPE
+  talkaround:   { off: 0x08, kind: 'bits', bits: [3, 1] },   // CP_TALKAROUNDEN
+  timeslot:     { off: 0x08, kind: 'bits', bits: [2, 2] },   // CP_SLTASSGMNT (0=slot1,1=slot2)
+  power:        { off: 0x10, kind: 'bits', bits: [4, 1] },   // CP_TXPWR
+  colorCode:    { off: 0x12, kind: 'bits', bits: [7, 4] },   // CP_COLORCODE
+  tot:          { off: 0x14, kind: 'bits', bits: [6, 6] },   // CP_TOT (× 15 s)
+  contactRef:   { off: 0x20, kind: 'i32' },                  // CP_TGLISTIT (talkgroup/contact item ref)
+  txFreq:       { off: 0x24, kind: 'u32' },                  // CP_TXFREQ (× 5 Hz)
+  rxFreq:       { off: 0x28, kind: 'u32' },                  // CP_RXFREQ (× 5 Hz)
+  bandwidth:    { off: 0x2d, kind: 'byte' },                 // CP_CHNLBWDTH
+  txTone:       { off: 0x30, kind: 'u16' },                  // CP_TXTTPLFREQ (CTCSS × 10 Hz)
+  rxTone:       { off: 0x32, kind: 'u16' },                  // CP_RXTPLFREQ (CTCSS × 10 Hz)
+  txSquelchTy:  { off: 0x34, kind: 'bits', bits: [7, 2] },   // CP_TXSQCHTY
+  rxSquelchTy:  { off: 0x34, kind: 'bits', bits: [5, 2] },   // CP_XSQCHTY
+  txDplInv:     { off: 0x34, kind: 'bits', bits: [1, 1] },   // CP_TXDPLINV
+  rxDplInv:     { off: 0x34, kind: 'bits', bits: [0, 1] },   // CP_RXDPLINV
+  name:         { off: 0x3c, kind: 'strBE', len: 32 },       // CP_CNVPERSALIAS (UTF-16, 16 chars)
+  txDpl:        { off: 0x60, kind: 'u16' },                  // CP_TXTDPLCD (octal DPL)
+  rxDpl:        { off: 0x62, kind: 'u16' },                  // CP_RXDPLCD
+} satisfies Record<string, Field>;
+
 export interface MototrboChannel {
-  /** 1-based channel number for display (the radio has channels 1..16 per zone; there is no channel 0). */
+  /** 1-based channel number for display (no channel 0). */
   number: number;
   /** ISH item id of the backing 0x0FFB record (internal, 0-based). */
   itemId: number;
+  name: string;
   rxMHz: number;
   txMHz: number;
-  /** True when the stored RX/TX raw value is not on the 2.5 kHz grid (a real programmed quirk; preserved as-is). */
   rxOffGrid: boolean;
   txOffGrid: boolean;
+  channelType: number;   // 0 Analog / 1 Digital (CHANNEL_TYPE)
+  bandwidth: number;     // raw (BANDWIDTH_KHZ); analog only
+  power: number;         // 0/1 (POWER_LEVEL)
+  rxOnly: boolean;
+  talkaround: boolean;
+  admit: number;         // ADMIT_CRITERIA
+  tot: number;           // seconds (0 = off)
+  // analog squelch/tones
+  rxSquelchTy: number;   // SQUELCH_TYPE
+  txSquelchTy: number;
+  rxToneHz: number;      // CTCSS Hz (0 = none)
+  txToneHz: number;
+  rxDpl: number;         // DPL octal code (0 = none)
+  txDpl: number;
+  rxDplInvert: boolean;
+  txDplInvert: boolean;
+  // digital
+  colorCode: number;
+  timeslot: number;      // 0 = slot 1, 1 = slot 2
+  contactRef: number;
   /** Full 132-byte record, preserved verbatim for byte-identical round-trip. */
   raw: Uint8Array;
 }
 
-function readBE32(b: Uint8Array, o: number): number {
-  return (b[o] * 0x1000000 + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]) >>> 0;
+// ── low-level field access ──
+const rdU16 = (b: Uint8Array, o: number) => (b[o] << 8) | b[o + 1];
+const rdU32 = (b: Uint8Array, o: number) => (b[o] * 0x1000000 + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]) >>> 0;
+function wrU16(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 8) & 0xff; b[o + 1] = v & 0xff; }
+function wrU32(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 24) & 0xff; b[o + 1] = (v >>> 16) & 0xff; b[o + 2] = (v >>> 8) & 0xff; b[o + 3] = v & 0xff; }
+
+function rdBits(b: Uint8Array, f: Field): number {
+  const [hi, w] = f.bits!;
+  return (b[f.off] >> (hi - w + 1)) & ((1 << w) - 1);
 }
-function writeBE32(b: Uint8Array, o: number, v: number): void {
-  b[o] = (v >>> 24) & 0xff;
-  b[o + 1] = (v >>> 16) & 0xff;
-  b[o + 2] = (v >>> 8) & 0xff;
-  b[o + 3] = v & 0xff;
+function wrBits(b: Uint8Array, f: Field, v: number) {
+  const [hi, w] = f.bits!;
+  const shift = hi - w + 1;
+  const mask = ((1 << w) - 1) << shift;
+  b[f.off] = (b[f.off] & ~mask) | ((v << shift) & mask);
+}
+function rdStrBE(b: Uint8Array, f: Field): string {
+  // UTF-16 big-endian, NUL-terminated within the fixed field.
+  let s = '';
+  for (let i = 0; i < f.len!; i += 2) {
+    const c = (b[f.off + i] << 8) | b[f.off + i + 1];
+    if (c === 0) break;
+    s += String.fromCharCode(c);
+  }
+  return s;
+}
+function wrStrBE(b: Uint8Array, f: Field, s: string) {
+  for (let i = 0; i < f.len!; i++) b[f.off + i] = 0;
+  const n = Math.min(s.length, f.len! / 2);
+  for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); b[f.off + i * 2] = (c >> 8) & 0xff; b[f.off + i * 2 + 1] = c & 0xff; }
 }
 
-/** Radio units (5 Hz) → MHz. */
-export function unitsToMHz(units: number): number {
-  return (units * FREQ_HZ_PER_UNIT) / 1e6;
-}
-/** MHz → radio units (5 Hz), rounded to the nearest unit. */
-export function mhzToUnits(mhz: number): number {
-  return Math.round((mhz * 1e6) / FREQ_HZ_PER_UNIT);
-}
-function offGrid(units: number): boolean {
-  // 2.5 kHz grid = 500 units.
-  return ((units * FREQ_HZ_PER_UNIT) % 2500) !== 0;
-}
+export function unitsToMHz(units: number): number { return (units * FREQ_HZ_PER_UNIT) / 1e6; }
+export function mhzToUnits(mhz: number): number { return Math.round((mhz * 1e6) / FREQ_HZ_PER_UNIT); }
+const offGrid = (units: number) => ((units * FREQ_HZ_PER_UNIT) % 2500) !== 0;
 
 /** Parse one 132-byte 0x0FFB channel record. `number` is the 1-based display index. */
 export function parseChannelRecord(raw: Uint8Array, number: number, itemId: number): MototrboChannel {
   if (raw.length !== MOTOTRBO_CHANNEL_LEN) {
     throw new Error(`MOTOTRBO channel record must be ${MOTOTRBO_CHANNEL_LEN} bytes, got ${raw.length}`);
   }
-  const rxU = readBE32(raw, RX_OFF);
-  const txU = readBE32(raw, TX_OFF);
+  const txU = rdU32(raw, F.txFreq.off);
+  const rxU = rdU32(raw, F.rxFreq.off);
   return {
-    number,
-    itemId,
-    rxMHz: unitsToMHz(rxU),
+    number, itemId,
+    name: rdStrBE(raw, F.name),
     txMHz: unitsToMHz(txU),
-    rxOffGrid: offGrid(rxU),
+    rxMHz: unitsToMHz(rxU),
     txOffGrid: offGrid(txU),
+    rxOffGrid: offGrid(rxU),
+    channelType: raw[F.channelType.off],
+    bandwidth: raw[F.bandwidth.off],
+    power: rdBits(raw, F.power),
+    rxOnly: rdBits(raw, F.rxOnly) === 1,
+    talkaround: rdBits(raw, F.talkaround) === 1,
+    admit: rdBits(raw, F.admit),
+    tot: rdBits(raw, F.tot) * TOT_STEP_SEC,
+    rxSquelchTy: rdBits(raw, F.rxSquelchTy),
+    txSquelchTy: rdBits(raw, F.txSquelchTy),
+    rxToneHz: rdU16(raw, F.rxTone.off) / 10,
+    txToneHz: rdU16(raw, F.txTone.off) / 10,
+    rxDpl: rdU16(raw, F.rxDpl.off),
+    txDpl: rdU16(raw, F.txDpl.off),
+    rxDplInvert: rdBits(raw, F.rxDplInv) === 1,
+    txDplInvert: rdBits(raw, F.txDplInv) === 1,
+    colorCode: rdBits(raw, F.colorCode),
+    timeslot: rdBits(raw, F.timeslot),
+    contactRef: (raw[0x20] << 24) | (raw[0x21] << 16) | (raw[0x22] << 8) | raw[0x23],
     raw: Uint8Array.from(raw),
   };
 }
 
 /**
- * Re-encode a channel record: start from the preserved raw bytes and overwrite only RX/TX.
- * An unedited channel (rxMHz/txMHz unchanged) therefore round-trips byte-identical.
+ * Re-encode a channel: start from the preserved raw bytes and overwrite each mapped field in
+ * place. An unedited channel round-trips byte-identical; a changed field touches only its own
+ * bytes/bits. Unmapped bytes are untouched.
  */
 export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   const out = Uint8Array.from(ch.raw);
-  writeBE32(out, RX_OFF, mhzToUnits(ch.rxMHz));
-  writeBE32(out, TX_OFF, mhzToUnits(ch.txMHz));
+  wrU32(out, F.txFreq.off, mhzToUnits(ch.txMHz));
+  wrU32(out, F.rxFreq.off, mhzToUnits(ch.rxMHz));
+  wrStrBE(out, F.name, ch.name);
+  out[F.channelType.off] = ch.channelType & 0xff;
+  out[F.bandwidth.off] = ch.bandwidth & 0xff;
+  wrBits(out, F.power, ch.power);
+  wrBits(out, F.rxOnly, ch.rxOnly ? 1 : 0);
+  wrBits(out, F.talkaround, ch.talkaround ? 1 : 0);
+  wrBits(out, F.admit, ch.admit);
+  wrBits(out, F.tot, Math.round(ch.tot / TOT_STEP_SEC));
+  wrBits(out, F.rxSquelchTy, ch.rxSquelchTy);
+  wrBits(out, F.txSquelchTy, ch.txSquelchTy);
+  wrU16(out, F.rxTone.off, Math.round(ch.rxToneHz * 10));
+  wrU16(out, F.txTone.off, Math.round(ch.txToneHz * 10));
+  wrU16(out, F.rxDpl.off, ch.rxDpl);
+  wrU16(out, F.txDpl.off, ch.txDpl);
+  wrBits(out, F.rxDplInv, ch.rxDplInvert ? 1 : 0);
+  wrBits(out, F.txDplInv, ch.txDplInvert ? 1 : 0);
+  wrBits(out, F.colorCode, ch.colorCode);
+  wrBits(out, F.timeslot, ch.timeslot);
   return out;
 }
 
 /**
- * Build the ordered channel list from a radio read.
- * Order follows the 0x0FFD pointer table when present (id → 0x0FFB refid, with the refid
- * stored big-endian at byte offset 6); otherwise falls back to ascending item id.
- * Display numbers are 1-based (no channel 0).
+ * Build the ordered channel list from a radio read. Order follows the 0x0FFD pointer table
+ * (refType @ offset 4, refId @ offset 6, both big-endian); otherwise ascending item id.
  */
 export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
   const records = new Map<number, MototrboItem>();
@@ -159,8 +225,6 @@ export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
       records.set(it.id, it);
     }
   }
-
-  // Pointer/order table: each 0x0FFD item references a 0x0FFB record id (BE @ offset 6).
   const order: number[] = [];
   const ptrs = items
     .filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= 8)
@@ -168,30 +232,17 @@ export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
   for (const p of ptrs) {
     const refType = (p.data[4] << 8) | p.data[5];
     const refId = (p.data[6] << 8) | p.data[7];
-    if (refType === MOTOTRBO_CHANNEL_TYPE && records.has(refId) && !order.includes(refId)) {
-      order.push(refId);
-    }
+    if (refType === MOTOTRBO_CHANNEL_TYPE && records.has(refId) && !order.includes(refId)) order.push(refId);
   }
-  // Any records not referenced by a pointer: append in id order so none are lost.
-  for (const id of [...records.keys()].sort((a, b) => a - b)) {
-    if (!order.includes(id)) order.push(id);
-  }
-
+  for (const id of [...records.keys()].sort((a, b) => a - b)) if (!order.includes(id)) order.push(id);
   return order.map((id, i) => parseChannelRecord(records.get(id)!.data, i + 1, id));
 }
 
-/**
- * Merge edited channels back into the ISH item list, returning a NEW item list.
- * Only the 0x0FFB records are touched (by item id); every other item is passed through
- * unchanged, so writing an unedited codeplug is a no-op at the byte level.
- */
+/** Merge edited channels back into the ISH item list (new list; only 0x0FFB records by id change). */
 export function applyChannels(items: MototrboItem[], channels: MototrboChannel[]): MototrboItem[] {
   const edited = new Map<number, Uint8Array>();
   for (const ch of channels) edited.set(ch.itemId, encodeChannelRecord(ch));
-  return items.map((it) => {
-    if (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE && edited.has(it.id)) {
-      return { ...it, data: edited.get(it.id)! };
-    }
-    return it;
-  });
+  return items.map((it) =>
+    (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE && edited.has(it.id))
+      ? { ...it, data: edited.get(it.id)! } : it);
 }

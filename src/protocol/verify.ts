@@ -31,6 +31,9 @@ import {
   digSigFromItems as trboDigSigFromItems,
   applyDigSig as trboApplyDigSig,
   MOTOTRBO_DIGSIG_TYPE,
+  digEmerFromItems as trboDigEmerFromItems,
+  applyDigEmer as trboApplyDigEmer,
+  MOTOTRBO_DIGEMER_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -446,6 +449,50 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const out = trboApplyDigSig(items as any, { DSS_RMOTDECEN: 1 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
   check('MOTOTRBO DigSig Remote Monitor on sets off0 bit1 only',
     out[0] === (ds[0] | 0x02) && out.every((b, i) => i === 0 || b === ds[i]));
+}
+
+// ── MOTOTRBO Digital Emergency: DIGITAL_ESS_CMP_TYPE (0xFB6) — his real 40-byte block ──
+{
+  const de = new Uint8Array(40);
+  // byte0: AlarmType(b4:3)=0 Disabled, TXInterrupt(b0)=0
+  // byte1: HotMic(b7:4)=0 → 10s; Mode(b2:0)=0 Emergency Alarm
+  de[6] = 0xf5;   // Impolite(b7:4)=15, Polite(b3:0)=5
+  // revert off2..5 = 0 (None); alias off8 UTF-16BE "Sys1"
+  const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) { de[8 + i * 2] = 0; de[8 + i * 2 + 1] = nm.charCodeAt(i); }
+  // a channel to populate the revert dropdown (itemId 7, name "CH7")
+  const chName = 'CH7'; const ch = new Uint8Array(132);
+  const items = [{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: de },
+                 { part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 7, data: ch }];
+  const chans = [{ itemId: 7, name: chName }];
+  const s = trboDigEmerFromItems(items as any, chans);
+  const row = (n: string) => s.find((f) => f.name === n);
+  const val = (n: string) => row(n)?.value;
+  check('MOTOTRBO DigEmer exposes 8 fields (7 scalar + Revert Channel)', s.length === 8);
+  check('MOTOTRBO DigEmer System Name = Sys1', val('DESS_ALIAS') === 'Sys1');
+  check('MOTOTRBO DigEmer Alarm Type = 0 (Disabled)', val('DESS_EMGCYALRMTYPE') === 0);
+  check('MOTOTRBO DigEmer Mode = 0 (Emergency Alarm)', val('DESS_EMALRTSEL') === 0);
+  check('MOTOTRBO DigEmer TX Interrupt = 0', val('DESS_EMERINT') === 0);
+  check('MOTOTRBO DigEmer Hot Mic raw 0 → 10 s', val('DESS_EMHOTMICDUR') === 10);
+  check('MOTOTRBO DigEmer Impolite Retries = 15', val('DESS_IMPOLITERETRYNUM') === 15);
+  check('MOTOTRBO DigEmer Polite Retries = 5', val('DESS_POLITERETRYNUM') === 5);
+  const rev = row('DESS_DIGITEMRVRTPERSIT');
+  check('MOTOTRBO DigEmer Revert Channel = None (0)', rev?.value === 0);
+  check('MOTOTRBO DigEmer Revert dropdown = None + Selected + channels', !!rev?.options && rev.options.length === 3
+    && rev.options[0][1] === 'None' && rev.options[1][1] === 'Selected' && rev.options[2][1] === 'CH7');
+  // no-op apply byte-identical
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyDigEmer(items as any, noop).find((x) => x.type === MOTOTRBO_DIGEMER_TYPE)!.data;
+  check('MOTOTRBO DigEmer no-op apply byte-identical', applied.every((b, i) => b === de[i]));
+  // set Hot Mic 120 → raw 11; only byte1 top nibble changes
+  const o2 = trboApplyDigEmer(items as any, { DESS_EMHOTMICDUR: 120 }).find((x) => x.type === MOTOTRBO_DIGEMER_TYPE)!.data;
+  check('MOTOTRBO DigEmer set Hot Mic 120 → raw 11', ((o2[1] >> 4) & 0xf) === 11
+    && trboDigEmerFromItems([{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'DESS_EMHOTMICDUR')!.value === 120);
+  // set Revert to CH7 → item ref (0x0FFB<<16)|7 at off2 (BE), only 4 bytes change
+  const refVal = (((MOTOTRBO_CHANNEL_TYPE << 16) | 7) >>> 0);
+  const o3 = trboApplyDigEmer(items as any, { DESS_DIGITEMRVRTPERSIT: refVal }).find((x) => x.type === MOTOTRBO_DIGEMER_TYPE)!.data;
+  check('MOTOTRBO DigEmer Revert=CH7 writes item ref [type:2 BE][id:2 BE]',
+    o3[2] === 0x0f && o3[3] === 0xfb && o3[4] === 0x00 && o3[5] === 0x07 && o3.every((b, i) => (i >= 2 && i <= 5) || b === de[i]));
+  check('MOTOTRBO DigEmer Revert=CH7 reads back the ref', trboDigEmerFromItems([{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: o3 }] as any, chans).find((f) => f.name === 'DESS_DIGITEMRVRTPERSIT')!.value === refVal);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

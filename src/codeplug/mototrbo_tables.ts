@@ -293,6 +293,30 @@ export const DIGSIG_FIELDS: typeof GENSET_FIELDS = [
   { name: "DSS_TXSYNCWAKETOT", label: "TX Sync Wakeup Time Out Timer (ms)", off: 50, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 125, step: 25, max: 375, blk: 0xfbd },
   { name: "DSS_TXWAKEMSGLMT", label: "TX Wakeup Message Limit", off: 52, bit: 5, width: 3, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 4, blk: 0xfbd },
 ];
+// ── Digital Emergency System screen (DIGITAL_ESS_CMP_TYPE 0xFB6, 40 B, StartID 0, MaxBlockNum 4) ──
+// His codeplug has 1 instance. Fields + labels = FieldAttribute.PCR.DigitalEmergencySystems (UIName,
+// Editable=true, Visible=true); offsets/bits straight from DIGITAL_ESS_CMP_TYPE in the Matrix CPLayout
+// (Motorola BitOffset = the field's HIGH bit, matching rdGenBits' `hi`). All 8 fields are emitted by
+// the OEM CPS report AND help (authoritative "the CPS shows it" test) for his a_MATRIX model.
+//   Enums (ChoicesMap *_Lov, friendly labels from the RF resx):
+//     DESS_EMGCYALRMTYPE "Alarm Type": 0 Disabled / 1 Regular / 2 Silent / 3 Silent w/ Voice
+//     DESS_EMALRTSEL     "Mode":       0 Emergency Alarm / 1 …w/ Call / 2 …w/ Voice To Follow
+//   Ints: Hot Mic Duration min10 step10 max120 (sec); Impolite Retries min1 step1 max15 (literal);
+//     Polite Retries min0 step1 max15 (literal; 15 = "Infinite" in the CPS combo).
+// DESS_DIGITEMRVRTPERSIT "Revert Channel" (Refer → CNV_PER 0x0FFB) is NOT in this table — it is an
+// item reference (Int32 = [refType:2 BE][refId:2 BE], the SAME encoding the HW-proven zone list uses);
+// digEmerFromItems appends it as a dynamic dropdown (None=0 / Selected=0xFFFF / each channel). His = 0
+// (None), validated. Validated vs his real block: AlarmType Disabled, TX Interrupt off, Hot Mic 10 s,
+// Mode Emergency Alarm, Impolite 15, Polite 5, System Name "Sys1".
+export const DIGEMER_FIELDS: typeof GENSET_FIELDS = [
+  { name: "DESS_ALIAS", label: "System Name", off: 8, bit: 7, width: 8, size: 32, type: "String", ftype: "String", blk: 0xfb6 },
+  { name: "DESS_EMGCYALRMTYPE", label: "Alarm Type", off: 0, bit: 4, width: 2, size: 1, type: "Byte", ftype: "List", lov: "DESS_EMGCYALRMTYPE_Lov", blk: 0xfb6 },
+  { name: "DESS_EMALRTSEL", label: "Mode", off: 1, bit: 2, width: 3, size: 1, type: "Byte", ftype: "List", lov: "DESS_EMALRTSEL_Lov", blk: 0xfb6 },
+  { name: "DESS_EMERINT", label: "TX Interrupt", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfb6 },
+  { name: "DESS_EMHOTMICDUR", label: "Hot Mic Duration (sec)", off: 1, bit: 7, width: 4, size: 1, type: "Byte", ftype: "Int", min: 10, step: 10, max: 120, blk: 0xfb6 },
+  { name: "DESS_IMPOLITERETRYNUM", label: "Impolite Retries", off: 6, bit: 7, width: 4, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 15, blk: 0xfb6 },
+  { name: "DESS_POLITERETRYNUM", label: "Polite Retries", off: 6, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 15, blk: 0xfb6 },
+];
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

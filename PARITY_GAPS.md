@@ -518,8 +518,13 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 2. **⛔ MISSING SCREENS — the big 1:1 gap (BUILDING).** Confirmed real OEM CPS screens (help section
    titles) whose blocks are PRESENT in his codeplug — genuine coverage gaps, not "not exercised":
    - **Signaling Systems** (whole category): **MDC System** (`MDC_SYS_CMP_TYPE` 0xFCC),
-     **Quik-Call II System** (`QCII_SYS_CMP_TYPE` 0xF9E), **Digital Emergency System**
-     (`DIGITAL_ESS_CMP_TYPE` 0xFB6), **Digital Signaling** (`DIGITAL_SIG_SYS_CMP_TYPE` 0xFBD). Plus the
+     **Quik-Call II System** (`QCII_SYS_CMP_TYPE` 0xF9E),
+     ✅ **Digital Signaling** (`DIGITAL_SIG_SYS_CMP_TYPE` 0xFBD — BUILT, byte-validated),
+     ✅ **Digital Emergency System** (`DIGITAL_ESS_CMP_TYPE` 0xFB6 — BUILT 2026-12-14, byte-validated
+     vs his real block: all 8 CPS fields incl. the Revert Channel item-ref dropdown; enums Alarm Type /
+     Mode from the found `*_Lov`; Hot Mic / Impolite / Polite ranges from FieldAttribute; Revert Channel
+     uses the HW-proven `[type:2 BE][id:2 BE]` item-ref encoding, None/Selected + live channel list).
+     Still to build: **MDC System**, **Quik-Call II System**. Plus the
      Sel-Call/Quik-Call-II fields living in RAD_CFG (`RC_QCIICALLALERTENCODE`, `RC_QCIIBASICSELCALL`,
      `RC_QCIISELCALLENCODE`, `RC_SECAHTTIMER`, `RC_QCIIAUTORESETTIMER`).
    - **Phone System** (`CNV_SYS_CMP_TYPE` 0xF88): Access/Deaccess codes, Gateway ID, Pretime, name.

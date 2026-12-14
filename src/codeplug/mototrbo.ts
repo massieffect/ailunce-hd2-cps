@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -525,6 +525,9 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
 export interface MototrboSetting {
   name: string; label: string; ftype: string; lov?: string;
   value: number | string; min?: number; max?: number; step?: number;
+  // Dynamic dropdown (item references such as a revert channel): [rawValue, label] pairs
+  // resolved at read time (the channel list is not static). Rendered as a <select>.
+  options?: [number, string][];
 }
 function rdGenBits(d: Uint8Array, off: number, hi: number, w: number): number {
   return (d[off] >> (hi - w + 1)) & ((1 << w) - 1);
@@ -659,6 +662,41 @@ export function digSigFromItems(items: MototrboItem[]): MototrboSetting[] {
 }
 export function applyDigSig(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   return applySettings(items, edits, DIGSIG_FIELDS);
+}
+
+/** Digital Emergency System (DIGITAL_ESS_CMP_TYPE 0xFB6): the radio's emergency alarm/call config —
+ *  Alarm Type, Mode, TX Interrupt, Hot Mic Duration, Impolite/Polite Retries, System Name, and the
+ *  Revert Channel. The 7 scalar/enum/string fields go through the generic infra; the Revert Channel
+ *  is an item reference (Int32 = [refType:2 BE][refId:2 BE]) exposed as a dropdown — the caller
+ *  supplies the channel options via digEmerRevertOptions (None/Selected are built-in). */
+export const MOTOTRBO_DIGEMER_TYPE = 0xfb6;
+export const DIGEMER_REVERT_FIELD = 'DESS_DIGITEMRVRTPERSIT';
+const DIGEMER_REVERT_OFF = 2;
+export function digEmerFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[]): MototrboSetting[] {
+  const rows = settingsFromItems(items, DIGEMER_FIELDS);
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_DIGEMER_TYPE);
+  const raw = it && it.data.length >= DIGEMER_REVERT_OFF + 4 ? rdU32(it.data, DIGEMER_REVERT_OFF) : 0;
+  const options: [number, string][] = [[0, 'None'], [0x0000ffff, 'Selected']];
+  for (const c of channels ?? []) options.push([((MOTOTRBO_CHANNEL_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
+  const revert: MototrboSetting = { name: DIGEMER_REVERT_FIELD, label: 'Revert Channel', ftype: 'Refer', value: raw, options };
+  // Insert after "TX Interrupt" to match the OEM screen order (Name/Alarm/Mode/TXInt/Revert/…).
+  const at = rows.findIndex((r) => r.name === 'DESS_EMERINT');
+  if (at >= 0) rows.splice(at + 1, 0, revert); else rows.push(revert);
+  return rows;
+}
+export function applyDigEmer(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  // Scalar/enum/string fields via the generic path; the revert item-ref written as a raw Int32.
+  const { [DIGEMER_REVERT_FIELD]: revert, ...scalar } = edits;
+  let out = applySettings(items, scalar, DIGEMER_FIELDS);
+  if (revert !== undefined) {
+    out = out.map((it) => {
+      if (!(it.part === 0x80 && it.type === MOTOTRBO_DIGEMER_TYPE && it.data.length >= DIGEMER_REVERT_OFF + 4)) return it;
+      const d = Uint8Array.from(it.data);
+      wrU32(d, DIGEMER_REVERT_OFF, (Number(revert) >>> 0));
+      return { ...it, data: d };
+    });
+  }
+  return out;
 }
 
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──

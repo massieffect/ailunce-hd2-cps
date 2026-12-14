@@ -270,7 +270,12 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const id = listId(attrs);
     const name = g(body, 'CP_CNVPERSALIAS') ?? '';
     const persType = g(body, 'CP_PERSTYPE') ?? '';
-    const channelType = persType.startsWith('DGTL') ? 1 : 0;
+    // CP_PERSTYPE_Lov: analog 0 / digital 1 / Capacity Plus 2-4 / Linked Cap+ 6-8 (entitlement unlock).
+    const PERSTYPE_MAP: Record<string, number> = {
+      ANLGCONV: 0, DGTLCONV6PT25: 1, CAPPLUSSYSCONV: 2, CAPPLUSVOICECONV: 3, CAPPLUSDATACONV: 4,
+      LINKEDCAPPLUSSYSCONV: 6, LINKEDCAPPLUSVOICECONV: 7, LINKEDCAPPLUSDATACONV: 8,
+    };
+    const channelType = persType in PERSTYPE_MAP ? PERSTYPE_MAP[persType] : (persType.startsWith('DGTL') ? 1 : 0);
     const rxSquelchTy = mapTok(SQ_MAP, g(body, 'CP_XSQCHTY'), 0, `channel "${name}" RX squelch`);
     const txSquelchTy = mapTok(SQ_MAP, g(body, 'CP_TXSQCHTY'), 0, `channel "${name}" TX squelch`);
     const ukType = g(body, 'CP_UKPPERSTYPE') ?? 'NONE';
@@ -316,6 +321,12 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       emCallInd: g(body, 'CP_EMCALINDEN') === '1',
       emAlarmInd: g(body, 'CP_EMALRMINDEN') === '1',
       emAlarmAck: g(body, 'CP_EMACKEN') === '1',
+      // Capacity Plus channel fields (.ctb stores logical values: beacon ms, slots as channel IDs,
+      // pref level as an ID0..ID10 token).
+      capPlusBeacon: gi(body, 'CP_CAPPLUSBEACONINTERVAL'),
+      capPlusSlot1: gi(body, 'CP_CAPPLUSCHANNUMSLOT1'),
+      capPlusSlot2: gi(body, 'CP_CAPPLUSCHANNUMSLOT2'),
+      capPlusPrefLev: parseInt((g(body, 'CP_CAPPLUSPREFLEV') ?? 'ID0').replace(/^ID/, ''), 10) || 0,
       autoScan: g(body, 'CP_UTOSCANEN') === '1', vox: g(body, 'CP_VOXSTATE') === '1',
       loneWorker: false, optionBoard: g(body, 'CP_OPBEN') === '1',
       emphasis: 0, rfAgc: 0, audioEnh: 0, squelchLevel: 0, allowInterrupt: false, inCallCrit: 0,

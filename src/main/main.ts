@@ -651,7 +651,8 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       'unmuteRule', 'compUdpHeader', 'enhancedGps',
       'contactRef', 'groupListRef', 'scanListRef', 'emSysRef', 'phoneSysRef', 'privacyAliasRef',
       'ipSiteConnect', 'ipscSlot', 'optionBoardTrunking', 'enhChannelAccess',
-      'emCallInd', 'emAlarmInd', 'emAlarmAck'];
+      'emCallInd', 'emAlarmInd', 'emAlarmAck',
+      'capPlusBeacon', 'capPlusSlot1', 'capPlusSlot2', 'capPlusPrefLev'];
     const byId = new Map<number, any>();
     for (const c of lastTrboChannels) byId.set(c.itemId, c);
     // Build the full ordered channel list the renderer wants: merge edited fields onto the cached

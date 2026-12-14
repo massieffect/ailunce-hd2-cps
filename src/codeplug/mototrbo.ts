@@ -55,7 +55,14 @@ export interface MototrboItem {
 
 // ── Enum tables (from PCR.RadioFeatures.Consts.dll CP_*_Lov; byte-validated) ──
 export const BANDWIDTH_KHZ: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
-export const CHANNEL_TYPE: Record<number, string> = { 0: 'Analog', 1: 'Digital' };       // CP_PERSTYPE (conventional)
+// CP_PERSTYPE (CP_PERSTYPE_Lov): conventional 0/1 + the Capacity Plus personalities (entitlement unlock).
+export const CHANNEL_TYPE: Record<number, string> = {
+  0: 'Analog', 1: 'Digital',
+  2: 'Capacity Plus System', 3: 'Capacity Plus Voice', 4: 'Capacity Plus Data',
+  6: 'Linked Capacity Plus System', 7: 'Linked Capacity Plus Voice', 8: 'Linked Capacity Plus Data',
+};
+/** Capacity Plus personality codes — all digital-family, and the ones that show the Cap+ channel fields. */
+export const CAPPLUS_PERSTYPES = new Set([2, 3, 4, 6, 7, 8]);
 export const POWER_LEVEL: Record<number, string> = { 0: 'Low', 1: 'High' };               // CP_TXPWR (1-bit)
 export const SQUELCH_TYPE: Record<number, string> = { 0: 'CSQ', 1: 'TPL', 2: 'DPL' };     // CP_XSQCHTY/CP_TXSQCHTY (carrier / CTCSS / DPL)
 export const ADMIT_CRITERIA: Record<number, string> = {
@@ -143,7 +150,15 @@ const F = {
   emCallInd:           { off: 0x3a, kind: 'bits', bits: [3, 1] }, // CP_EMCALINDEN "Emergency Call Indication"
   emAlarmInd:          { off: 0x3a, kind: 'bits', bits: [2, 1] }, // CP_EMALRMINDEN "Emergency Alarm Indication"
   emAlarmAck:          { off: 0x3a, kind: 'bits', bits: [0, 1] }, // CP_EMACKEN "Emergency Alarm Ack"
+  // Capacity Plus channel fields (shown when Channel Type = a Cap+ personality). Offsets from the OEM
+  // channel matrix (matrix4091.json). Beacon raw 0-10 × 480 = ms (max 4800); slots are whole-byte
+  // channel IDs (Slot 2 = Slot 1 + 1, OEM Editable=false); Pref Level raw 0-10 = ID0..ID10.
+  capPlusBeacon:       { off: 0x15, kind: 'bits', bits: [3, 4] }, // CP_CAPPLUSBEACONINTERVAL (×480 ms)
+  capPlusSlot1:        { off: 0x74, kind: 'byte' },              // CP_CAPPLUSCHANNUMSLOT1 "Slot 1 Channel ID"
+  capPlusSlot2:        { off: 0x75, kind: 'byte' },              // CP_CAPPLUSCHANNUMSLOT2 "Slot 2 Channel ID" (read-only = Slot1+1)
+  capPlusPrefLev:      { off: 0x76, kind: 'bits', bits: [3, 4] }, // CP_CAPPLUSPREFLEV "Preference Level" (ID0..ID10)
 } satisfies Record<string, Field>;
+export const CAPPLUS_BEACON_STEP_MS = 480;
 // CP_MLTSTSLTEN_Lov (IP Site Connect slot) display labels.
 export const IPSC_SLOT: Record<number, string> = { 0: 'None', 1: 'Slot 1', 2: 'Slot 2', 3: 'Slot 1 and 2' };
 
@@ -157,7 +172,11 @@ export interface MototrboChannel {
   txMHz: number;
   rxOffGrid: boolean;
   txOffGrid: boolean;
-  channelType: number;   // 0 Analog / 1 Digital (CHANNEL_TYPE)
+  channelType: number;   // CP_PERSTYPE: 0 Analog / 1 Digital / 2-8 Capacity Plus (CHANNEL_TYPE)
+  capPlusBeacon: number;   // CP_CAPPLUSBEACONINTERVAL — ms (display; raw×480)
+  capPlusSlot1: number;    // CP_CAPPLUSCHANNUMSLOT1 — Slot 1 Channel ID (0-253)
+  capPlusSlot2: number;    // CP_CAPPLUSCHANNUMSLOT2 — Slot 2 Channel ID (read-only = Slot1+1)
+  capPlusPrefLev: number;  // CP_CAPPLUSPREFLEV — Preference Level 0-10 (ID0..ID10)
   bandwidth: number;     // raw (BANDWIDTH_KHZ); analog only
   power: number;         // 0/1 (POWER_LEVEL)
   rxOnly: boolean;
@@ -272,6 +291,10 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     txOffGrid: offGrid(txU),
     rxOffGrid: offGrid(rxU),
     channelType: raw[F.channelType.off],
+    capPlusBeacon: rdBits(raw, F.capPlusBeacon) * CAPPLUS_BEACON_STEP_MS,
+    capPlusSlot1: raw[F.capPlusSlot1.off],
+    capPlusSlot2: raw[F.capPlusSlot2.off],
+    capPlusPrefLev: rdBits(raw, F.capPlusPrefLev),
     bandwidth: raw[F.bandwidth.off],
     power: rdBits(raw, F.power),
     rxOnly: rdBits(raw, F.rxOnly) === 1,
@@ -342,6 +365,10 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.rxFreq.off, mhzToUnits(ch.rxMHz));
   wrStrBE(out, F.name, ch.name);
   out[F.channelType.off] = ch.channelType & 0xff;
+  wrBits(out, F.capPlusBeacon, Math.round((ch.capPlusBeacon ?? 0) / CAPPLUS_BEACON_STEP_MS));
+  out[F.capPlusSlot1.off] = (ch.capPlusSlot1 ?? 0) & 0xff;
+  out[F.capPlusSlot2.off] = (ch.capPlusSlot2 ?? 0) & 0xff;
+  wrBits(out, F.capPlusPrefLev, ch.capPlusPrefLev ?? 0);
   out[F.bandwidth.off] = ch.bandwidth & 0xff;
   wrBits(out, F.power, ch.power);
   wrBits(out, F.rxOnly, ch.rxOnly ? 1 : 0);

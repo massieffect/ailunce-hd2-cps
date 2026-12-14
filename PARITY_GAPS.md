@@ -834,21 +834,26 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       sample's one factory-default ESS exactly, both the `.ctb`-open and radio-read paths (same 7 fields). ⚠ The sample's
       Cap+ data is factory-default placeholder (all channels conventional/`NA`, trunking off); *creating* a new ESS
       system / Cap+ talkgroup are later structural increments, not needed for this screen's 1:1.
-    - **Per-channel Cap+ trunking fields — applicability-checked on the real sample (2026-12-14), NOT built: tiered-out,
-      same call as GPS Revert.** The 4 channel-level Cap+ fields the OEM channel screen can show — Beacon Interval (ms)
-      `CP_CAPPLUSBEACONINTERVAL` matrix off21 bits3:0, Int max4800 step480 default1920(=raw4); Slot 1 Channel ID
-      `CP_CAPPLUSCHANNUMSLOT1` off116 whole byte, Int min0 max253 step2 default1; Slot 2 Channel ID
-      `CP_CAPPLUSCHANNUMSLOT2` off117 whole byte **Editable=false** default2 (= Slot1+1); Preference Level
-      `CP_CAPPLUSPREFLEV` off118 bits3:0, List `CP_CAPPLUSPREFLEV_Lov` default ID1 — all read **`Applicable="NA"` on
-      BOTH channels** of the real `Sample_XPR6550.ctb`. They are shown only when the channel's **Channel Type**
-      (`CP_PERSTYPE`, off1, `CP_PERSTYPE_Lov`) is a Cap+ personality (vals 2 `CAPPLUSSYSCONV` / 3 `CAPPLUSVOICECONV` /
-      4 `CAPPLUSDATACONV` / 6-8 Linked Cap+), but every channel in the sample is `ANLGCONV`(0) or `DGTLCONV6PT25`(1), and
-      Massi's Channel Type currently exposes only Analog/Digital. Exposing these 4 would mean (a) adding the Cap+ values to
-      the Channel Type dropdown AND (b) building the Cap+ Voice-Channel-List subsystem they depend on (`CP_TRUNKCHANLISTIT`
-      "Voice List" Refer → a Cap+ channel pool that **does not exist** in this codeplug) — i.e. a blind build with ZERO
-      populated Cap+ data to byte-validate against. Per "only expose fields the CPS shows" + the GPS-Revert precedent, this
-      is deferred until a Cap+-provisioned codeplug is available; the offsets + Lov are recorded here for a quick build then.
-      (Distinct from Batch A, whose headline flags read `Enabled`/`Disabled` = shown on conventional channels.)
+    - **Per-channel Cap+ trunking fields + Channel Type dropdown — BUILT + verified against a CREATED Cap+ codeplug
+      (2026-12-15).** None of the 39 OEM sample codeplugs that decode with this key has a Cap+ channel (gen-1 XPR4/6/8xxx
+      are all conventional; the Cap+-provisioned gen-2 radios — XPR5550e/7550e/SLR — use a different key and don't decode),
+      so per the owner's directive a Cap+ codeplug was **created** (scratchpad encoder = exact inverse of `decodeCtb`,
+      self-verified round-trip; modified the decoded XPR6550 sample to make one channel `CAPPLUSVOICECONV` with the 4 Cap+
+      fields populated, re-encoded to `Sample_XPR6550_CapPlus.ctb`) and driven through the real app. **Channel Type**
+      (`CP_PERSTYPE`) dropdown expanded Analog/Digital → + Capacity Plus System/Voice/Data + Linked Cap+ System/Voice/Data
+      (`CP_PERSTYPE_Lov` vals 2/3/4/6/7/8); all Cap+ types are digital-family so the DMR section stays shown (new
+      `trboIsDigitalCh` helper applied to the grid, CSV, contact-name, and modal toggles). The 4 Cap+ channel fields (shown
+      only for a Cap+ type, via `data-trbo-cap`): Beacon Interval (ms) `CP_CAPPLUSBEACONINTERVAL` matrix off0x15 bits3:0
+      (raw×480, 0–4800); Slot 1 Channel ID `CP_CAPPLUSCHANNUMSLOT1` off0x74 whole byte 0–253; Slot 2 Channel ID
+      `CP_CAPPLUSCHANNUMSLOT2` off0x75 whole byte, **read-only** (OEM Editable=false, = Slot1+1); Preference Level
+      `CP_CAPPLUSPREFLEV` off0x76 bits3:0 = ID0..ID10 (shares byte 0x76 with squelchLevel's high nibble — edits don't
+      collide). Offsets from `matrix4091.json`; Lov from `mototrbo_lov.json`. Built across mototrbo.ts (F-table + interface
+      + parse/encode + `CAPPLUS_PERSTYPES`), ctb.ts (`PERSTYPE_MAP` + the 4 fields), main.ts `EDITABLE`, renderer (type opts
+      + Cap+ subsection + beacon/pref opts + digital-family helper). verify.ts +9 Cap+ channel asserts ALL PASS. **Driven on
+      the created codeplug:** grid shows the Cap+ channel with a "Cap+" badge; its modal shows Channel Type = Capacity Plus
+      Voice + Beacon 2880 / Slot1 5 / Slot2 6 (read-only) / Pref ID2 (the exact fixture values); the analog channel hides
+      the Cap+ section. ⚠ Still NOT built (deeper Cap+ trunking, needs its own subsystems + no sample data): the Cap+
+      **Voice/RX-Group/Site Channel Lists** (`CP_TRUNKCHANLISTIT` "Voice List" ref target), new-ESS creation, Cap+ talkgroups.
     - **Full channel-coverage re-verification (2026-12-14) — confirms the item-10/12 audit is genuinely closed, not
       just assumed.** Swept all **82** distinct `CP_` fields that read `Applicable="Enabled"` across the real sample's two
       channel blocks and cross-checked each against Massi's channel coverage. Every independently-stored, human-labeled,
@@ -888,9 +893,9 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
 which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
 **Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B
-Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audited. The remaining unlock candidates are
-all tiered-out (`NA`) or empty on this radio's only sample — Signaling System TX/RX, GPS Revert, RAS, and the 4
-per-channel Cap+ trunking fields (which need a Cap+ `PERSTYPE` + Voice-Channel-List subsystem absent here) — so each is
-applicability-documented with offsets for a quick build once a codeplug populates the backing data, not blind-built now.
-Structural writes (new ESS / Cap+ talkgroup / channel-add class) stay gated on HW proof].** The only thing holding Beta is the structural RADIO WRITE not yet being
+Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audited; Capacity Plus Channel Type + the 4
+per-channel Cap+ fields done + verified against a CREATED Cap+ codeplug. The remaining unlock candidates are tiered-out
+(`NA`) or empty on this radio's only sample — Signaling System TX/RX, GPS Revert, RAS — applicability-documented with
+offsets for a quick build once a codeplug populates the backing data. The deeper Cap+ trunking subsystems (Voice/RX-Group/
+Site Channel Lists, new-ESS/talkgroup creation) are structural and still unbuilt].** The only thing holding Beta is the structural RADIO WRITE not yet being
 hardware-proven (item 4's blocker), NOT any missing field/screen.

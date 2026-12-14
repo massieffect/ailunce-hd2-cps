@@ -2326,7 +2326,20 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
 };
 
 // Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
-const TRBO_TYPE_OPTS: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
+const TRBO_TYPE_OPTS: [number, string][] = [
+  [0, 'Analog'], [1, 'Digital'],
+  [2, 'Capacity Plus System'], [3, 'Capacity Plus Voice'], [4, 'Capacity Plus Data'],
+  [6, 'Linked Capacity Plus System'], [7, 'Linked Capacity Plus Voice'], [8, 'Linked Capacity Plus Data'],
+];
+// Capacity Plus personality codes (CP_PERSTYPE) — digital-family; these show the Cap+ channel fields.
+const TRBO_CAPPLUS_TYPES = new Set([2, 3, 4, 6, 7, 8]);
+// A channel is "digital" (shows the DMR fields/columns) when Digital or any Capacity Plus personality.
+const trboIsDigitalCh = (ct: number): boolean => ct === 1 || TRBO_CAPPLUS_TYPES.has(ct);
+const trboTypeLabel = (ct: number): string => (TRBO_TYPE_OPTS.find((o) => o[0] === ct)?.[1]) ?? (ct === 0 ? 'Analog' : 'Digital');
+// CP_CAPPLUSBEACONINTERVAL: raw 0-10 × 480 = ms (max 4800). Value = the ms (display).
+const TRBO_CAPPLUS_BEACON_OPTS: [number, string][] = Array.from({ length: 11 }, (_, i) => [i * 480, String(i * 480)]);
+// CP_CAPPLUSPREFLEV_Lov: ID0..ID10 = 0..10.
+const TRBO_CAPPLUS_PREFLEV_OPTS: [number, string][] = Array.from({ length: 11 }, (_, i) => [i, `ID${i}`]);
 const TRBO_BW_OPTS: [number, string][] = [[50, '12.5 kHz'], [80, '20 kHz'], [100, '25 kHz']];
 const TRBO_PWR_OPTS: [number, string][] = [[0, 'Low'], [1, 'High']];
 const TRBO_ADMIT_OPTS: [number, string][] = [[0, 'Always'], [1, 'Correct PL / Color Code'], [2, 'Channel Free'], [3, 'Color Code Free']];
@@ -2362,7 +2375,7 @@ function trboToneLabel(sqTy: number, toneHz: number, dpl: number, inv: boolean):
   return '—';                                                                    // CSQ = carrier
 }
 function trboContactName(c: Record<string, any>): string {
-  if (c.channelType !== 1) return '';
+  if (!trboIsDigitalCh(c.channelType)) return '';
   if (c.contactName) return String(c.contactName);
   return c.contactRef ? '#' + String(c.contactRef & 0xffff) : 'None';
 }
@@ -2434,13 +2447,13 @@ function renderTrboRows(chans: Array<Record<string, any>>): void {
     return;
   }
   rows.innerHTML = chans.map((c, i) => {
-    const dig = c.channelType === 1;
+    const dig = trboIsDigitalCh(c.channelType);
     return `<tr data-trbo="${i}" title="Double-click to edit">
       <td class="num">${c.number}</td>
       <td class="num">${f5(c.rxMHz)}${c.rxOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
       <td class="num">${f5(c.txMHz)}${c.txOffGrid ? ' <span class="muted" title="off 2.5 kHz grid (preserved as stored)">*</span>' : ''}</td>
       <td class="col-dmr">${esc(c.name) || '—'}</td>
-      <td class="col-dmr"><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
+      <td class="col-dmr"><span class="badge ${dig ? 'dmr' : 'fm'}" title="${esc(trboTypeLabel(c.channelType))}">${TRBO_CAPPLUS_TYPES.has(c.channelType) ? 'Cap+' : (dig ? 'Digital' : 'Analog')}</span></td>
       <td>${dig ? '12.5' : (TRBO_BW[c.bandwidth] ?? String(c.bandwidth))}</td>
       <td>${c.power === 1 ? 'High' : 'Low'}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(trboToneLabel(c.rxSquelchTy, c.rxToneHz, c.rxDpl, c.rxDplInvert))}</td>
@@ -2958,7 +2971,6 @@ function openTrboModal(i: number): void {
   if (i < 0 || i >= trboChannels.length) return;
   trboDraftIdx = i;
   const c = trboChannels[i];
-  const dig = c.channelType === 1;
   $('tmTitle').textContent = `Channel ${c.number} — ${c.name || '(unnamed)'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-tf="${f}"${v ? ' checked' : ''}></span>`;
   // Labels are the exact CPS UINames (FieldAttribute.PCR.ConventionalPersonality).
@@ -3023,6 +3035,14 @@ function openTrboModal(i: number): void {
       ${fieldRow('Emergency Alarm Ack', chk('emAlarmAck', c.emAlarmAck))}
     </div>
 
+    <div class="sec" data-trbo-cap="1">Capacity Plus</div>
+    <div class="form4" data-trbo-cap="1">
+      ${fieldRow('Beacon Interval (ms)', `<select data-tf="capPlusBeacon">${opts(TRBO_CAPPLUS_BEACON_OPTS, c.capPlusBeacon ?? 0)}</select>`)}
+      ${fieldRow('Slot 1 Channel ID', `<input type="number" min="0" max="253" data-tf="capPlusSlot1" value="${c.capPlusSlot1 ?? 0}">`)}
+      ${fieldRow('Slot 2 Channel ID', `<input type="number" value="${c.capPlusSlot2 ?? 0}" disabled title="Read-only in the Motorola CPS — automatically Slot 1 + 1">`)}
+      ${fieldRow('Preference Level', `<select data-tf="capPlusPrefLev">${opts(TRBO_CAPPLUS_PREFLEV_OPTS, c.capPlusPrefLev ?? 0)}</select>`)}
+    </div>
+
     <div class="sec" data-trbo-only="0">Analog (FM)</div>
     <div class="form4" data-trbo-only="0">
       ${fieldRow('Channel Bandwidth (kHz)', `<select data-tf="bandwidth">${opts(TRBO_BW_OPTS, c.bandwidth)}</select>`)}
@@ -3040,15 +3060,24 @@ function openTrboModal(i: number): void {
       ${fieldRow('Squelch Level', `<select data-tf="squelchLevel">${opts(TRBO_SQLVL_OPTS, c.squelchLevel)}</select>`)}
       ${fieldRow('IF Filter Type', `<select data-tf="iffilter">${opts(TRBO_IFFILTER_OPTS, c.iffilter)}</select>`)}
     </div>`;
-  trboModalToggleSections(dig);
+  trboModalToggleSections(c.channelType);
   $('tmBody').querySelector('[data-tf="channelType"]')?.addEventListener('change', (e) => {
-    trboModalToggleSections((e.target as HTMLSelectElement).value === '1');
+    trboModalToggleSections(parseInt((e.target as HTMLSelectElement).value, 10) || 0);
   });
   ($('trboModal')).classList.add('show');
 }
-function trboModalToggleSections(dig: boolean): void {
+// ct = CP_PERSTYPE code. Analog (0) shows the Analog section; everything else (Digital + Capacity Plus)
+// is digital-family and shows the Digital (DMR) section; the Capacity Plus subsection shows only for
+// Cap+ personalities (2-4, 6-8).
+function trboModalToggleSections(ct: number): void {
+  const analog = ct === 0;
+  const cap = TRBO_CAPPLUS_TYPES.has(ct);
   $('tmBody').querySelectorAll('[data-trbo-only]').forEach((el) => {
-    (el as HTMLElement).style.display = ((el as HTMLElement).dataset.trboOnly === (dig ? '1' : '0')) ? '' : 'none';
+    const want = (el as HTMLElement).dataset.trboOnly === '0' ? analog : !analog;
+    (el as HTMLElement).style.display = want ? '' : 'none';
+  });
+  $('tmBody').querySelectorAll('[data-trbo-cap]').forEach((el) => {
+    (el as HTMLElement).style.display = cap ? '' : 'none';
   });
 }
 function closeTrboModal(): void { ($('trboModal')).classList.remove('show'); trboDraftIdx = -1; }
@@ -3167,10 +3196,10 @@ function trboExportCsv(): void {
   if (!trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first.'); return; }
   const sq = (ty: number, hz: number, dpl: number, inv: boolean) => ty === 1 ? (hz ? hz.toFixed(1) : '') : ty === 2 ? ('D' + String(dpl).padStart(3, '0') + (inv ? 'I' : 'N')) : '';
   const rows = trboChannels.map((c) => [
-    csvField(trboZoneOf(c.number)), String(c.number), csvField(c.name), c.channelType === 1 ? 'Digital' : 'Analog',
+    csvField(trboZoneOf(c.number)), String(c.number), csvField(c.name), trboTypeLabel(c.channelType),
     (c.rxMHz || 0).toFixed(5), (c.txMHz || 0).toFixed(5), (TRBO_BW[c.bandwidth] ?? String(c.bandwidth)),
     sq(c.rxSquelchTy, c.rxToneHz, c.rxDpl, c.rxDplInvert), sq(c.txSquelchTy, c.txToneHz, c.txDpl, c.txDplInvert),
-    c.channelType === 1 ? String(c.colorCode) : '', c.channelType === 1 ? String(c.timeslot + 1) : '',
+    trboIsDigitalCh(c.channelType) ? String(c.colorCode) : '', trboIsDigitalCh(c.channelType) ? String(c.timeslot + 1) : '',
     c.power === 1 ? 'High' : 'Low', String(c.admit), String(c.tot),
   ].join(','));
   const blob = new Blob([[TRBO_CSV_HEAD.join(',')].concat(rows).join('\n')], { type: 'text/csv' });

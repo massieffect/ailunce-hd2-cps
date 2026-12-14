@@ -188,6 +188,36 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('MOTOTRBO Compressed UDP 1→0 preserves off9 low bits', (e[9] & 0x7f) === 0x03);
   }
 
+  // Capacity Plus channel fields (entitlement unlock): PERSTYPE=Cap+ Voice (3), Beacon off0x15 bits3..0
+  // (×480 ms), Slot1 ID off0x74 whole byte, Slot2 ID off0x75 whole byte (read-only), Pref Level off0x76
+  // bits3..0 (ID0..ID10). Offsets from the OEM channel matrix (matrix4091.json).
+  {
+    const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+    r[0x01] = 3;        // CP_PERSTYPE = CAPPLUSVOICECONV
+    r[0x15] = 0x06;     // Beacon raw 6 (bits3..0) → 6×480 = 2880 ms  (bits7..5/4 are inCallCrit/allowInterrupt=0)
+    r[0x74] = 5;        // Slot 1 Channel ID = 5
+    r[0x75] = 6;        // Slot 2 Channel ID = 6
+    r[0x76] = 0x02;     // Pref Level raw 2 (bits3..0) = ID2;  squelchLevel (bits7..4) = 0
+    const c = parseTrboChannel(r, 1, 0);
+    check('MOTOTRBO Cap+ channel type decodes (3 = Capacity Plus Voice)', c.channelType === 3);
+    check('MOTOTRBO Cap+ Beacon raw 6 → 2880 ms', c.capPlusBeacon === 2880);
+    check('MOTOTRBO Cap+ Slot 1 Channel ID = 5', c.capPlusSlot1 === 5);
+    check('MOTOTRBO Cap+ Slot 2 Channel ID = 6', c.capPlusSlot2 === 6);
+    check('MOTOTRBO Cap+ Preference Level raw 2 = ID2', c.capPlusPrefLev === 2);
+    const back = encodeTrboChannel(c);
+    check('MOTOTRBO Cap+ channel round-trips byte-identical', back.every((b, i) => b === r[i]));
+    // edit Beacon 2880→4800 (raw 10): only off0x15 bits3..0 change
+    const e = encodeTrboChannel({ ...c, capPlusBeacon: 4800 });
+    check('MOTOTRBO Cap+ Beacon edit 2880→4800 writes raw 10 at off0x15', (e[0x15] & 0x0f) === 10
+      && e.every((b, i) => i === 0x15 || b === r[i]));
+    // Pref Level and squelchLevel share byte 0x76 (low/high nibble) — editing Pref must not touch squelch
+    const r2 = Uint8Array.from(r); r2[0x76] = 0x72;   // squelchLevel(7:4)=7, prefLev(3:0)=2
+    const c2 = parseTrboChannel(r2, 1, 0);
+    check('MOTOTRBO Cap+ Pref/Squelch share 0x76 (squelchLevel=7, prefLev=2)', c2.squelchLevel === 7 && c2.capPlusPrefLev === 2);
+    const e2 = encodeTrboChannel({ ...c2, capPlusPrefLev: 5 });
+    check('MOTOTRBO Cap+ Pref edit 2→5 preserves squelchLevel nibble', ((e2[0x76] >> 4) & 0xf) === 7 && (e2[0x76] & 0xf) === 5);
+  }
+
   // Edit TX to 467.5625 MHz, confirm only the TX dword (0x24..0x27) changes.
   const edited = { ...ch, txMHz: 467.5625 };
   const out = encodeTrboChannel(edited);

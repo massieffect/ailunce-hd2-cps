@@ -429,7 +429,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   ds[0] = 0x05;   // EMRMOT(b0)=1, RMOTDEC(b1)=0, (b2 set = unrelated, must be preserved)
   ds[3] = 0x0a;   // RDDIS(b1)=1
   ds[50] = 0x36;  // TXSYNCWAKETOT bits3..0 = 6 → 125 + 6*25 = 275 ms
-  ds[52] = 0x13;  // TXWAKEMSGLMT bits5..3 = 2 → 1 + 2 = 3
+  ds[52] = 0x13;  // TXWAKEMSGLMT bits5..3 = 2 → literal (step1, min1>0) = 2 (its default)
   const items = [{ part: 0x80, type: MOTOTRBO_DIGSIG_TYPE, id: 0, data: ds }];
   const s = trboDigSigFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
@@ -438,7 +438,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO DigSig Emergency Remote Monitor = 1', val('DSS_EMRMOTEN') === 1);
   check('MOTOTRBO DigSig Radio Disable = 1', val('DSS_RDDISDECEN') === 1);
   check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 275 ms', val('DSS_TXSYNCWAKETOT') === 275);
-  check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 3', val('DSS_TXWAKEMSGLMT') === 3);
+  check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 2 (step1 literal)', val('DSS_TXWAKEMSGLMT') === 2);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyDigSig(items as any, noop).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
   check('MOTOTRBO DigSig no-op apply byte-identical (preserves off0 bit2)', applied.every((b, i) => b === ds[i]));

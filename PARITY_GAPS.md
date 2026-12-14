@@ -434,12 +434,11 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   **Monitor Type** (`CR_MONTYPE`, CNV_RAD 0x26 byte0 bit4: Open Squelch / Silent) is now built from
   the found `CR_MONTYPE_Lov` — his reads Open Squelch; byte-isolated edit self-tested. Repeater-only
   fields correctly excluded (no BASE_REPEATER block in a portable's codeplug).
-  - ⚠️ **Unverified scaling assumption (flag, 2026-12-14):** the accessory/internal **mic-gain dB**
-    fields use `display = min + raw` (min −30/−20 from FieldAttribute). Metadata alone can't prove
-    whether the stored byte is that unsigned-offset form or a signed int8 (`display = raw`); his
-    stored raw 15 reads as either −15 dB or +15 dB. The a_MATRIX ModelTiering default is raw 15, so
-    the sign convention needs a real CPS screenshot / capture-diff to confirm. List/bit fields are
-    unaffected (no scaling).
+  - ✅ **Scaling resolved (2026-12-14):** display = `min + raw*step` for every scaled field EXCEPT
+    step-1 positive-min counters, which store the literal value (`display = raw`) — retry counts
+    (raw 15 = 15, not 16), TX Wakeup Message Limit (raw 2 = 2). This also settles the old mic-gain
+    **sign**: `min + raw` (unsigned offset), confirmed by Alert-Tone Volume Offset (min -25, raw 25 =
+    0 dB); his mic gains read -15 / -14 dB. No capture needed. (Was wrongly flagged as ambiguous.)
 - **Accessories** (`accessoriesFromItems`/`applyAccessories`): the accessory-connector fields a
   portable actually exposes — Volume Control (ACCESSORY_CONNECTOR 0x6D) + Analog/Digital Accessory
   Mic Gain (RAD_CFG, scaled dB). The OEM Accessories page is otherwise all repeater/wireline

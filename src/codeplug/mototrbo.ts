@@ -534,13 +534,25 @@ function wrGenBits(d: Uint8Array, off: number, hi: number, w: number, v: number)
   d[off] = (d[off] & ~mask) | ((v << shift) & mask);
 }
 type GenField = (typeof GENSET_FIELDS)[number];
-/** Stored raw bitfield/int → CPS-displayed value (min + raw*step), only when the field is scaled. */
+// How the stored raw maps to the CPS-displayed value. Derived (not assumed) from the vendor data —
+// the base formula is display = min + raw*step, with ONE exception:
+//   • step == 1 AND min > 0 → LITERAL: display = raw (the stored byte is the value itself, min is
+//     only a validation floor). Proven by step-1, positive-min fields whose stored raw equals the
+//     field default while min+raw would overshoot by `min`: retry counts (raw 15 = 15, default/max
+//     15) and TX Wakeup Message Limit (raw 2 = 2, default 2).
+//   • everything else → min + raw*step. Covers fractional scales (TX power step 0.1 → raw 385 =
+//     38.5 W), multi-step indexes (TX Preamble step 60 → 960 ms; SIT; hang times), and — crucially —
+//     step-1 NEGATIVE-min fields, which store an unsigned offset: Alert-Tone Volume Offset (min −25,
+//     raw 25 = 0 dB) and mic-gain dB (min −30, raw 15 = −15 dB). So the mic-gain sign is settled: it
+//     is min+raw, NOT a signed literal — no capture needed.
 function genScaleFromRaw(f: GenField, raw: number): number {
+  if (f.step === 1 && (f.min ?? 0) > 0) return raw;           // literal (positive-min counter)
   if (f.step == null) return raw;
   return Number(((f.min ?? 0) + raw * f.step).toFixed(3));
 }
 /** CPS-displayed value → stored raw (inverse of genScaleFromRaw). */
 function genRawFromScaled(f: GenField, disp: number): number {
+  if (f.step === 1 && (f.min ?? 0) > 0) return Math.round(disp);
   if (f.step == null) return Math.round(disp);
   return Math.round((disp - (f.min ?? 0)) / f.step);
 }

@@ -1033,12 +1033,16 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   q[0] = 9;              // Long Tone Duration (b7:0 whole byte, literal) = 9 s
   q[1] = 20;             // Pretime raw 20 → 0 + 20*25 = 500 ms
   // off2 b1:0 Sidetone (PTTSTTYPE) = 0 None; off12 b5:4 Call Type = 0 None
+  q[4] = 0x0b; q[5] = 0x45;  // Tone A Freq UInt16 BE 0x0B45 = 2885 → 288.5 Hz
   q[13] = 60;            // Limited Patience Timer (literal) = 60 s
   const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) { q[14 + i * 2] = 0; q[14 + i * 2 + 1] = nm.charCodeAt(i); }
   const items = [{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: q }];
   const s = trboQciiFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
-  check('MOTOTRBO QCII exposes 6 fields', s.length === 6);
+  check('MOTOTRBO QCII exposes 12 fields', s.length === 12);
+  check('MOTOTRBO QCII Call Format = 0 (A-B)', val('QCIISYS_FORMATTYPE') === 0);
+  check('MOTOTRBO QCII Tone A UInt16 2885 → 288.5 Hz', val('QCIISYS_TONEARF') === 288.5);
+  check('MOTOTRBO QCII Auto Reset Timer Type = 0 (None)', val('QCIISYS_ARTIMERTYPE') === 0);
   check('MOTOTRBO QCII System Name = Sys1', val('QCIISYS_QCIISYSALIAS') === 'Sys1');
   check('MOTOTRBO QCII Call Type = 0 (None)', val('QCIISYS_CALLTYPE') === 0);
   check('MOTOTRBO QCII Sidetone = 0 (None)', val('QCIISYS_PTTSTTYPE') === 0);
@@ -1057,6 +1061,14 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const o3 = trboApplyQcii(items as any, { QCIISYS_CALLTYPE: 3 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
   check('MOTOTRBO QCII Call Type=Selective writes off12 b5:4=3', ((o3[12] >> 4) & 0x3) === 3
     && trboQciiFromItems([{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: o3 }] as any).find((f) => f.name === 'QCIISYS_CALLTYPE')!.value === 3);
+  // set Tone A 2965 Hz → raw 2965 stored UInt16 BE at off4/5 (0x0B95); reads back
+  const o4 = trboApplyQcii(items as any, { QCIISYS_TONEARF: 296.5 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
+  check('MOTOTRBO QCII set Tone A 296.5 → UInt16 BE 2965 at off4', o4[4] === 0x0b && o4[5] === 0x95
+    && trboQciiFromItems([{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: o4 }] as any).find((f) => f.name === 'QCIISYS_TONEARF')!.value === 296.5);
+  // set Call Format=9 (off12 b3:0=9) and Auto Reset=3 (off12 b7:6=3) together; neither disturbs the other or Call Type
+  const o5 = trboApplyQcii(items as any, { QCIISYS_FORMATTYPE: 9, QCIISYS_ARTIMERTYPE: 3, QCIISYS_CALLTYPE: 2 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
+  check('MOTOTRBO QCII byte12 packs ARTIMER(b7:6)/CALLTYPE(b5:4)/FORMATTYPE(b3:0) w/o collision',
+    (o5[12] & 0x0f) === 9 && ((o5[12] >> 4) & 0x3) === 2 && ((o5[12] >> 6) & 0x3) === 3);
 }
 
 // ── MOTOTRBO MDC System: MDC_SYS_CMP (0xFCC) — MDC-1200 analog signaling, his sample "Sys1" ──

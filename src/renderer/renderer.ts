@@ -2356,6 +2356,12 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   // Quik Call II (QCII) System — call/sidetone type lists (from QCIISYS_*_Lov decompiled consts).
   QCIISYS_CALLTYPE_Lov: [[0, 'None'], [1, 'Call Alert'], [2, 'Call Alert with Voice'], [3, 'Selective Call']],
   QCIISYS_PTTSTTYPE_Lov: [[0, 'None'], [1, 'Short'], [2, 'Long']],
+  // Call Format — values from QCIISYS_FORMATTYPE_Lov consts (0-9); labels verbatim from the OEM
+  // help_en-us.xml <option> tags (the slash notation the CPS dropdown shows). Never guessed.
+  QCIISYS_FORMATTYPE_Lov: [[0, 'A-B'], [1, 'A-B/A-C'], [2, 'A-B/C-B'], [3, 'A-B/Long B'], [4, 'A-B/Long C'], [5, 'A-B/A-C/Long C'], [6, 'A-B/Long B/Long C'], [7, 'A-B/A-C/Long B/Long C'], [8, 'A-B/A-D/C-D'], [9, 'A-B/C-D']],
+  // Auto Reset Timer Type — values from QCIISYS_ARTIMERTYPE_Lov consts; labels verbatim from the OEM
+  // "Auto Reset Timer Type (Quik-Call II System)" help topic (keeping Motorola's own "Overide" spelling).
+  QCIISYS_ARTIMERTYPE_Lov: [[0, 'None'], [1, 'Manual'], [2, 'Auto-Reset w/ Carrier Overide'], [3, 'Auto-Reset w/o Carrier Overide']],
   // MDC (MDC-1200) System — from MDCSYS_*_Lov decompiled consts. EMGCYATYPE/EMGCYTYPE share the DESS codes.
   MDCSYS_PTTIDTYPE_Lov: [[0, 'None'], [1, 'Pre Only'], [2, 'Post Only'], [3, 'Pre and Post']],
   MDCSYS_PTTSTTYPE_Lov: [[0, 'None'], [1, 'Short'], [2, 'Long']],
@@ -3077,7 +3083,11 @@ function renderTrboSettingScreen(secId: string, title: string, note: string, leg
   const rows = settings.map((f) => {
     const cur = f.value;
     let control: string;
-    if (f.ftype === 'ReadOnly') {
+    if (/^QCIISYS_TONE[ABCD]RF$/.test(f.name)) {
+      // QCII System tone freq (Hz, UInt16=Hz×10) + its paired "Code" dropdown (no storage — sets the freq).
+      const hz = Number(cur) || 0; const fx = Math.round(hz * 10);
+      control = `<input type="number" min="288.5" max="3086.0" step="0.1" data-sf="${f.name}" id="sfHz_${f.name}" value="${hz.toFixed(1)}" style="width:100px"><select id="sfCode_${f.name}" style="margin-left:6px">${qciiCodeOptions(fx)}</select>`;
+    } else if (f.ftype === 'ReadOnly') {
       control = `<input type="text" value="${esc(String(cur))}" disabled title="Read-only in Massi — the CPS Bch digit encoding is not yet validated against a non-empty capture">`;
     } else if (f.ftype === 'Bool') {
       control = `<span><input type="checkbox" data-sf="${f.name}"${Number(cur) ? ' checked' : ''}></span>`;
@@ -3123,6 +3133,16 @@ function renderTrboSettingScreen(secId: string, title: string, note: string, leg
       ($('write') as HTMLButtonElement).disabled = false;
       setStatus('idle', 'Setting edited — ⬆ Write to send to the radio');
     });
+  });
+  // QCII System tone↔Code pairing: the Code dropdown sets the matching freq; editing the freq re-selects
+  // the code. Code has no storage — only the freq input carries data-sf, so edits flow via its change event.
+  settings.forEach((f) => {
+    if (!/^QCIISYS_TONE[ABCD]RF$/.test(f.name)) return;
+    const hz = document.getElementById(`sfHz_${f.name}`) as HTMLInputElement | null;
+    const code = document.getElementById(`sfCode_${f.name}`) as HTMLSelectElement | null;
+    if (!hz || !code) return;
+    code.addEventListener('change', () => { hz.value = (parseInt(code.value, 10) / 10).toFixed(1); hz.dispatchEvent(new Event('change')); });
+    hz.addEventListener('input', () => { const fx = Math.round((parseFloat(hz.value) || 0) * 10); code.innerHTML = qciiCodeOptions(fx); });
   });
 }
 function renderTrboSettings(settings: TrboSettingRow[]): void {

@@ -357,13 +357,27 @@ export const CAPPLUS_ESS_FIELDS: typeof GENSET_FIELDS = [
 // Quik Call II (QCII) analog paging/signaling System — QUIK_CALL_II_SYS_CMP (3998/0xF9E). SHOWN on the
 // XPR6550 (16 ProductFamily="Matrix" FieldAttribute OriginalVersions — same validated gate as Cap+ ESS and
 // EnhancedPrivacy, both driven on his radio). Enum CODES mined from the decompiled PCR consts
-// (QCIISYS_*_Lov sealed classes) — never guessed. These SIX are the always-shown fields (Call Type = None
-// default on the sample). The call-type-dependent fields (Call Format, Tone A-D Freq + Code A-D, Auto Reset
-// Timer) are `Applicable="NA"` on the sample and deferred: the tone-frequency u16 scaling (raw vs Hz-offset)
-// can't be grounded without a configured selective-call codeplug or radio data — see PARITY_GAPS.
+// (QCIISYS_*_Lov sealed classes) — never guessed. ALL grounded now (2026-12-14): the earlier deferral of
+// Call Format / Tone A-D / Auto Reset ("u16 scaling ungroundable") is RESOLVED — the QuikCallIISystems
+// FieldAttribute gives TONE[ABCD]RF as Numeric Min 288.5 / Max 3086.0 / Step 0.1 stored as UInt16 = Hz×10
+// (so display = raw/10, matching the QCII_CODES ×10 values the Code dropdown already uses). Offsets + bit
+// layout byte-validated against the real Matrix CPLayout QCII_SYS_CMP_TYPE block: byte 12 packs
+// [ARTIMER b7-6][CALLTYPE b5-4][FORMATTYPE b3-0], tones are UInt16 LE-block at byte 4/6/8/10. The "Code A-D"
+// the OEM shows have NO independent storage (absent from the CPLayout) — they are a pure UI pairing of the
+// tone freq (same as the QCII contact modal), rendered in renderTrboSettingScreen. Field order = OEM CPS
+// (QuikCallIISystems FieldAttribute). Display LABELS for the two new enums are verbatim OEM: Call Format from
+// help_en-us.xml <option> tags, Auto Reset Timer Type from its help topic (OEM's own "Overide" spelling kept).
 export const QCII_SYS_FIELDS: typeof GENSET_FIELDS = [
   { name: "QCIISYS_QCIISYSALIAS", label: "System Name", off: 14, bit: 7, width: 8, size: 32, type: "String", ftype: "String", blk: 0xf9e },
   { name: "QCIISYS_CALLTYPE", label: "Call Type", off: 12, bit: 5, width: 2, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_CALLTYPE_Lov", blk: 0xf9e },
+  { name: "QCIISYS_FORMATTYPE", label: "Call Format", off: 12, bit: 3, width: 4, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_FORMATTYPE_Lov", blk: 0xf9e },
+  // Tone A-D: UInt16 = Hz×10 (min:0/step:0.1 ⇒ codec display = raw/10; renderer clamps entry to 288.5–3086.0
+  // and renders a paired "Code" dropdown). width 16 > 8 routes genReadRaw to the UInt16 path (bit ignored).
+  { name: "QCIISYS_TONEARF", label: "Tone A Freq (Hz)", off: 4, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Int", min: 0, step: 0.1, max: 3086.0, blk: 0xf9e },
+  { name: "QCIISYS_TONEBRF", label: "Tone B Freq (Hz)", off: 6, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Int", min: 0, step: 0.1, max: 3086.0, blk: 0xf9e },
+  { name: "QCIISYS_TONECRF", label: "Tone C Freq (Hz)", off: 8, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Int", min: 0, step: 0.1, max: 3086.0, blk: 0xf9e },
+  { name: "QCIISYS_TONEDRF", label: "Tone D Freq (Hz)", off: 10, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Int", min: 0, step: 0.1, max: 3086.0, blk: 0xf9e },
+  { name: "QCIISYS_ARTIMERTYPE", label: "Auto Reset Timer Type", off: 12, bit: 7, width: 2, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_ARTIMERTYPE_Lov", blk: 0xf9e },
   { name: "QCIISYS_PTTSTTYPE", label: "Sidetone", off: 2, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_PTTSTTYPE_Lov", blk: 0xf9e },
   { name: "QCIISYS_SYSPRETIME", label: "Pretime (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 25, max: 4500, blk: 0xf9e },
   { name: "QCIISYS_LTONEDURAT", label: "Long Tone Duration (sec)", off: 0, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 3, step: 1, max: 33, blk: 0xf9e },

@@ -163,6 +163,8 @@ const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DG
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
 // QCII-contact call format (QU_CALLFORMAT_Lov): Two Tone / Long Tone.
 const QU_CALLFORMAT_MAP: Record<string, number> = { TWO_TONE: 0, LONG_TONE: 1 };
+// Capacity Plus Calls call type (CAPPLUSUCL_CALLTYPE_Lov) — read-only in the OEM, parsed for display.
+const CAPPLUSUCL_CALLTYPE_MAP: Record<string, number> = { CAPPLUSGRPCALL: 1, CAPPLUSPRIVCALL: 2, CAPPLUSDGTLALLSYSCALL: 3, CAPPLUSDISPATCHER: 4, CAPPLUSPC: 5 };
 // Telemetry (VIO) enums — from the decompiled TEL_*_Lov consts.
 const TEL_IOCONFIG_MAP: Record<string, number> = { NOCONFIG: 0, PINVOLTHIGH: 1, PINVOLTLOW: 2, TGLVOLTLVL: 3, PULSE: 4, ANNCVIOSSTAT: 5, ANNCSTATTXT: 6, QUERYSTATUS: 7, CPBLESETPINVLT: 128, CPBLETGLPINVLT: 129, CPBLEMAKEPULSE: 130 };
 const TEL_MODETYPE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, ID_LOCAL: 3 };
@@ -305,6 +307,19 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       toneA: Math.round(parseFloat(g(body, 'QU_TONEATXFRE') ?? '0') * 10),
       toneB: Math.round(parseFloat(g(body, 'QU_TONEBTXFRE') ?? '0') * 10),
       revertRef: quRevert, qciiSysRef });
+  }
+  // Capacity Plus Calls (CAPACITY_PLUS_UCL_DLL) — a Cap+ digital-contact list. Fields mirror a digital contact
+  // minus Revert: Call ID (3-byte DMR id), read-only Call Type, Route Type, Call Receive Tone, Ring Style, Text
+  // Message Alert Tone, Contact Name. Connection Type (CAPPLUSUCL_CONNECTTYPE) is OMITTED (virtual, ungroundable).
+  for (const { attrs, body } of elements(xml, 'CAPACITY_PLUS_UCL_DLL_TYPE')) {
+    const id = listId(attrs);
+    const cpName = g(body, 'CAPPLUSUCL_CALLALIAS') ?? '';
+    contacts.push({ itemId: id, kind: 'capplus', name: cpName, callId: gi(body, 'CAPPLUSUCL_CALLLSTID'),
+      callType: mapTok(CAPPLUSUCL_CALLTYPE_MAP, g(body, 'CAPPLUSUCL_CALLTYPE'), 1, `Cap+ contact "${cpName}" call type`),
+      routeType: mapTok(DU_ROUTETYPE_MAP, g(body, 'CAPPLUSUCL_ROUTETYPE'), 0, `Cap+ contact "${cpName}" route type`),
+      ringType: mapTok(DU_RINGTYPE_MAP, g(body, 'CAPPLUSUCL_RINGTYPE'), 0, `Cap+ contact "${cpName}" ring style`),
+      callRxTone: g(body, 'CAPPLUSUCL_CALLPRCDTNEN') === '1',
+      txMsgAlertTone: g(body, 'CAPPLUSUCL_TXTMSGALTTNTP') === 'REPETITIVE' ? 1 : 0 });
   }
 
   // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──

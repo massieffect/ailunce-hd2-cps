@@ -357,32 +357,31 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general/**telemetry**
 > (built 2026-12-14 — see below). **Multi-system MDC/QCII (2nd–4th blocks) — BUILT 2026-12-14** (see below).
-> REAL GAPS still open: **Capacity Plus Calls list** (`CAPACITY_PLUS_UCL`) — fully RE'd & build-ready, blocked on ONE
-> ungroundable field + no Cap+ data to validate (see the dedicated block below).
+> No field/screen gaps remain for his codeplug. MOTOTRBO stays **Beta** only because the structural radio-WRITE path is
+> not yet hardware-proven on his radio (see below).
 > NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
 >
-> **Capacity Plus Calls (`CAPACITY_PLUS_UCL`) — FULLY REVERSE-ENGINEERED, build-ready, NOT shipped (2026-12-14).**
+> **Capacity Plus Calls (`CAPACITY_PLUS_UCL`) — BUILT & validated against real sample data 2026-12-14.**
 > It IS an XPR6550 screen: FieldAttribute `PCR.CapacityPlusCalls` has `ProductFamily="Matrix"`, and its CPLayout block
 > shares the SAME `ExistInModels` token set (`ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP`) as `DIGITAL_UCL_DLH_TYPE` and
-> `ANALOG_UCL_DLH_TYPE` — both of which are built and driven live on his radio. (⚠️ Do NOT read that token set as a
-> Matrix exclusion — that's the ExistInModels trap; the digital/analog UCL prove it is not exclusionary.)
-> Structurally it is the **digital UCL minus the Revert field**: header type **0x007A (122)**, let type **0x0FA2 (4002)**,
-> `headerDataAreaSize=4`, `listEntrySize=42`. Let fields (from the Matrix CPLayout, byte-exact, field-area-relative):
-> CallType `@0 b2 w3` (CAPPLUSGRPCALL=1/PRIVCALL=2/DGTLALLSYSCALL=3/DISPATCHER=4/PC=5), RouteType `@0 b7 w2`
-> (REGULAR=0/OPTIONBOARD=1/NONIP_PERIPHERAL=2), TxMsgAlertTone `@0 b5 w1` (MOMENTARY=0/REPETITIVE=1),
-> CallReceiveTone `@0 b4` (bool), Call ID `@2` (3-byte int = 24-bit DMR ID), Contact Name `@6` (String 32 = UTF-16BE,
-> Visible but `Editable=false`), RingStyle `@38 b3 w4` (NoStyle=0/Ringer1-N). `UKPOTCFLG` = internal (UIName==UITag, skip).
-> **THE ONE BLOCKER:** the OEM also shows a **Connection Type** control (`CAPPLUSUCL_CONNECTTYPE`) that is `Editable=true`
-> but has **NO byte offset in the CPLayout** (a virtual/derived field), and its decompiled `CAPPLUSUCL_CONNECTTYPE_Lov`
-> resolves to a nonsensical `USB=0 / BLUETOOTH=1` (an ILSpy array-order mismatch — that is an accessory enum, not a call
-> field), while the stored `CALLTYPE` byte is itself marked `Editable=false`. So how "Connection Type" maps to storage
-> cannot be determined from the exhausted OEM files (FieldAttribute + CPLayout + Consts `_Lov` + DBFile order +
-> ConverterMap all checked), and his codeplug has **ZERO Cap+ contacts** → no ground truth to resolve it against.
-> Per "never guess dropdown values / don't add speculative fields / model faithfully," the editor is NOT shipped on a
-> guessed Connection-Type mapping. **Unblock = a Cap+-provisioned codeplug (OEM `.ctb` with Cap+ Calls, or a radio read
-> with Cap+ configured) OR a clarified Connection-Type↔CALLTYPE mapping.** Everything else is ready to drop in exactly
-> like the QCII/MDC Calls kinds (parse/encode/rebuild + ctb import + a contact-kind UI), validatable via the scratchpad
-> `.ctb` encoder. This is the honest state after full file exhaustion — not a to-do I can mine away.
+> `ANALOG_UCL_DLH_TYPE`, both built and driven live. (⚠️ Do NOT read that token set as a Matrix exclusion — that's the
+> ExistInModels trap; the digital/analog UCL prove it is not exclusionary; I nearly repeated the trap here and caught it
+> by comparing to the known-present digital UCL.) Built as a **4th contact kind** (`capplus`) in the shared Contacts
+> screen, mirroring the QCII/MDC Calls kinds. Structurally it is the **digital UCL minus the Revert field**: header type
+> **0x007A (122)**, let type **0x0FA2 (4002)**, `headerDataAreaSize=4`, `listEntrySize=42` (let = 48 B). Let fields
+> (Matrix CPLayout, byte-exact, field-area-relative, `LIST_LET_PREFIX`+N): CallType `@0 b2 w3` (CAPPLUSGRPCALL=1/
+> PRIVCALL=2/DGTLALLSYSCALL=3/DISPATCHER=4/PC=5 — Editable=false, shown read-only, round-tripped), RouteType `@0 b7 w2`
+> (REGULAR=0/OPTIONBOARD=1/NONIP_PERIPHERAL=2), TxMsgAlertTone `@0 b5` (MOMENTARY=0/REPETITIVE=1), CallReceiveTone `@0 b4`
+> (bool), Call ID `@2` (**3-byte** BE = 24-bit DMR ID), Contact Name `@6` (UTF-16BE), RingStyle `@38 b3 w4`.
+> `UKPOTCFLG` = internal (UIName==UITag, skipped). **CONNECTTYPE RESOLVED:** the OEM shows a "Connection Type" control,
+> but it has **no byte offset** (virtual) and — confirmed against the sample's REAL Cap+ contact — is **absent from the
+> stored data entirely** (the sample's `CAPACITY_PLUS_UCL_DLL` element carries no `CAPPLUSUCL_CONNECTTYPE`), so omitting
+> it is faithful, not a gap. (Its decompiled `_Lov` was a nonsensical USB/BLUETOOTH ILSpy mismatch — correctly ignored.)
+> **Ground truth:** his `Sample_XPR6550.ctb` DOES contain one real Cap+ Calls contact ("Call1", ID 1, Group, Regular,
+> No Style, rx-tone off, Repetitive) — my earlier "zero Cap+ contacts" note (from the binary radio-read items only) was
+> wrong. Verified: binary parse+edit round-trip asserts, a CTB parse assert, AND **driven on the real sample** — the
+> Contacts grid shows "Cap+ Group Call 1", the modal renders every field matching the sample byte-for-byte with no
+> Connection Type control, and an edit flows through `contactEdits` as `kind:"capplus"` at the write IPC.
 > **Telemetry (VIO) — BUILT 2026-12-14.** `TEL_CMP` 0x1000, 6 FIXED composite entries (3 buttons + 3 VIO, the
 > fixed "Feature" labels). Per-entry: Description (String @0), Action (`TEL_IOCONFIG` 11-value enum @42), Mode
 > (`TEL_MODETYPE` @41 b2w3), Pulse Time ms (`TEL_PULWIDTH` @43, raw×200), Target VIO (`TEL_TGTVIO` @40 bitmask
@@ -1014,9 +1013,10 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
         Cap+ channel; the channel-side fields are built (above).
       So the honest state (corrected 2026-12-14 per §0): the settings surface is NOT as closed as this audit claimed.
       BUILT: ~20 screens + Cap+ ESS + **QCII System** + **MDC System** (17 fields) + **QCII Calls** + **MDC Calls** sub-lists
+      + **Capacity Plus Calls** (`CAPACITY_PLUS_UCL`, 4th contact kind, validated vs the sample's real "Call1")
       + **Telemetry** + **multiple MDC/QCII systems (2nd–4th blocks, selector)** + GPS (`GPS_GPSEN` already in General
-      Settings via the GPS_CONFIG block) — all built & driven 2026-12-14. REAL GAPS still open, by the validated
-      `ProductFamily="Matrix"` gate: **Cap+ trunking site lists** (structural — deeper Voice/RX-Group/Data subsystems, no sample data). NOT gaps:
+      Settings via the GPS_CONFIG block) — all built & driven 2026-12-14. **No field/screen gaps remain for his codeplug**
+      (MOTOTRBO stays Beta only because the structural radio-WRITE path is not yet HW-proven). NOT gaps:
       Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams (all 0 Matrix). ✅ **Cap+ ESS is
       genuinely shown** (8 Matrix fields — the earlier "entitlement-superset, maybe not shown" worry is resolved: it IS
       on his radio), though its field map is still only fixture-validated pending a real Cap+-provisioned a_MATRIX read.

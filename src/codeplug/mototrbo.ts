@@ -28,10 +28,12 @@ export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list head
 export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
 export const MOTOTRBO_QCII_CONTACT_TYPE = 0x0f9d;    // QCII_UCL_DLL (list let) — Quik-Call II contacts (listEntrySize 46)
+export const MOTOTRBO_CAPPLUS_CONTACT_TYPE = 0x0fa2;  // CAPACITY_PLUS_UCL_DLL (list let) — Capacity Plus Calls (listEntrySize 42)
 export const MOTOTRBO_MDC_SYS_TYPE = 0x0fcc;         // MDC_SYS_CMP (analog MDC signaling system): alias UTF-16 BE @20
 export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_QCII_UCL_HDR = 0x007b;         // QCII_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
+export const MOTOTRBO_CAPPLUS_UCL_HDR = 0x007a;      // CAPACITY_PLUS_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
@@ -247,6 +249,8 @@ const rdU16 = (b: Uint8Array, o: number) => (b[o] << 8) | b[o + 1];
 const rdU32 = (b: Uint8Array, o: number) => (b[o] * 0x1000000 + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]) >>> 0;
 function wrU16(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 8) & 0xff; b[o + 1] = v & 0xff; }
 function wrU32(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 24) & 0xff; b[o + 1] = (v >>> 16) & 0xff; b[o + 2] = (v >>> 8) & 0xff; b[o + 3] = v & 0xff; }
+const rdU24 = (b: Uint8Array, o: number) => ((b[o] << 16) | (b[o + 1] << 8) | b[o + 2]) >>> 0;   // 24-bit BE (Cap+ Call ID)
+function wrU24(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 16) & 0xff; b[o + 1] = (v >>> 8) & 0xff; b[o + 2] = v & 0xff; }
 
 function rdBits(b: Uint8Array, f: Field): number {
   const [hi, w] = f.bits!;
@@ -697,7 +701,7 @@ export const CONTACT_CALL_TYPE: Record<number, string> = { 1: 'Private', 2: 'Gro
 
 export interface MototrboContact {
   itemId: number;
-  kind: 'digital' | 'analog' | 'qcii';
+  kind: 'digital' | 'analog' | 'qcii' | 'capplus';
   name: string;
   callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
@@ -718,6 +722,10 @@ export interface MototrboContact {
 }
 // Analog-contact call type (AU_CALLTYPE_Lov), display labels.
 export const ANALOG_CALL_TYPE: Record<number, string> = { 1: 'MDC Group Call', 2: 'MDC Private Call', 3: 'Analog All System Call' };
+// Capacity Plus Calls call type (CAPPLUSUCL_CALLTYPE_Lov), display labels. CALLTYPE is Editable=false in the
+// OEM (shown read-only); kept read-only here. Connection Type (CAPPLUSUCL_CONNECTTYPE) is OMITTED — it is a
+// virtual field with no byte storage and an ungroundable enum in the decompiled metadata (see PARITY_GAPS).
+export const CAPPLUS_CALL_TYPE: Record<number, string> = { 1: 'Group Call', 2: 'Private Call', 3: 'All System Call', 4: 'Dispatcher', 5: 'PC' };
 // DU_RINGTYPE_Lov (digital contact Ring Style) + DU_ROUTETYPE_Lov (Route Type) — decompiled CPS enums.
 export const CONTACT_RING_TYPE: Record<number, string> = { 0: 'No Style', 1: 'Ringer 1', 2: 'Ringer 2', 3: 'Ringer 3', 4: 'Ringer 4', 5: 'Ringer 5', 6: 'Ringer 6', 7: 'Ringer 7', 8: 'Ringer 8', 9: 'Ringer 9', 10: 'Ringer 10' };
 export const CONTACT_ROUTE_TYPE: Record<number, string> = { 0: 'Regular', 1: 'Option Board', 2: 'Non-IP Peripheral', 3: 'Broadcast' };
@@ -764,6 +772,19 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
         toneA: d.length >= LIST_LET_PREFIX + 8 ? rdU16(d, LIST_LET_PREFIX + 6) : 0,
         toneB: d.length >= LIST_LET_PREFIX + 10 ? rdU16(d, LIST_LET_PREFIX + 8) : 0,
         qciiSysRef: d.length >= LIST_LET_PREFIX + 46 ? rdU32(d, LIST_LET_PREFIX + 42) : 0 });
+    } else if (it.type === MOTOTRBO_CAPPLUS_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 39) {
+      // Capacity Plus Calls contact (CAPACITY_PLUS_UCL_DLL). Same DLH/DLL let shape as digital, but it is the
+      // digital let MINUS the Revert field, so the fields shift down: Call ID (CAPPLUSUCL_CALLLSTID) = 3-byte BE
+      // (24-bit DMR ID) @ field+2, Name (CAPPLUSUCL_CALLALIAS) UTF-16 BE @ field+6, Ring Style @ field+38 b3 w4.
+      // Field byte 0 bit layout matches digital: CallType b2 w3 (read-only), RouteType b7 w2, TxMsgAlert b5,
+      // CallReceiveTone b4. (CAPPLUSUCL_CONNECTTYPE is a virtual field, intentionally not read.)
+      const d = it.data;
+      out.push({ itemId: it.id, kind: 'capplus', name: rdLetStrBE(d, 6, 32), callId: rdU24(d, LIST_LET_PREFIX + 2),
+        callType: (d[LIST_LET_PREFIX] >> 0) & 0x07,           // CAPPLUSUCL_CALLTYPE b2 w3
+        routeType: (d[LIST_LET_PREFIX] >> 6) & 0x03,          // CAPPLUSUCL_ROUTETYPE b7 w2
+        txMsgAlertTone: (d[LIST_LET_PREFIX] >> 5) & 1,        // CAPPLUSUCL_TXTMSGALTTNTP b5
+        callRxTone: ((d[LIST_LET_PREFIX] >> 4) & 1) === 1,    // CAPPLUSUCL_CALLPRCDTNEN b4
+        ringType: d.length > LIST_LET_PREFIX + 38 ? (d[LIST_LET_PREFIX + 38] & 0x0f) : 0 }); // CAPPLUSUCL_RINGTYPE b3 w4
     }
   }
   return out;
@@ -784,9 +805,11 @@ const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
 export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
-  for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
+  // Cap+ Calls has the name one field earlier (CALLALIAS @ field+6, since it lacks the Revert field) → base 12.
+  const nameOff = c.kind === 'capplus' ? LIST_LET_PREFIX + 6 : CONTACT_NAME_OFF;
+  for (let i = 0; i < 32; i++) d[nameOff + i] = 0;
   const nm = (c.name || '').slice(0, 16);
-  for (let i = 0; i < nm.length; i++) { const ch = nm.charCodeAt(i); d[CONTACT_NAME_OFF + i * 2] = (ch >> 8) & 0xff; d[CONTACT_NAME_OFF + i * 2 + 1] = ch & 0xff; }
+  for (let i = 0; i < nm.length; i++) { const ch = nm.charCodeAt(i); d[nameOff + i * 2] = (ch >> 8) & 0xff; d[nameOff + i * 2 + 1] = ch & 0xff; }
   if (c.kind === 'digital') {
     // field byte 0: b2.0 call type, b4 call-rx tone, b5 txt-msg alert tone, b7.6 route type (preserve b3).
     let b0 = d[LIST_LET_PREFIX];
@@ -821,6 +844,19 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     if (c.toneA !== undefined && d.length >= LIST_LET_PREFIX + 8) wrU16(d, LIST_LET_PREFIX + 6, c.toneA & 0xffff);
     if (c.toneB !== undefined && d.length >= LIST_LET_PREFIX + 10) wrU16(d, LIST_LET_PREFIX + 8, c.toneB & 0xffff);
     if (c.qciiSysRef !== undefined && d.length >= LIST_LET_PREFIX + 46) wrU32(d, LIST_LET_PREFIX + 42, c.qciiSysRef >>> 0);
+  } else if (c.kind === 'capplus') {
+    // Field byte 0 (same bit layout as digital): CallType b2 w3 (read-only but round-tripped),
+    // CallReceiveTone b4, TxMsgAlertTone b5, RouteType b7 w2 (preserve b3). Call ID = 3-byte BE @ field+2.
+    let b0 = d[LIST_LET_PREFIX];
+    b0 = (b0 & ~0x07) | (c.callType & 0x07);
+    if (c.routeType !== undefined) b0 = (b0 & ~0xc0) | ((c.routeType & 0x03) << 6);
+    if (c.callRxTone !== undefined) b0 = (b0 & ~0x10) | (c.callRxTone ? 0x10 : 0);
+    if (c.txMsgAlertTone !== undefined) b0 = (b0 & ~0x20) | ((c.txMsgAlertTone & 1) << 5);
+    d[LIST_LET_PREFIX] = b0;
+    wrU24(d, LIST_LET_PREFIX + 2, c.callId >>> 0);  // CAPPLUSUCL_CALLLSTID 24-bit BE
+    if (c.ringType !== undefined && d.length > LIST_LET_PREFIX + 38) {
+      d[LIST_LET_PREFIX + 38] = (d[LIST_LET_PREFIX + 38] & ~0x0f) | (c.ringType & 0x0f);  // CAPPLUSUCL_RINGTYPE b3 w4
+    }
   }
   return d;
 }
@@ -839,10 +875,11 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
 export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
-  const kinds: Array<{ kind: 'digital' | 'analog' | 'qcii'; letType: number; hdrType: number }> = [
+  const kinds: Array<{ kind: 'digital' | 'analog' | 'qcii' | 'capplus'; letType: number; hdrType: number }> = [
     { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
     { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },
     { kind: 'qcii', letType: MOTOTRBO_QCII_CONTACT_TYPE, hdrType: MOTOTRBO_QCII_UCL_HDR },
+    { kind: 'capplus', letType: MOTOTRBO_CAPPLUS_CONTACT_TYPE, hdrType: MOTOTRBO_CAPPLUS_UCL_HDR },
   ];
   const letTypeByHdr = new Map<number, number>(kinds.map((k) => [k.hdrType, k.letType]));
   const newLets: MototrboItem[] = [];

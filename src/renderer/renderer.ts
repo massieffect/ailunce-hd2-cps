@@ -243,6 +243,8 @@ const setStatus = (k: 'ok' | 'bad' | 'idle', t: string) => { const e = $('status
 
 // ---- enum tables (match the Retevis CPS) ----
 const ANALOG_CTYPES: Record<number, string> = { 1: 'MDC Group Call', 2: 'MDC Private Call', 3: 'Analog All System Call' };
+// Capacity Plus Calls call type (CAPPLUSUCL_CALLTYPE_Lov) — read-only in the OEM, shown for reference.
+const CAPPLUS_CTYPES: Record<number, string> = { 1: 'Group Call', 2: 'Private Call', 3: 'All System Call', 4: 'Dispatcher', 5: 'PC' };
 const SCAN_PL_TYPES: Record<number, string> = { 0: 'Disabled', 1: 'Non-Priority Channel', 2: 'Priority Channel', 3: 'Priority and Non-Priority Channel' };
 // Per-digital-contact enums (DU_RINGTYPE_Lov / DU_ROUTETYPE_Lov / DU_TXTMSGALTTNTP_Lov).
 const CT_RING: Record<number, string> = { 0: 'No Style', 1: 'Ringer 1', 2: 'Ringer 2', 3: 'Ringer 3', 4: 'Ringer 4', 5: 'Ringer 5', 6: 'Ringer 6', 7: 'Ringer 7', 8: 'Ringer 8', 9: 'Ringer 9', 10: 'Ringer 10' };
@@ -1967,7 +1969,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   // display but Write is gated. On a radio read, all add buttons are enabled.
   const addOn = source === 'read';
   (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add', 'rg-add', 'sc-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = !addOn; });
-  { const kp = document.getElementById('ct-kind') as HTMLSelectElement | null; if (kp) kp.hidden = !(addOn && trboContacts.some((x) => x.kind === 'analog')); }
+  { const kp = document.getElementById('ct-kind') as HTMLSelectElement | null; if (kp) kp.hidden = !(addOn && trboContacts.some((x) => x.kind === 'analog' || x.kind === 'capplus')); }
   setCount('c-channels', String(trboChannels.length));
   setCount('c-zones', String(trboZones.length));
   setCount('c-contacts', String(trboContacts.length));
@@ -2631,12 +2633,16 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
           ? `<select class="tc-ctype">${ctOpts.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select>`
           : c.kind === 'qcii'
             ? `<span class="muted">Quik Call II</span>`
-            : `<span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span>`}</td>
+            : c.kind === 'capplus'
+              ? `<span class="muted">Cap+ ${esc(CAPPLUS_CTYPES[c.callType ?? 1] ?? '')}</span>`
+              : `<span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span>`}</td>
         <td class="num">${c.kind === 'digital'
           ? `<input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px">`
           : c.kind === 'qcii'
             ? `<span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)} Hz</span>`
-            : (c.callId ? `<span class="muted">${(c.callId & 0xffff).toString(16).toUpperCase().padStart(4, '0')}</span>` : '<span class="muted">—</span>')}</td>
+            : c.kind === 'capplus'
+              ? (c.callId ? `<span class="muted">${c.callId}</span>` : '<span class="muted">—</span>')
+              : (c.callId ? `<span class="muted">${(c.callId & 0xffff).toString(16).toUpperCase().padStart(4, '0')}</span>` : '<span class="muted">—</span>')}</td>
         <td></td><td></td><td></td></tr>`).join('')
     : '<tr><td colspan="7" class="placeholder">Read the radio to list contacts.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => {
@@ -2674,10 +2680,27 @@ function qciiCodeOptions(curFx: number): string {
 let ctDraftIdx = -1;
 function openCtModal(i: number): void {
   const c = trboContacts[i];
-  if (!c || (c.kind !== 'digital' && c.kind !== 'analog' && c.kind !== 'qcii')) return;
+  if (!c || (c.kind !== 'digital' && c.kind !== 'analog' && c.kind !== 'qcii' && c.kind !== 'capplus')) return;
   if (c.kind === 'qcii') { openQciiCtModal(i); return; }
   ctDraftIdx = i;
   $('ctmTitle').textContent = `Contact ${i + 1} — ${c.name || '(unnamed)'}`;
+  if (c.kind === 'capplus') {
+    // Capacity Plus Calls contact — CAPPLUSUCL_CALLALIAS / CALLLSTID (3-byte DMR ID) / CALLTYPE (read-only) /
+    // ROUTETYPE / RINGTYPE / CALLPRCDTNEN / TXTMSGALTTNTP. Connection Type is intentionally not shown (virtual,
+    // ungroundable — see PARITY_GAPS). Call Type is Editable=false in the OEM → displayed disabled, round-tripped.
+    $('ctmBody').innerHTML = `
+      <div class="form4">
+        ${fieldRow('Contact Name', `<input type="text" maxlength="16" data-cf="name" value="${esc(c.name)}">`)}
+        ${fieldRow('Call Type', `<input type="text" value="${esc(CAPPLUS_CTYPES[c.callType ?? 1] ?? '')}" disabled title="Read-only in the Motorola CPS">`)}
+        ${fieldRow('Call ID', `<input type="number" min="0" max="16777215" data-cf="callId" value="${c.callId}">`)}
+        ${fieldRow('Route Type', `<select data-cf="routeType">${opts(Object.entries(CT_ROUTE).filter(([v]) => Number(v) <= 2).map(([v, l]) => [Number(v), l]), c.routeType ?? 0)}</select>`)}
+        ${fieldRow('Ring Style', `<select data-cf="ringType">${opts(Object.entries(CT_RING).map(([v, l]) => [Number(v), l]), c.ringType ?? 0)}</select>`)}
+        ${fieldRow('Text Message Alert Tone', `<select data-cf="txMsgAlertTone">${opts(Object.entries(CT_TXTALERT).map(([v, l]) => [Number(v), l]), c.txMsgAlertTone ?? 0)}</select>`)}
+        ${fieldRow('Call Receive Tone', `<span><input type="checkbox" data-cf="callRxTone"${c.callRxTone ? ' checked' : ''}></span>`)}
+      </div>`;
+    ($('ctModal')).classList.add('show');
+    return;
+  }
   if (c.kind === 'analog') {
     // Analog (MDC) contact — AU_CALLALIAS / AU_CALLTYPE / AU_CALLLSTID (hex) / AU_MDCSYS.
     const anOpts = Object.entries(ANALOG_CTYPES).map(([v, l]) => [Number(v), l]) as [number, string][];
@@ -4783,8 +4806,11 @@ $('ct-add').onclick = () => {
     // Kind from the picker. A new analog contact clones the existing analog let (it carries the MDC
     // analog-system ref 0x0FCC); if there is no analog template to clone, fall back to digital.
     const kindSel = (document.getElementById('ct-kind') as HTMLSelectElement | null)?.value ?? 'digital';
-    const kind = (kindSel === 'analog' && trboContacts.some((x) => x.kind === 'analog')) ? 'analog' : 'digital';
-    const c = { itemId: trboNewContactSeq--, kind, name: (kind === 'analog' ? 'Analog ' : 'Contact ') + (trboContacts.filter((x) => x.kind === kind).length + 1), callId: 0, callType: 1 };
+    // analog + capplus adds clone an existing let of that kind (they carry a trailing ref / fixed layout); if no
+    // template of the chosen kind exists, fall back to digital.
+    const kind = ((kindSel === 'analog' || kindSel === 'capplus') && trboContacts.some((x) => x.kind === kindSel)) ? kindSel : 'digital';
+    const namePfx = kind === 'analog' ? 'Analog ' : kind === 'capplus' ? 'Cap+ ' : 'Contact ';
+    const c = { itemId: trboNewContactSeq--, kind, name: namePfx + (trboContacts.filter((x) => x.kind === kind).length + 1), callId: 0, callType: 1 };
     trboContacts.push(c); trboContactSel = trboContacts.length - 1;
     trboContactsDirty = true; ($('write') as HTMLButtonElement).disabled = false;
     renderTrboContacts(trboContacts); setCount('c-contacts', String(trboContacts.length));

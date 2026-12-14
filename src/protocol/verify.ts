@@ -25,9 +25,11 @@ import {
   MOTOTRBO_DIGITAL_CONTACT_TYPE,
   MOTOTRBO_ANALOG_CONTACT_TYPE,
   MOTOTRBO_QCII_CONTACT_TYPE,
+  MOTOTRBO_CAPPLUS_CONTACT_TYPE,
   MOTOTRBO_DIGITAL_UCL_HDR,
   MOTOTRBO_ANALOG_UCL_HDR,
   MOTOTRBO_QCII_UCL_HDR,
+  MOTOTRBO_CAPPLUS_UCL_HDR,
   telemetryFromItems as trboTelemetryFromItems,
   applyTelemetry as trboApplyTelemetry,
   MOTOTRBO_TELEMETRY_TYPE,
@@ -579,6 +581,29 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO QCII edit: byte0 Two Tone+no-strip, tones 3047/3130 @field+6/+8, revert channel ref @field+2',
     (quEd.data[6] & 0x03) === 0 && ((quEd.data[12] << 8) | quEd.data[13]) === 3047 && ((quEd.data[14] << 8) | quEd.data[15]) === 3130
     && ((quEd.data[8] << 8) | quEd.data[9]) === 0x0ffb && ((quEd.data[10] << 8) | quEd.data[11]) === 5);
+
+  // Capacity Plus Calls (CAPACITY_PLUS_UCL_DLL, let type 0x0FA2, listEntrySize 42 → let 48 B). Field byte0 (base @6)
+  // matches digital: CallType b2 w3, CallRxTone b4, TxMsgAlert b5, RouteType b7 w2. Call ID = 3-byte BE @ field+2
+  // (data[8:11]); Name UTF-16BE @ field+6 (data[12:]); Ring Style @ field+38 (data[44]) b3 w4.
+  const cpLet = new Uint8Array(48); cpLet[4] = 0; cpLet[5] = 1;
+  cpLet[6] = 0x01 | (1 << 6) | (1 << 5) | (1 << 4);  // CallType 1 (Group), RouteType 1, TxMsgAlert 1, CallRxTone 1
+  cpLet[8] = 0x01; cpLet[9] = 0x86; cpLet[10] = 0xa0;  // Call ID 100000 (24-bit BE)
+  cpLet[44] = 0x03;                                     // Ring Style 3
+  for (let i = 0; i < 3; i++) { cpLet[12 + i * 2] = 0; cpLet[12 + i * 2 + 1] = 'CAP'.charCodeAt(i); }  // name "CAP" @field+6
+  const cpItems = [uclHdr(MOTOTRBO_CAPPLUS_UCL_HDR, MOTOTRBO_CAPPLUS_CONTACT_TYPE, 0, 1), { part: 0x80, type: MOTOTRBO_CAPPLUS_CONTACT_TYPE, id: 0, data: cpLet }];
+  const cpParsed = trboContactsFromItems(cpItems).find((c) => c.kind === 'capplus')! as any;
+  check('MOTOTRBO Cap+ Calls parse: name CAP, callId 100000 (3-byte), callType 1, routeType 1, txMsgAlert 1, callRxTone, ring 3',
+    cpParsed.name === 'CAP' && cpParsed.callId === 100000 && cpParsed.callType === 1 && cpParsed.routeType === 1
+    && cpParsed.txMsgAlertTone === 1 && cpParsed.callRxTone === true && cpParsed.ringType === 3);
+  // edit: new name/callId, routeType→2, ring→5; verify the shifted offsets (name @field+6, id 3-byte @field+2, ring @field+38).
+  const cpEdR = trboRebuildContactList(cpItems, [
+    { itemId: 0, kind: 'capplus', name: 'CP2', callId: 0x0abcde, callType: 1, routeType: 2, ringType: 5, callRxTone: false, txMsgAlertTone: 0 }]);
+  const cpEd = cpEdR.items.filter((it) => it.type === MOTOTRBO_CAPPLUS_CONTACT_TYPE).find((it) => it.id === 0)!;
+  check('MOTOTRBO Cap+ Calls edit: name/id @ shifted offsets, routeType b7w2, ring @field+38, callType preserved',
+    cpEd.data[12] === 0 && cpEd.data[13] === 'C'.charCodeAt(0) && cpEd.data[15] === 'P'.charCodeAt(0)
+    && cpEd.data[8] === 0x0a && cpEd.data[9] === 0xbc && cpEd.data[10] === 0xde
+    && ((cpEd.data[6] >> 6) & 0x03) === 2 && (cpEd.data[6] & 0x07) === 1 && (cpEd.data[44] & 0x0f) === 5
+    && ((cpEd.data[6] >> 4) & 1) === 0 && ((cpEd.data[6] >> 5) & 1) === 0);
 
   // Telemetry (TEL_CMP 0x1000, 48-byte composite). desc @0 sz32; call @32 / text @36 / channel @44 refs;
   // TGTVIO @40 bitmask; MODETYPE @41 b2 w3; IOCONFIG @42; PULWIDTH @43 (raw×200 ms).
@@ -1155,6 +1180,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<QCII_SYS_CMP_TYPE ListID="0"><QCIISYS_QCIISYSALIAS>QcSys0</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
     + '<QCII_SYS_CMP_TYPE ListID="1"><QCIISYS_QCIISYSALIAS>QcSys1</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
     + '<QCII_UCL_DLL_TYPE ListID="0"><QU_CALLFORMAT>TWO_TONE</QU_CALLFORMAT><QU_STRIPPLDPL>0</QU_STRIPPLDPL><QU_RVRTPERS>0</QU_RVRTPERS><QU_RVRTPERSTYPE>SELECTED</QU_RVRTPERSTYPE><QU_RVRTPERSID>0</QU_RVRTPERSID><QU_TONEATXFRE>288.5</QU_TONEATXFRE><QU_TONEBTXFRE>296.5</QU_TONEBTXFRE><QU_CALLENTRYALIAS>QcCall</QU_CALLENTRYALIAS><QU_QCIISYS>0</QU_QCIISYS><QU_QCIISYSID>0</QU_QCIISYSID><QU_QCIISYSTYPE>QCII_SYS_CMP_TYPE</QU_QCIISYSTYPE></QCII_UCL_DLL_TYPE>'
+    + '<CAPACITY_PLUS_UCL_DLL_TYPE ListID="0"><CAPPLUSUCL_CALLALIAS>CapCall</CAPPLUSUCL_CALLALIAS><CAPPLUSUCL_CALLLSTID>100000</CAPPLUSUCL_CALLLSTID><CAPPLUSUCL_CALLTYPE>CAPPLUSGRPCALL</CAPPLUSUCL_CALLTYPE><CAPPLUSUCL_ROUTETYPE>OPTIONBOARD</CAPPLUSUCL_ROUTETYPE><CAPPLUSUCL_CALLPRCDTNEN>1</CAPPLUSUCL_CALLPRCDTNEN><CAPPLUSUCL_RINGTYPE>RINGER3</CAPPLUSUCL_RINGTYPE><CAPPLUSUCL_TXTMSGALTTNTP>REPETITIVE</CAPPLUSUCL_TXTMSGALTTNTP></CAPACITY_PLUS_UCL_DLL_TYPE>'
     + '<TEL_CMP_TYPE ListID="0"><TEL_DESC>VIOa</TEL_DESC><TEL_DUCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</TEL_DUCLITEMTYPE><TEL_DUCLITEMID>0</TEL_DUCLITEMID><TEL_QTXTMSGITEMTYPE>NONE</TEL_QTXTMSGITEMTYPE><TEL_QTXTMSGITEMID>0</TEL_QTXTMSGITEMID><TEL_TGTVIO>VIO1</TEL_TGTVIO><TEL_MODETYPE>DGTLCONV6PT25</TEL_MODETYPE><TEL_IOCONFIG>PULSE</TEL_IOCONFIG><TEL_PULWIDTH>1000</TEL_PULWIDTH><TEL_OTTRPITTYPE>SELECTED</TEL_OTTRPITTYPE><TEL_OTTRPITID>0</TEL_OTTRPITID></TEL_CMP_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
@@ -1206,10 +1232,14 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.privacyKeys![0] as any).key === 'AABBCCDDEE' && (r.privacyKeys![0] as any).name === 'Privacy Key1');
   const c2 = r.channels![1] as any;
   check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0 && c2.privacyAliasRef === 0);
-  check('CTB contacts (digital group id9 + analog + qcii)', r.contacts!.length === 3
+  check('CTB contacts (digital group id9 + analog + qcii + capplus)', r.contacts!.length === 4
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'
     && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
+  const cp = r.contacts!.find((c: any) => c.kind === 'capplus') as any;
+  check('CTB Cap+ Calls contact: name, callId 100000, callType Group(1), route OptionBoard(1), ring 3, rxTone on, alert Repetitive(1)',
+    !!cp && cp.name === 'CapCall' && cp.callId === 100000 && cp.callType === 1 && cp.routeType === 1
+    && cp.ringType === 3 && cp.callRxTone === true && cp.txMsgAlertTone === 1);
   const tel0 = (r as any).telemetry![0] as any;
   check('CTB telemetry: feature "Telemetry Button 1", desc VIOa, action PULSE(4), mode Digital(1), VIO1(1), pulse 1000ms, call ref 0x0FBE, channel Selected',
     (r as any).telemetry!.length === 1 && tel0.feature === 'Telemetry Button 1' && tel0.desc === 'VIOa'

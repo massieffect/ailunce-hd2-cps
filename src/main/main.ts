@@ -536,7 +536,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
-      scanListsFromItems, rxGroupsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -557,6 +557,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const radioCfg = radioConfigFromItems(items as any);
       const scanLists = scanListsFromItems(items as any);
       const rxGroups = rxGroupsFromItems(items as any);
+      const settings = radioSettingsFromItems(items as any);
       // digital contact itemId → name, to resolve a channel's TGLISTIT reference to a readable name.
       const digContactById = new Map<number, string>();
       for (const ct of contacts) if (ct.kind === 'digital') digContactById.set(ct.itemId, ct.name);
@@ -593,6 +594,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         scanLists: scanLists.map((s) => ({ name: s.name, memberCount: s.memberRefs.length,
           priority1: s.priority1Ref, priority2: s.priority2Ref })),
         rxGroups: rxGroups.map((g) => ({ name: g.name, memberCount: g.memberRefs.length })),
+        settings,
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }
@@ -606,13 +608,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, MOTOTRBO_CHANNEL_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, applyRadioSettings, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     // merge edits (editable fields only) onto the cached typed channels, encode, keep only changed
@@ -629,6 +631,17 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean)
       for (const k of EDITABLE) if (k in e) (merged as any)[k] = e[k];
       const data = Buffer.from(encodeChannelRecord(merged));
       if (!data.equals(Buffer.from(base.raw))) edits.push({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: e.itemId, data });
+    }
+    // General Settings edits → the RAD_CFG (0x000A) item, written only if its bytes changed.
+    if (settingsEdits && Object.keys(settingsEdits).length) {
+      const applied = applyRadioSettings(lastTrboItems as any, settingsEdits);
+      for (const it of applied) {
+        if (it.type !== MOTOTRBO_RADIO_CFG_TYPE) continue;
+        const orig = (lastTrboItems as any).find((x: any) => x.type === MOTOTRBO_RADIO_CFG_TYPE && x.id === it.id);
+        if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
+          edits.push({ part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: it.id, data: Buffer.from(it.data) });
+        }
+      }
     }
     if (!edits.length) return { ok: true, written: 0, message: 'no changes to write' };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });

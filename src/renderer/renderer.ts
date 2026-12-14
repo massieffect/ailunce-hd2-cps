@@ -169,8 +169,9 @@ declare global {
         contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
         zones?: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>;
         scanLists?: Array<{ name: string; memberCount: number; priority1: number; priority2: number }>;
-        rxGroups?: Array<{ name: string; memberCount: number }> }>;
-      mototrboWrite(edited: any[], commit: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
+        rxGroups?: Array<{ name: string; memberCount: number }>;
+        settings?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }> }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -330,7 +331,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const TRBO_VIEWS = new Set(['info', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
+const TRBO_VIEWS = new Set(['info', 'settings', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -1313,7 +1314,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); }
+  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1882,11 +1883,14 @@ $('read').onclick = async () => {
       trboZones = (r.zones ?? []) as any[];
       trboScanLists = (r.scanLists ?? []) as any[];
       trboRxGroups = (r.rxGroups ?? []) as any[];
+      trboSettings = (r.settings ?? []) as any[];
+      for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       renderTrboRows(trboChannels);
       renderTrboZones(trboZones);
       renderTrboContacts(trboContacts);
       renderTrboScans(trboScanLists);
       renderTrboRxGroups(trboRxGroups);
+      renderTrboSettings(trboSettings);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
@@ -2171,7 +2175,17 @@ let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: nu
 let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }> = [];
 let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
 let trboRxGroups: Array<{ name: string; memberCount: number }> = [];
+let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }> = [];
+const trboSettingsEdits: Record<string, number | string> = {};
 let trboDirty = false;
+// Enum option lists for General Settings dropdowns (from RC_*_Lov via GENSET_ENUMS at build).
+const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
+  RC_MICSELRULE: [[0, 'Default'], [1, 'Mic Follows PTT'], [2, 'External PTT Only']],
+  RC_VOXSENT: [[1, '1 (low)'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10 (high)']],
+  RC_ACTMICSRC: [[0, 'Accessory Mic'], [1, 'Front Accessory Mic'], [2, 'Internal Mic']],
+  RC_OORIND: [[0, 'Disabled'], [1, 'Alert Only'], [2, 'Display Only'], [3, 'Alert + Display']],
+  RC_CODEPLUGPASSWORDPOLICY: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
+};
 
 // Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
 const TRBO_TYPE_OPTS: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
@@ -2337,6 +2351,42 @@ function renderTrboRxGroups(groups: Array<{ name: string; memberCount: number }>
     ? groups.map((g, i) => `<tr><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${g.memberCount}</td><td></td></tr>`).join('')
     : '<tr><td colspan="4" class="placeholder">Read the radio to list RX group lists.</td></tr>';
   const st = document.getElementById('rgStatus'); if (st) st.textContent = groups.length ? `${groups.length} group(s)` : '';
+}
+
+// General Settings: data-driven form over the RAD_CFG fields. Renders controls up front (per the
+// "settings visible before read" rule); fills values on Read; edits are tracked + written back.
+function renderTrboSettings(settings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }>): void {
+  const sec = document.getElementById('view-settings'); if (!sec) return;
+  const rows = settings.map((f) => {
+    const cur = f.value;
+    let control: string;
+    if (f.ftype === 'Bool') {
+      control = `<span><input type="checkbox" data-sf="${f.name}"${Number(cur) ? ' checked' : ''}></span>`;
+    } else if (f.ftype === 'List' && f.lov && TRBO_SETTING_ENUMS[f.lov]) {
+      control = `<select data-sf="${f.name}">${opts(TRBO_SETTING_ENUMS[f.lov], Number(cur))}</select>`;
+    } else if (f.ftype === 'String') {
+      control = `<input type="text" data-sf="${f.name}" value="${esc(String(cur))}">`;
+    } else {
+      control = `<input type="number" data-sf="${f.name}" value="${cur === '' ? '' : Number(cur)}">`;
+    }
+    return `${fieldRow(f.label, control)}`;
+  }).join('');
+  sec.innerHTML = `<h2>General Settings</h2>
+    <p class="muted" style="margin-top:-4px">Radio-wide settings (RAD_CFG) — exact Motorola CPS labels. Edit and ⬆ Write to send to the radio (backed up + verified).</p>
+    <fieldset><legend>Radio Settings</legend><div class="form4">${rows || '<span class="muted">Read the radio to load settings.</span>'}</div></fieldset>`;
+  sec.querySelectorAll<HTMLElement>('[data-sf]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const name = el.dataset.sf!;
+      let v: number | string;
+      if (el instanceof HTMLInputElement && el.type === 'checkbox') v = el.checked ? 1 : 0;
+      else if (el instanceof HTMLInputElement && el.type === 'text') v = el.value;
+      else v = parseInt((el as HTMLInputElement | HTMLSelectElement).value, 10) || 0;
+      trboSettingsEdits[name] = v;
+      trboDirty = true;
+      ($('write') as HTMLButtonElement).disabled = false;
+      setStatus('idle', 'Setting edited — ⬆ Write to send to the radio');
+    });
+  });
 }
 
 // ── MOTOTRBO channel edit modal ──
@@ -3321,19 +3371,21 @@ $('write').onclick = async () => {
   // reverse-engineered but NOT yet hardware-proven, so this is an explicit, backed-up, verified
   // operation gated behind a clear confirm — it fires ONLY here, never automatically.
   if (currentRadioModel() === 'mototrbo') {
-    if (!trboDirty) { setStatus('idle', 'no channel edits to write'); return; }
+    const nSet = Object.keys(trboSettingsEdits).length;
+    if (!trboDirty) { setStatus('idle', 'no edits to write'); return; }
     const n = trboChannels.length;
     if (!confirm(
       'Write your channel edits to the XPR 6550?\n\n' +
       '⚠ The MOTOTRBO ISH write path is reverse-engineered and NOT yet hardware-proven. ' +
       'Each changed channel is backed up and read back to verify; on any mismatch it is restored. ' +
       'Still, treat this as the first proving run — keep a known-good codeplug.\n\n' +
-      `Only changed channels are written (of ${n}). The radio resets to apply.`)) return;
+      `Only changed items are written (of ${n} channels${nSet ? ` + ${nSet} setting(s)` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      const r = await window.radio.mototrboWrite(trboChannels, true);
+      const r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits);
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
       trboDirty = false;
+      for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       setStatus('ok', r.written ? `wrote ${r.written} channel(s) to the XPR 6550 ✓` : (r.message ?? 'no changes'));
       ($('write') as HTMLButtonElement).disabled = true;
     } finally {

@@ -19,6 +19,8 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
+import { GENSET_FIELDS } from './mototrbo_tables.js';
+
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
 export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let): channel pool order
@@ -452,6 +454,59 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
     if (out.length) out[0].memberRefs.push(rdU32(it.data, LIST_LET_PREFIX));
   }
   return out;
+}
+
+// ── General Settings (RAD_CFG 0x000A, data-driven from GENSET_FIELDS) ──
+// Generic bit/int/string read + write over the radio-config item, so every CPS General Settings
+// field round-trips byte-identical and edits touch only their own bits. Labels/offsets come from
+// GENSET_FIELDS (exact CPS UINames + CPLayout offsets).
+export interface MototrboSetting {
+  name: string; label: string; ftype: string; lov?: string;
+  value: number | string;
+}
+function rdGenBits(d: Uint8Array, off: number, hi: number, w: number): number {
+  return (d[off] >> (hi - w + 1)) & ((1 << w) - 1);
+}
+function wrGenBits(d: Uint8Array, off: number, hi: number, w: number, v: number): void {
+  const shift = hi - w + 1; const mask = ((1 << w) - 1) << shift;
+  d[off] = (d[off] & ~mask) | ((v << shift) & mask);
+}
+export function radioSettingsFromItems(items: MototrboItem[]): MototrboSetting[] {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RADIO_CFG_TYPE);
+  if (!it) return [];
+  const d = it.data; const out: MototrboSetting[] = [];
+  for (const f of GENSET_FIELDS) {
+    if (f.off + (f.size || 1) > d.length) continue;
+    let value: number | string;
+    if (f.type === 'String') value = rdU16Z(d, f.off, f.size);
+    else if (f.bit >= 0 && f.width > 0 && f.width <= 8) value = rdGenBits(d, f.off, f.bit, f.width);
+    else if (f.type === 'UInt16' || f.type === 'Int16') value = rdU16(d, f.off);
+    else if (f.type === 'UInt32' || f.type === 'Int32') value = rdU32(d, f.off);
+    else value = d[f.off];
+    out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value });
+  }
+  return out;
+}
+/** Apply edited settings (by field name) onto the RAD_CFG item; returns a new items list. */
+export function applyRadioSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  const byName = new Map(GENSET_FIELDS.map((f) => [f.name, f] as const));
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_RADIO_CFG_TYPE)) return it;
+    const d = Uint8Array.from(it.data);
+    for (const [name, v] of Object.entries(edits)) {
+      const f = byName.get(name); if (!f || f.off + (f.size || 1) > d.length) continue;
+      if (f.type === 'String') {
+        const max = f.size; for (let i = 0; i < max; i++) d[f.off + i] = 0;
+        const s = String(v); const n = Math.min(s.length, max / 2);
+        for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[f.off + i * 2] = (c >> 8) & 0xff; d[f.off + i * 2 + 1] = c & 0xff; }
+      } else if (f.bit >= 0 && f.width > 0 && f.width <= 8) {
+        wrGenBits(d, f.off, f.bit, f.width, Number(v));
+      } else if (f.type === 'UInt16' || f.type === 'Int16') { wrU16(d, f.off, Number(v)); }
+      else if (f.type === 'UInt32' || f.type === 'Int32') { wrU32(d, f.off, Number(v)); }
+      else { d[f.off] = Number(v) & 0xff; }
+    }
+    return { ...it, data: d };
+  });
 }
 
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {

@@ -430,16 +430,22 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const enc = trboEncodeContactLet(items[2].data, { kind: 'digital', name: 'X', callId: 1, callType: 2 });
   check('MOTOTRBO encodeContactLet preserves field-byte-0 upper bits', (enc[6] & ~0x07) === 0x20 && (enc[6] & 0x07) === 2);
 
-  // Analog contact add clones the template let → preserves its trailing MDC-system ref (0x0FCC @48)
-  // and call-list id, so a new analog contact points at a real analog system (no new 0x0FCC made).
+  // Analog (MDC) contact: AU_CALLLSTID is a 16-bit MDC ANI id (u16 BE @ field+6 = data[12:13]), AU_CALLTYPE
+  // in field byte 0 low 3 bits, AU_MDCSYS ref (0x0FCC) i32 @ field+42 = data[48:51].
   const anLet = new Uint8Array(52); anLet[4] = 0; anLet[5] = 1; anLet[6] = 1; anLet[12] = 0xe0; anLet[13] = 0x01;
-  anLet[48] = 0x0f; anLet[49] = 0xcc;  // AU_MDCSYS ref
+  anLet[48] = 0x0f; anLet[49] = 0xcc;  // AU_MDCSYS ref 0x0FCC id 0
   for (let i = 0; i < 4; i++) { anLet[16 + i * 2] = 0; anLet[16 + i * 2 + 1] = 'Call'.charCodeAt(i); }
   const anItems = [uclHdr(MOTOTRBO_ANALOG_UCL_HDR, MOTOTRBO_ANALOG_CONTACT_TYPE, 0, 1), { part: 0x80, type: MOTOTRBO_ANALOG_CONTACT_TYPE, id: 0, data: anLet }];
-  const anAdd = trboRebuildContactList(anItems, [{ itemId: 0, kind: 'analog', name: 'Call', callId: 0, callType: 0 }, { itemId: -1, kind: 'analog', name: 'NEW', callId: 0, callType: 0 }]);
+  const anParsed = trboContactsFromItems(anItems).find((c) => c.kind === 'analog')! as any;
+  check('MOTOTRBO analog parse: callId u16 (E001), anType (1 MDC Group), MDC-system ref (0x0FCC)',
+    anParsed.callId === 0xe001 && anParsed.anType === 1 && anParsed.mdcSysRef === (((0x0fcc << 16) | 0) >>> 0));
+  // edit: a new analog contact with a different call id (F123) + call type (2 MDC Private) + MDC ref.
+  const anAdd = trboRebuildContactList(anItems, [
+    { itemId: 0, kind: 'analog', name: 'Call', callId: 0xe001, callType: 0, anType: 1 },
+    { itemId: -1, kind: 'analog', name: 'NEW', callId: 0xf123, callType: 0, anType: 2, mdcSysRef: ((0x0fcc << 16) | 0) >>> 0 }]);
   const anNew = anAdd.items.filter((it) => it.type === MOTOTRBO_ANALOG_CONTACT_TYPE).find((it) => it.id === 1)!;
-  check('MOTOTRBO analog add clones MDC-system ref (0x0FCC) + call-list id',
-    ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc && anNew.data[12] === 0xe0 && anNew.data[13] === 0x01);
+  check('MOTOTRBO analog add: callId u16 written (F123), anType in byte0 low bits, MDC ref 0x0FCC',
+    ((anNew.data[12] << 8) | anNew.data[13]) === 0xf123 && (anNew.data[6] & 0x07) === 2 && ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc);
 }
 
 // ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──
@@ -844,7 +850,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const xml = '<LTD_CODEPLUG VERSION="13.01.03">'
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
     + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS><DU_RINGTYPE>RINGER3</DU_RINGTYPE><DU_ROUTETYPE>OPTIONBOARD</DU_ROUTETYPE><DU_CALLPRCDTNEN>1</DU_CALLPRCDTNEN><DU_TXTMSGALTTNTP>REPETITIVE</DU_TXTMSGALTTNTP></DIGITAL_UCL_DLL_TYPE>'
-    + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS></ANALOG_UCL_DLL_TYPE>'
+    + '<MDC_SYS_CMP_TYPE ListID="0"><MDCSYS_MDCSYSALIAS>MdcSys0</MDCSYS_MDCSYSALIAS></MDC_SYS_CMP_TYPE>'
+    + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS><AU_MDCSYS>0</AU_MDCSYS><AU_MDCSYSID>0</AU_MDCSYSID><AU_MDCSYSTYPE>MDC_SYS_CMP_TYPE</AU_MDCSYSTYPE></ANALOG_UCL_DLL_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
     + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="0"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>1</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
@@ -897,6 +904,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB digital contact per-contact fields (ring/route/tones)',
     (r.contacts![0] as any).ringType === 3 && (r.contacts![0] as any).routeType === 1
     && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);
+  check('CTB analog (MDC) contact: call id (hex E001), anType, MDC System ref + systems list',
+    (r.contacts![1] as any).callId === 0xe001 && (r.contacts![1] as any).anType === 1
+    && (r.contacts![1] as any).mdcSysRef === (((0x0fcc << 16) | 0) >>> 0)
+    && r.mdcSystems!.length === 1 && (r.mdcSystems![0] as any).name === 'MdcSys0');
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
   check('CTB scan list per-list behaviors (talkback/marker/sig-hold/prio-sample)',

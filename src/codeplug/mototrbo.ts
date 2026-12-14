@@ -27,6 +27,7 @@ export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let)
 export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list header): zone name + index
 export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
+export const MOTOTRBO_MDC_SYS_TYPE = 0x0fcc;         // MDC_SYS_CMP (analog MDC signaling system): alias UTF-16 BE @20
 export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
@@ -634,6 +635,7 @@ export interface MototrboContact {
   callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
+  mdcSysRef?: number; // analog only — AU_MDCSYS (MDC System ref, type<<16|id into 0x0FCC), 0 = None
   // digital-only per-contact behaviours (DIGITAL_UCL let, field byte 0 + field+42)
   ringType?: number;        // DU_RINGTYPE @field+42 b3 w4: 0 No Style, 1-10 Ringer1-10
   routeType?: number;       // DU_ROUTETYPE @field0 b7 w2: 0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast
@@ -672,7 +674,9 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
       });
     } else if (it.type === MOTOTRBO_ANALOG_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 42) {
       // Same let layout as digital: AU_CALLTYPE in field byte 0 low bits, AU_CALLLSTID (MDC ANI id) u32 BE @field+6.
-      out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: rdU32(it.data, LIST_LET_PREFIX + 6), callType: 0, anType: it.data[LIST_LET_PREFIX] & 0x07 });
+      out.push({ itemId: it.id, kind: 'analog', name: rdLetStrBE(it.data, 10, 32), callId: rdU16(it.data, LIST_LET_PREFIX + 6), callType: 0,
+        anType: it.data[LIST_LET_PREFIX] & 0x07,   // AU_CALLLSTID is a 16-bit MDC ANI id (matrix UInt16)
+        mdcSysRef: it.data.length >= LIST_LET_PREFIX + 46 ? rdU32(it.data, LIST_LET_PREFIX + 42) : 0 });
     }
   }
   return out;
@@ -691,7 +695,7 @@ const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
-export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }): Uint8Array {
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
   for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
   const nm = (c.name || '').slice(0, 16);
@@ -709,6 +713,13 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     if (c.ringType !== undefined && d.length > LIST_LET_PREFIX + 42) {
       d[LIST_LET_PREFIX + 42] = (d[LIST_LET_PREFIX + 42] & ~0x0f) | (c.ringType & 0x0f);  // DU_RINGTYPE b3 w4
     }
+  } else if (c.kind === 'analog') {
+    // AU_CALLTYPE in field byte 0 low 3 bits (1 MDC Group / 2 MDC Private / 3 Analog All-System).
+    d[LIST_LET_PREFIX] = (d[LIST_LET_PREFIX] & ~0x07) | ((c.anType ?? c.callType) & 0x07);
+    // AU_CALLLSTID (MDC ANI id) u16 BE @ field+6 (matrix UInt16, w16).
+    wrU16(d, CONTACT_CALLID_OFF, c.callId & 0xffff);
+    // AU_MDCSYS (MDC System ref) i32 BE @ field+42 ([type][id], 0 = None).
+    if (c.mdcSysRef !== undefined && d.length >= LIST_LET_PREFIX + 46) wrU32(d, LIST_LET_PREFIX + 42, c.mdcSysRef >>> 0);
   }
   return d;
 }
@@ -726,7 +737,7 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
-export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
   const kinds: Array<{ kind: 'digital' | 'analog'; letType: number; hdrType: number }> = [
     { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
     { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },
@@ -1046,6 +1057,20 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
       }
     }
     out.push({ itemId: it.id, name, memberRefs });
+  }
+  return out;
+}
+
+// ── MDC signaling systems (MDC_SYS_CMP @ 0x0FCC) — referenced by analog (MDC) contacts' AU_MDCSYS ──
+// Component record (no list prefix); alias is UTF-16 BE @ byte 20 (matrix MDCSYS_MDCSYSALIAS off=20,
+// same component-offset convention proven for CS_CNVSYSALIAS @22). Used only to populate the analog
+// contact editor's "MDC System" dropdown (value = the ref 0x0FCC<<16 | itemId).
+export interface MototrboMdcSystem { itemId: number; name: string; }
+export function mdcSystemsFromItems(items: MototrboItem[]): MototrboMdcSystem[] {
+  const out: MototrboMdcSystem[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_MDC_SYS_TYPE || it.data.length < 22) continue;
+    out.push({ itemId: it.id, name: rdU16Z(it.data, 20, 32) });
   }
   return out;
 }

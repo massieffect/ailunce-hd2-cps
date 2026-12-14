@@ -29,6 +29,7 @@ export interface CtbImportResult {
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
+  mdcSystems?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
@@ -210,12 +211,20 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       txMsgAlertTone: g(body, 'DU_TXTMSGALTTNTP') === 'REPETITIVE' ? 1 : 0 });
     digById.set(id, name);
   }
+  // MDC signaling systems (referenced by analog contacts' AU_MDCSYS) — alias + itemId for the dropdown.
+  const mdcSystems: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'MDC_SYS_CMP_TYPE')) {
+    mdcSystems.push({ itemId: listId(attrs), name: g(body, 'MDCSYS_MDCSYSALIAS') ?? '' });
+  }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
     const id = listId(attrs);
     const anName = g(body, 'AU_CALLALIAS') ?? '';
     // AU_CALLLSTID is the MDC ANI id, stored as a hex string (e.g. "E001"). AU_CALLTYPE = the MDC call type.
+    // AU_MDCSYS → MDC System ref (0x0FCC<<16 | id) when the type is set (not NONE), else 0.
+    const mdcType = g(body, 'AU_MDCSYSTYPE');
     contacts.push({ itemId: id, kind: 'analog', name: anName, callId: parseInt(g(body, 'AU_CALLLSTID') ?? '0', 16) || 0, callType: 0,
-      anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`) });
+      anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`),
+      mdcSysRef: mdcType && mdcType !== 'NONE' ? (((0x0fcc << 16) | gi(body, 'AU_MDCSYSID')) >>> 0) : 0 });
   }
 
   // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──
@@ -419,7 +428,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems,
     settings, accessories, scan, digSig, digEmer, menu, network,
     controlButtons, phone,
     importGaps: gaps,

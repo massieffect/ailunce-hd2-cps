@@ -28,6 +28,9 @@ import {
   scanSettingsFromItems as trboScanFromItems,
   applyScanSettings as trboApplyScan,
   MOTOTRBO_SCAN_TYPE,
+  digSigFromItems as trboDigSigFromItems,
+  applyDigSig as trboApplyDigSig,
+  MOTOTRBO_DIGSIG_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -418,6 +421,31 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     scanOut2[1] === 5 && scanOut2.every((b, i) => i === 1 || b === scan[i]));
   check('MOTOTRBO Scan edit leaves RAD_CFG untouched',
     out2.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data.every((b, i) => b === radcfg[i]));
+}
+
+// ── MOTOTRBO Digital Signaling: DIGITAL_SIG_SYS_CMP_TYPE (0xFBD) — his real 60-byte block ──
+{
+  const ds = new Uint8Array(60);
+  ds[0] = 0x05;   // EMRMOT(b0)=1, RMOTDEC(b1)=0, (b2 set = unrelated, must be preserved)
+  ds[3] = 0x0a;   // RDDIS(b1)=1
+  ds[50] = 0x36;  // TXSYNCWAKETOT bits3..0 = 6 → 125 + 6*25 = 275 ms
+  ds[52] = 0x13;  // TXWAKEMSGLMT bits5..3 = 2 → 1 + 2 = 3
+  const items = [{ part: 0x80, type: MOTOTRBO_DIGSIG_TYPE, id: 0, data: ds }];
+  const s = trboDigSigFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO DigSig exposes 5 fields', s.length === 5);
+  check('MOTOTRBO DigSig Remote Monitor = 0', val('DSS_RMOTDECEN') === 0);
+  check('MOTOTRBO DigSig Emergency Remote Monitor = 1', val('DSS_EMRMOTEN') === 1);
+  check('MOTOTRBO DigSig Radio Disable = 1', val('DSS_RDDISDECEN') === 1);
+  check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 275 ms', val('DSS_TXSYNCWAKETOT') === 275);
+  check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 3', val('DSS_TXWAKEMSGLMT') === 3);
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyDigSig(items as any, noop).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
+  check('MOTOTRBO DigSig no-op apply byte-identical (preserves off0 bit2)', applied.every((b, i) => b === ds[i]));
+  // enable Remote Monitor → only off0 bit1 set
+  const out = trboApplyDigSig(items as any, { DSS_RMOTDECEN: 1 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
+  check('MOTOTRBO DigSig Remote Monitor on sets off0 bit1 only',
+    out[0] === (ds[0] | 0x02) && out.every((b, i) => i === 0 || b === ds[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

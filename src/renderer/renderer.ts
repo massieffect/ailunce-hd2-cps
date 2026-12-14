@@ -178,8 +178,9 @@ declare global {
         menu?: Array<{ name: string; label: string; ftype: string; value: number | string }>;
         accessories?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
         controlButtons?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
-        scan?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
+        scan?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
+        digSig?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>): Promise<{ ok: boolean; error?: string; written?: number; message?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -339,7 +340,7 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
   'dm-vfoa', 'dm-vfob', 'dm-roamzone', 'dm-roamchan', 'dm-keyfunc', 'dm-onekey', 'dm-aprs',
   'dm-csv', 'dm-emergency', 'dm-encrypt', 'dm-dtmf', 'dm-twotone', 'dm-fivetone', 'dm-bdc1200', 'dm-analogcontacts']);
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
-const TRBO_VIEWS = new Set(['info', 'settings', 'network', 'menu', 'accessories', 'controls', 'scanwide', 'onetouch', 'quicktext', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
+const TRBO_VIEWS = new Set(['info', 'settings', 'network', 'menu', 'accessories', 'controls', 'scanwide', 'digsig', 'onetouch', 'quicktext', 'channels', 'zones', 'contacts', 'scans', 'rxgroups']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
 const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
 let anyAprs: any = {}; let anyAprsDirty = false;
@@ -1322,7 +1323,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); }
+  if (trbo) { trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1899,12 +1900,14 @@ $('read').onclick = async () => {
       trboAccessories = (r.accessories ?? []) as any[];
       trboControls = (r.controlButtons ?? []) as any[];
       trboScan = (r.scan ?? []) as any[];
+      trboDigSig = (r.digSig ?? []) as any[];
       for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       for (const k of Object.keys(trboNetworkEdits)) delete trboNetworkEdits[k];
       for (const k of Object.keys(trboMenuEdits)) delete trboMenuEdits[k];
       for (const k of Object.keys(trboAccessoryEdits)) delete trboAccessoryEdits[k];
       for (const k of Object.keys(trboControlEdits)) delete trboControlEdits[k];
       for (const k of Object.keys(trboScanEdits)) delete trboScanEdits[k];
+      for (const k of Object.keys(trboDigSigEdits)) delete trboDigSigEdits[k];
       renderTrboRows(trboChannels);
       renderTrboZones(trboZones);
       renderTrboContacts(trboContacts);
@@ -1918,6 +1921,7 @@ $('read').onclick = async () => {
       renderTrboAccessories(trboAccessories);
       renderTrboControls(trboControls);
       renderTrboScan(trboScan);
+      renderTrboDigSig(trboDigSig);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
@@ -2215,6 +2219,8 @@ let trboControls: TrboSettingRow[] = [];
 const trboControlEdits: Record<string, number | string> = {};
 let trboScan: TrboSettingRow[] = [];
 const trboScanEdits: Record<string, number | string> = {};
+let trboDigSig: TrboSettingRow[] = [];
+const trboDigSigEdits: Record<string, number | string> = {};
 const trboSettingsEdits: Record<string, number | string> = {};
 let trboDirty = false;
 // Enum option lists for General Settings dropdowns (from RC_*_Lov via GENSET_ENUMS at build).
@@ -2549,6 +2555,11 @@ function renderTrboScan(settings: TrboSettingRow[]): void {
   renderTrboSettingScreen('view-scanwide', 'Scan',
     'Radio-wide scan parameters — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).',
     'Scan Settings', settings, trboScanEdits);
+}
+function renderTrboDigSig(settings: TrboSettingRow[]): void {
+  renderTrboSettingScreen('view-digsig', 'Digital Signaling',
+    'Radio-wide digital signaling features — exact Motorola CPS labels. Edit and ⬆ Write to send to the radio (backed up + verified).',
+    'Digital Signaling', settings, trboDigSigEdits);
 }
 
 // ── MOTOTRBO channel edit modal ──
@@ -3617,9 +3628,10 @@ $('write').onclick = async () => {
     const nAcc = Object.keys(trboAccessoryEdits).length;
     const nCtrl = Object.keys(trboControlEdits).length;
     const nScan = Object.keys(trboScanEdits).length;
+    const nDsig = Object.keys(trboDigSigEdits).length;
     if (!trboDirty) { setStatus('idle', 'no edits to write'); return; }
     const n = trboChannels.length;
-    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : ''].filter(Boolean).join(' + ');
+    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : ''].filter(Boolean).join(' + ');
     if (!confirm(
       'Write your channel edits to the XPR 6550?\n\n' +
       '⚠ The MOTOTRBO ISH write path is reverse-engineered and NOT yet hardware-proven. ' +
@@ -3628,7 +3640,7 @@ $('write').onclick = async () => {
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      const r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits);
+      const r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits);
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
       trboDirty = false;
       for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
@@ -3637,6 +3649,7 @@ $('write').onclick = async () => {
       for (const k of Object.keys(trboAccessoryEdits)) delete trboAccessoryEdits[k];
       for (const k of Object.keys(trboControlEdits)) delete trboControlEdits[k];
       for (const k of Object.keys(trboScanEdits)) delete trboScanEdits[k];
+      for (const k of Object.keys(trboDigSigEdits)) delete trboDigSigEdits[k];
       setStatus('ok', r.written ? `wrote ${r.written} channel(s) to the XPR 6550 ✓` : (r.message ?? 'no changes'));
       ($('write') as HTMLButtonElement).disabled = true;
     } finally {

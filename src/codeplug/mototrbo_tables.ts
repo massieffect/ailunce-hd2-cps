@@ -281,6 +281,18 @@ export const SCAN_FIELDS: typeof GENSET_FIELDS = [
   { name: "SC_HANGTIME_DIGITAL", label: "Digital Hang Time (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 500, step: 500, max: 10000, blk: 0x34 },
   { name: "SC_ALGHANGTIME", label: "Analog Hang Time (ms)", off: 9, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 500, max: 10000, blk: 0x34 },
 ];
+// ── Digital Signaling screen (DIGITAL_SIG_SYS_CMP_TYPE 0xFBD, 60 B singleton) ──
+// The radio-wide digital signaling features. Fields + labels = help <title>s; offsets/bits from the
+// Matrix CPLayout; all editable + a_MATRIX-visible (CFS_DIGITAL). No dropdowns/strings in this block.
+// Int ranges from FieldAttribute (Min/Step/Max). Validated vs his block (Remote Monitor off,
+// Emergency Remote Monitor on, Radio Disable on, wakeup timers 275 ms / 3).
+export const DIGSIG_FIELDS: typeof GENSET_FIELDS = [
+  { name: "DSS_RMOTDECEN", label: "Remote Monitor Encode/Decode", off: 0, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  { name: "DSS_EMRMOTEN", label: "Emergency Remote Monitor Decode", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  { name: "DSS_RDDISDECEN", label: "Radio Disable Encode/Decode", off: 3, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  { name: "DSS_TXSYNCWAKETOT", label: "TX Sync Wakeup Time Out Timer (ms)", off: 50, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 125, step: 25, max: 375, blk: 0xfbd },
+  { name: "DSS_TXWAKEMSGLMT", label: "TX Wakeup Message Limit", off: 52, bit: 5, width: 3, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 4, blk: 0xfbd },
+];
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

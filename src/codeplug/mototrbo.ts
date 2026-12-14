@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -637,6 +637,16 @@ export function scanSettingsFromItems(items: MototrboItem[]): MototrboSetting[] 
 }
 export function applyScanSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   return applySettings(items, edits, SCAN_FIELDS);
+}
+
+/** Digital Signaling (DIGITAL_SIG_SYS_CMP_TYPE 0xFBD): radio-wide digital signaling features
+ *  (Remote Monitor, Emergency Remote Monitor, Radio Disable, TX wakeup timers). */
+export const MOTOTRBO_DIGSIG_TYPE = 0xfbd;
+export function digSigFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, DIGSIG_FIELDS);
+}
+export function applyDigSig(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, DIGSIG_FIELDS);
 }
 
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──

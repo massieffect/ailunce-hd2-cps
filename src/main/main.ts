@@ -536,7 +536,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
-      MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      scanListsFromItems, rxGroupsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -555,6 +555,8 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const contacts = contactsFromItems(items as any);
       const zones = zonesFromItems(items as any);
       const radioCfg = radioConfigFromItems(items as any);
+      const scanLists = scanListsFromItems(items as any);
+      const rxGroups = rxGroupsFromItems(items as any);
       // digital contact itemId → name, to resolve a channel's TGLISTIT reference to a readable name.
       const digContactById = new Map<number, string>();
       for (const ct of contacts) if (ct.kind === 'digital') digContactById.set(ct.itemId, ct.name);
@@ -588,6 +590,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
         zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
+        scanLists: scanLists.map((s) => ({ name: s.name, memberCount: s.memberRefs.length,
+          priority1: s.priority1Ref, priority2: s.priority2Ref })),
+        rxGroups: rxGroups.map((g) => ({ name: g.name, memberCount: g.memberRefs.length })),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }

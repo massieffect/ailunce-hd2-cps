@@ -25,6 +25,10 @@ export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let)
 export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list header): zone name + index
 export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
+export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
+export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
+export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
+export const MOTOTRBO_RXGROUP_LET_TYPE = 0x0fb4;   // RX_TG_LIST_DLL (list let): RX group member contact
 
 // ── ISH list serialization (decrypted vendor CPLayout CPLListBlock) ──
 // Every list item's `data` = a fixed PREFIX then the block's field area. The header item (…_DLH)
@@ -389,6 +393,65 @@ export function radioConfigFromItems(items: MototrboItem[]): MototrboRadioConfig
     cpsPassword: rdU16Z(d, 0x6c, 16),   // RC_CPPASSWORD (UTF-16 BE)
     language: rdU16Z(d, 0xae, 10),      // RC_LANGSELECT (UTF-16 BE, e.g. "en-us")
   };
+}
+
+// ── Scan lists (SCAN_PER_DLH header @ 0x0FF1 + SCAN_PER_DLL lets @ 0x0FF0) ──
+// Header (after 12-byte prefix): SP_PR1MEM @2 / SP_PR2MEM @6 / SP_DSGTXMEM @10 (i32 channel refs:
+// priority-1, priority-2, designated-TX), SP_SCANLISTALIAS @20 (32-byte UTF-16 BE name),
+// SP_SCPLTYPE @52. Member channels = the 0x0FF0 lets (SP_CNVPERCOMP i32 @ let+0). Validated vs
+// his "List1" (empty, no priorities/members).
+export interface MototrboScanList {
+  itemId: number;
+  name: string;
+  priority1Ref: number;
+  priority2Ref: number;
+  designatedTxRef: number;
+  memberRefs: number[];   // channel refs (type<<16 | id)
+}
+export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
+  const out: MototrboScanList[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_SCAN_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 54) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    let name = '';
+    for (let i = 0; i < 32; i += 2) { const c = (d[b + 20 + i] << 8) | d[b + 20 + i + 1]; if (!c) break; name += String.fromCharCode(c); }
+    out.push({
+      itemId: it.id, name,
+      priority1Ref: rdU32(d, b + 2), priority2Ref: rdU32(d, b + 6), designatedTxRef: rdU32(d, b + 10),
+      memberRefs: [],
+    });
+  }
+  // member lets (0x0FF0): SP_CNVPERCOMP i32 @ let+0 (after 6-byte let prefix)
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_SCAN_LET_TYPE || it.data.length < LIST_LET_PREFIX + 4) continue;
+    const ref = rdU32(it.data, LIST_LET_PREFIX);
+    if (out.length) out[0].memberRefs.push(ref); // single-list codeplug; refine when multi-list seen
+  }
+  return out;
+}
+
+// ── RX group lists (RX_TG_LIST_DLH header @ 0x0FB5 + RX_TG_LIST_DLL lets @ 0x0FB4) ──
+// Header (after 12-byte prefix): RXTG_RXTGLISTALIAS @0 (32-byte UTF-16 BE name). Member talkgroups
+// = the 0x0FB4 lets (RXTG_DGUCLCOMP i32 contact ref @ let+0). Validated vs his "B5" (empty).
+export interface MototrboRxGroup {
+  itemId: number;
+  name: string;
+  memberRefs: number[];
+}
+export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
+  const out: MototrboRxGroup[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_RXGROUP_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 32) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    let name = '';
+    for (let i = 0; i < 32; i += 2) { const c = (d[b + i] << 8) | d[b + i + 1]; if (!c) break; name += String.fromCharCode(c); }
+    out.push({ itemId: it.id, name, memberRefs: [] });
+  }
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_RXGROUP_LET_TYPE || it.data.length < LIST_LET_PREFIX + 4) continue;
+    if (out.length) out[0].memberRefs.push(rdU32(it.data, LIST_LET_PREFIX));
+  }
+  return out;
 }
 
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {

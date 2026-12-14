@@ -20,6 +20,7 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE } from './mototrbo.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -28,8 +29,24 @@ export interface CtbImportResult {
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[];
+  settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
+  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
+  network?: Array<Record<string, any>>;
   importGaps?: string[];
 }
+
+// Settings-enum token→code maps, mined from the OEM `PCR.RadioFeatures.Consts.dll` `*_Lov` classes
+// (KeyValuePair<string,int?>). Derived values only (no vendor source), repo-safe — the same posture as
+// the channel enums. An `.ctb` enum value is a token (e.g. "MICFOLLOWSPTT"); these resolve it to the
+// numeric code the editor's dropdown uses.
+const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
+  RC_ACTMICSRC: { ACCSSRYMIC: 0, INTRNLMIC: 2, REARACCSSRYMIC: 0, FRONTACCSSRYMIC: 1 },
+  RC_CODEPLUGPASSWORDPOLICY: { NONE: 0, BASIC_PASSWORD_POLICY: 1, ENHANCED_PASSWORD_POLICY: 2 },
+  RC_MICSELRULE: { DEFAULT: 0, MICFOLLOWSPTT: 1, EXTERNALPTTONLY: 2 },
+  RC_OORIND: { ALERTONLY: 1, DISPLAYONLY: 2, NOINDICATIONDISABLE: 0, ALERTDISPLAY: 3 },
+  RC_VOXSENT: { VOXLEVEL1: 1, VOXLEVEL2: 2, VOXLEVEL3: 3, VOXLEVEL4: 4, VOXLEVEL5: 5, VOXLEVEL6: 6 },
+  NETSET_MAXTXPDUSZ: { STR300: 0, STR500: 1, STR750: 2, STR1500: 3 },
+};
 
 // cp1252 high-range (0x80-0x9F) codepoint → byte, to reverse the CPS's text encoding of the ciphertext.
 const CP1252: Record<number, number> = {
@@ -238,6 +255,48 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const quickText: string[] = [];
   for (const { body } of elements(xml, 'QCK_TXT_MSG_DLL_TYPE')) quickText.push(g(body, 'QTMSG_QCKTXTMSG') ?? '');
 
+  // ── settings screens (General Settings / Accessories / Scan-wide / Signaling / Emergency / Menu) ──
+  // Each field's `name` IS its XML tag (same key the ISH decoder uses). The `.ctb` stores LOGICAL values
+  // (RC_SIT=5000 ms, RC_AMICREFPL=-24 dB), so scalars/bools/strings import directly — no raw→display
+  // scaling. Enum fields carry a token → code via SETTINGS_ENUM_TOKENS (unmapped token → flagged, value
+  // left raw, never guessed). A field absent from this codeplug's XML is simply omitted.
+  const settingsFromXml = (fields: readonly Record<string, any>[]): Array<Record<string, any>> => {
+    const out: Array<Record<string, any>> = [];
+    for (const f of fields) {
+      const raw = g(xml, f.name);
+      if (raw == null) continue;
+      let value: number | string;
+      if (f.type === 'String') value = raw;
+      else if (SETTINGS_ENUM_TOKENS[f.name]) {
+        const m = SETTINGS_ENUM_TOKENS[f.name];
+        if (raw in m) value = m[raw];
+        else { gaps.push(`${f.name}: "${raw}" not mapped`); value = raw; }
+      } else {
+        const n = parseFloat(raw);
+        if (Number.isFinite(n)) value = n;
+        else { value = raw; gaps.push(`${f.name}: non-numeric "${raw}" not mapped`); }  // surprise enum/token → flag, never silently accept
+      }
+      out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value, min: f.min, max: f.max, step: f.step });
+    }
+    return out;
+  };
+  const settings = settingsFromXml(GENSET_FIELDS);
+  const accessories = settingsFromXml(ACCY_FIELDS);
+  const scan = settingsFromXml(SCAN_FIELDS);
+  const digSig = settingsFromXml(DIGSIG_FIELDS);
+  const digEmer = settingsFromXml(DIGEMER_FIELDS);
+  const menu = settingsFromXml(MENU_FIELDS);
+
+  // ── Network (NETSET): IPs are a clean dotted-quad element; ports/ids are u8/u16; one enum ──
+  const network: Array<Record<string, any>> = [];
+  for (const f of NETSET_FIELDS) {
+    let value: number | string;
+    if (f.kind === 'ip') value = g(xml, f.name) ?? '0.0.0.0';
+    else if (f.kind === 'enum') { const m = SETTINGS_ENUM_TOKENS[f.name] ?? {}; const tok = g(xml, f.name); value = tok && tok in m ? m[tok] : 0; if (tok && !(tok in m)) gaps.push(`${f.name}: "${tok}" not mapped`); }
+    else value = gi(xml, f.name);
+    network.push({ name: f.name, label: f.label, kind: f.kind, editable: f.editable, min: f.min, max: f.max, value, options: f.options });
+  }
+
   // ── radio identity ──
   const cs = xml;
   const radioName = g(cs, 'RC_RADIOALIAS') ?? '';
@@ -249,6 +308,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText,
+    settings, accessories, scan, digSig, digEmer, menu, network,
     importGaps: gaps,
   };
 }

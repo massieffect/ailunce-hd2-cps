@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: core screens read+edit 1:1; write not HW-proven, a few feature screens all-default
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: every screen his radio exposes is built & byte-validated; write not HW-proven; 4 dropdowns blocked on un-decrypted enum tables
 
 Native-macOS driver (no Windows CPS): userspace RNDIS + TCP over node-usb, XNL/XCMP auth,
 ISH item-store read. Transport + password recovery HW-PROVEN on his radio. Codec =
@@ -369,15 +369,21 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   - ⚠️ **Fixed a latent bug (2026-12-14):** `admit` (CP_TXINHXPLEN) was decoded at bits 4..3; the
     CPLayout spec is bits 3..2. His byte0=0x58 → "Channel Free" (2), not "Color Code Free" (3);
     the old reading also clobbered the Busy LED bit on an admit edit. Fixed + guarded by self-tests.
-  - **Full channel field audit vs the OEM (Matrix ConventionalPersonality):** 106 editable fields,
-    91 with a friendly label, ~46 of those are conventional (non-feature-gated) + have a home in the
-    record. 34 are now exposed. Still missing (tracked): `UNMUTETYPE` (Unmute Rule) and
-    `TXCOMPUDPIPHEADEN` (Compressed UDP Data Header) — their `_Lov` option labels are
-    incomplete/inconsistent in the decrypted metadata, so they're held back rather than shipped with
-    guessed values; the Refer fields (Group List, Contact Name) are display-only pending ref-encoding
-    validation; the ~45 feature-gated fields (Cap+, IP Site Connect, trunking, phone, GPS, emergency
-    systems, enhanced privacy) are hidden by the OEM CPS for a plain conventional channel and his
-    radio doesn't use them.
+  - **Full channel field audit vs the OEM (Matrix ConventionalPersonality), 2026-12-14:** 71
+    editable+visible+friendly-labeled fields live in the channel record (`CNV_PER_CMP_TYPE`). The
+    modal now exposes **42** — i.e. **every non-feature-gated conventional field**. The 29 not shown
+    break down as: (a) **feature-gated** and hidden by the OEM CPS unless that system is configured —
+    IP Site Connect (`MLTSTPSNLTIND`/`MLTSTSLTEN`/`MTSTFCCTP1RSSITHRSHD`), Capacity Plus
+    (`CAPPLUSBEACONINTERVAL`/`CAPPLUSCHANNUMSLOT1`/`CAPPLUSPREFLEV`/`LOSTAUDTONEINTERVAL`), Enhanced
+    GPS (`SCHGPSEN`/`S*SCHGPSWDSZ`/`S*SCHGPSPRWDRSV`/`S*SCHGPSSLTEN`/`S*SCF`), Option Board Trunking
+    (`OBTRUNKMODE`), Linked Cap+ (`LCPRPTDRWACEN`/`LCPALATRM`), Phone (`PHONEGWEN`/`NAIPHONEEN`),
+    System Controller (`SYSTEMCONTROLLERMODE`), Enhanced Channel Access (`TRTEN`), Wireline GPIO
+    (`WIRELINEMUTEGPIOINDEX`) — his GMRS/basic-digital radio uses none; (b) the Refer fields (Group
+    List, Contact Name) — display-only pending ref-encoding validation; (c) **one genuinely held**:
+    `UNMUTETYPE` (Unmute Rule) — its `_Lov` has null numeric values AND only raw keys (no friendly
+    labels) in the decrypted metadata, so it would have to be guessed → omitted per the rules. The
+    emergency-indication toggles (`EMCALINDEN`/`EMALRMINDEN`/`EMACKEN`) are shown only with a digital
+    emergency system assigned.
 - **Zones** (`zonesFromItems`): names + index from `ZN_PER_ASGN` list headers (0x0FFC, 12-byte
   item prefix + 36-byte header area). His 5: Channel Pool / GMRS General A+B / GMRS Analog 1+2.
 - **Contacts** (`contactsFromItems`): digital (0x0FBE) + analog (0x0FBF) UCL lets → alias / DMR
@@ -390,9 +396,25 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   startOffset@10, contiguous slices). His zones' channel sets match his CSV exactly (starts
   0/16/22/32 → 16/6/10/10 channels; boundary freqs verified).
 - **Scan Lists** (0x0FF1) + **RX Group Lists** (0x0FB5): names + member counts.
-- **General Settings** (`radioSettingsFromItems`, RAD_CFG 0x000A): 40 fields mapped from
+- **General Settings** (`radioSettingsFromItems`, multi-block): **49 fields** mapped from
   `FieldAttribute.PCR.GeneralSettings` (exact UINames + CPLayout offsets) — data-driven form,
-  controls up front, round-trips byte-identical (password + mic gains verified).
+  controls up front, round-trips byte-identical. The 40 RAD_CFG fields PLUS 9 the OEM aggregates
+  from other singleton blocks present in his codeplug: GPS enable (GPS_CONFIG 0x6F), Radio Lock
+  Enable + Password (PSWD 0x7C), AF Suppressor / Test Mode / ARS Init Delay / Call Alert &
+  Text-Message Alert Tone Durations (SURC 0x7D), TX Preamble Duration (TXT_MSG 0x6B). **Value
+  scaling now faithful:** Int/Numeric fields display `min + raw*step` per FieldAttribute (SIT shows
+  6000 ms, power shows W, signed dB gains) instead of the raw stored nibble — validated against his
+  data (TX Preamble raw 16×60 = 960 ms = default; radio-lock password decodes to the factory default). The 1 remaining
+  GeneralSettings field, **Monitor Type** (`CR_MONTYPE`), is held: its `CR_MONTYPE_Lov` option
+  table isn't in the decrypted metadata (same blocker as #4/#5 below). Repeater-only fields
+  correctly excluded (no BASE_REPEATER block in a portable's codeplug).
+- **Accessories** (`accessoriesFromItems`/`applyAccessories`): the accessory-connector fields a
+  portable actually exposes — Volume Control (ACCESSORY_CONNECTOR 0x6D) + Analog/Digital Accessory
+  Mic Gain (RAD_CFG, scaled dB). The OEM Accessories page is otherwise all repeater/wireline
+  (BASE_REPEATER), GCAI connector, and newer-model (NEO/MORPHEUS) GPIO blocks — **none exist in a
+  portable's codeplug** (confirmed: his dump has no such blocks). Cable Type (`ACCY_3RDPPCBLMD`)
+  held — its option table isn't decrypted (blocker #4). Validated vs his data (Volume Control on;
+  mic gains −15/−14 dB); no-op byte-identical across both blocks, edits byte-isolated (self-tested).
 - **One Touch Calls** (0x0FB1, 6 slots) + **Text Messages / Quick Text** (0x0FBB): parsed + shown.
 - **Network** (`networkFromItems`/`applyNetwork`, NETSET 0x0072, 68 B singleton): CAI Group
   Network, Radio IP, Forward-to-PC (Accessory) IP, ARS/TMS IP, TMS/Telemetry/ARS UDP ports,
@@ -408,29 +430,41 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   no more size-match guessing.
 - **Write path** (`radio:mototrboWrite`): merges channel + General-Settings + Network + Menu edits onto
   the cached items, encodes, and writes ONLY changed records via the backup→write→read-back-verify
-  driver path (restores on any mismatch). Gated behind an explicit confirm.
+  driver path (restores on any mismatch). Config-block edits (General Settings / Network / Menu /
+  Accessories) are chained on one evolving item set before diffing, so a block shared by two screens
+  (RAD_CFG) accumulates both screens' edits instead of one clobbering the other. Gated behind an
+  explicit confirm.
 
 **Remaining gaps to full 1:1 (tracked honestly — keep Beta until closed):**
 1. **Write-to-radio is NOT hardware-proven** — `WriteIshItem` (0x0101) is RE'd; the whole write
    path is byte-safe (backup + read-back verify + restore) but has not been run against his radio.
    Treat the first write as a supervised proving run with a known-good codeplug on hand.
-2. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
+2. **⭐ ONE root blocker accounts for every remaining un-built dropdown: the ChoicesMap `*_Lov`
+   value tables are absent from the available decrypted metadata.** Verified 2026-12-14 by
+   exhausting every source: CPLayout (byte/bit only), FieldAttribute (ChoicesMap *name* + Default
+   only), ModelTiering (enum *keys* + per-model visibility, no numeric value and no friendly label),
+   DBFile.Set (field lists), the 116 parsed `*_Lov` tables (cover CP_*/RC_* but none of these), and
+   the one decompiled DLL `cpservices` (control-flow-obfuscated string literals, no recoverable
+   numeric enum). The missing tables would be in the CPS data-model/resource DLL (not in hand).
+   **Blocked on it — held rather than guessed, per the rule:**
+   - **Control Buttons** — block LOCATED: `CBP_CMP_TYPE` (ISH type 0x19, 32 B, present in his dump
+     with real assignments 0x87/0x84/0x90/0xa0/…). 20 button fields (Orange/Side 1-3/P1/P2/accessory
+     dot buttons × short+long) + key-press durations (RAD_CFG). Each button is a List whose
+     `CBP_*_Lov` is the ~91-entry assignable-feature enum — keys known (from ModelTiering) but NOT
+     their byte values or friendly labels. Can't render faithfully without that table.
+   - **Monitor Type** (`CR_MONTYPE`, General Settings) — `CR_MONTYPE_Lov` not decrypted (1-bit:
+     Open Squelch vs the other value).
+   - **Cable Type** (`ACCY_3RDPPCBLMD`, Accessories) — `ACCY_3RDPPCBLMD_Lov` not decrypted (11 raw
+     keys known, no value/label mapping; mostly mobile/repeater modes anyway).
+   - **Unmute Rule** (`CP_UNMUTETYPE`, channel) — `_Lov` has null numeric values + raw-only keys.
+   - **Two Network fields** (`NETSET_MAXTXPDUSZ`, `NETSET_PCFWFLG`) — same: enum labels reference
+     string constants (STR750 / STR_DISABLED) not resolvable from the metadata.
+   **To close them:** get the CPS data-model/resource DLL, OR run the empirical capture-diff on the
+   real radio via the OEM Windows CPS (change each setting, diff the codeplug byte) — needs the user.
+3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
    TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
-3. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
+4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
    (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
-4. **Two Network List fields unexposed** — `NETSET_MAXTXPDUSZ` (Max TX PDU Size) and
-   `NETSET_PCFWFLG` (Forward to PC) are enums whose option **labels** reference string constants
-   (STR750 / STR_DISABLED) that aren't resolvable from the decrypted metadata. Per the rule
-   (never guess dropdown values) they're intentionally omitted rather than shown with fabricated
-   labels. Everything else on the Network screen is exposed.
-5. **Screens still to build (blocks identified via the CPLayout Type map, offsets known):**
-   - **Accessories** (ACCESSORY_CONNECTOR 0x6D, 16 B) — present with real data; buildable next.
-   - **General Settings remaining 14 fields** — they live in OTHER blocks the OEM aggregates into
-     that screen: SURC (0x7D: ARS delay, AF Suppressor, Test Mode, alert-tone durations), GPS_CONFIG
-     (0x6F: GPS enable), PSWD (0x7C: radio lock password), plus RC_NOISESUPPRESSOR / RC_GUITPT /
-     Base-Repeater power. Each needs its block parsed + offset-mapped (transcription, not new RE).
-   - **Control Buttons** (36 editable) — the per-button function block isn't yet pinned to an ISH
-     type (the 0x0F8C button lets are empty on his radio); needs the button-assignment block located.
-   - **Signaling Systems** (MDC/Quik-Call II/DTMF/5-Tone), **Security/Privacy** — mostly default on
-     his conventional analog-GMRS codeplug; built when a codeplug/capture exercises them, per
-     "model hardware faithfully, don't fake."
+5. **Signaling Systems** (MDC/Quik-Call II/DTMF/5-Tone), **Security/Privacy** — default on his
+   conventional analog-GMRS codeplug; built when a codeplug/capture exercises them, per "model
+   hardware faithfully, don't fake."

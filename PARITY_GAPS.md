@@ -881,6 +881,35 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       for SELECTED still needs a radio dump or CPS16 check before the binary path is trusted), RAS (CP_RASDATAITEM off128
       → **RASDATA 0x0F7C**). CMP type codes: ENHPRI 4011/0xFAB, RASDATA 3964/0xF7C, DIGITAL_SIG_SYS 4029/0xFBD,
       QCII 3998/0xF9E, MDC 4044/0xFCC.
+    - **🔎 FULL-CODEPLUG screen audit (2026-12-15) — the remaining XPR 6550 1:1 gaps, measured, not guessed.** Decoded
+      the real `Sample_XPR6550.ctb` and enumerated its 34 record types, cross-checked each against Massi + its OEM
+      FieldAttribute (genuine shown control = `Editable="true"` AND a real UIName ≠ its UITag). Massi covers 20 screens
+      (channels, General Settings, Network, Menu, Accessories, Control Buttons, Scan, Digital Signaling, Digital Emergency,
+      MDC, Phone system, One-Touch, Program Keys, Quick Text, Contacts, Zones, Scan Lists, RX Groups, Enhanced Privacy,
+      password) + this session's Cap+ ESS and Cap+ channel. **Genuine remaining gaps for this radio:**
+      - **Quik Call II signaling (`QCII_SYS` + `QuikCallIICalls`) — REAL, the biggest gap.** A full analog signaling
+        subsystem Massi lacks (it has MDC + Digital Signaling, QCII is the third). QuikCallIISystems = 16 shown fields
+        (System Name, Call Type, Call Format, Tone A/B/C/D Freq + Codes, Auto Reset Timer, Sidetone, Pretime, Long Tone
+        Duration, Limited Patience Timer); QuikCallIICalls = 8 (Quik-Call II System ref, Revert Channel, Call Format,
+        Tone A/B + Codes, Strip TPL/DPL). On the sample the call-level tone fields are `NA` (CALLTYPE=NONE default) but
+        the system block is present with real data. **Not built.**
+      - **GPS / Location settings (`GPS_CONFIG` block) — REAL, small.** These belong on the General Settings page but are
+        stored in the `GPS_CONFIG` CMP block, which Massi's General Settings (RAD_CFG only) does not read: GPS enable
+        (`GPS_GPSEN`), periodic update interval, location-update destination, wait-for-ack timer — a handful of genuine
+        fields, `Applicable="Enabled"` on the sample. **Not built.**
+      - **Phone Number List (`TEL_CMP`) — REAL, tiny.** 2 shown fields (Number, Category) — the dialable phone entries
+        (distinct from the Phone *system* `CNV_SYS` which IS built). **Not built.**
+      - **Display (`RAD_DISPLAY` block) — NOT a gap (corrected).** First flagged from the gen-2 `Common.Display.xml`
+        (35 fields, `DispMenu*_Axxxx` — a NEWER CPS field set that does not apply to the gen-1 XPR6550). The gen-1
+        `RDIS_*` fields that actually back this radio are almost all `UIName==UITag` (unlabeled/internal) + `Editable=false`
+        (scroll rates, timers, 16 brightness-curve bytes); they live inside the GeneralSettings FieldAttribute, not a
+        separate screen. No genuine shown control is missing here.
+      - **Capacity Plus trunking LISTS — structural, larger.** Voice / RX-Group / Site Channel Lists
+        (`CP_TRUNKCHANLISTIT` "Voice List" ref target) + new-ESS/Cap+-talkgroup creation. Needed only to fully provision a
+        Cap+ channel; the channel-side fields are built (above).
+      So the honest state: ~20 screens 1:1 + the entitlement unlocks done; remaining = QCII (~24 fields), GPS-on-General-
+      Settings (~6), Phone Number List (2), and the Cap+ trunking lists. (Earlier "90%" was an unmeasured figure and was
+      wrong to state as fact; this bullet is the measured replacement.)
     - **Phone Gateway (CP_PHONEGWEN) — RESOLVED: not a gap on the XPR 6550.** It reads `Applicable="NA"` on every channel
       of the real sample (value NONE) — tiered-out / not shown on this radio — so the two conflicting matrix offsets
       (off44 vs off59) are moot and correctly excluded per "only expose fields the CPS shows." No build needed.

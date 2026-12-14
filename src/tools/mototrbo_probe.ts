@@ -5,6 +5,7 @@
 import { MototrboLink } from '../main/mototrbo_link';
 import { MototrboRadio, findPasswordBlock, quickRecover } from '../main/mototrbo';
 import { loadMototrboKeys, keysPath } from '../main/mototrbo_keys';
+import { channelsFromItems } from '../codeplug/mototrbo';
 
 async function main() {
   const keys = loadMototrboKeys();
@@ -22,6 +23,16 @@ async function main() {
   console.log('[*] reading codeplug (partition 0x80) ...');
   const items = await radio.readCodeplug([0x80], (p, d, t) => process.stdout.write(`\r    ${p}: ${d}/${t} types   `));
   console.log(`\n[+] read ${items.length} ISH items`);
+
+  // Decode channels through the codec (RX@0x24 / TX@0x28, 1-based, 16/zone).
+  const chans = channelsFromItems(items as any);
+  console.log(`\n[+] decoded ${chans.length} channels:`);
+  console.log('    #    RX (MHz)      TX (MHz)');
+  for (const c of chans) {
+    const flag = (c.rxOffGrid || c.txOffGrid) ? '  (off-grid, preserved raw)' : '';
+    console.log(`    ${String(c.number).padStart(3)}  ${c.rxMHz.toFixed(5).padStart(11)}  ${c.txMHz.toFixed(5).padStart(11)}${flag}`);
+  }
+
   const blk = findPasswordBlock(items);
   if (!blk) { console.log('[-] no password block found'); await link.close(); return; }
   console.log('    salt:', blk.salt.toString('hex'));

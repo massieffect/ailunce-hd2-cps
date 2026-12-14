@@ -182,7 +182,7 @@ declare global {
         digSig?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }>;
         digEmer?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number; options?: [number, string][] }>;
         phone?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1325,7 +1325,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1898,6 +1898,15 @@ $('read').onclick = async () => {
       for (const z of trboZones) if (!z.isPool) trboZoneMembers[z.itemId] = (z.channelNumbers ?? []).map((n) => trboChannels[n - 1]?.itemId).filter((v) => v != null) as number[];
       trboScanLists = (r.scanLists ?? []) as any[];
       trboRxGroups = (r.rxGroups ?? []) as any[];
+      // Build editable list membership by stable record id (ref = type<<16 | id → id). Priorities too.
+      trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false;
+      trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1;
+      for (const g of trboRxGroups) trboRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref) => ref & 0xffff);
+      for (const s of trboScanLists) {
+        trboScMembers[s.itemId] = (s.memberRefs ?? []).map((ref) => ref & 0xffff);
+        const idOrNone = (ref: number | undefined) => ref ? (ref & 0xffff) : -1;
+        trboScPri[s.itemId] = { p1: idOrNone(s.priority1), p2: idOrNone(s.priority2), dtx: idOrNone(s.designatedTx) };
+      }
       trboSettings = (r.settings ?? []) as any[];
       trboOneTouch = (r.oneTouch ?? []) as any[];
       trboQuickText = (r.quickText ?? []) as string[];
@@ -1936,7 +1945,7 @@ $('read').onclick = async () => {
       renderTrboPhone(trboPhone);
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       trboSelIdx = -1;
-      (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+      (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add', 'rg-add', 'sc-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
       setCount('c-contacts', String(trboContacts.length));
@@ -2226,8 +2235,15 @@ let trboZoneMembers: Record<number, number[]> = {};
 let trboZonesDirty = false;
 let trboZoneSelIdx = -1;      // selected zone row index (into trboZones)
 let trboNewZoneSeq = -1;      // temp itemId for not-yet-written zones (decrements per add)
-let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
-let trboRxGroups: Array<{ itemId: number; name: string; memberCount: number }> = [];
+let trboScanLists: Array<{ itemId: number; name: string; memberCount: number; priority1: number; priority2: number; designatedTx?: number; memberRefs?: number[] }> = [];
+let trboRxGroups: Array<{ itemId: number; name: string; memberCount: number; memberRefs?: number[] }> = [];
+// Editable list state (RX groups + scan lists). members held as RECORD ITEM-IDS (not display #).
+let trboRxMembers: Record<number, number[]> = {};   // rxgroup itemId -> contact itemIds
+let trboScMembers: Record<number, number[]> = {};   // scan itemId -> channel record itemIds
+let trboScPri: Record<number, { p1: number; p2: number; dtx: number }> = {};  // scan itemId -> priority channel itemIds (-1=None)
+let trboListsDirty = false;
+let trboRxSel = -1, trboScSel = -1;
+let trboNewRxSeq = -1, trboNewScSeq = -1;
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
 let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
 let trboQuickText: string[] = [];
@@ -2511,37 +2527,111 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
   if (st) st.textContent = contacts.length ? `${contacts.length} contact(s)` : '';
 }
 
-function renderTrboScans(lists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }>): void {
+// ── Helpers: resolve a channel / contact by its stable itemId, for list-member display ──
+function trboChByItemId(id: number): Record<string, any> | undefined { return trboChannels.find((c) => c.itemId === id); }
+function trboChDisplay(id: number): string { const i = trboChannels.findIndex((c) => c.itemId === id); const c = trboChannels[i]; return c ? `${i + 1}. ${c.name || '(unnamed)'}` : `#${id}`; }
+function trboCtByItemId(id: number): Record<string, any> | undefined { return trboContacts.find((c) => c.itemId === id); }
+const trboDirtyLists = () => { trboListsDirty = true; ($('write') as HTMLButtonElement).disabled = false; };
+
+function renderTrboScans(lists: typeof trboScanLists): void {
   const list = document.getElementById('sclist'); const detail = document.getElementById('scdetail');
-  const st = document.getElementById('scStatus'); if (st) st.textContent = 'XPR 6550 scan lists';
-  if (list) {
-    list.innerHTML = lists.length
-      ? lists.map((s, i) => `<div class="row" data-trbo-scan="${i}"><span>${esc(s.name) || '(unnamed)'}</span><span class="c">${s.memberCount} ch</span></div>`).join('')
-      : '<div class="placeholder">Read the radio to list scan lists.</div>';
-    list.querySelectorAll<HTMLElement>('.row[data-trbo-scan]').forEach((row) => {
-      row.addEventListener('click', () => {
-        list.querySelectorAll('.row').forEach((r) => r.classList.remove('sel')); row.classList.add('sel');
-        const s = lists[Number(row.dataset.trboScan)];
-        if (detail) {
-          detail.classList.remove('empty');
-          const pr = (ref: number) => ref ? `channel #${(ref & 0xffff) + 1}` : '<span class="muted">None</span>';
-          detail.innerHTML = `<div class="frow"><b>${esc(s.name) || '(unnamed)'}</b></div>
-            <div class="frow"><b style="display:inline-block;width:150px">Members</b>${s.memberCount}</div>
-            <div class="frow"><b style="display:inline-block;width:150px">Priority 1</b>${pr(s.priority1)}</div>
-            <div class="frow"><b style="display:inline-block;width:150px">Priority 2</b>${pr(s.priority2)}</div>`;
-        }
-      });
+  const st = document.getElementById('scStatus'); if (st) st.textContent = 'up to 15 channels per scan list';
+  if (!list) return;
+  list.innerHTML = lists.length
+    ? lists.map((s, i) => `<div class="row" data-trbo-scan="${i}"${i === trboScSel ? ' class="sel"' : ''}><span>${esc(s.name) || '(unnamed)'}</span><span class="c">${(trboScMembers[s.itemId] ?? []).length} ch</span></div>`).join('')
+    : '<div class="placeholder">Read the radio to list scan lists.</div>';
+  list.querySelectorAll<HTMLElement>('.row[data-trbo-scan]').forEach((row) => {
+    row.addEventListener('click', () => {
+      trboScSel = Number(row.dataset.trboScan);
+      list.querySelectorAll('.row').forEach((r) => r.classList.remove('sel')); row.classList.add('sel');
+      ($<HTMLButtonElement>('sc-del')).disabled = false;
+      renderTrboScanDetail(lists[trboScSel]);
     });
+  });
+  if (detail) {
+    if (!lists.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list scan lists.'; trboScSel = -1; }
+    else { const i = trboScSel >= 0 && trboScSel < lists.length ? trboScSel : 0; trboScSel = i; (list.querySelector(`.row[data-trbo-scan="${i}"]`) as HTMLElement | null)?.classList.add('sel'); renderTrboScanDetail(lists[i]); ($<HTMLButtonElement>('sc-del')).disabled = false; }
   }
-  if (detail && !lists.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list scan lists.'; }
+}
+function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
+  const detail = document.getElementById('scdetail'); if (!detail || !s) return;
+  detail.classList.remove('empty');
+  if (s.itemId < 0) {  // new, unwritten: the radio assigns its id on write; add channels after re-read
+    detail.innerHTML = `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Scan list name</b><input id="scName" type="text" maxlength="16" value="${esc(s.name)}" style="width:200px"><span class="muted">new (unsaved)</span></div>
+      <div class="placeholder" style="margin-top:8px">New scan list. Write it to the radio and Read again, then add channels and priorities.</div>`;
+    (document.getElementById('scName') as HTMLInputElement).oninput = (e) => { s.name = (e.target as HTMLInputElement).value; trboDirtyLists(); const sp = document.querySelector('#sclist .row.sel span'); if (sp) sp.textContent = s.name || '(unnamed)'; };
+    return;
+  }
+  const members = trboScMembers[s.itemId] ?? (trboScMembers[s.itemId] = []);
+  const pri = trboScPri[s.itemId] ?? (trboScPri[s.itemId] = { p1: -1, p2: -1, dtx: -1 });
+  const inList = new Set(members);
+  const chanOpt = (sel: number) => `<option value="-1"${sel < 0 ? ' selected' : ''}>None</option>` +
+    trboChannels.map((c, i) => `<option value="${c.itemId}"${c.itemId === sel ? ' selected' : ''}>${i + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
+  const addOpts = trboChannels.filter((c) => !inList.has(c.itemId)).map((c, i) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
+  const rows = members.map((id, i) => `<tr><td class="num">${i + 1}</td><td>${esc(trboChByItemId(id)?.name || trboChDisplay(id))}</td>
+    <td style="white-space:nowrap"><button class="mini" data-scmv="up" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
+    <button class="mini" data-scmv="down" data-i="${i}" ${i === members.length - 1 ? 'disabled' : ''}>↓</button>
+    <button class="mini" data-scdel="${i}">✕</button></td></tr>`).join('');
+  detail.innerHTML =
+    `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Scan list name</b><input id="scName" type="text" maxlength="16" value="${esc(s.name)}" style="width:200px"></div>
+     <div class="frow" style="gap:12px;margin-bottom:8px">
+       <label>Priority 1 <select id="scP1">${chanOpt(pri.p1)}</select></label>
+       <label>Priority 2 <select id="scP2">${chanOpt(pri.p2)}</select></label>
+       <label>Designated TX <select id="scDtx">${chanOpt(pri.dtx)}</select></label></div>
+     <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="placeholder">No channels in this scan list.</td></tr>'}</tbody></table>
+     <div class="frow" style="margin-top:8px;gap:6px"><select id="scAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already added</option>'}</select>
+       <button id="scAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add channel</button></div>`;
+  const re = () => { trboDirtyLists(); const row = document.querySelector('#sclist .row.sel .c'); if (row) row.textContent = `${members.length} ch`; renderTrboScanDetail(s); (document.querySelector('#sclist .row.sel') as HTMLElement | null)?.classList.add('sel'); };
+  (document.getElementById('scName') as HTMLInputElement).oninput = (e) => { s.name = (e.target as HTMLInputElement).value; trboDirtyLists(); const sp = document.querySelector('#sclist .row.sel span'); if (sp) sp.textContent = s.name || '(unnamed)'; };
+  (document.getElementById('scP1') as HTMLSelectElement).onchange = (e) => { pri.p1 = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
+  (document.getElementById('scP2') as HTMLSelectElement).onchange = (e) => { pri.p2 = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
+  (document.getElementById('scDtx') as HTMLSelectElement).onchange = (e) => { pri.dtx = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
+  detail.querySelectorAll<HTMLElement>('[data-scdel]').forEach((b) => b.onclick = () => { members.splice(Number(b.dataset.scdel), 1); re(); });
+  detail.querySelectorAll<HTMLElement>('[data-scmv]').forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); const j = i + (b.dataset.scmv === 'up' ? -1 : 1); if (j < 0 || j >= members.length) return; [members[i], members[j]] = [members[j], members[i]]; re(); });
+  const ab = document.getElementById('scAddBtn'); const as = document.getElementById('scAddSel') as HTMLSelectElement | null;
+  if (ab && as) ab.onclick = () => { const id = parseInt(as.value, 10); if (!Number.isNaN(id)) { members.push(id); re(); } };
 }
 
-function renderTrboRxGroups(groups: Array<{ name: string; memberCount: number }>): void {
-  const rows = document.getElementById('rgRows'); if (!rows) return;
+function renderTrboRxGroups(groups: typeof trboRxGroups): void {
+  const rows = document.getElementById('rgRows'); const detail = document.getElementById('rgdetail'); if (!rows) return;
   rows.innerHTML = groups.length
-    ? groups.map((g, i) => `<tr><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${g.memberCount}</td><td></td></tr>`).join('')
+    ? groups.map((g, i) => `<tr data-rg="${i}"${i === trboRxSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${(trboRxMembers[g.itemId] ?? []).length}</td><td></td></tr>`).join('')
     : '<tr><td colspan="4" class="placeholder">Read the radio to list RX group lists.</td></tr>';
+  rows.querySelectorAll<HTMLTableRowElement>('tr[data-rg]').forEach((tr) => tr.addEventListener('click', () => {
+    trboRxSel = Number(tr.dataset.rg); rows.querySelectorAll('tr[data-rg]').forEach((x) => x.classList.toggle('sel', x === tr));
+    ($<HTMLButtonElement>('rg-del')).disabled = false; renderTrboRxDetail(groups[trboRxSel]);
+  }));
   const st = document.getElementById('rgStatus'); if (st) st.textContent = groups.length ? `${groups.length} group(s)` : '';
+  if (detail) {
+    if (!groups.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list RX group lists.'; trboRxSel = -1; }
+    else { const i = trboRxSel >= 0 && trboRxSel < groups.length ? trboRxSel : 0; trboRxSel = i; (rows.querySelector(`tr[data-rg="${i}"]`) as HTMLElement | null)?.classList.add('sel'); renderTrboRxDetail(groups[i]); ($<HTMLButtonElement>('rg-del')).disabled = false; }
+  }
+}
+function renderTrboRxDetail(g: typeof trboRxGroups[number]): void {
+  const detail = document.getElementById('rgdetail'); if (!detail || !g) return;
+  detail.classList.remove('empty');
+  if (g.itemId < 0) {  // new, unwritten: add contacts after write + re-read
+    detail.innerHTML = `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Group list name</b><input id="rgName" type="text" maxlength="16" value="${esc(g.name)}" style="width:200px"><span class="muted">new (unsaved)</span></div>
+      <div class="placeholder" style="margin-top:8px">New RX group list. Write it to the radio and Read again, then add contacts.</div>`;
+    (document.getElementById('rgName') as HTMLInputElement).oninput = (e) => { g.name = (e.target as HTMLInputElement).value; trboDirtyLists(); const nc = document.querySelector('#rgRows tr.sel td:nth-child(2)'); if (nc) nc.textContent = g.name || '(unnamed)'; };
+    return;
+  }
+  const members = trboRxMembers[g.itemId] ?? (trboRxMembers[g.itemId] = []);
+  const inList = new Set(members);
+  // RX group members are GROUP-type digital contacts (talkgroups), per the OEM rule.
+  const pool = trboContacts.filter((c) => c.kind === 'digital' && c.callType === 2);
+  const addOpts = pool.filter((c) => !inList.has(c.itemId)).map((c) => `<option value="${c.itemId}">${esc(c.name || '(unnamed)')}</option>`).join('');
+  const rows = members.map((id, i) => { const c = trboCtByItemId(id); return `<tr><td class="num">${i + 1}</td><td>${esc(c?.name || '#' + id)}</td><td class="num">${c?.callId ?? ''}</td><td><button class="mini" data-rgdel="${i}">✕</button></td></tr>`; }).join('');
+  detail.innerHTML =
+    `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Group list name</b><input id="rgName" type="text" maxlength="16" value="${esc(g.name)}" style="width:200px"></div>
+     <table class="grid"><thead><tr><th class="num">#</th><th>Contact (talkgroup)</th><th class="num">ID</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts in this group.</td></tr>'}</tbody></table>
+     <div class="frow" style="margin-top:8px;gap:6px"><select id="rgAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>No group contacts available (add a Group contact first)</option>'}</select>
+       <button id="rgAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add contact</button></div>`;
+  const re = () => { trboDirtyLists(); const c = document.querySelector('#rgRows tr.sel td:nth-child(3)'); if (c) c.textContent = String(members.length); renderTrboRxDetail(g); };
+  (document.getElementById('rgName') as HTMLInputElement).oninput = (e) => { g.name = (e.target as HTMLInputElement).value; trboDirtyLists(); const nc = document.querySelector('#rgRows tr.sel td:nth-child(2)'); if (nc) nc.textContent = g.name || '(unnamed)'; };
+  detail.querySelectorAll<HTMLElement>('[data-rgdel]').forEach((b) => b.onclick = () => { members.splice(Number(b.dataset.rgdel), 1); re(); });
+  const ab = document.getElementById('rgAddBtn'); const as = document.getElementById('rgAddSel') as HTMLSelectElement | null;
+  if (ab && as) ab.onclick = () => { const id = parseInt(as.value, 10); if (!Number.isNaN(id)) { members.push(id); re(); } };
 }
 
 function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>): void {
@@ -3804,7 +3894,13 @@ $('write').onclick = async () => {
     const nDsig = Object.keys(trboDigSigEdits).length;
     const nDemer = Object.keys(trboDigEmerEdits).length;
     const nPhone = Object.keys(trboPhoneEdits).length;
-    if (!trboDirty && !trboZonesDirty && !trboContactsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!trboDirty && !trboZonesDirty && !trboContactsDirty && !trboListsDirty) { setStatus('idle', 'no edits to write'); return; }
+    // RX group + scan list edits (members / name / scan priorities). No-op when nothing changed.
+    const listEdits = trboListsDirty ? {
+      rxGroups: trboRxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberContactIds: trboRxMembers[g.itemId] ?? [] })),
+      scanLists: trboScanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberChannelIds: trboScMembers[s.itemId] ?? [],
+        priority1: trboScPri[s.itemId]?.p1 ?? -1, priority2: trboScPri[s.itemId]?.p2 ?? -1, designatedTx: trboScPri[s.itemId]?.dtx ?? -1 })),
+    } : undefined;
     // Contact edits (field edits + add/delete, both kinds). Sent whenever contacts are dirty; a no-op
     // when nothing changed (every existing contact kept → byte-identical).
     const contactEdits = trboContactsDirty
@@ -3819,7 +3915,7 @@ $('write').onclick = async () => {
       ? trboZones.filter((z) => !z.isPool).map((z) => ({ itemId: z.itemId, name: z.name }))
       : undefined;
     const n = trboChannels.length;
-    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboZonesDirty ? 'zones' : '', trboContactsDirty ? 'contacts' : ''].filter(Boolean).join(' + ');
+    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboZonesDirty ? 'zones' : '', trboContactsDirty ? 'contacts' : '', trboListsDirty ? 'scan/RX-group lists' : ''].filter(Boolean).join(' + ');
     if (!confirm(
       'Write your channel edits to the XPR 6550?\n\n' +
       '⚠ The MOTOTRBO ISH write path is reverse-engineered and NOT yet hardware-proven. ' +
@@ -3828,17 +3924,17 @@ $('write').onclick = async () => {
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, contactEdits, false);
+      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, false);
       if (!r.ok && r.needsStructuralConfirm) {
         progressTarget = null; setBusy(false);
         const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} item(s) on the radio (channels and/or zones).\n\n` +
           `Adding/deleting channels and zones is reverse-engineered from the Motorola CPS but has NOT yet been proven on hardware (ordinary field edits have). The app backs up every item first and restores on any failure, but a structural write carries more risk than an edit. Make sure you have a known-good .ctb backup.\n\nProceed with the structural write?`);
         if (!ok) { setStatus('idle', 'structural write cancelled'); return; }
         setBusy(true); progressTarget = { btn, label: '⬆ Writing…' };
-        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, contactEdits, true);
+        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboPhoneEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true);
       }
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
-      trboDirty = false; trboZonesDirty = false; trboContactsDirty = false;
+      trboDirty = false; trboZonesDirty = false; trboContactsDirty = false; trboListsDirty = false;
       for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       for (const k of Object.keys(trboNetworkEdits)) delete trboNetworkEdits[k];
       for (const k of Object.keys(trboMenuEdits)) delete trboMenuEdits[k];
@@ -4386,8 +4482,23 @@ $('rg-load').onclick = async () => {
   if (r.ok) { rxGroups = r.rxGroups ?? []; $('rgStatus').textContent = `${rxGroups.length} groups`; renderContacts(); renderRxGroups(); }
   else $('rgStatus').textContent = 'failed: ' + (r.error ?? '');
 };
-$('rg-add').onclick = () => { rxGroups.push({ num: rxGroups.length + 1, name: 'RxGrp ' + (rxGroups.length + 1), members: [] }); rgSel = rxGroups.length - 1; rxGroupsDirty = true; renderRxGroups(); };
-$('rg-del').onclick = () => { if (rgSel < 0) return; rxGroups.splice(rgSel, 1); rgSel = Math.min(rgSel, rxGroups.length - 1); rxGroupsDirty = true; renderRxGroups(); };
+$('rg-add').onclick = () => {
+  if (trboIsMode()) {
+    const g = { itemId: trboNewRxSeq--, name: 'Rx Group ' + (trboRxGroups.length + 1), memberCount: 0, memberRefs: [] as number[] };
+    trboRxGroups.push(g); trboRxMembers[g.itemId] = []; trboRxSel = trboRxGroups.length - 1;
+    trboDirtyLists(); renderTrboRxGroups(trboRxGroups); setCount('c-rg', String(trboRxGroups.length)); return;
+  }
+  rxGroups.push({ num: rxGroups.length + 1, name: 'RxGrp ' + (rxGroups.length + 1), members: [] }); rgSel = rxGroups.length - 1; rxGroupsDirty = true; renderRxGroups();
+};
+$('rg-del').onclick = () => {
+  if (trboIsMode()) {
+    const i = trboRxSel; const g = trboRxGroups[i]; if (!g) return;
+    if (!confirm(`Delete RX group list "${g.name || '(unnamed)'}"?`)) return;
+    trboRxGroups.splice(i, 1); delete trboRxMembers[g.itemId]; trboRxSel = -1;
+    ($<HTMLButtonElement>('rg-del')).disabled = true; trboDirtyLists(); renderTrboRxGroups(trboRxGroups); setCount('c-rg', String(trboRxGroups.length)); return;
+  }
+  if (rgSel < 0) return; rxGroups.splice(rgSel, 1); rgSel = Math.min(rgSel, rxGroups.length - 1); rxGroupsDirty = true; renderRxGroups();
+};
 
 // ---- quick text ----
 let qtSel = -1;
@@ -4766,8 +4877,23 @@ function renderScanDetail() {
   $('sc-avail').addEventListener('dblclick', () => { if (s.channels.length >= SCAN_MAX_CH) return; const n = selectedVals('sc-avail')[0]; if (n && !s.channels.includes(n)) { s.channels.push(n); scansDirty = true; renderScanDetail(); } });
   $('sc-inzone').addEventListener('dblclick', () => { const n = selectedVals('sc-inzone')[0]; if (n) { s.channels = s.channels.filter((x) => x !== n); scansDirty = true; renderScanDetail(); } });
 }
-$('sc-add').onclick = () => { scans.push({ num: scans.length + 1, name: 'Scan ' + (scans.length + 1), channels: [], txMode: 0, scanCond: 0, hangTime: 0, talkback: false, txChannel: 0, priCh1: 0, priCh2: 0, scanMode: 0 }); scSel = scans.length - 1; scansDirty = true; renderScans(); };
-$('sc-del').onclick = () => { if (scSel < 0) return; scans.splice(scSel, 1); scSel = Math.min(scSel, scans.length - 1); scansDirty = true; renderScans(); };
+$('sc-add').onclick = () => {
+  if (trboIsMode()) {
+    const s = { itemId: trboNewScSeq--, name: 'Scan ' + (trboScanLists.length + 1), memberCount: 0, priority1: 0, priority2: 0, designatedTx: 0, memberRefs: [] as number[] };
+    trboScanLists.push(s); trboScMembers[s.itemId] = []; trboScPri[s.itemId] = { p1: -1, p2: -1, dtx: -1 }; trboScSel = trboScanLists.length - 1;
+    trboDirtyLists(); renderTrboScans(trboScanLists); setCount('c-scans', String(trboScanLists.length)); return;
+  }
+  scans.push({ num: scans.length + 1, name: 'Scan ' + (scans.length + 1), channels: [], txMode: 0, scanCond: 0, hangTime: 0, talkback: false, txChannel: 0, priCh1: 0, priCh2: 0, scanMode: 0 }); scSel = scans.length - 1; scansDirty = true; renderScans();
+};
+$('sc-del').onclick = () => {
+  if (trboIsMode()) {
+    const i = trboScSel; const s = trboScanLists[i]; if (!s) return;
+    if (!confirm(`Delete scan list "${s.name || '(unnamed)'}"?`)) return;
+    trboScanLists.splice(i, 1); delete trboScMembers[s.itemId]; delete trboScPri[s.itemId]; trboScSel = -1;
+    ($<HTMLButtonElement>('sc-del')).disabled = true; trboDirtyLists(); renderTrboScans(trboScanLists); setCount('c-scans', String(trboScanLists.length)); return;
+  }
+  if (scSel < 0) return; scans.splice(scSel, 1); scSel = Math.min(scSel, scans.length - 1); scansDirty = true; renderScans();
+};
 
 // ---- FM presets ----
 let fmSel = -1;

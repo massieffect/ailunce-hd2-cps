@@ -731,6 +731,149 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
   return { items: [...kept, ...newLets], removedDigitalIds };
 }
 
+// ── Scan lists + RX group lists: generic single-chain member editing (add / remove / reorder) ──
+// Both are the SAME DLH/DLL linked list. Header: [8:12] = FTLLISH head ref (letType + first let id,
+// 0 = empty), header data area (name, scan priorities, …) left to field-level editors. A member let =
+// [next type:2][next id:2][0x0001 marker][ref type:2][ref id:2][pad to LEDSZ+6]. Byte length is proven
+// by the layout invariant letLen = 6 (LIST_LET_PREFIX) + LEDSZ (verified: DIGITAL_UCL 46→52,
+// ZN_PER_ASGN 6→12). Scan let LEDSZ 6 → 12 bytes, ref = a channel record (0x0FFB). RX-group let LEDSZ
+// 4 → 10 bytes, ref = a digital contact (0x0FBE). Headers carry NO running-count field (unlike the UCL
+// contact headers) — the chain length is the count.
+export const MOTOTRBO_SCAN_LET_LEN = 12;     // 6 prefix + LEDSZ 6
+export const MOTOTRBO_RXGROUP_LET_LEN = 10;  // 6 prefix + LEDSZ 4
+
+/** Trace a list's member-let chain from its header FTLLISH head id, following NTLLISH @ let[0:4]. */
+function traceListChain(items: MototrboItem[], letType: number, headLetId: number): number[] {
+  const lets = new Map<number, Uint8Array>();
+  for (const it of items) if (it.part === 0x80 && it.type === letType) lets.set(it.id, it.data);
+  const order: number[] = []; const seen = new Set<number>();
+  let cur: number | null = headLetId;
+  while (cur !== null && lets.has(cur) && !seen.has(cur)) {
+    seen.add(cur); order.push(cur);
+    const d: Uint8Array = lets.get(cur)!;
+    cur = ((d[0] << 8) | d[1]) === letType ? ((d[2] << 8) | d[3]) : null;
+  }
+  return order;
+}
+
+/** Build one member let: [next:4][0x0001][refType:2][refId:2] padded to letLen (reserved stays 0). */
+function buildMemberLet(letLen: number, letType: number, nextLetId: number | null, refType: number, refId: number): Uint8Array {
+  const d = new Uint8Array(letLen);
+  if (nextLetId !== null) { d[0] = (letType >> 8) & 0xff; d[1] = letType & 0xff; d[2] = (nextLetId >> 8) & 0xff; d[3] = nextLetId & 0xff; }
+  d[4] = 0; d[5] = 1;  // marker 0x0001 (SP_LLEQ / RXTG_LLEQ)
+  d[6] = (refType >> 8) & 0xff; d[7] = refType & 0xff; d[8] = (refId >> 8) & 0xff; d[9] = refId & 0xff;
+  return d;
+}
+
+/**
+ * Rebuild the member lets of a single-chain list family (scan or RX-group) from edited membership
+ * (header itemId → ordered ref item-ids). Reuses each list's OWN existing let ids in place (minimal
+ * diff → unchanged membership round-trips byte-identical), frees surplus, pulls fresh/freed ids for
+ * adds, re-threads, and sets each header's FTLLISH head ([8:12], None when the list empties).
+ */
+export function rebuildListMembers(items: MototrboItem[], hdrType: number, letType: number, letLen: number, refType: number, membership: Map<number, number[]>): MototrboItem[] {
+  const allLetIds = items.filter((it) => it.part === 0x80 && it.type === letType).map((it) => it.id);
+  let nextFree = (allLetIds.length ? Math.max(...allLetIds) : -1) + 1;
+  const freeList: number[] = [];
+  const allocId = () => (freeList.length ? freeList.sort((a, b) => a - b).shift()! : nextFree++);
+  const headers = items.filter((it) => it.part === 0x80 && it.type === hdrType && it.data.length >= ZONE_HDR_HEAD_OFF + 4);
+  const headByHdr = new Map<number, number | null>();
+  const perHdrLets = new Map<number, Array<{ id: number; refId: number }>>();
+  // pass 1: reuse each list's own let ids in chain order, free surplus
+  for (const h of headers) {
+    const headId = (h.data[ZONE_HDR_HEAD_OFF + 2] << 8) | h.data[ZONE_HDR_HEAD_OFF + 3];
+    const hasChain = ((h.data[ZONE_HDR_HEAD_OFF] << 8) | h.data[ZONE_HDR_HEAD_OFF + 1]) === letType;
+    const origIds = hasChain ? traceListChain(items, letType, headId) : [];
+    const members = membership.get(h.id) ?? origIds.map((id) => {  // default: keep existing refs if not edited
+      const d: Uint8Array = items.find((it) => it.part === 0x80 && it.type === letType && it.id === id)!.data;
+      return (d[6] << 8 | d[7]) === refType ? ((d[8] << 8) | d[9]) : -1;
+    }).filter((r) => r >= 0);
+    const reuse = Math.min(members.length, origIds.length);
+    for (let i = reuse; i < origIds.length; i++) freeList.push(origIds[i]);
+    perHdrLets.set(h.id, members.map((refId, i) => ({ id: i < origIds.length ? origIds[i] : -1, refId })));
+  }
+  // pass 2: allocate ids for added members
+  for (const h of headers) for (const r of perHdrLets.get(h.id)!) if (r.id < 0) r.id = allocId();
+  // emit lets + record heads
+  const newLets: MototrboItem[] = [];
+  for (const h of headers) {
+    const rows = perHdrLets.get(h.id)!;
+    headByHdr.set(h.id, rows.length ? rows[0].id : null);
+    rows.forEach((r, i) => newLets.push({ part: 0x80, type: letType, id: r.id, data: buildMemberLet(letLen, letType, i < rows.length - 1 ? rows[i + 1].id : null, refType, r.refId) }));
+  }
+  const kept = items.filter((it) => !(it.part === 0x80 && it.type === letType)).map((it) => {
+    if (it.part === 0x80 && it.type === hdrType && headByHdr.has(it.id)) {
+      const nh = headByHdr.get(it.id)!; const d = Uint8Array.prototype.slice.call(it.data);
+      if (nh === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; }
+      else { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (nh >> 8) & 0xff; d[11] = nh & 0xff; }
+      return { ...it, data: d };
+    }
+    return it;
+  });
+  return [...kept, ...newLets];
+}
+
+/**
+ * Set a scan list header's priority-1 / priority-2 / designated-TX channel refs. Each value is a
+ * channel RECORD itemId (ref encoded [0x0FFB][id]) or -1 for None (0). Offsets: SP_PR1MEM @ hdr+2,
+ * SP_PR2MEM @ +6, SP_DSGTXMEM @ +10 (into the header data area after the 12-byte prefix).
+ */
+export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1: number, pri2: number, dsgTx: number): MototrboItem[] {
+  const put = (d: Uint8Array, off: number, chId: number) => {
+    const base = LIST_HDR_PREFIX + off;
+    if (chId < 0) { d[base] = 0; d[base + 1] = 0; d[base + 2] = 0; d[base + 3] = 0; }
+    else { d[base] = (MOTOTRBO_CHANNEL_TYPE >> 8) & 0xff; d[base + 1] = MOTOTRBO_CHANNEL_TYPE & 0xff; d[base + 2] = (chId >> 8) & 0xff; d[base + 3] = chId & 0xff; }
+  };
+  return items.map((it) => {
+    if (it.part === 0x80 && it.type === MOTOTRBO_SCAN_HDR_TYPE && it.id === itemId && it.data.length >= LIST_HDR_PREFIX + 14) {
+      const d = Uint8Array.prototype.slice.call(it.data); put(d, 2, pri1); put(d, 6, pri2); put(d, 10, dsgTx);
+      return { ...it, data: d };
+    }
+    return it;
+  });
+}
+
+/**
+ * Add / delete whole lists of a header family (scan or RX-group), mirroring applyZoneEdits. `lists`
+ * is the desired set by header itemId (>= 0 keep an existing header; < 0 create a new one, named by
+ * `name`). Existing headers not listed are deleted (their member lets fall out of rebuildListMembers,
+ * which only threads surviving headers). A new header clones an existing one of the same type, gets a
+ * fresh id + the given name + an EMPTY FTLLISH chain ([8:12]=0). No count field to maintain.
+ */
+export function applyListEdits(items: MototrboItem[], hdrType: number, nameFieldOff: number, lists: Array<{ itemId: number; name: string }>): MototrboItem[] {
+  const hdrs = items.filter((it) => it.part === 0x80 && it.type === hdrType);
+  const template = hdrs[0];
+  if (!template) return items;  // nothing to clone from
+  const keep = new Set(lists.filter((l) => l.itemId >= 0).map((l) => l.itemId));
+  let nextId = (hdrs.length ? Math.max(...hdrs.map((it) => it.id)) : -1) + 1;
+  const kept = hdrs.filter((it) => keep.has(it.id));
+  const created: MototrboItem[] = lists.filter((l) => l.itemId < 0).map((l) => {
+    const d = Uint8Array.prototype.slice.call(template.data);
+    d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0;   // empty FTLLISH chain
+    const base = LIST_HDR_PREFIX + nameFieldOff;
+    for (let i = 0; i < 32; i++) d[base + i] = 0;
+    const nm = (l.name || '').slice(0, 16);
+    for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[base + i * 2] = (c >> 8) & 0xff; d[base + i * 2 + 1] = c & 0xff; }
+    return { part: 0x80, type: hdrType, id: nextId++, data: d };
+  });
+  const others = items.filter((it) => !(it.part === 0x80 && it.type === hdrType));
+  return [...others, ...kept, ...created];
+}
+
+/** Rewrite a list header's name (32-byte UTF-16 BE) at a given offset into the header data area. */
+export function applyListName(items: MototrboItem[], hdrType: number, itemId: number, nameFieldOff: number, name: string): MototrboItem[] {
+  return items.map((it) => {
+    if (it.part === 0x80 && it.type === hdrType && it.id === itemId) {
+      const d = Uint8Array.prototype.slice.call(it.data); const base = LIST_HDR_PREFIX + nameFieldOff;
+      for (let i = 0; i < 32; i++) d[base + i] = 0;
+      const nm = (name || '').slice(0, 16);
+      for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[base + i * 2] = (c >> 8) & 0xff; d[base + i * 2 + 1] = c & 0xff; }
+      return { ...it, data: d };
+    }
+    return it;
+  });
+}
+
 // ── Zones (ZN_PER_ASGN list headers) ──
 // Zone header item `data` = a 12-byte list-header prefix then the 36-byte header field area
 // (ZP_ZONEALIAS @0 = 32-byte UTF-16 BE name, ZP_ZONETYPE @32, ZP_ZI @34 = u16 zone index). The
@@ -798,17 +941,19 @@ export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
     const d = it.data; const b = LIST_HDR_PREFIX;
     let name = '';
     for (let i = 0; i < 32; i += 2) { const c = (d[b + 20 + i] << 8) | d[b + 20 + i + 1]; if (!c) break; name += String.fromCharCode(c); }
+    // Members = this scan list's own FTLLISH chain; each let's SP_CNVPERCOMP channel ref @ let+6.
+    const memberRefs: number[] = [];
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_SCAN_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_SCAN_LET_TYPE, (d[8 + 2] << 8) | d[8 + 3])) {
+        const ld = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_SCAN_LET_TYPE && x.id === letId)!.data;
+        if (ld.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(ld, LIST_LET_PREFIX));
+      }
+    }
     out.push({
       itemId: it.id, name,
       priority1Ref: rdU32(d, b + 2), priority2Ref: rdU32(d, b + 6), designatedTxRef: rdU32(d, b + 10),
-      memberRefs: [],
+      memberRefs,
     });
-  }
-  // member lets (0x0FF0): SP_CNVPERCOMP i32 @ let+0 (after 6-byte let prefix)
-  for (const it of items) {
-    if (it.part !== 0x80 || it.type !== MOTOTRBO_SCAN_LET_TYPE || it.data.length < LIST_LET_PREFIX + 4) continue;
-    const ref = rdU32(it.data, LIST_LET_PREFIX);
-    if (out.length) out[0].memberRefs.push(ref); // single-list codeplug; refine when multi-list seen
   }
   return out;
 }
@@ -828,11 +973,15 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
     const d = it.data; const b = LIST_HDR_PREFIX;
     let name = '';
     for (let i = 0; i < 32; i += 2) { const c = (d[b + i] << 8) | d[b + i + 1]; if (!c) break; name += String.fromCharCode(c); }
-    out.push({ itemId: it.id, name, memberRefs: [] });
-  }
-  for (const it of items) {
-    if (it.part !== 0x80 || it.type !== MOTOTRBO_RXGROUP_LET_TYPE || it.data.length < LIST_LET_PREFIX + 4) continue;
-    if (out.length) out[0].memberRefs.push(rdU32(it.data, LIST_LET_PREFIX));
+    // Members = this header's own FTLLISH chain ([8:12] head → NTLLISH), each let's ref @ let+6.
+    const memberRefs: number[] = [];
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_RXGROUP_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_RXGROUP_LET_TYPE, (d[10] << 8) | d[11])) {
+        const ld = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RXGROUP_LET_TYPE && x.id === letId)!.data;
+        if (ld.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(ld, LIST_LET_PREFIX));
+      }
+    }
+    out.push({ itemId: it.id, name, memberRefs });
   }
   return out;
 }

@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). Residual: analog-contact ADD (needs a kind picker + the analog-system 0x0FCC sub-record) — edit/delete of the existing analog contact work.
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Residual: analog-contact ADD (analog-system 0x0FCC sub-record) — edit/delete of analog contacts work.
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -635,15 +635,21 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    add = new let + header count/head threaded + parses back, delete = let gone + header None/count 0 + analog list
    intact. **Still TODO:** analog-contact ADD (kind picker + 0x0FCC) + assigning channels to a brand-new (unsaved) zone
    or channel in one write (today: add zone/channel → write → re-read → assign).
-   **SCAN LISTS + RX GROUP LISTS still READ-ONLY — CAPTURE-BLOCKED, not technique-blocked.** They are the SAME
-   DLH/DLL pattern (scan header 0x0FF1 / let 0x0FF0; RX-group header 0x0FB5 / let 0x0FB4; head ref @[8:12] confirmed),
-   so editing them reuses the exact rebuild technique proven for channels/zones/contacts. The blocker is GROUND TRUTH:
-   in his codeplug **both his scan list ("List1") and his RX group are EMPTY** — head ref = `00000000` and there are
-   ZERO member lets (no 0x0FF0, no 0x0FB4) anywhere in the dump. With no populated member let to diff against, a member
-   editor would be a guess, which violates "every block edit must round-trip byte-identical vs his real codeplug." Also
-   both parsers currently assume a SINGLE list (`out[0]` — refine to chain-trace when a multi-list codeplug is seen).
-   To close: ONE capture of his radio after he creates a scan list + RX group WITH members on it (same technique as the
-   HD2-V1 "RXTest" capture), then build member editors + whole-list add/delete and validate byte-identical.
+   **SCAN LISTS + RX GROUP LISTS — EDITOR + member add/remove + whole-list add/delete DONE 2026-12-14.** Both his
+   lists are empty (no member lets to diff), but the member-let layout was NOT guessed — it was mined from the OEM-
+   decoded codeplug `scratchpad/Radio1.xml` (a full LTD_CODEPLUG) + the layout invariant **letLen = 6 (prefix) + LEDSZ**
+   (verified on DIGITAL_UCL 46→52 and ZN_PER_ASGN 6→12). Results: scan member let (0x0FF0) = 12 bytes
+   `[next:4][0x0001][SP_CNVPERCOMP channel ref 0x0FFB:4][reserved:2]` (LEDSZ 6); RX-group member let (0x0FB4) = 10 bytes
+   `[next:4][0x0001][RXTG_DGUCLCOMP digital-contact ref 0x0FBE:4]` (LEDSZ 4). Headers thread via FTLLISH @[8:12], NO
+   running-count field (chain length is the count); scan priorities (SP_PR1MEM @hdr+2 / PR2 @+6 / DSGTX @+10) are
+   channel refs. `rebuildListMembers` (generic, reuses let ids in place → unchanged byte-identical), `applyListName`,
+   `applyScanHeaderRefs`, `applyListEdits` (whole-list add/delete, clone header + empty FTLLISH, fresh id). Parsers now
+   chain-trace per header (multi-list correct, was `out[0]`). UI: scan + RX-group screens are member editors (name,
+   members add/remove/reorder, scan priority-channel selectors) + Add/Delete-list toolbar; `listEdits` on the write path.
+   Byte-validated on his codeplug: no-op 0-diff, empty→add→remove returns byte-identical, add let = the proven bytes,
+   parses back, rename, whole-list add = fresh empty header, delete = header gone. RX group members filtered to GROUP-type
+   digital contacts (OEM rule). Residual: a brand-new unsaved list must be Written + re-Read before members can be added
+   (temp-id, same as zones). verify.ts: 175 PASS / 0 FAIL.
    **⚠️ BETA-GATING BLOCKER (the one that matters):** the structural RADIO WRITE (any ISH item create/delete, opcode
    0x0102) is RE'd and backup/rollback-guarded but **NOT yet hardware-proven** — ordinary field overwrites ARE. All
    structural ops are confirm-gated behind an honest warning; the first real structural write needs to be run on his

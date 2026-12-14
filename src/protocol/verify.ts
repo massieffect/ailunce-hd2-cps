@@ -13,6 +13,14 @@ import {
   contactsFromItems as trboContactsFromItems,
   rebuildContactList as trboRebuildContactList,
   encodeContactLet as trboEncodeContactLet,
+  scanListsFromItems as trboScanListsFromItems,
+  rxGroupsFromItems as trboRxGroupsFromItems,
+  rebuildListMembers as trboRebuildListMembers,
+  applyListEdits as trboApplyListEdits,
+  applyListName as trboApplyListName,
+  applyScanHeaderRefs as trboApplyScanHeaderRefs,
+  MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN,
+  MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN,
   MOTOTRBO_DIGITAL_CONTACT_TYPE,
   MOTOTRBO_ANALOG_CONTACT_TYPE,
   MOTOTRBO_DIGITAL_UCL_HDR,
@@ -420,6 +428,56 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // encodeContactLet preserves the non-call-type bits of field byte 0 (0x20 route flag kept)
   const enc = trboEncodeContactLet(items[2].data, { kind: 'digital', name: 'X', callId: 1, callType: 2 });
   check('MOTOTRBO encodeContactLet preserves field-byte-0 upper bits', (enc[6] & ~0x07) === 0x20 && (enc[6] & 0x07) === 2);
+}
+
+// ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──
+{
+  // Scan header: prefix [0:8], FTLLISH @[8:12], data @[12:] (pri1 @ +2, name @ +20). RX-group header:
+  // name @ +0. Both start empty (FTLLISH None). Build one of each + a channel/contact to reference.
+  const scanHdr = (id: number, name: string) => {
+    const d = new Uint8Array(68); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 6; d[4] = 0; d[5] = 0x0f; d[6] = 0; d[7] = 1;
+    for (let i = 0; i < name.length; i++) { d[12 + 20 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + 20 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_SCAN_HDR_TYPE, id, data: d };
+  };
+  const rgHdr = (id: number, name: string) => {
+    const d = new Uint8Array(44); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 4; d[4] = 0; d[5] = 0x10; d[6] = 0; d[7] = 1;
+    for (let i = 0; i < name.length; i++) { d[12 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_RXGROUP_HDR_TYPE, id, data: d };
+  };
+  const chRec = (id: number) => ({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id, data: new Uint8Array(MOTOTRBO_CHANNEL_LEN) });
+  const items = [scanHdr(0, 'SL1'), rgHdr(0, 'RG1'), chRec(5), chRec(7)];
+  const sig = (a: any[], types: number[]) => a.filter((it) => it.part === 0x80 && types.includes(it.type)).map((it) => `${it.type}:${it.id}:${Array.from(it.data as Uint8Array).join(',')}`).sort().join('|');
+
+  // SCAN: no-op (empty stays empty) byte-identical
+  const SCT = [MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE];
+  check('MOTOTRBO scan empty no-op byte-identical', sig(trboRebuildListMembers(items, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map()), SCT) === sig(items, SCT));
+  // add 2 channels → 2 lets of 12 bytes, header head → first let, parses back 2
+  const scAdd = trboRebuildListMembers(items, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, [5, 7]]]));
+  const scLets = scAdd.filter((it) => it.type === MOTOTRBO_SCAN_LET_TYPE);
+  check('MOTOTRBO scan add 2: lets of 12 bytes', scLets.length === 2 && scLets.every((l) => l.data.length === 12));
+  check('MOTOTRBO scan add: let ref = channel 0x0FFB record', ((scLets[0].data[6] << 8) | scLets[0].data[7]) === MOTOTRBO_CHANNEL_TYPE);
+  check('MOTOTRBO scan add parses back 2 members', trboScanListsFromItems(scAdd).find((s) => s.itemId === 0)!.memberRefs.length === 2);
+  // add then empty → byte-identical to the empty start
+  check('MOTOTRBO scan add→remove byte-identical', sig(trboRebuildListMembers(scAdd, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, []]])), SCT) === sig(items, SCT));
+  // scan priorities
+  const scPri = trboApplyScanHeaderRefs(items, 0, 5, -1, -1);
+  check('MOTOTRBO scan priority1 → channel ref, priority2 None', trboScanListsFromItems(scPri).find((s) => s.itemId === 0)!.priority1Ref === (((MOTOTRBO_CHANNEL_TYPE << 16) | 5) >>> 0) && trboScanListsFromItems(scPri).find((s) => s.itemId === 0)!.priority2Ref === 0);
+  // scan rename
+  check('MOTOTRBO scan rename', trboScanListsFromItems(trboApplyListName(items, MOTOTRBO_SCAN_HDR_TYPE, 0, 20, 'NEWSL')).find((s) => s.itemId === 0)!.name === 'NEWSL');
+
+  // RX GROUP: add a contact ref (0x0FBE), 10-byte let, parses back
+  const RGT = [MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE];
+  const rgAdd = trboRebuildListMembers(items, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_DIGITAL_CONTACT_TYPE, new Map([[0, [3]]]));
+  const rgLet = rgAdd.find((it) => it.type === MOTOTRBO_RXGROUP_LET_TYPE)!;
+  check('MOTOTRBO rxgroup add: 10-byte let, ref = 0x0FBE contact', rgLet.data.length === 10 && ((rgLet.data[6] << 8) | rgLet.data[7]) === MOTOTRBO_DIGITAL_CONTACT_TYPE && ((rgLet.data[8] << 8) | rgLet.data[9]) === 3);
+  check('MOTOTRBO rxgroup add parses back 1 member', trboRxGroupsFromItems(rgAdd).find((g) => g.itemId === 0)!.memberRefs.length === 1);
+  check('MOTOTRBO rxgroup add→remove byte-identical', sig(trboRebuildListMembers(rgAdd, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_DIGITAL_CONTACT_TYPE, new Map([[0, []]])), RGT) === sig(items, RGT));
+
+  // whole-list add/delete (applyListEdits)
+  const addL = trboApplyListEdits(items, MOTOTRBO_RXGROUP_HDR_TYPE, 0, [{ itemId: 0, name: 'RG1' }, { itemId: -1, name: 'RG2' }]);
+  const newH = addL.filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).find((it) => it.id === 1)!;
+  check('MOTOTRBO list add: fresh header id 1, empty FTLLISH, named', newH && newH.data[8] === 0 && newH.data[9] === 0 && newH.data[10] === 0 && newH.data[11] === 0 && trboRxGroupsFromItems(addL).find((g) => g.itemId === 1)!.name === 'RG2');
+  check('MOTOTRBO list delete: removing all headers leaves none', trboApplyListEdits(items, MOTOTRBO_RXGROUP_HDR_TYPE, 0, []).filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).length === 0);
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

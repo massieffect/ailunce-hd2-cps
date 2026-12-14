@@ -601,9 +601,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
         zones: zones.map((z) => ({ itemId: z.itemId, name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
-        scanLists: scanLists.map((s) => ({ name: s.name, memberCount: s.memberRefs.length,
-          priority1: s.priority1Ref, priority2: s.priority2Ref })),
-        rxGroups: rxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length })),
+        scanLists: scanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberCount: s.memberRefs.length,
+          priority1: s.priority1Ref, priority2: s.priority2Ref, designatedTx: s.designatedTxRef, memberRefs: s.memberRefs })),
+        rxGroups: rxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length, memberRefs: g.memberRefs })),
         settings,
         oneTouch: oneTouchFromItems(items as any),
         quickText: quickTextFromItems(items as any),
@@ -628,13 +628,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>, allowStructural?: boolean) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number }> }, allowStructural?: boolean) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
@@ -686,6 +686,23 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
         const removedRefs = new Set(cr.removedDigitalIds.map((id) => (((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | id) >>> 0)));
         for (const ch of mergedChannels) if (removedRefs.has(((ch.contactRef ?? 0) >>> 0))) ch.contactRef = 0;
       }
+    }
+    // RX group lists + scan lists: name, members (chain), scan priority channels. Same DLL rebuild.
+    if (listEdits?.rxGroups?.length) {
+      // whole-list add/delete first (header create/delete), then names + members on the survivors.
+      work = applyListEdits(work, MOTOTRBO_RXGROUP_HDR_TYPE, 0, listEdits.rxGroups.map((g) => ({ itemId: g.itemId, name: g.name })));
+      for (const g of listEdits.rxGroups) if (g.itemId >= 0) work = applyListName(work, MOTOTRBO_RXGROUP_HDR_TYPE, g.itemId, 0, g.name);
+      const mem = new Map(listEdits.rxGroups.filter((g) => g.itemId >= 0).map((g) => [g.itemId, g.memberContactIds] as const));
+      work = rebuildListMembers(work, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_DIGITAL_CONTACT_TYPE, mem);
+    }
+    if (listEdits?.scanLists?.length) {
+      work = applyListEdits(work, MOTOTRBO_SCAN_HDR_TYPE, 20, listEdits.scanLists.map((s) => ({ itemId: s.itemId, name: s.name })));
+      for (const s of listEdits.scanLists) if (s.itemId >= 0) {
+        work = applyListName(work, MOTOTRBO_SCAN_HDR_TYPE, s.itemId, 20, s.name);
+        work = applyScanHeaderRefs(work, s.itemId, s.priority1, s.priority2, s.designatedTx);
+      }
+      const mem = new Map(listEdits.scanLists.filter((s) => s.itemId >= 0).map((s) => [s.itemId, s.memberChannelIds] as const));
+      work = rebuildListMembers(work, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_CHANNEL_TYPE, mem);
     }
     let newItems = rebuildChannelList(work, mergedChannels as any);
     // Zone↔channel assignment edits (reorder / add / remove a channel within a zone): rebuild every

@@ -993,17 +993,23 @@ export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
       letType: rdU16(d, 8), startOffset: rdU16(d, 10),
     });
   }
-  // user zones (letType 0x0FFD) partition the flat pool as contiguous slices by ascending start.
-  const starts = raw.filter((z) => z.letType !== ZONE_POOL_LET_TYPE).map((z) => z.startOffset).sort((a, b) => a - b);
+  // Zone membership is the per-zone assignment chain (ZN_PER_ASGN lets), traced from the zone
+  // header's head let id ([10:12]). This is the GENERAL truth (a zone can hold any channels, in any
+  // order) — not a contiguous pool slice. Map each chain's record ids to 1-based display numbers via
+  // the pool order. (The old start-offset slice model only worked when zones were pool-ordered slices,
+  // and broke after a structural edit changed a zone's head let.)
+  const chains = readAssignChains(items);
+  const order = channelsFromItems(items);
+  const recToNum = new Map<number, number>();
+  order.forEach((c, i) => recToNum.set(c.itemId, i + 1));
   const out: MototrboZone[] = raw.map((z) => {
     const isPool = z.letType === ZONE_POOL_LET_TYPE;
     const channelNumbers: number[] = [];
     if (isPool) {
       for (let i = 0; i < poolSize; i++) channelNumbers.push(i + 1);
     } else {
-      const idx = starts.indexOf(z.startOffset);
-      const end = idx >= 0 && idx + 1 < starts.length ? starts[idx + 1] : poolSize;
-      for (let i = z.startOffset; i < end; i++) channelNumbers.push(i + 1);
+      const chain = chains.get(z.startOffset) ?? [];  // startOffset field = head let id
+      for (const e of chain) { const n = recToNum.get(e.recId); if (n) channelNumbers.push(n); }
     }
     return { itemId: z.itemId, name: z.name, zoneType: z.zoneType, zoneIndex: z.zoneIndex, isPool, startOffset: z.startOffset, channelNumbers };
   });

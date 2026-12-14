@@ -357,8 +357,27 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general/**telemetry**
 > (built 2026-12-14 — see below). **Multi-system MDC/QCII (2nd–4th blocks) — BUILT 2026-12-14** (see below).
-> No field/screen gaps remain for his codeplug. MOTOTRBO stays **Beta** only because the structural radio-WRITE path is
-> not yet hardware-proven on his radio (see below).
+> ⚠️ **CORRECTION 2026-12-14 (full re-audit, owner-requested): "No field/screen gaps remain" was WRONG.** A
+> ModelTiering-verified sweep (FieldAttribute Matrix + OEM `DetailedReport.xsl` + ModelTiering for his exact
+> model `a_MATRIX`/portable/`CFS_DIGITAL`) found **~24 genuinely-shown fields across 5 screens still MISSING**:
+> - **General Settings:** Talk Permit Tone (`RC_GUITPT`), Noise Suppressor (`RC_NOISESUPPRESSOR`).
+> - **Digital Signaling:** Remote Monitor Duration (`DSS_RMOTDUR`).
+> - **Accessories/GPIO:** GPIO_1 + GPIO_3 Feature/Active-Level/Debounce + Debounce Duration (`AC_GPIO1*`/`AC_GPIO3*`/`AC_DBDURATION`) — only pins 1 & 3 are a_MATRIX-visible.
+> - **Network:** ARS Radio ID (`NETSET_ARSRADIOID`), TMS Radio ID (`NETSET_TMSRADIOID`), Forward to PC (`NETSET_PCFWFLGPLUS`), Voice Only (`SURC_VOICEONLY`).
+> - **QCII System:** Call Format, Tone A–D Freq + Code A–D, Auto Reset Timer Type (`QCIISYS_FORMATTYPE`/`QCIISYS_TONE[ABCD]RF`/`QCIISYS_CODE[ABCD]`/`QCIISYS_ARTIMERTYPE`).
+>
+> **Correctly EXCLUDED (ModelTiering-hidden for his Matrix portable — NOT gaps):** Front/Accessory button
+> assignments `CBM_P1–4*`/`CBM_ACCY*` (Morpheus/mobile), Horn&Lights Alarm `AC_HLCONFIG`, Ignition Sense
+> `AC_IGNSNSETYPE`, RX Audio Type `AC_RXAUDTYP`, Data Revert Channel `ACCY_DATARVTCHNL` (all mobile),
+> Off-Hook-Suspends `SC_OHSUSPSCAN` (tiered), Codeplug Verification Flag `RC_CPVERIFYFLAG` (not in report),
+> Beacon-Interval-sub `RC_BEACONINT_SUB` (IP-Site-Connect only), GPIO 2/4–10 (Morpheus/mobile). Lesson:
+> the coarse gate (FieldAttribute Matrix minus FamilyTieredOut) OVER-REPORTS — the real "shown on his radio"
+> test is ModelTiering `<Visibility>` evaluated for `a_MATRIX`.
+>
+> **STATUS: MOTOTRBO is NOT 1:1 → Beta STAYS** until (a) these ~24 fields are built + validated, AND (b) the
+> OEM Office-style ribbon is rebuilt for this radio (owner decision 2026-12-14 — an intentional MOTOTRBO-only
+> exception to the "one canonical chrome across all radios" rule), AND (c) the structural radio-WRITE path is
+> hardware-proven (field-edit write IS proven, §1). Build in progress.
 > NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
 >
 > **Capacity Plus Calls (`CAPACITY_PLUS_UCL`) — BUILT & validated against real sample data 2026-12-14.**

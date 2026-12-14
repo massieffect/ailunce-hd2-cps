@@ -357,8 +357,32 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general/**telemetry**
 > (built 2026-12-14 — see below). **Multi-system MDC/QCII (2nd–4th blocks) — BUILT 2026-12-14** (see below).
-> REAL GAPS still open: **Cap+ trunking site lists** (structural; deeper Voice/RX-Group/Data subsystems, no sample data).
+> REAL GAPS still open: **Capacity Plus Calls list** (`CAPACITY_PLUS_UCL`) — fully RE'd & build-ready, blocked on ONE
+> ungroundable field + no Cap+ data to validate (see the dedicated block below).
 > NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
+>
+> **Capacity Plus Calls (`CAPACITY_PLUS_UCL`) — FULLY REVERSE-ENGINEERED, build-ready, NOT shipped (2026-12-14).**
+> It IS an XPR6550 screen: FieldAttribute `PCR.CapacityPlusCalls` has `ProductFamily="Matrix"`, and its CPLayout block
+> shares the SAME `ExistInModels` token set (`ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP`) as `DIGITAL_UCL_DLH_TYPE` and
+> `ANALOG_UCL_DLH_TYPE` — both of which are built and driven live on his radio. (⚠️ Do NOT read that token set as a
+> Matrix exclusion — that's the ExistInModels trap; the digital/analog UCL prove it is not exclusionary.)
+> Structurally it is the **digital UCL minus the Revert field**: header type **0x007A (122)**, let type **0x0FA2 (4002)**,
+> `headerDataAreaSize=4`, `listEntrySize=42`. Let fields (from the Matrix CPLayout, byte-exact, field-area-relative):
+> CallType `@0 b2 w3` (CAPPLUSGRPCALL=1/PRIVCALL=2/DGTLALLSYSCALL=3/DISPATCHER=4/PC=5), RouteType `@0 b7 w2`
+> (REGULAR=0/OPTIONBOARD=1/NONIP_PERIPHERAL=2), TxMsgAlertTone `@0 b5 w1` (MOMENTARY=0/REPETITIVE=1),
+> CallReceiveTone `@0 b4` (bool), Call ID `@2` (3-byte int = 24-bit DMR ID), Contact Name `@6` (String 32 = UTF-16BE,
+> Visible but `Editable=false`), RingStyle `@38 b3 w4` (NoStyle=0/Ringer1-N). `UKPOTCFLG` = internal (UIName==UITag, skip).
+> **THE ONE BLOCKER:** the OEM also shows a **Connection Type** control (`CAPPLUSUCL_CONNECTTYPE`) that is `Editable=true`
+> but has **NO byte offset in the CPLayout** (a virtual/derived field), and its decompiled `CAPPLUSUCL_CONNECTTYPE_Lov`
+> resolves to a nonsensical `USB=0 / BLUETOOTH=1` (an ILSpy array-order mismatch — that is an accessory enum, not a call
+> field), while the stored `CALLTYPE` byte is itself marked `Editable=false`. So how "Connection Type" maps to storage
+> cannot be determined from the exhausted OEM files (FieldAttribute + CPLayout + Consts `_Lov` + DBFile order +
+> ConverterMap all checked), and his codeplug has **ZERO Cap+ contacts** → no ground truth to resolve it against.
+> Per "never guess dropdown values / don't add speculative fields / model faithfully," the editor is NOT shipped on a
+> guessed Connection-Type mapping. **Unblock = a Cap+-provisioned codeplug (OEM `.ctb` with Cap+ Calls, or a radio read
+> with Cap+ configured) OR a clarified Connection-Type↔CALLTYPE mapping.** Everything else is ready to drop in exactly
+> like the QCII/MDC Calls kinds (parse/encode/rebuild + ctb import + a contact-kind UI), validatable via the scratchpad
+> `.ctb` encoder. This is the honest state after full file exhaustion — not a to-do I can mine away.
 > **Telemetry (VIO) — BUILT 2026-12-14.** `TEL_CMP` 0x1000, 6 FIXED composite entries (3 buttons + 3 VIO, the
 > fixed "Feature" labels). Per-entry: Description (String @0), Action (`TEL_IOCONFIG` 11-value enum @42), Mode
 > (`TEL_MODETYPE` @41 b2w3), Pulse Time ms (`TEL_PULWIDTH` @43, raw×200), Target VIO (`TEL_TGTVIO` @40 bitmask

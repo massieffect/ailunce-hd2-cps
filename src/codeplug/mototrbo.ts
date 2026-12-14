@@ -344,15 +344,24 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
 }
 
 // ── Zones (ZN_PER_ASGN list headers) ──
-// Zone header fields (after the 12-byte header prefix): ZP_ZONEALIAS @0 (32-byte UTF-16 BE name),
-// ZP_ZONETYPE @32, ZP_ZI @34 (u16 zone index). The channel *pool* order is the 0x0FFD let table
-// (see channelsFromItems); per-zone channel membership is not yet resolved, so zones expose names
-// and index only (honest — we don't fabricate membership we can't verify).
+// Zone header item `data` = a 12-byte list-header prefix then the 36-byte header field area
+// (ZP_ZONEALIAS @0 = 32-byte UTF-16 BE name, ZP_ZONETYPE @32, ZP_ZI @34 = u16 zone index). The
+// prefix is the ISH list metadata: [8..10]=ListLetType (0x0FFD for a channel zone, 0x0000 for the
+// master Channel Pool) [10..12]=START OFFSET into the flat channel-pool table. Channel membership
+// = the contiguous slice [startOffset, nextZoneStart). PROVEN: his zone starts 0/16/22/32 give
+// member counts 16/6/10/10 and the channel freqs at each boundary match his own channel CSV
+// exactly (GMRS A = ch 1-16, GMRS B = 17-22, …). The Channel Pool (letType 0) holds all channels
+// and is not itself a user-selectable zone.
+const ZONE_POOL_LET_TYPE = 0x0000;
 export interface MototrboZone {
   itemId: number;
   name: string;
   zoneType: number;
   zoneIndex: number;
+  isPool: boolean;          // the master Channel Pool (holds all channels), not a user zone
+  startOffset: number;      // first channel-pool index in this zone
+  /** 1-based display channel numbers in this zone (resolved from the pool slice). */
+  channelNumbers: number[];
 }
 
 // ── Radio-wide config (RAD_CFG_CMP_TYPE, ISH type 0x000A) ──
@@ -383,14 +392,33 @@ export function radioConfigFromItems(items: MototrboItem[]): MototrboRadioConfig
 }
 
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
-  const out: MototrboZone[] = [];
+  const poolSize = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE
+    && it.data.length === MOTOTRBO_CHANNEL_LEN).length;
+  const raw: Array<{ itemId: number; name: string; zoneType: number; zoneIndex: number; letType: number; startOffset: number }> = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ZONE_HDR_TYPE) continue;
     if (it.data.length < LIST_HDR_PREFIX + 36) continue;
     const d = it.data; const base = LIST_HDR_PREFIX;
     let name = '';
     for (let i = 0; i < 32; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; name += String.fromCharCode(c); }
-    out.push({ itemId: it.id, name, zoneType: d[base + 32], zoneIndex: rdU16(d, base + 34) });
+    raw.push({
+      itemId: it.id, name, zoneType: d[base + 32], zoneIndex: rdU16(d, base + 34),
+      letType: rdU16(d, 8), startOffset: rdU16(d, 10),
+    });
   }
+  // user zones (letType 0x0FFD) partition the flat pool as contiguous slices by ascending start.
+  const starts = raw.filter((z) => z.letType !== ZONE_POOL_LET_TYPE).map((z) => z.startOffset).sort((a, b) => a - b);
+  const out: MototrboZone[] = raw.map((z) => {
+    const isPool = z.letType === ZONE_POOL_LET_TYPE;
+    const channelNumbers: number[] = [];
+    if (isPool) {
+      for (let i = 0; i < poolSize; i++) channelNumbers.push(i + 1);
+    } else {
+      const idx = starts.indexOf(z.startOffset);
+      const end = idx >= 0 && idx + 1 < starts.length ? starts[idx + 1] : poolSize;
+      for (let i = z.startOffset; i < end; i++) channelNumbers.push(i + 1);
+    }
+    return { itemId: z.itemId, name: z.name, zoneType: z.zoneType, zoneIndex: z.zoneIndex, isPool, startOffset: z.startOffset, channelNumbers };
+  });
   return out.sort((a, b) => a.zoneIndex - b.zoneIndex);
 }

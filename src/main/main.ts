@@ -587,7 +587,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         password: password ?? radioCfg?.cpsPassword ?? null,
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
-        zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType })),
+        zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }

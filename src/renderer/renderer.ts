@@ -167,7 +167,7 @@ declare global {
         radioName?: string; radioId?: number; language?: string;
         channels?: Array<Record<string, unknown>>;
         contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
-        zones?: Array<{ name: string; zoneIndex: number; zoneType: number }> }>;
+        zones?: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }> }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -2161,7 +2161,7 @@ function select(i: number) {
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
 let trboChannels: Array<Record<string, any>> = [];
 let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }> = [];
-let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number }> = [];
+let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }> = [];
 let trboDirty = false;
 
 // Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
@@ -2246,20 +2246,40 @@ function renderTrboRows(chans: Array<Record<string, any>>): void {
   });
 }
 
-function renderTrboZones(zones: Array<{ name: string; zoneIndex: number; zoneType: number }>): void {
+function renderTrboZones(zones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>): void {
   const list = document.getElementById('znlist'); const detail = document.getElementById('zndetail');
-  const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'XPR 6550 zones — 1–16 channels per zone';
+  const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'XPR 6550 zones — up to 16 channels per zone';
   if (list) {
     list.innerHTML = zones.length
-      ? zones.map((z) => `<div class="row" data-trbo-zone="${z.zoneIndex}"><span>${esc(z.name) || '(unnamed)'}</span><span class="c">zone ${z.zoneIndex}</span></div>`).join('')
+      ? zones.map((z, i) => `<div class="row" data-trbo-zone="${i}"><span>${esc(z.name) || '(unnamed)'}${z.isPool ? ' <span class="muted">(pool)</span>' : ''}</span><span class="c">${(z.channelNumbers?.length ?? 0)} ch</span></div>`).join('')
       : '<div class="placeholder">Read the radio to list zones.</div>';
+    list.querySelectorAll<HTMLElement>('.row[data-trbo-zone]').forEach((row) => {
+      row.addEventListener('click', () => {
+        list.querySelectorAll('.row').forEach((r) => r.classList.remove('sel'));
+        row.classList.add('sel');
+        renderTrboZoneDetail(zones[Number(row.dataset.trboZone)]);
+      });
+    });
   }
   if (detail) {
-    detail.classList.add('empty');
-    detail.textContent = zones.length
-      ? 'Zone names read 1:1 from the codeplug. Per-zone channel membership mapping is in progress.'
-      : 'Select a zone to view it.';
+    if (!zones.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list zones.'; }
+    else renderTrboZoneDetail(zones[0], list?.querySelector('.row') as HTMLElement | null);
   }
+}
+function renderTrboZoneDetail(z: { name: string; zoneIndex: number; isPool?: boolean; channelNumbers?: number[] }, firstRow?: HTMLElement | null): void {
+  const detail = document.getElementById('zndetail'); if (!detail) return;
+  if (firstRow) firstRow.classList.add('sel');
+  detail.classList.remove('empty');
+  const nums = z.channelNumbers ?? [];
+  const rows = nums.map((n) => {
+    const c = trboChannels[n - 1];
+    const name = c ? (c.name || '(unnamed)') : '';
+    const freq = c ? (c.rxMHz ? c.rxMHz.toFixed(5) : '') : '';
+    return `<tr><td class="num">${n}</td><td>${esc(name)}</td><td class="num">${freq}</td></tr>`;
+  }).join('');
+  detail.innerHTML =
+    `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b>${z.isPool ? ' <span class="muted">— master channel pool (all channels)</span>' : ` <span class="muted">— zone ${z.zoneIndex}, ${nums.length} channel(s)</span>`}</div>
+     <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="placeholder">No channels.</td></tr>'}</tbody></table>`;
 }
 
 function renderTrboContacts(contacts: Array<{ kind: string; name: string; callId: number; callType: number }>): void {

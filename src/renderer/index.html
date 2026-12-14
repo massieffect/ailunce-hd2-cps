@@ -58,6 +58,16 @@
     .menu-drop .mkey { opacity: .6; font-size: 12px; }
     .menu-drop .msep { height: 1px; background: var(--line); margin: 4px 6px; }
     .menu-drop .mitem[hidden], .menu-drop .msep[hidden] { display: none !important; }  /* radio-specific tool items */
+    .menu-drop .mcheck { display: inline-block; width: 15px; margin-right: 2px; text-align: center; opacity: .85; }
+    /* MOTOTRBO-only icon toolbar (faithful to the OEM menu+toolbar chrome; generic glyphs, not OEM art) */
+    .trbo-toolbar { display: flex; align-items: center; gap: 1px; background: var(--surface); border-bottom: 1px solid var(--line); padding: 3px 8px; user-select: none; }
+    .trbo-toolbar .tbtn { border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 3px 7px; font-size: 15px; line-height: 1.1; cursor: pointer; color: var(--text); }
+    .trbo-toolbar .tbtn:hover:not(:disabled) { background: var(--accent-weak); border-color: var(--line); }
+    .trbo-toolbar .tbtn:disabled { opacity: .4; cursor: default; }
+    .trbo-toolbar .tbsep { width: 1px; align-self: stretch; background: var(--line); margin: 3px 5px; }
+    .trbo-toolbar .btglyph { font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+    .trbo-toolbar .ipstub { margin-left: auto; display: flex; align-items: center; font-size: 12px; opacity: .5; }
+    .trbo-toolbar .ipbox { border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; letter-spacing: .12em; }
     .toolbar { padding: 6px 12px; }
     .toolbar button { padding: 5px 11px; font-size: 13px; }
     .toolbar .tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
@@ -217,7 +227,7 @@
     <option value="mototrbo">Motorola XPR 6550</option>
   </select>
 
-  <div class="menubar">
+  <div class="menubar" id="sharedMenubar">
     <div class="menu" data-menu><div class="mtitle">File</div><div class="menu-drop">
       <div class="mitem" data-act="new">New</div>
       <div class="mitem" data-act="open">Open…<span class="mkey">⌘O</span></div>
@@ -263,6 +273,115 @@
       <div class="mitem" data-act="checkUpdate">Check for Updates…</div>
       <div class="mitem" data-act="about">About Massi CPS</div>
     </div></div>
+  </div>
+
+  <!-- MOTOTRBO-only chrome: a faithful rebuild of the Motorola CPS menu bar + icon toolbar, from the OEM's own
+       mainmenustrip definition. Shown only when the Motorola XPR 6550 is selected (applyRadioModel swaps it in for
+       #sharedMenubar). Items Massi performs are wired via data-act + enabled; everything else is greyed, matching
+       the OEM, which itself greys most commands until a context applies. Reuses the shared .menu / .mitem[data-act]
+       machinery so the existing dropdown + runMenuAction wiring drives it. Icons are generic glyphs, NOT the OEM art. -->
+  <div class="menubar trbo-chrome" id="trboMenubar" style="display:none">
+    <div class="menu" data-menu><div class="mtitle">File</div><div class="menu-drop">
+      <div class="mitem disabled">New Link Establishment System…</div>
+      <div class="mitem" data-act="open">Open…<span class="mkey">⌘O</span></div>
+      <div class="mitem disabled">Close</div>
+      <div class="mitem disabled">Save<span class="mkey">⌘S</span></div>
+      <div class="mitem disabled">Save As…</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Reports…</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Radio Management…</div>
+      <div class="msep"></div>
+      <div class="mitem" data-act="exit">Exit</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Edit</div><div class="menu-drop">
+      <div class="mitem disabled">Undo</div>
+      <div class="mitem disabled">Redo</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Add</div>
+      <div class="mitem disabled">Cut</div>
+      <div class="mitem disabled">Copy</div>
+      <div class="mitem disabled">Paste</div>
+      <div class="mitem disabled">Delete<span class="mkey">Del</span></div>
+      <div class="mitem disabled">Rename<span class="mkey">F2</span></div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Sort<span class="mkey">▸</span></div>
+      <div class="mitem disabled">Software System Keys<span class="mkey">▸</span></div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Dealer Info…</div>
+      <div class="mitem disabled">Preferences…</div>
+      <div class="mitem disabled">Custom View…</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Search<span class="mkey">⌘F</span></div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
+      <div class="mitem" data-act="trboToggleToolbar"><span class="mcheck" id="trboTbCheck">✓</span>Tool Bar</div>
+      <div class="mitem disabled"><span class="mcheck">✓</span>Status Bar</div>
+      <div class="mitem disabled"><span class="mcheck"> </span>Help Pane</div>
+      <div class="msep"></div>
+      <div class="mitem disabled"><span class="mcheck">✓</span>Basic</div>
+      <div class="mitem disabled"><span class="mcheck"> </span>Expert</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Device</div><div class="menu-drop">
+      <div class="mitem disabled">Bluetooth</div>
+      <div class="msep"></div>
+      <div class="mitem" data-act="read">Read<span class="mkey">⌘R</span></div>
+      <div class="mitem" data-act="write">Write<span class="mkey">⌘W</span></div>
+      <div class="mitem disabled">Clone</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Load Language Pack</div>
+      <div class="mitem disabled">Delete Language Pack</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Update</div>
+      <div class="mitem disabled">Recover</div>
+      <div class="mitem disabled">Convert</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Manage Voice Announcement</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Features</div><div class="menu-drop">
+      <div class="mitem disabled">Register Device Features</div>
+      <div class="mitem disabled">Activate Device Features</div>
+      <div class="mitem disabled">View Registered Device Features</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Register Application Features</div>
+      <div class="mitem disabled">View Application Features</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Remote</div><div class="menu-drop">
+      <div class="mitem disabled">IP System Settings…</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Connect…</div>
+      <div class="mitem disabled">Disconnect</div>
+      <div class="msep"></div>
+      <div class="mitem disabled">Log</div>
+    </div></div>
+    <div class="menu" data-menu><div class="mtitle">Help</div><div class="menu-drop">
+      <div class="mitem disabled">Contents and Index…<span class="mkey">F1</span></div>
+      <div class="msep"></div>
+      <div class="mitem" data-act="about">About CPS…</div>
+    </div></div>
+  </div>
+  <div class="trbo-toolbar" id="trboToolbar" style="display:none">
+    <button class="tbtn" disabled title="Radio Management">🗂</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" data-act="open" title="Open">📂</button>
+    <button class="tbtn" disabled title="Save">💾</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" disabled title="Reports">📊</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" disabled title="Delete">🗑</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" disabled title="Cut">✂️</button>
+    <button class="tbtn" disabled title="Copy">🗐</button>
+    <button class="tbtn" disabled title="Paste">📋</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" disabled title="Search">🔍</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" data-act="read" title="Read">📥</button>
+    <button class="tbtn" data-act="write" title="Write">📤</button>
+    <button class="tbtn" disabled title="Clone">🧬</button>
+    <span class="tbsep"></span>
+    <button class="tbtn" disabled title="Bluetooth"><span class="btglyph">BT</span></button>
+    <span class="ipstub" title="IP to connect (remote programming)">IP&nbsp;<span class="ipbox">— — — —</span></span>
   </div>
 
   <header class="toolbar">

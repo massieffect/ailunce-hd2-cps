@@ -1327,6 +1327,12 @@ function applyRadioModel() {
   // actual selected radio instead of a hardcoded brand.
   if (any) { const h = document.getElementById('navhdrD878'); if (h) h.textContent = RADIO_NAMES[model] ?? 'D878'; }
   applyPageVisibility(model);                                        // show only this radio's pages
+  // MOTOTRBO-only exception to the one-canonical-chrome rule: the Motorola XPR 6550 shows a faithful rebuild of
+  // the Motorola CPS menu bar + icon toolbar (from the OEM's own mainmenustrip) in place of the shared menubar.
+  { const sm = document.getElementById('sharedMenubar'), tm = document.getElementById('trboMenubar'), tt = document.getElementById('trboToolbar');
+    if (sm) sm.style.display = trbo ? 'none' : '';
+    if (tm) tm.style.display = trbo ? '' : 'none';
+    if (tt) tt.style.display = trbo && trboToolbarVisible ? '' : 'none'; }
   // RULE: settings screens show their controls BEFORE any Read. #view-settings holds the HD2 V3's
   // static form; for the RT97 we must replace it with the RT97 schema up front, or a GMRS repeater
   // shows the HD2's mic/VOX/DMR/battery page (wrong radio entirely). Defaults fill on Read.
@@ -1443,6 +1449,7 @@ function runMenuAction(act: string) {
     case 'exit': window.close(); break;
     case 'about': window.radio.about?.(); break;
     case 'checkUpdate': setStatus('idle', 'checking for updates…'); window.radio.checkUpdate().then((r) => setStatus('idle', r.error ? "couldn't check for updates" : r.newer ? `update available: ${r.latest} (you have ${r.current})` : `up to date (${r.current})`)); break;
+    case 'trboToggleToolbar': { trboToolbarVisible = !trboToolbarVisible; const tt = document.getElementById('trboToolbar'); if (tt) tt.style.display = trboToolbarVisible ? '' : 'none'; const ck = document.getElementById('trboTbCheck'); if (ck) ck.textContent = trboToolbarVisible ? '✓' : ' '; break; }
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
     case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
   }
@@ -1467,6 +1474,9 @@ document.querySelectorAll<HTMLElement>('.menubar .menu').forEach((m) => {
   m.querySelector('.mtitle')?.addEventListener('click', (e) => { e.stopPropagation(); const wasOpen = m.classList.contains('open'); document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')); if (!wasOpen) m.classList.add('open'); });
 });
 document.addEventListener('click', () => document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')));
+// MOTOTRBO icon-toolbar buttons (not .menu-drop items) dispatch through the same runMenuAction.
+document.querySelectorAll<HTMLButtonElement>('#trboToolbar .tbtn[data-act]').forEach((b) =>
+  b.addEventListener('click', () => { if (b.disabled) return; runMenuAction(b.dataset.act!); }));
 // keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey)) return;
@@ -2342,6 +2352,7 @@ const trboPhoneEdits: Record<string, number | string> = {};
 const trboSettingsEdits: Record<string, number | string> = {};
 let trboDirty = false;
 let trboSelIdx = -1;   // selected MOTOTRBO channel row (for add/dup/delete)
+let trboToolbarVisible = true;   // MOTOTRBO View ▸ Tool Bar toggle (icon toolbar shown by default)
 // Enum option lists for General Settings dropdowns (from RC_*_Lov via GENSET_ENUMS at build).
 const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   RC_MICSELRULE: [[0, 'Default'], [1, 'Mic Follows PTT'], [2, 'External PTT Only']],

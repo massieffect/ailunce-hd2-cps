@@ -338,60 +338,51 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Phoenix family) — ⚠️ Beta: foundation only, NOT 1:1
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + edit 1:1, write + more screens pending
 
 Native-macOS driver (no Windows CPS): userspace RNDIS + TCP over node-usb, XNL/XCMP auth,
-ISH item-store read/write. Transport + password recovery are HW-PROVEN on his radio.
-Codec = `src/codeplug/mototrbo.ts`; driver = `src/main/mototrbo*.ts`. Keys load from
-`~/.massi/mototrbo.json` (never in this public repo).
+ISH item-store read. Transport + password recovery HW-PROVEN on his radio. Codec =
+`src/codeplug/mototrbo.ts` (+ generated `mototrbo_tables.ts`); driver = `src/main/mototrbo*.ts`.
+Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 
-**Authoritative field map SOURCE cracked (2026-12-13):** `Common.Metadata.dll` ships 728
-AES-256-CBC(+GZip) `*.xml.rm` resources; decrypt key/IV live in `CommonLib.dll`
-`MetaDataEnDecryptHelper`. The XPR channel screen = `PCR.ConventionalPersonality`, Phoenix
-family, **34 user-editable fields** (names / types / enum refs / ranges / visibility).
+**Format fully RE'd from the decrypted vendor metadata (no blind captures):**
+- `Common.Metadata.dll` → 728 AES-256-CBC(+GZip) `*.xml.rm` (key/IV from `CommonLib.dll`).
+- `PCR.Metadata.dll` → `CompileData.CPLayout.Matrix.App_Partition`: 52 blocks, every field with
+  `ByteOffset`/`BitOffset`/`BitSize`. Channel = `CNV_PER_CMP_TYPE` (type 4091=0x0FFB), a **FLAT
+  132-byte record at base 0, 133 fields** (the old "base 0x1A sub-block" note was a red herring).
+- `PCR.RadioFeatures.Consts.dll` → 116 `CP_*_Lov` enum tables (option→int values).
+- `FieldAttribute.PCR.ConventionalPersonality` = the real CPS channel screen: UITag→**UIName**
+  labels, ChoicesMap, Visible/Editable (117 visible / 106 editable for Matrix). **This is the 1:1
+  ground truth** used for labels + which fields to expose.
 
-**⭐ BYTE LAYOUT ALSO CRACKED — no blind captures needed (2026-12-14):** `PCR.Metadata.dll`
-ships the compiled codeplug layout `CompileData.CPLayout.Phoenix.App_Partition` (same AES key).
-Every field carries `ByteOffset`/`BitOffset`/`BitSize`. The channel's variable block
-`CNV_PER_CHAN_OPTN_LIST_TYPE` (vendor type 3870) sits in the 0x0FFB record at **base 0x1A**,
-PROVEN by the freq fields (block RXFREQ@10→0x24, TXFREQ@14→0x28, both exact on all 42). Full
-offset map is in `src/codeplug/mototrbo.ts` `CHANNEL_FIELD_OFFSETS` (bandwidth 0x1C, squelch
-type 0x30, CTCSS idx 0x31/0x32, DPL idx 0x34/0x35, talkaround 0x37, …). So the HD2-V1/DM-32
-"offsets are empirical" note does NOT apply here — the vendor shipped the layout.
+**DONE & byte-validated vs his real 42-channel read (42/42 round-trip byte-identical):**
+- **Channel editor** (double-click a row → `#trboModal`): Channel Name, Channel Type, Power
+  Level, Admit Criteria, TOT (sec), RX Only, Allow Talkaround, Auto Scan, VOX, Lone Worker,
+  Option Board; TX/RX Frequency (@0x24/@0x28, 5 Hz units); Color Code, Repeater/Time Slot,
+  In Call Criteria, Allow Interruption (digital); Channel Bandwidth, Squelch Type RX/TX, TPL
+  Frequency RX/TX (CTCSS), DPL Code RX/TX + Invert, Voice Emphasis, RF AGC, Audio Enhancement,
+  Squelch Level (analog). All labels = exact CPS UINames. All round-trip-safe.
+- **Zones** (`zonesFromItems`): names + index from `ZN_PER_ASGN` list headers (0x0FFC, 12-byte
+  item prefix + 36-byte header area). His 5: Channel Pool / GMRS General A+B / GMRS Analog 1+2.
+- **Contacts** (`contactsFromItems`): digital (0x0FBE) + analog (0x0FBF) UCL lets → alias / DMR
+  ID / call type. His: BACKUP 1 (digital) + Call1 (analog).
+- **Radio Information** (`radioConfigFromItems`, RAD_CFG 0x000A): Radio Name, Radio ID, CPS
+  password (plaintext @0x6C — a second recovery path), Language.
+- **List serialization resolved:** list item `data` = fixed prefix (header 12 B / let 6 B) then
+  the block field area. 0x0FFD channel-pointer parse fixed (ZP_PERSIT at bytes 6..9, not 4..7).
 
-**Byte-mapped & round-trip-verified (vs his real 42-channel read):**
-- Channel record = ISH part 0x80 type 0x0FFB, 132 B. Order = 0x0FFD pointer table → 1-based
-  channels, 16/zone (there is no channel 0).
-- **RX Frequency** @0x24, **TX Frequency** @0x28 — 4-byte big-endian, 5 Hz units (raw×5 = Hz).
-  Independently confirmed by the schema: `CP_RXFREQ`/`CP_TXFREQ` step = 5E-06 MHz = 5 Hz.
-
-**Mapped-but-not-yet-exposed (offsets known, values unvalidated):** Channel Bandwidth
-(`CP_CHNLBWDTH`@0x1C), Squelch Type RX/TX (`CP_XSQCHTY`/`CP_TXSQCHTY`@0x30), CTCSS idx
-(`CP_RXTPLFREQINDEX`@0x31/`CP_TXTPLFREQINDEX`@0x32), DPL idx+invert (0x34/0x35), Talkaround
-(`CP_TALKAROUNDEN`@0x37), TX deviation, PL deviation — all in `CHANNEL_FIELD_OFFSETS`. The
-analog/digital options, color code, timeslot, contact, scan-roam, name, etc. live in the
-record's OTHER embedded blocks (`CNV_PER_CMP_TYPE` 90 B etc.) — same CPLayout, offsets liftable
-the same way; not yet transcribed.
-
-**The TWO things still blocking 1:1 (NOT offsets anymore):**
-1. **Enum tables** — `ChoicesMap` option values (which `CP_CHNLBWDTH` byte = 12.5/20/25 kHz,
-   the CTCSS/DPL index→Hz tables, power levels). These are NOT in the decrypted metadata (only
-   the key e.g. Default=`STR_12PT5KHZ`); they're built in compiled CPS logic
-   (`BL.Compile.Metadata.dll` / `ResourceRepository.dll`). Need deeper decompile or the running CPS.
-2. **Per-field value-validation** — his on-disk read is 42 *homogeneous* GMRS/FRS channels
-   (all Analog, 25 kHz, carrier squelch, no tone), so non-freq bytes don't vary and read
-   `02 9e 02 9e` constants that don't look like zeroed tone/squelch — a mapped offset must be
-   confirmed against a VARIED read (his full 209-ch codeplug, analog+digital) before exposure.
-
-**Playbook to finish 1:1:** read his full varied codeplug on the Mac → for each
-`CHANNEL_FIELD_OFFSETS` entry, confirm the value decodes correctly (cross-ref his CSV) and
-resolve its enum table → add the UI control → round-trip vs real bytes. Offsets are done; this
-is validation + enums + UI. Until all 34 have a validated control, this stays Beta.
-
-**Zone layout also lifted from the CPLayout (for the 1–16/zone display):** zone NAME table =
-`ZN_CHAN_PER_ASGN_FRONT_DISPLAY_TXT_LIST_TYPE` (wireType 3829, 34-byte UTF-16 `ZP_ZONEALIAS`);
-zone→channel assignment = `ZN_PER_ASGN_LIST_TYPE` (wireType 3831, 18-byte entries:
-`ZP_PERSIT` Int32 channel/personality ref + `ZCPALELL_CNVPEROPTLSTENID` + `ZCPALELL_CHANTY`).
-⚠ his part-0x80 read item sizes (0x0F8C/0x0FB1/0x0FFC) don't match these entry sizes directly —
-zones use the ISH list header/listlet wrapper, so decoding needs that serialization resolved
-or a complete multi-partition read. Deferred with channel sub-fields.
+**Remaining gaps to full 1:1 (tracked honestly — keep Beta until closed):**
+1. **Write-to-radio** — `WriteIshItem` (0x0101) is RE'd but NOT hardware-proven (brick risk).
+   Editor edits stay in-memory; write must be proven supervised with a backup. Main process
+   already caches the raw items + parsed channels (`lastTrboItems`/`lastTrboChannels`) for a
+   byte-safe merge-and-write when enabled.
+2. **Zone channel membership** — zone names/indices decode; which channels belong to each zone
+   (vs the flat 1–42 pool) needs the zone-let→zone linkage resolved. Shown honestly as "in
+   progress" rather than fabricated.
+3. **Contact / Group-List assignment editing** — channels read their contact name 1:1, but the
+   TGLISTIT ref-encoding is unverified (all his channels = None), so it's display-only for now.
+4. **Other CPS screens** — Scan Lists (0x0FF1), RX Group Lists (0x0FB5), General Settings tabs
+   (RAD_CFG 203 fields — but RadioWide metadata uses synthetic tags that don't map 1:1 to the
+   RC_ field names; needs the right label source), Menu, Buttons, Network, Signaling, Security,
+   Text Messages, One-Touch. Blocks + offsets are all in the CPLayout (`matrix_blocks.json`),
+   so these are transcription + validation, not new RE.

@@ -537,7 +537,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -604,6 +604,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         quickText: quickTextFromItems(items as any),
         network: networkFromItems(items as any),
         menu: menuFromItems(items as any),
+        accessories: accessoriesFromItems(items as any),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }
@@ -617,13 +618,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, applyRadioSettings, applyNetwork, applyMenu, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     // merge edits (editable fields only) onto the cached typed channels, encode, keep only changed
@@ -643,37 +644,21 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       const data = Buffer.from(encodeChannelRecord(merged));
       if (!data.equals(Buffer.from(base.raw))) edits.push({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: e.itemId, data });
     }
-    // General Settings edits span several singleton blocks (RAD_CFG + GPS/PSWD/SURC/TXT_MSG); push
-    // every block applyRadioSettings actually changed (unchanged blocks never diff, so this is safe).
-    if (settingsEdits && Object.keys(settingsEdits).length) {
-      const applied = applyRadioSettings(lastTrboItems as any, settingsEdits);
-      for (const it of applied) {
-        if (it.part !== 0x80) continue;
+    // Config-block edits (General Settings, Network, Menu, Accessories) can share a block — General
+    // Settings and Accessories both touch RAD_CFG. Chain every apply on one evolving item set so a
+    // shared block accumulates all its edits, then diff each config block once vs the original and
+    // push only the blocks that actually changed (channels were already queued above).
+    let cfgItems = lastTrboItems as any;
+    if (settingsEdits && Object.keys(settingsEdits).length) cfgItems = applyRadioSettings(cfgItems, settingsEdits);
+    if (networkEdits && Object.keys(networkEdits).length) cfgItems = applyNetwork(cfgItems, networkEdits);
+    if (menuEdits && Object.keys(menuEdits).length) cfgItems = applyMenu(cfgItems, menuEdits);
+    if (accessoryEdits && Object.keys(accessoryEdits).length) cfgItems = applyAccessories(cfgItems, accessoryEdits);
+    if (cfgItems !== lastTrboItems) {
+      for (const it of cfgItems) {
+        if (it.part !== 0x80 || it.type === MOTOTRBO_CHANNEL_TYPE) continue;
         const orig = (lastTrboItems as any).find((x: any) => x.part === 0x80 && x.type === it.type && x.id === it.id);
         if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
           edits.push({ part: 0x80, type: it.type, id: it.id, data: Buffer.from(it.data) });
-        }
-      }
-    }
-    // Network (NETSET 0x0072) edits → written only if the block's bytes changed.
-    if (networkEdits && Object.keys(networkEdits).length) {
-      const applied = applyNetwork(lastTrboItems as any, networkEdits);
-      for (const it of applied) {
-        if (it.type !== MOTOTRBO_NETSET_TYPE) continue;
-        const orig = (lastTrboItems as any).find((x: any) => x.type === MOTOTRBO_NETSET_TYPE && x.id === it.id);
-        if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
-          edits.push({ part: 0x80, type: MOTOTRBO_NETSET_TYPE, id: it.id, data: Buffer.from(it.data) });
-        }
-      }
-    }
-    // Menu (RAD_MENU 0x005E) edits → written only if the block's bytes changed.
-    if (menuEdits && Object.keys(menuEdits).length) {
-      const applied = applyMenu(lastTrboItems as any, menuEdits);
-      for (const it of applied) {
-        if (it.type !== MOTOTRBO_MENU_TYPE) continue;
-        const orig = (lastTrboItems as any).find((x: any) => x.type === MOTOTRBO_MENU_TYPE && x.id === it.id);
-        if (orig && !Buffer.from(it.data).equals(Buffer.from(orig.data))) {
-          edits.push({ part: 0x80, type: MOTOTRBO_MENU_TYPE, id: it.id, data: Buffer.from(it.data) });
         }
       }
     }

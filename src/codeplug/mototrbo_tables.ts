@@ -244,6 +244,16 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "SURC_TXTMSGALTTNDUR", label: "Text Message Alert Tone Duration (min)", off: 11, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 60, blk: 0x7d },
   { name: "CTMSG_SCANPREAMBLEDUR", label: "TX Preamble Duration (ms)", off: 2, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 60, max: 8640, blk: 0x6b },
 ];
+// ── Accessories screen ── the only accessory-connector fields a portable (XPR 6550) actually
+// exposes: Volume Control (ACCESSORY_CONNECTOR 0x6d), and the accessory mic gains (RAD_CFG).
+// The vendor's Accessories page is mostly repeater/wireline/GPIO (GCAI_MAP/BASE_REPEATER) and
+// newer-model (NEO/MORPHEUS) blocks — none present in a portable's codeplug. Cable Type
+// (ACCY_3RDPPCBLMD) is omitted: its option list is not in the decrypted metadata (no guessing).
+export const ACCY_FIELDS: typeof GENSET_FIELDS = [
+  { name: "ACCY_VOLCTRLEN", label: "Volume Control", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6d },
+  { name: "RC_EXTANLGFX", label: "Analog Accessory Mic Gain (dB)", off: 27, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
+  { name: "RC_EXTDIGFX", label: "Digital Accessory Mic Gain (dB)", off: 29, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
+];
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

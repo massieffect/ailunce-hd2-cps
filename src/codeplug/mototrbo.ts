@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -548,11 +548,13 @@ function genWriteRaw(f: GenField, d: Uint8Array, raw: number): void {
   else if (f.type === 'UInt32' || f.type === 'Int32') wrU32(d, f.off, raw);
   else d[f.off] = raw & 0xff;
 }
-/** General Settings read: fields live across several singleton config blocks (RAD_CFG + GPS/PSWD/SURC/TXT_MSG). */
-export function radioSettingsFromItems(items: MototrboItem[]): MototrboSetting[] {
+/** Generic multi-block settings read: each field names its source block (f.blk, default RAD_CFG),
+ *  Int/Numeric values are scaled by min/step, strings decode UTF-16BE. Shared by General Settings
+ *  and the Accessories screen. */
+function settingsFromItems(items: MototrboItem[], fields: readonly GenField[]): MototrboSetting[] {
   const out: MototrboSetting[] = [];
   const blkData = new Map<number, Uint8Array | null>();
-  for (const f of GENSET_FIELDS) {
+  for (const f of fields) {
     const btype = f.blk ?? MOTOTRBO_RADIO_CFG_TYPE;
     if (!blkData.has(btype)) {
       const it = items.find((x) => x.part === 0x80 && x.type === btype);
@@ -567,10 +569,9 @@ export function radioSettingsFromItems(items: MototrboItem[]): MototrboSetting[]
   }
   return out;
 }
-/** Apply edited settings (by field name) onto their source blocks; returns a new items list.
- *  Each edit is routed to the block its field names (f.blk, default RAD_CFG); unmapped bytes preserved. */
-export function applyRadioSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  const byName = new Map(GENSET_FIELDS.map((f) => [f.name, f] as const));
+/** Generic apply: routes each edit to the block its field names; unmapped bytes preserved. */
+function applySettings(items: MototrboItem[], edits: Record<string, number | string>, fields: readonly GenField[]): MototrboItem[] {
+  const byName = new Map(fields.map((f) => [f.name, f] as const));
   return items.map((it) => {
     if (it.part !== 0x80) return it;
     const rel = Object.entries(edits).filter(([name]) => {
@@ -590,6 +591,22 @@ export function applyRadioSettings(items: MototrboItem[], edits: Record<string, 
     }
     return { ...it, data: d };
   });
+}
+/** General Settings — fields across RAD_CFG + GPS/PSWD/SURC/TXT_MSG singleton blocks. */
+export function radioSettingsFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, GENSET_FIELDS);
+}
+export function applyRadioSettings(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, GENSET_FIELDS);
+}
+/** Accessories — the accessory-connector fields a portable actually exposes (Volume Control in
+ *  ACCESSORY_CONNECTOR 0x6d, accessory mic gains in RAD_CFG). Cable Type held back: its option
+ *  table is not in the decrypted metadata and guessing dropdown values is forbidden. */
+export function accessoriesFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, ACCY_FIELDS);
+}
+export function applyAccessories(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, ACCY_FIELDS);
 }
 
 // ── Network (NETSET_CMP_TYPE 0x0072, singleton, 68 bytes) ──

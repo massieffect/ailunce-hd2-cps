@@ -20,6 +20,8 @@ import {
   MOTOTRBO_MENU_TYPE,
   radioSettingsFromItems as trboSettingsFromItems,
   applyRadioSettings as trboApplySettings,
+  accessoriesFromItems as trboAccessoriesFromItems,
+  applyAccessories as trboApplyAccessories,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 
@@ -269,6 +271,39 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const cfgOut = out.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
   check('MOTOTRBO GenSet SURC edit writes the SURC block', surcOut[11] === 30);
   check('MOTOTRBO GenSet SURC edit leaves RAD_CFG untouched', cfgOut.every((b, i) => b === radcfg[i]));
+}
+
+// ── MOTOTRBO Accessories: ACCESSORY_CONNECTOR (0x6d) + RAD_CFG accessory mic gains ──
+{
+  const acc = new Uint8Array(16); acc[0] = 0x01;            // ACCY_VOLCTRLEN bit0 = Volume Control on
+  const radcfg = new Uint8Array(372);
+  radcfg[27] = 15;  // RC_EXTANLGFX raw 15 → -30+15 = -15 dB
+  radcfg[29] = 16;  // RC_EXTDIGFX raw 16 → -30+16 = -14 dB
+  const items = [
+    { part: 0x80, type: 0x6d, id: 0, data: acc },
+    { part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: radcfg },
+  ];
+  const s = trboAccessoriesFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO Accessories Volume Control on (0x6d)', val('ACCY_VOLCTRLEN') === 1);
+  check('MOTOTRBO Accessories Analog Accessory Mic Gain raw 15 → -15 dB', val('RC_EXTANLGFX') === -15);
+  check('MOTOTRBO Accessories Digital Accessory Mic Gain raw 16 → -14 dB', val('RC_EXTDIGFX') === -14);
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyAccessories(items as any, noop);
+  check('MOTOTRBO Accessories no-op apply byte-identical (both blocks)',
+    applied.every((it) => { const o = items.find((x) => x.type === it.type)!; return it.data.every((b, i) => b === o.data[i]); }));
+  // edit accessory mic gain → only RAD_CFG byte 27 changes, ACCESSORY_CONNECTOR untouched
+  const out = trboApplyAccessories(items as any, { RC_EXTANLGFX: 0 });  // 0 dB → raw 30
+  const cfgOut = out.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  const accOut = out.find((x) => x.type === 0x6d)!.data;
+  check('MOTOTRBO Accessories mic-gain 0 dB → raw 30 at byte 27', cfgOut[27] === 30);
+  check('MOTOTRBO Accessories mic-gain edit touches only byte 27', cfgOut.every((b, i) => i === 27 || b === radcfg[i]));
+  check('MOTOTRBO Accessories mic-gain edit leaves 0x6d untouched', accOut.every((b, i) => b === acc[i]));
+  // Volume Control toggle → only 0x6d byte 0 changes
+  const out2 = trboApplyAccessories(items as any, { ACCY_VOLCTRLEN: 0 });
+  const acc2 = out2.find((x) => x.type === 0x6d)!.data;
+  check('MOTOTRBO Accessories Volume Control off touches only 0x6d byte 0',
+    acc2[0] === 0 && acc2.every((b, i) => i === 0 || b === acc[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

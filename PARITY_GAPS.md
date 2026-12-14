@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 NOT yet closed (corrected 2026-12-14 — see §0 GATE): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields + **Quik Call II System (built 2026-12-14)** all BUILT & byte-validated. ⚠️ **CORRECTION: "MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only)" was WRONG** — that rested on misreading the CPLayout `ExistInModels` model-token; the validated gate (PCR FieldAttribute `ProductFamily="Matrix"`) shows MDC Systems (25 Matrix fields) and QCII Systems (16) ARE shown on his radio. QCII System + **MDC System** now BUILT (2026-12-14); **QCII/MDC Calls sub-lists remain real gaps** (see §0). Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is RE'd + confirm-gated but NOT yet HW-proven = the sole remaining Beta blocker.** Settings 1:1 NOT yet closed (corrected 2026-12-14 — see §0 GATE): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields + **Quik Call II System (built 2026-12-14)** all BUILT & byte-validated. ⚠️ **CORRECTION: "MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only)" was WRONG** — that rested on misreading the CPLayout `ExistInModels` model-token; the validated gate (PCR FieldAttribute `ProductFamily="Matrix"`) shows MDC Systems (25 Matrix fields) and QCII Systems (16) ARE shown on his radio. QCII System + **MDC System** now BUILT (2026-12-14); **QCII/MDC Calls sub-lists remain real gaps** (see §0). Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
 
 > **§0 — THE VALIDATED PER-MODEL "SHOWN ON HIS XPR 6550" GATE (2026-12-14, supersedes the `ExistInModels` reasoning).**
 > A feature's screen/fields are shown on his XPR 6550 ⟺ **its PCR FieldAttribute file has ≥1 OriginalVersion with
@@ -601,17 +601,28 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
   another. Gated behind an explicit confirm.
 
 **Remaining gaps to full 1:1 (tracked honestly — keep Beta until closed):**
-1. ✅ **Write-to-radio HARDWARE-PROVEN (2026-12-14, supervised, on his radio).** `WriteIshItem`
+1. ✅ **FIELD-EDIT write-to-radio FULLY HARDWARE-PROVEN (2026-12-14, on his live XPR 6550).** `WriteIshItem`
    (0x0101) via the byte-safe driver path (enter program mode → unlock partition → backup item →
-   write chunked ≤0x80 → read-back verify → restore on mismatch). Proving run on the live XPR 6550:
-   no-op write read back byte-identical; a single-bit change written and read back exactly, with only
-   the one byte changed and a neighbor singleton untouched (no cross-item/page wipe); original then
-   restored and verified byte-identical; exited WITHOUT reset so the radio was left exactly as found.
-   The in-session read-back proves the item store accepted and returned the exact bytes. **Still open
-   (minor):** a *committed* write (program-mode exit WITH radio reset, the app's normal apply path)
-   wasn't exercised in the proving run — the reset just reloads the stored item, but a committed
-   edit surviving a power-cycle is the one write behaviour not yet directly observed. The app gates
-   writes behind an explicit confirm and backs up + verifies + restores regardless.
+   write chunked ≤0x80 → read-back verify → restore on mismatch). Proven end-to-end on a cosmetic
+   RAD_CFG field (radio name), full 172-item codeplug backed up first:
+   - **Staged** (commit=false / ExitWithoutRadioReset): wrote a CHANGED value, read it back exactly,
+     restored the original byte-identical — nothing flashed.
+   - **Persistence (the app's normal apply path, commit=true / ExitWithRadioReset):** wrote the change,
+     the radio RESET + USB re-enumerated, reconnected, re-read == the new value → **the committed edit
+     survived a flash + reset**; then wrote the original back with another commit+reset and re-read it
+     **byte-identical to the backup.** This closes the previously-open "committed edit surviving a
+     power-cycle" caveat. Radio left exactly as found.
+   - ⚠️ **Radio session-degradation discovered + designed around:** the XPR gives ONE clean program-mode
+     session per fresh connect, then a FULL-codeplug read truncates on rapid back-to-back sessions
+     (172→125→73 items observed) until it rests (~30-90s idle) or resets; close+reconnect alone does
+     NOT clear it. The write path is robust against this because the app's write handler goes straight
+     to `writeItems` (single-item backup reads + writes — never a heavy pre-read) as the radio's first
+     session; a normal Read→edit→Write flow is safe (separate fresh-connect IPC calls with edit-time
+     between). **`readCodeplug` now has a data-integrity guard** (`src/main/mototrbo.ts`): a degraded read
+     used to SILENTLY return a partial codeplug; it now throws a loud "incomplete codeplug read … wait
+     ~30s / power-cycle and read again" when an enumerated item can't be fetched (`missing>0` — the one
+     reliable loss signal; list-length/`total` heuristics false-positive on a complete read and were
+     rejected). Guard HW-verified: healthy read→172 no throw; degraded read with 7 missing→throws.
 2. **Signaling / Phone 1:1 — NOT closed; MDC System + QCII are REAL gaps (corrected 2026-12-14, see §0).**
    ⛔ **THIS PARAGRAPH'S ORIGINAL CLAIM WAS WRONG.** It said MDC System and Quik-Call II System were FALSE
    gaps because `ExistInModels` on their CPLayout blocks = `ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP` (no

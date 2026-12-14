@@ -294,6 +294,15 @@ export class MototrboRadio {
 
   async readCodeplug(parts: number[], progress?: Progress): Promise<IshItem[]> {
     const items: IshItem[] = [];
+    // Data-integrity guard. A degraded radio (busy from a prior rapid program-mode session) can drop
+    // items from a multi-item sweep; silently returning the partial result hands the user an incomplete
+    // codeplug (missing channels/contacts) with no warning. The ONE unambiguous data-loss signal is an
+    // item the radio ENUMERATED (so it provably exists) but then could not return: that is a guaranteed
+    // lost item, so we throw a loud, actionable error rather than hand back a hole. (List-length/total
+    // heuristics are NOT reliable here — the radio's reported totals over-count and some zero-instance
+    // types answer an id-list request with an error, so a complete 172-item read trips them falsely;
+    // verified on hardware. So pagination stays exactly as before and only `missing` is fatal.)
+    let missing = 0; // ids the radio listed but readItemFull could not fetch = guaranteed lost items
     await this.programMode(0); // EnterProgramMode
     try {
       for (const part of parts) {
@@ -320,6 +329,7 @@ export class MototrboRadio {
           for (const id of ids) {
             const data = await this.readItemFull(part, type, id);
             if (data) items.push({ part, type, id, data });
+            else missing++;
           }
           done++;
           if (progress) progress(`part 0x${part.toString(16)}`, done, types.length);
@@ -327,6 +337,12 @@ export class MototrboRadio {
       }
     } finally {
       await this.programMode(3); // ExitWithoutRadioReset
+    }
+    if (missing > 0) {
+      throw new Error(
+        `incomplete codeplug read (${items.length} items read, ${missing} listed item(s) could not be ` +
+        'fetched) — the radio was busy from a prior read/write; wait ~30s (or power-cycle the radio) and read again',
+      );
     }
     return items;
   }

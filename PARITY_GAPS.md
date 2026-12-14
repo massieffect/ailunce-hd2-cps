@@ -797,11 +797,16 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
     were MISSING from main.ts's `EDITABLE` channel-merge allowlist, so their edits were silently dropped on write; all 6 (plus
     the Batch-A 7) are now in `EDITABLE`. verify.ts: 11 new entitlement-field assertions PASS (parse + byte-placement + no-op
     round-trip + edit-isolation). **Batch B — ref-based gated channel fields that need a backing entity list:**
-    - **Enhanced Privacy / Privacy Alias — BUILT & verified on the real app 2026-12-14.** The headline 40-bit RC4 item
-      from his research. `ENHPRI_CMP` (CPLayout Type 4011 = runtime ref type **0x0FAB**, confirmed by driving the real
-      Sample_XPR6550.ctb: channel 1's CP_ENHCPRVCYIT @0x64 reads 0x0FAB0000 → resolves to the sample's one key
-      "Privacy Key1"). Layout: key-id @0 (byte), 40-bit KEY @1..5 (5 raw bytes, hex), alias @6 (UTF-16 BE) — mirrors the
-      MDC_SYS component-offset convention. Added `MOTOTRBO_ENHPRI_TYPE`/`privacyKeysFromItems` + channel `privacyAliasRef`
+    - **Enhanced Privacy / Privacy Alias — BUILT; `.ctb` import path verified on the real app 2026-12-14.** The headline
+      40-bit RC4 item from his research. `.ctb` import parses the ENHPRI key table + the channel's CP_ENHCPRVCYITTYPE/ID
+      token and the renderer resolves the Privacy Alias dropdown to the real key end-to-end — driven on the real
+      Sample_XPR6550.ctb, dropdown shows `None` + `Privacy Key1 [SEL]`. Layout: key-id @0 (byte), 40-bit KEY @1..5
+      (5 raw bytes, hex), alias @6 (UTF-16 BE) — mirrors the MDC_SYS component-offset convention. ⚠ **The binary ISH
+      refType `0x0FAB` is INFERRED from the CPLayout Type (4011), NOT independently confirmed on a radio dump** — the
+      0x0FAB0000 the dropdown showed was computed from Massi's own constant (circular), so it only proves the `.ctb`
+      path's internal consistency. On a binary radio READ a wrong type would show the fallback label (harmless); binary
+      WRITE stays Beta/confirm-gated. Confirm the true type from CPS 16 Build 828 or a radio ISH dump before trusting the
+      binary path. (The `.ctb` import is correct regardless — its ref is token+id, and Massi's numeric ref is internal.) Added `MOTOTRBO_ENHPRI_TYPE`/`privacyKeysFromItems` + channel `privacyAliasRef`
       (F @0x64 i32) across parse/encode (mototrbo.ts), `.ctb` import of the ENHPRI key table + channel ref (ctb.ts),
       main.ts read/import forward + `EDITABLE`, and the renderer channel modal "Privacy Alias (Enh)" dropdown fed by
       `trboPrivacyKeys`. verify.ts: 8 new assertions (binary parse/encode/read-back/no-op + `.ctb` key table + channel ref)

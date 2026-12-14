@@ -138,6 +138,10 @@ const SLOT_MAP: Record<string, number> = { SLOT1: 0, SLOT2: 1 };
 const ADMIT_MAP: Record<string, number> = { ALWAYS: 0, ONCRCTCC: 1, ONCRCTCCPL: 1, ONCHNNLFREE: 2, ONCLRCDFREE: 3 };
 const SQ_MAP: Record<string, number> = { CSQ: 0, TPL: 1, CTCSS: 1, DPL: 2 };
 const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 2, MDCGPCALL: 2 };
+// One-touch "Mode" (OTC_CALLMODETYPE) token→code, from OTC_CALLMODETYPE_Lov. This is the SAME value
+// the radio read packs into one-touch byte0 bits5:3 (callMode), so the file import matches that path.
+// NONE=0 (slot off), DGTLCONV6PT25=1 (digital call), CapPlus=2, Home Revert=3, MDC=4, DMR3=6.
+const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, HOME_REVERT: 3, MDCMODE: 4, DMR3MODE: 6 };
 
 // read the first value of a child tag inside an element's inner XML.
 function g(block: string, tag: string): string | null {
@@ -281,7 +285,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { body } of elements(xml, 'ONE_TCH_CALL_CMP_TYPE')) {
     slot++;
     oneTouch.push({
-      slot, callMode: 0, callType: mapTok(CALLTYPE_MAP, g(body, 'OTC_CALLTYPE'), 2, `one-touch ${slot} call type`),
+      slot, callMode: mapTok(OTC_CALLMODE_MAP, g(body, 'OTC_CALLMODETYPE'), 0, `one-touch ${slot} call mode`),
+      callType: mapTok(CALLTYPE_MAP, g(body, 'OTC_CALLTYPE'), 2, `one-touch ${slot} call type`),
       contactRef: (g(body, 'OTC_UCLITEMTYPE') ?? '').includes('DIGITAL') ? ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | gi(body, 'OTC_UCLITEMID')) >>> 0) : 0,
       textRef: gi(body, 'OTC_TXTMSGITEMID'),
     });

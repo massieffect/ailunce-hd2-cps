@@ -848,7 +848,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CNV_PER_CMP_TYPE ListID="1"><CP_CNVPERSALIAS>Ch2</CP_CNVPERSALIAS><CP_PERSTYPE>ANLGCONV</CP_PERSTYPE>'
     + '<CP_RXFREQ>146.520000</CP_RXFREQ><CP_TXFREQ>146.520000</CP_TXFREQ><CP_CHNLBWDTH>STR_99KHZ</CP_CHNLBWDTH>'
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
-    + '<ONE_TCH_CALL_CMP_TYPE><OTC_CALLTYPE>GRPCALL</OTC_CALLTYPE><OTC_UCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</OTC_UCLITEMTYPE><OTC_UCLITEMID>0</OTC_UCLITEMID><OTC_TXTMSGITEMID>0</OTC_TXTMSGITEMID></ONE_TCH_CALL_CMP_TYPE>'
+    + '<ONE_TCH_CALL_CMP_TYPE><OTC_CALLTYPE>GRPCALL</OTC_CALLTYPE><OTC_CALLMODETYPE>DGTLCONV6PT25</OTC_CALLMODETYPE><OTC_UCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</OTC_UCLITEMTYPE><OTC_UCLITEMID>0</OTC_UCLITEMID><OTC_TXTMSGITEMID>0</OTC_TXTMSGITEMID></ONE_TCH_CALL_CMP_TYPE>'
     + '<QCK_TXT_MSG_DLL_TYPE ListID="0"><QTMSG_QCKTXTMSG>Hello</QTMSG_QCKTXTMSG></QCK_TXT_MSG_DLL_TYPE>'
     + '<CBP_TOPBTNSHORT>EMERGENCYON</CBP_TOPBTNSHORT><CBP_TOPBTNLONG>PERMMNTR</CBP_TOPBTNLONG><CBP_S1BTNSHORT>TGLMNTRONOFF</CBP_S1BTNSHORT>'
     + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR>'
@@ -871,6 +871,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
   check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
+  // one-touch Call Mode from OTC_CALLMODETYPE (DGTLCONV6PT25=1=Call), NOT hardcoded 0/None
+  check('CTB oneTouch callMode derived (DGTLCONV6PT25 → 1 Call, not None)',
+    (r.oneTouch![0] as any).callMode === 1 && (r.oneTouch![0] as any).callType === 2);
   check('CTB zone membership via chain (Zone1 → channels [1,2], Pool flagged)',
     r.zones!.length === 1 && (r.zones![0] as any).name === 'Zone1' && !(r.zones![0] as any).isPool
     && JSON.stringify((r.zones![0] as any).channelNumbers) === '[1,2]');

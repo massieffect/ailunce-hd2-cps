@@ -1946,6 +1946,7 @@ $('read').onclick = async () => {
       renderTrboInfo({ model: r.model, channelCount: r.channelCount, password: r.password ?? null, radioName: r.radioName, radioId: r.radioId, language: r.language });
       trboSelIdx = -1;
       (['tb-add', 'tb-dup', 'tb-del', 'zn-add', 'ct-add', 'rg-add', 'sc-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
+      { const kp = document.getElementById('ct-kind') as HTMLSelectElement | null; if (kp) kp.hidden = !trboContacts.some((x) => x.kind === 'analog'); }  // analog add only when a template exists
       setCount('c-channels', String(trboChannels.length));
       setCount('c-zones', String(trboZones.length));
       setCount('c-contacts', String(trboContacts.length));
@@ -4368,9 +4369,11 @@ $('ct-load').onclick = async () => {
 };
 $('ct-add').onclick = () => {
   if (trboIsMode()) {
-    // Add a digital (DMR) contact — the self-contained common case. Analog contacts reference an
-    // analog-system sub-record (0x0FCC); analog add is a residual (edit/delete work for both kinds).
-    const c = { itemId: trboNewContactSeq--, kind: 'digital', name: 'Contact ' + (trboContacts.filter((x) => x.kind === 'digital').length + 1), callId: 0, callType: 1 };
+    // Kind from the picker. A new analog contact clones the existing analog let (it carries the MDC
+    // analog-system ref 0x0FCC); if there is no analog template to clone, fall back to digital.
+    const kindSel = (document.getElementById('ct-kind') as HTMLSelectElement | null)?.value ?? 'digital';
+    const kind = (kindSel === 'analog' && trboContacts.some((x) => x.kind === 'analog')) ? 'analog' : 'digital';
+    const c = { itemId: trboNewContactSeq--, kind, name: (kind === 'analog' ? 'Analog ' : 'Contact ') + (trboContacts.filter((x) => x.kind === kind).length + 1), callId: 0, callType: 1 };
     trboContacts.push(c); trboContactSel = trboContacts.length - 1;
     trboContactsDirty = true; ($('write') as HTMLButtonElement).disabled = false;
     renderTrboContacts(trboContacts); setCount('c-contacts', String(trboContacts.length));

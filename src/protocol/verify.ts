@@ -428,6 +428,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // encodeContactLet preserves the non-call-type bits of field byte 0 (0x20 route flag kept)
   const enc = trboEncodeContactLet(items[2].data, { kind: 'digital', name: 'X', callId: 1, callType: 2 });
   check('MOTOTRBO encodeContactLet preserves field-byte-0 upper bits', (enc[6] & ~0x07) === 0x20 && (enc[6] & 0x07) === 2);
+
+  // Analog contact add clones the template let → preserves its trailing MDC-system ref (0x0FCC @48)
+  // and call-list id, so a new analog contact points at a real analog system (no new 0x0FCC made).
+  const anLet = new Uint8Array(52); anLet[4] = 0; anLet[5] = 1; anLet[6] = 1; anLet[12] = 0xe0; anLet[13] = 0x01;
+  anLet[48] = 0x0f; anLet[49] = 0xcc;  // AU_MDCSYS ref
+  for (let i = 0; i < 4; i++) { anLet[16 + i * 2] = 0; anLet[16 + i * 2 + 1] = 'Call'.charCodeAt(i); }
+  const anItems = [uclHdr(MOTOTRBO_ANALOG_UCL_HDR, MOTOTRBO_ANALOG_CONTACT_TYPE, 0, 1), { part: 0x80, type: MOTOTRBO_ANALOG_CONTACT_TYPE, id: 0, data: anLet }];
+  const anAdd = trboRebuildContactList(anItems, [{ itemId: 0, kind: 'analog', name: 'Call', callId: 0, callType: 0 }, { itemId: -1, kind: 'analog', name: 'NEW', callId: 0, callType: 0 }]);
+  const anNew = anAdd.items.filter((it) => it.type === MOTOTRBO_ANALOG_CONTACT_TYPE).find((it) => it.id === 1)!;
+  check('MOTOTRBO analog add clones MDC-system ref (0x0FCC) + call-list id',
+    ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc && anNew.data[12] === 0xe0 && anNew.data[13] === 0x01);
 }
 
 // ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──

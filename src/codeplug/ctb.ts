@@ -145,6 +145,8 @@ const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 
 const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, HOME_REVERT: 3, MDCMODE: 4, DMR3MODE: 6 };
 // Analog-contact call type (AU_CALLTYPE_Lov): MDC group / MDC private / analog all-system call.
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
+// Scan list "PL Type" (SP_SCPLTYPE_Lov): disabled / non-priority / priority / priority+non-priority channel.
+const SP_SCPLTYPE_MAP: Record<string, number> = { STR_DISABLED: 0, NONPRIORCHAN: 1, PRIORCHAN: 2, PRIORNONPRIORCHAN: 3 };
 // Per-digital-contact: DU_RINGTYPE_Lov (No Style + Ringer1-10) and DU_ROUTETYPE_Lov.
 const DU_RINGTYPE_MAP: Record<string, number> = { NOSTYLE: 0, RINGER1: 1, RINGER2: 2, RINGER3: 3, RINGER4: 4, RINGER5: 5, RINGER6: 6, RINGER7: 7, RINGER8: 8, RINGER9: 9, RINGER10: 10 };
 const DU_ROUTETYPE_MAP: Record<string, number> = { REGULAR: 0, OPTIONBOARD: 1, NONIP_PERIPHERAL: 2, BROADCAST: 3 };
@@ -242,7 +244,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     scanLists.push({ itemId: id, name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '',
       memberCount: memberRefs.length, memberRefs,
       priority1: gi(body, 'SP_PR1MEMID'), priority2: gi(body, 'SP_PR2MEMID'), designatedTx: gi(body, 'SP_DSGTXMEMID'),
-      // Per-list behaviors — the `.ctb` stores LOGICAL values (ms direct, toggles as 1/0).
+      // Per-list behaviors — the `.ctb` stores LOGICAL values (ms direct, toggles as 1/0, PL Type as a token).
+      plType: mapTok(SP_SCPLTYPE_MAP, g(body, 'SP_SCPLTYPE'), 3, 'scan list PL type'),
       talkback: g(body, 'SP_TLKSCNEN') === '1', channelMarker: g(body, 'SP_PLLOCKCHMARKEN') === '1',
       signalingHoldMs: gi(body, 'SC_SCANSIGHT', 2000), prioritySampleMs: gi(body, 'SCAN_RAD_TBPRIOSAMP', 2000) });
   }

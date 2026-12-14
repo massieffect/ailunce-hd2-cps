@@ -877,7 +877,7 @@ export function rebuildListMembers(items: MototrboItem[], hdrType: number, letTy
  * (SC_SCANSIGHT, raw = (ms−50)/25) and Priority Sample Time (SCAN_RAD_TBPRIOSAMP, raw = (ms−750)/250).
  */
 export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1: number, pri2: number, dsgTx: number,
-  behaviors?: { talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }): MototrboItem[] {
+  behaviors?: { plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }): MototrboItem[] {
   const put = (d: Uint8Array, off: number, chId: number) => {
     const base = LIST_HDR_PREFIX + off;
     if (chId < 0) { d[base] = 0; d[base + 1] = 0; d[base + 2] = 0; d[base + 3] = 0; }
@@ -888,6 +888,7 @@ export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1:
       const d = Uint8Array.prototype.slice.call(it.data); put(d, 2, pri1); put(d, 6, pri2); put(d, 10, dsgTx);
       if (behaviors && d.length >= LIST_HDR_PREFIX + 54) {
         const b = LIST_HDR_PREFIX;
+        if (behaviors.plType != null) d[b + 52] = (d[b + 52] & ~0xc0) | ((behaviors.plType & 0x03) << 6);            // bits7:6
         if (behaviors.talkback != null) d[b + 52] = (d[b + 52] & ~0x10) | (behaviors.talkback ? 0x10 : 0);          // bit4
         if (behaviors.channelMarker != null) d[b + 52] = (d[b + 52] & ~0x20) | (behaviors.channelMarker ? 0x20 : 0); // bit5
         if (behaviors.signalingHoldMs != null) d[b + 53] = Math.max(0, Math.min(255, Math.round((behaviors.signalingHoldMs - 50) / 25)));
@@ -1000,11 +1001,14 @@ export interface MototrboScanList {
   designatedTxRef: number;
   memberRefs: number[];   // channel refs (type<<16 | id)
   // Per-list behaviors (SCAN_PER_DLH header, after the 12-byte prefix):
+  plType: number;           // SP_SCPLTYPE      @52 bits7:6 (0 Disabled/1 Non-Priority/2 Priority/3 Priority+Non-Priority)
   talkback: boolean;        // SP_TLKSCNEN      @52 bit4
   channelMarker: boolean;   // SP_PLLOCKCHMARKEN @52 bit5
   signalingHoldMs: number;  // SC_SCANSIGHT     @53 (8-bit, logical = 50 + raw*25, 50..6375)
   prioritySampleMs: number; // SCAN_RAD_TBPRIOSAMP @18 (8-bit, logical = 750 + raw*250, 750..7750)
 }
+// SP_SCPLTYPE_Lov (scan list "PL Type") display labels.
+export const SCAN_PL_TYPE: Record<number, string> = { 0: 'Disabled', 1: 'Non-Priority Channel', 2: 'Priority Channel', 3: 'Priority and Non-Priority Channel' };
 export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
   const out: MototrboScanList[] = [];
   for (const it of items) {
@@ -1024,6 +1028,7 @@ export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
       itemId: it.id, name,
       priority1Ref: rdU32(d, b + 2), priority2Ref: rdU32(d, b + 6), designatedTxRef: rdU32(d, b + 10),
       memberRefs,
+      plType: (d[b + 52] >> 6) & 0x03,                 // SP_SCPLTYPE bits7:6
       talkback: ((d[b + 52] >> 4) & 1) === 1,          // SP_TLKSCNEN bit4
       channelMarker: ((d[b + 52] >> 5) & 1) === 1,     // SP_PLLOCKCHMARKEN bit5
       signalingHoldMs: 50 + d[b + 53] * 25,            // SC_SCANSIGHT (min 50, step 25)

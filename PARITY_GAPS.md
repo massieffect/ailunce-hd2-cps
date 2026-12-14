@@ -757,6 +757,20 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    `.ctb` import + binary u16 parse + edit round-trip (PASS). Driven on the real app against Sample_XPR6550.ctb: analog "Call1"
    shows Call Type = MDC Group Call, Call ID (Hex) = E001, MDC System = Sys1 (ref 0x0FCC0000) — all matching the sample.
 
+12. **Per-record-block coverage sweep (2026-12-14)** — the #7 audit covered the settings SINGLETONS; this sweep diffed every
+   per-record/list block's reptok fields (a_MORPHEUS/All) against the editors, to catch the kind of per-record gap that let the
+   analog-contact one (item 11) slip. Findings: DIGITAL_UCL (7/7 surfaced ✓); ANALOG_UCL (AU_RVRTPERS "Revert Channel" is
+   Applicable=NA on this radio — tiered out, not a gap; rest done, item 11); ZN_PER_ASGN (ZP_ZONETYPE is reptok but its help
+   label is unresolved + it's the internal user/pool discriminator Massi already handles via `isPool` — not a user field);
+   ONE_TCH_CALL (OTC_HMREVTITEM "Home Revert Channel" is Applicable=NA — tiered out); CP_PGK (both fields surfaced). SP_PR1MEM /
+   SP_PR2MEM read reptok=False with unresolved labels, but Priority Channel 1/2 are bedrock scan-list fields (SP_DSGTXMEM beside
+   them IS reptok, and both carry Enabled + real values) — a gate false-negative for Refer list-members, NOT phantoms, so they
+   stay. **One genuine gap found & fixed: SP_SCPLTYPE "PL Type"** (reptok + ed + resolved label + Applicable=Enabled) — added to
+   the scan list editor as a dropdown (SP_SCPLTYPE_Lov: 0 Disabled / 1 Non-Priority Channel / 2 Priority Channel / 3 Priority and
+   Non-Priority Channel; header @52 bits7:6, folded into `applyScanHeaderRefs` behaviors). Parsed/written both paths; verify.ts
+   PASS; driven on the real app vs Sample_XPR6550.ctb → reads "Priority and Non-Priority Channel" (sample value 3).
+
 **→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED** (the #7 reptok-gated audit's
-last two confirmed gaps, item 10, plus the analog-contact editing residual, item 11, are built & verified on the real app). The
-only thing holding Beta is the structural RADIO WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.
+last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
+which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
+The only thing holding Beta is the structural RADIO WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.

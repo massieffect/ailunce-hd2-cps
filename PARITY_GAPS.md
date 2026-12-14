@@ -833,8 +833,22 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       Type Disabled / Mode Emergency Alarm / Contact None / Retries 5 / Hot Mic 10 / TX Interrupt off — matches the
       sample's one factory-default ESS exactly, both the `.ctb`-open and radio-read paths (same 7 fields). ⚠ The sample's
       Cap+ data is factory-default placeholder (all channels conventional/`NA`, trunking off); *creating* a new ESS
-      system / Cap+ talkgroup / per-channel Cap+ trunking fields (CP_CAPPLUSBEACONINTERVAL etc, `Applicable="NA"` here)
-      are later structural increments, not needed for this screen's 1:1.
+      system / Cap+ talkgroup are later structural increments, not needed for this screen's 1:1.
+    - **Per-channel Cap+ trunking fields — applicability-checked on the real sample (2026-12-14), NOT built: tiered-out,
+      same call as GPS Revert.** The 4 channel-level Cap+ fields the OEM channel screen can show — Beacon Interval (ms)
+      `CP_CAPPLUSBEACONINTERVAL` matrix off21 bits3:0, Int max4800 step480 default1920(=raw4); Slot 1 Channel ID
+      `CP_CAPPLUSCHANNUMSLOT1` off116 whole byte, Int min0 max253 step2 default1; Slot 2 Channel ID
+      `CP_CAPPLUSCHANNUMSLOT2` off117 whole byte **Editable=false** default2 (= Slot1+1); Preference Level
+      `CP_CAPPLUSPREFLEV` off118 bits3:0, List `CP_CAPPLUSPREFLEV_Lov` default ID1 — all read **`Applicable="NA"` on
+      BOTH channels** of the real `Sample_XPR6550.ctb`. They are shown only when the channel's **Channel Type**
+      (`CP_PERSTYPE`, off1, `CP_PERSTYPE_Lov`) is a Cap+ personality (vals 2 `CAPPLUSSYSCONV` / 3 `CAPPLUSVOICECONV` /
+      4 `CAPPLUSDATACONV` / 6-8 Linked Cap+), but every channel in the sample is `ANLGCONV`(0) or `DGTLCONV6PT25`(1), and
+      Massi's Channel Type currently exposes only Analog/Digital. Exposing these 4 would mean (a) adding the Cap+ values to
+      the Channel Type dropdown AND (b) building the Cap+ Voice-Channel-List subsystem they depend on (`CP_TRUNKCHANLISTIT`
+      "Voice List" Refer → a Cap+ channel pool that **does not exist** in this codeplug) — i.e. a blind build with ZERO
+      populated Cap+ data to byte-validate against. Per "only expose fields the CPS shows" + the GPS-Revert precedent, this
+      is deferred until a Cap+-provisioned codeplug is available; the offsets + Lov are recorded here for a quick build then.
+      (Distinct from Batch A, whose headline flags read `Enabled`/`Disabled` = shown on conventional channels.)
     - **Applicability check on the real sample (2026-12-14) — these three are NOT worth a channel dropdown now**
       (applying the item-12 "serialized ≠ shown" lesson): **GPS Revert** reads `Applicable="Disabled"` (digital) / `NA`
       (analog) — not shown; **RAS** reads `Enabled` in serialization but the codeplug has ZERO RASDATA blocks → the
@@ -861,7 +875,9 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
 which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
 **Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B
-Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audited; remaining Batch-B refs = Signaling
-System TX/RX, GPS Revert, RAS still to build (all `NA`/empty on this radio), plus later structural Cap+ increments
-(new ESS / Cap+ talkgroup / per-channel Cap+ trunking)].** The only thing holding Beta is the structural RADIO WRITE not yet being
+Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audited. The remaining unlock candidates are
+all tiered-out (`NA`) or empty on this radio's only sample — Signaling System TX/RX, GPS Revert, RAS, and the 4
+per-channel Cap+ trunking fields (which need a Cap+ `PERSTYPE` + Voice-Channel-List subsystem absent here) — so each is
+applicability-documented with offsets for a quick build once a codeplug populates the backing data, not blind-built now.
+Structural writes (new ESS / Cap+ talkgroup / channel-add class) stay gated on HW proof].** The only thing holding Beta is the structural RADIO WRITE not yet being
 hardware-proven (item 4's blocker), NOT any missing field/screen.

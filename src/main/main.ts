@@ -565,10 +565,14 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const parsed = channelsFromItems(items as any);
       lastTrboItems = items as any;
       lastTrboChannels = parsed;
+      const rxGroupById = new Map<number, string>();
+      for (const g of rxGroups) rxGroupById.set(g.itemId, g.name);
       const chans = parsed.map((c) => {
         const refType = (c.contactRef >>> 16) & 0xffff, refId = c.contactRef & 0xffff;
         const contactName = c.contactRef === 0 ? ''
           : (refType === MOTOTRBO_DIGITAL_CONTACT_TYPE ? (digContactById.get(refId) ?? `#${refId}`) : `#${refId}`);
+        const glId = c.groupListRef & 0xffff;
+        const groupListName = c.groupListRef === 0 ? '' : (rxGroupById.get(glId) ?? `#${glId}`);
         return {
           number: c.number, itemId: c.itemId, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
           rxOffGrid: c.rxOffGrid, txOffGrid: c.txOffGrid,
@@ -578,6 +582,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
           rxToneHz: c.rxToneHz, txToneHz: c.txToneHz, rxDpl: c.rxDpl, txDpl: c.txDpl,
           rxDplInvert: c.rxDplInvert, txDplInvert: c.txDplInvert,
           colorCode: c.colorCode, timeslot: c.timeslot, contactRef: c.contactRef, contactName,
+          groupListRef: c.groupListRef, groupListName,
           autoScan: c.autoScan, vox: c.vox, loneWorker: c.loneWorker, optionBoard: c.optionBoard,
           emphasis: c.emphasis, rfAgc: c.rfAgc, audioEnh: c.audioEnh, squelchLevel: c.squelchLevel,
           allowInterrupt: c.allowInterrupt, inCallCrit: c.inCallCrit,
@@ -598,7 +603,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
         scanLists: scanLists.map((s) => ({ name: s.name, memberCount: s.memberRefs.length,
           priority1: s.priority1Ref, priority2: s.priority2Ref })),
-        rxGroups: rxGroups.map((g) => ({ name: g.name, memberCount: g.memberRefs.length })),
+        rxGroups: rxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length })),
         settings,
         oneTouch: oneTouchFromItems(items as any),
         quickText: quickTextFromItems(items as any),
@@ -638,7 +643,8 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       'txDplInvert', 'colorCode', 'timeslot', 'autoScan', 'vox', 'loneWorker', 'optionBoard', 'emphasis',
       'rfAgc', 'audioEnh', 'squelchLevel', 'allowInterrupt', 'inCallCrit',
       'tocEn', 'rxRefFreq', 'txRefFreq', 'totRekeyDelay', 'rxSigSql', 'voicePrivacy', 'intrptMsgDly',
-      'devMedData', 'opOnTich', 'revBurst', 'plReqData', 'prvtClStPop', 'iffilter'];
+      'devMedData', 'opOnTich', 'revBurst', 'plReqData', 'prvtClStPop', 'iffilter',
+      'contactRef', 'groupListRef'];
     const byId = new Map<number, any>();
     for (const c of lastTrboChannels) byId.set(c.itemId, c);
     const edits: Array<{ part: number; type: number; id: number; data: Buffer }> = [];

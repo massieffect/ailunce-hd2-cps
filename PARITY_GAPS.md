@@ -338,7 +338,7 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Remaining: add/delete/reorder of list items + contact-ref channel assignment (both structural — ISH list rebuild)
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Remaining: add/delete/reorder of list items (structural — ISH list rebuild)
 
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
@@ -567,16 +567,31 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      `RDIS_AUTOLITEEN` ("On User Event") is a real CPS field but ModelTiering limits it to
      Paradise/Phoenix-NEO/Bermuda, NOT a_MATRIX, so correctly off his radio.
    (Every built screen shares the write path, now HW-proven per #1.)
-3. **Contact / Group-List assignment editing** — display-only, GENUINELY blocked on data, not laziness.
-   Dug into the authoritative CPLayout: channel field `CP_TGLISTIT` @0x20 is declared
-   `IshType="4021" IshName="RX_TG_LIST_DLH_TYPE"`, `LayoutType="List"`, `Relationship="Selection"` — an
-   RX-group-**list** selection, a more complex reference than the plain `[type:2 BE][id:2 BE]` item-ref
-   the HW-proven zone list / Digital-Emergency revert use. ALL 42 of his channels = None (ref 0), so
-   there is ZERO on-radio example to validate the encoding against, and guessing it is forbidden
-   (never-guess rule). ⚠️ The read path (main.ts) currently resolves this ref as a DIGITAL CONTACT
-   (`MOTOTRBO_DIGITAL_CONTACT_TYPE` 0xFBE) — inconsistent with the declared IshType 4021; harmless today
-   (all None) but must be re-checked against a channel that actually has a contact/group-list assigned
-   before this is made editable OR trusted for display. Needs a codeplug that exercises the field.
+3. ✅ **Contact Name (TX) + RX Group List assignment editing — DONE 2026-12-14.** Both are now editable
+   dropdowns in the channel modal (`trboContactRefOpts`/`trboGroupListRefOpts` → `data-tf="contactRef"` /
+   `data-tf="groupListRef"`; populated from the parsed digital contacts + RX group lists). Resolved from the
+   authoritative CPLayout: the channel holds TWO distinct references, both plain Int32 `[refType:2 BE][refId:2
+   BE]` item-refs (the SAME HW-proven encoding as the zone list / Digital-Emergency revert — NOT a special
+   "List selection" payload; the `LayoutType="List"` on `CP_TGLISTIT` describes the *target* kind, not the
+   stored bytes):
+   - `CP_TGLISTIT` @**0x20** = **RX Group List** (`groupListRef`, refType `0x0FB5` = RX_TG_LIST_DLH header).
+   - `CP_UKPPERS` @**0x36** = **TX Contact Name** (`contactRef`, refType `0x0FBE` = digital contact / DIGITAL_UCL).
+   The read path previously mis-read the contact at 0x20 with the wrong type; both offset+type are now
+   corrected in `F` (mototrbo.ts). Byte-validated against his real codeplug: all 42 channels = None (ref 0) →
+   whole-codeplug channel no-op round-trips **byte-identical**; a set-contact/set-group edit writes exactly
+   `0F BE 00 ⟨id⟩` @0x36 and `0F B5 00 ⟨id⟩` @0x20 and reads back the same Int32. verify.ts covers all four.
+   (No on-radio populated example was needed — the encoding is the already-HW-proven item-ref, and the no-op
+   proves his real bytes are preserved exactly.)
+   **Confirmed 1:1 against the OEM CPS itself** (not just his dump): decoded the Motorola CPS's own
+   `samples/Sample_XPR6550.ctb` (the shipped sample codeplug for his exact radio) → its `LTD_CODEPLUG
+   VERSION="13.01.03"` XML declares each channel's two refs explicitly — `<CP_TGLISTIT
+   TypeID="RX_TG_LIST_DLH_TYPE">` (RX Group List, 0xFB5) and `<CP_UKPPERS TypeID="DIGITAL_UCL_DLL_TYPE">`
+   (TX Contact, 0xFBE), each carrying a Type + ID (`CP_TGLISTITTYPE`/`CP_TGLISTITID`,
+   `CP_UKPPERSTYPE`/`CP_UKPPERSID`) whose ID is the target list item's `ListID`. That is byte-for-byte the
+   `[refType:2 BE][refId:2 BE]` scheme implemented at 0x20/0x36, with the exact type tags — the OEM
+   serialization is the ground truth, no live radio needed. (`.ctb` = XML-wrapped AES-256-CBC + gzip +
+   RSA-SHA1 sig; decoded in-scratchpad with the already-RE'd codec. Sample channels are also all-None,
+   which is why the no-op is the validating test.)
 4. **Add / delete / reorder channels, zones, contacts** — needs the ISH list to be rebuilt
    (pointer table + let chain), not just a record edit. Guarded with a clear message for now.
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the

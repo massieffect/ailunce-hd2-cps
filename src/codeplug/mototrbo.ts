@@ -80,7 +80,8 @@ const F = {
   power:        { off: 0x10, kind: 'bits', bits: [4, 1] },   // CP_TXPWR
   colorCode:    { off: 0x12, kind: 'bits', bits: [7, 4] },   // CP_COLORCODE
   tot:          { off: 0x14, kind: 'bits', bits: [6, 6] },   // CP_TOT (× 15 s)
-  contactRef:   { off: 0x20, kind: 'i32' },                  // CP_TGLISTIT (talkgroup/contact item ref)
+  groupListRef: { off: 0x20, kind: 'i32' },                  // CP_TGLISTIT — RX Group List ref (IshType 4021 RX_TG_LIST)
+  contactRef:   { off: 0x36, kind: 'i32' },                  // CP_UKPPERS — TX Contact ref (IshType 4030 = 0xFBE digital contact)
   txFreq:       { off: 0x24, kind: 'u32' },                  // CP_TXFREQ (× 5 Hz)
   rxFreq:       { off: 0x28, kind: 'u32' },                  // CP_RXFREQ (× 5 Hz)
   bandwidth:    { off: 0x2d, kind: 'byte' },                 // CP_CHNLBWDTH
@@ -153,7 +154,8 @@ export interface MototrboChannel {
   // digital
   colorCode: number;
   timeslot: number;      // 0 = slot 1, 1 = slot 2
-  contactRef: number;
+  contactRef: number;    // CP_UKPPERS @0x36 — TX Contact (0xFBE digital contact), 0 = None
+  groupListRef: number;  // CP_TGLISTIT @0x20 — RX Group List (0xFB5), 0 = None
   // additional conventional CPS fields
   autoScan: boolean;
   vox: boolean;
@@ -251,7 +253,8 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     txDplInvert: rdBits(raw, F.txDplInv) === 1,
     colorCode: rdBits(raw, F.colorCode),
     timeslot: rdBits(raw, F.timeslot),
-    contactRef: (raw[0x20] << 24) | (raw[0x21] << 16) | (raw[0x22] << 8) | raw[0x23],
+    contactRef: rdU32(raw, F.contactRef.off),      // CP_UKPPERS @0x36 — TX Contact (0xFBE digital contact)
+    groupListRef: rdU32(raw, F.groupListRef.off),  // CP_TGLISTIT @0x20 — RX Group List (0xFB5)
     autoScan: rdBits(raw, F.autoScan) === 1,
     vox: rdBits(raw, F.vox) === 1,
     loneWorker: rdBits(raw, F.loneWorker) === 1,
@@ -333,6 +336,10 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.iffilter, ch.iffilter);
   wrBits(out, F.unmuteRule, ch.unmuteRule);
   wrBits(out, F.compUdpHeader, ch.compUdpHeader);
+  // Item references ([refType:2 BE][refId:2 BE], 0 = None): TX Contact (CP_UKPPERS) + RX Group
+  // List (CP_TGLISTIT). Writing the parsed value is a no-op for unchanged channels (preserved in raw).
+  wrU32(out, F.contactRef.off, (ch.contactRef ?? 0) >>> 0);
+  wrU32(out, F.groupListRef.off, (ch.groupListRef ?? 0) >>> 0);
   return out;
 }
 

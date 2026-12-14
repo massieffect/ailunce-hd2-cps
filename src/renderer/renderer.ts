@@ -2213,7 +2213,7 @@ let trboChannels: Array<Record<string, any>> = [];
 let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }> = [];
 let trboZones: Array<{ name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }> = [];
 let trboScanLists: Array<{ name: string; memberCount: number; priority1: number; priority2: number }> = [];
-let trboRxGroups: Array<{ name: string; memberCount: number }> = [];
+let trboRxGroups: Array<{ itemId: number; name: string; memberCount: number }> = [];
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
 let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
 let trboQuickText: string[] = [];
@@ -2291,6 +2291,22 @@ function trboContactName(c: Record<string, any>): string {
   if (c.channelType !== 1) return '';
   if (c.contactName) return String(c.contactName);
   return c.contactRef ? '#' + String(c.contactRef & 0xffff) : 'None';
+}
+// Channel TX Contact ref = Int32 [refType:2 BE][refId:2 BE]; 0xFBE = digital contact. 0 = None.
+function trboContactRefOpts(c: Record<string, any>): [number, string][] {
+  const list: [number, string][] = [[0, 'None']];
+  for (const ct of trboContacts) if (ct.kind === 'digital') list.push([(((0x0fbe << 16) | ct.itemId) >>> 0), ct.name || '#' + ct.itemId]);
+  const cur = (c.contactRef ?? 0) >>> 0;
+  if (cur && !list.some(([v]) => v === cur)) list.push([cur, c.contactName || '#' + (cur & 0xffff)]);
+  return list;
+}
+// Channel RX Group List ref = Int32 [refType:2 BE][refId:2 BE]; 0xFB5 = RX group list header. 0 = None.
+function trboGroupListRefOpts(c: Record<string, any>): [number, string][] {
+  const list: [number, string][] = [[0, 'None']];
+  for (const g of trboRxGroups) list.push([(((0x0fb5 << 16) | g.itemId) >>> 0), g.name || '#' + g.itemId]);
+  const cur = (c.groupListRef ?? 0) >>> 0;
+  if (cur && !list.some(([v]) => v === cur)) list.push([cur, c.groupListName || '#' + (cur & 0xffff)]);
+  return list;
 }
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
@@ -2648,7 +2664,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
       ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
       ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
-      ${fieldRow('Group List', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact/Group assignment editing is pending write-path validation">`)}
+      ${fieldRow('Contact Name', `<select data-tf="contactRef">${opts(trboContactRefOpts(c), (c.contactRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
     </div>
 
     <div class="sec" data-trbo-only="0">Analog (FM)</div>

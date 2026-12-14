@@ -204,6 +204,34 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     newRec.length === origRec.length && newRec.every((b, i) => b === origRec[i]));
 }
 
+// ── MOTOTRBO channel TX Contact (@0x36 CP_UKPPERS) + RX Group List (@0x20 CP_TGLISTIT) ──
+{
+  const DIG_CONTACT = 0x0fbe, RX_GROUP = 0x0fb5;
+  // None-channel: both refs zero (his real codeplug state). Must parse 0 and round-trip byte-exact.
+  const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+  const items = [{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: rec }];
+  let ch = trboChannelsFromItems(items)[0];
+  check('MOTOTRBO channel contactRef = None (0) when unset',
+    ch.contactRef === 0 && ch.groupListRef === 0);
+  // Assign TX contact itemId 7 (type 0xFBE) and RX group itemId 3 (type 0xFB5).
+  const contactRef = (((DIG_CONTACT << 16) | 7) >>> 0);
+  const groupRef = (((RX_GROUP << 16) | 3) >>> 0);
+  const applied = trboApplyChannels(items, [{ ...ch, contactRef, groupListRef: groupRef }]);
+  const out = applied.find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 1)!.data;
+  check('MOTOTRBO channel TX contact ref written @0x36 = [0F BE 00 07]',
+    out[0x36] === 0x0f && out[0x37] === 0xbe && out[0x38] === 0x00 && out[0x39] === 0x07);
+  check('MOTOTRBO channel RX group list ref written @0x20 = [0F B5 00 03]',
+    out[0x20] === 0x0f && out[0x21] === 0xb5 && out[0x22] === 0x00 && out[0x23] === 0x03);
+  // Re-parse the edited record — the refs read back as the same Int32 values.
+  ch = trboChannelsFromItems([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: out }])[0];
+  check('MOTOTRBO channel contact/group refs read back after write',
+    ch.contactRef === contactRef && ch.groupListRef === groupRef);
+  // No-op (unchanged refs) stays byte-identical.
+  const noop = trboApplyChannels(items, [ch]).find((i) => i.type === MOTOTRBO_CHANNEL_TYPE && i.id === 1)!.data;
+  check('MOTOTRBO channel contact/group no-op byte-identical',
+    noop.length === out.length && noop.every((b, i) => b === out[i]));
+}
+
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──
 {
   // Synthetic 68-byte NETSET: CAI grp 225 @1, Radio IP 192.168.10.1 @8, ARS/TMS ports @32/34/36.

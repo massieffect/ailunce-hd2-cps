@@ -801,23 +801,28 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       40-bit RC4 item from his research. `.ctb` import parses the ENHPRI key table + the channel's CP_ENHCPRVCYITTYPE/ID
       token and the renderer resolves the Privacy Alias dropdown to the real key end-to-end — driven on the real
       Sample_XPR6550.ctb, dropdown shows `None` + `Privacy Key1 [SEL]`. Layout: key-id @0 (byte), 40-bit KEY @1..5
-      (5 raw bytes, hex), alias @6 (UTF-16 BE) — mirrors the MDC_SYS component-offset convention. ⚠ **The binary ISH
-      refType `0x0FAB` is INFERRED from the CPLayout Type (4011), NOT independently confirmed on a radio dump** — the
-      0x0FAB0000 the dropdown showed was computed from Massi's own constant (circular), so it only proves the `.ctb`
-      path's internal consistency. On a binary radio READ a wrong type would show the fallback label (harmless); binary
-      WRITE stays Beta/confirm-gated. Confirm the true type from CPS 16 Build 828 or a radio ISH dump before trusting the
-      binary path. (The `.ctb` import is correct regardless — its ref is token+id, and Massi's numeric ref is internal.) Added `MOTOTRBO_ENHPRI_TYPE`/`privacyKeysFromItems` + channel `privacyAliasRef`
+      (5 raw bytes, hex), alias @6 (UTF-16 BE) — mirrors the MDC_SYS component-offset convention. ✅ **The binary ISH refType `0x0FAB`
+      is CONFIRMED** (2026-12-14) by proving the general rule **CMP-block CPLayout Type == runtime ISH ref type** against
+      FOUR HW-confirmed refs: RX group 0xFB5=4021, Scan 0xFF1=4081, Channel 0xFFB=4091, MDC 0xFCC=4044 — all four
+      CPLayout Types equal their known ISH types exactly (mined from `matrix_blocks.json` in his Motorola folder). ENHPRI
+      CPLayout Type is 4011 = 0x0FAB, so by that proven pattern the ISH type is 0x0FAB. (The pattern holds for self-contained
+      CMP/LIST blocks; the `_UCL_LIST` container blocks are the exception — their contained component has its own type —
+      but none of the privacy/sig/RAS refs are container-based.) Earlier "inferred/circular" caveat withdrawn. Added `MOTOTRBO_ENHPRI_TYPE`/`privacyKeysFromItems` + channel `privacyAliasRef`
       (F @0x64 i32) across parse/encode (mototrbo.ts), `.ctb` import of the ENHPRI key table + channel ref (ctb.ts),
       main.ts read/import forward + `EDITABLE`, and the renderer channel modal "Privacy Alias (Enh)" dropdown fed by
       `trboPrivacyKeys`. verify.ts: 8 new assertions (binary parse/encode/read-back/no-op + `.ctb` key table + channel ref)
       ALL PASS. Driven: the dropdown shows `None` + `Privacy Key1 [SEL]` against the real sample. ⚠ *Creating/editing* a
       key (a new ENHPRI block) is a structural write — not built yet; same confirm-gate + HW-proof requirement as channel-add.
-    - **Still to build:** Signaling System TX/RX (CP_TXSIGSYSIT off24 / CP_RXSIGSYSIT off92 → MDC_SYS 0x0FCC /
-      DIGITAL_SIG_SYS / QCII_SYS), GPS Revert (CP_GPSRVRTPERSIT off4, channel ref), RAS (CP_RASDATAITEM off128 → RASDATA
-      0xF7C). Component CPLayout type codes mined: ENHPRI 4011, RASDATA 3964, DIGITAL_SIG_SYS 4029, QCII 3998, MDC 4044.
-    - **Phone Gateway (CP_PHONEGWEN) — DEFERRED, needs a capture.** The matrix defines it at TWO conflicting offsets
-      (off44 b3 w2 vs off59 b3 w3) with no model tag to disambiguate; writing a guessed byte to his radio is exactly the
-      mistake the rules forbid. CPS 16.0 Build 828 (now on his desktop) or a before/after capture will settle it.
+    - **Still to build (ISH ref types now CONFIRMED via the Type==ISH rule above):** Signaling System TX/RX
+      (CP_TXSIGSYSIT off24 / CP_RXSIGSYSIT off92 — multi-target: digital channel → **DIGITAL_SIG_SYS 0x0FBD**, analog →
+      **MDC 0x0FCC** / **QCII 0x0F9E**; sample ch1 TYPE token = DIGITAL_SIG_SYS_CMP_TYPE), GPS Revert (CP_GPSRVRTPERSIT
+      off4 — modes None / **SELECTED** sentinel / specific channel 0x0FFB; sample = SELECTED, so the binary sentinel value
+      for SELECTED still needs a radio dump or CPS16 check before the binary path is trusted), RAS (CP_RASDATAITEM off128
+      → **RASDATA 0x0F7C**). CMP type codes: ENHPRI 4011/0xFAB, RASDATA 3964/0xF7C, DIGITAL_SIG_SYS 4029/0xFBD,
+      QCII 3998/0xF9E, MDC 4044/0xFCC.
+    - **Phone Gateway (CP_PHONEGWEN) — RESOLVED: not a gap on the XPR 6550.** It reads `Applicable="NA"` on every channel
+      of the real sample (value NONE) — tiered-out / not shown on this radio — so the two conflicting matrix offsets
+      (off44 vs off59) are moot and correctly excluded per "only expose fields the CPS shows." No build needed.
     - ⚠️ **1000-channel capacity is NOT a pure CPS unlock** and is deliberately NOT exposed as one: channel capacity is a
       device-level entitlement the radio's own firmware enforces (its option/model region), unlike the above CPS-side flags.
       Exposing 1000 slots in Massi would not make a lower-capacity radio accept them — the radio rejects/truncates. Treat

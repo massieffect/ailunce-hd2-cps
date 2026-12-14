@@ -2501,11 +2501,19 @@ function v1Blocked(): boolean {
     : 'Editing a .tw: rename and re-tune work; add / remove / reorder isn’t supported yet.');
   return true;
 }
-$('tb-add').onclick = () => { if (v1Blocked()) return; const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true); };
-$('tb-dup').onclick = () => { if (v1Blocked() || selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid(); };
-$('tb-del').onclick = () => { if (v1Blocked() || selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
-$('tb-up').onclick = () => { if (v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
-$('tb-down').onclick = () => { if (v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+// MOTOTRBO: editing existing channels (double-click a row) + General Settings are supported and
+// writable. Add/remove/reorder would resize the channel pool and rewrite the zone slices + 0x0FFD
+// pointer table (an ISH list rebuild not yet built), so block those with a clear message.
+function trboBlocked(): boolean {
+  if (currentRadioModel() !== 'mototrbo') return false;
+  setStatus('idle', 'XPR 6550: edit a channel by double-clicking it (writable). Add / delete / reorder needs the ISH list rebuild — not built yet.');
+  return true;
+}
+$('tb-add').onclick = () => { if (trboBlocked() || v1Blocked()) return; const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true); };
+$('tb-dup').onclick = () => { if (trboBlocked() || v1Blocked() || selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid(); };
+$('tb-del').onclick = () => { if (trboBlocked() || v1Blocked() || selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid(); };
+$('tb-up').onclick = () => { if (trboBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
+$('tb-down').onclick = () => { if (trboBlocked() || v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
 
 // ---- Channel CSV (import/export; labels match the grid, reversible on import) ----
 const rlabel = (list: [number, string][], s: string): number => { const t = s.trim().toLowerCase(); const h = list.find(([, l]) => l.toLowerCase() === t); return h ? h[0] : (parseInt(s, 10) || 0); };
@@ -2518,14 +2526,69 @@ function toneFromLabel(s: string): Tone {
 }
 const CH_CSV_HEAD = ['No', 'Name', 'Type', 'RX Freq', 'TX Freq', 'Power', 'Bandwidth', 'RX Tone', 'TX Tone', 'Color Code', 'Time Slot', 'Admit', 'TOT', 'Contact Type', 'Contact', 'RX Group', 'Scan List'];
 $('tb-export').onclick = () => {
+  if (currentRadioModel() === 'mototrbo') { trboExportCsv(); return; }
   const rows = channels.map((c) => [String(c.num), csvField(c.name), label(MODES, c.modeCode), c.rxMHz.toFixed(5), c.txMHz.toFixed(5), label(PWS, c.pwCode), label(BWS, c.bwCode), toneLabel(c.rxTone), toneLabel(c.txTone), String(c.colorCode), label(SLOTS, c.slot), label(ADMITS, c.admit), String(c.tot), label(CONTACT_TYPES, c.txContactType), String(c.txContact), String(c.rxGroup), String(c.scanList)].join(','));
   const blob = new Blob([[CH_CSV_HEAD.join(',')].concat(rows).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'channels.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
-$('tb-import').onclick = () => ($<HTMLInputElement>('tb-file')).click();
+$('tb-import').onclick = () => {
+  if (currentRadioModel() === 'mototrbo' && !trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first, then import a CSV to edit its channels.'); return; }
+  ($<HTMLInputElement>('tb-file')).click();
+};
+// MOTOTRBO CSV: Zone-aware export matching his channel sheet; import edits existing channels by
+// number (re-tune / rename / tones — the writable path; it does not add or remove channels).
+const TRBO_CSV_HEAD = ['Zone', 'No', 'Name', 'Mode', 'RX (MHz)', 'TX (MHz)', 'BW kHz', 'CTCSS RX', 'CTCSS TX', 'Color Code', 'Slot', 'Power', 'Admit', 'TOT'];
+function trboZoneOf(num: number): string {
+  const z = trboZones.find((zz) => !zz.isPool && (zz.channelNumbers ?? []).includes(num));
+  return z ? z.name : '';
+}
+function trboExportCsv(): void {
+  if (!trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first.'); return; }
+  const sq = (ty: number, hz: number, dpl: number, inv: boolean) => ty === 1 ? (hz ? hz.toFixed(1) : '') : ty === 2 ? ('D' + String(dpl).padStart(3, '0') + (inv ? 'I' : 'N')) : '';
+  const rows = trboChannels.map((c) => [
+    csvField(trboZoneOf(c.number)), String(c.number), csvField(c.name), c.channelType === 1 ? 'Digital' : 'Analog',
+    (c.rxMHz || 0).toFixed(5), (c.txMHz || 0).toFixed(5), (TRBO_BW[c.bandwidth] ?? String(c.bandwidth)),
+    sq(c.rxSquelchTy, c.rxToneHz, c.rxDpl, c.rxDplInvert), sq(c.txSquelchTy, c.txToneHz, c.txDpl, c.txDplInvert),
+    c.channelType === 1 ? String(c.colorCode) : '', c.channelType === 1 ? String(c.timeslot + 1) : '',
+    c.power === 1 ? 'High' : 'Low', String(c.admit), String(c.tot),
+  ].join(','));
+  const blob = new Blob([[TRBO_CSV_HEAD.join(',')].concat(rows).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'xpr6550-channels.csv'; a.click(); URL.revokeObjectURL(a.href);
+  setStatus('ok', `exported ${trboChannels.length} channels to CSV`);
+}
+function trboImportCsv(rows: string[][]): void {
+  const start = /name/i.test(rows[0]?.[2] ?? '') || /zone/i.test(rows[0]?.[0] ?? '') ? 1 : 0;
+  const byNum = new Map<number, Record<string, any>>();
+  for (const c of trboChannels) byNum.set(c.number, c);
+  let edited = 0;
+  for (const r of rows.slice(start)) {
+    const num = parseInt(r[1], 10); const c = byNum.get(num); if (!c) continue;
+    const set = (k: string, v: any) => { if (v !== undefined && v !== '' && v !== null) { c[k] = v; } };
+    set('name', (r[2] ?? '').slice(0, 16));
+    if (r[4]) set('rxMHz', parseFloat(r[4]));
+    if (r[5]) set('txMHz', parseFloat(r[5]));
+    const bw = (r[6] ?? '').trim(); if (bw) c.bandwidth = bw.startsWith('12') ? 50 : bw.startsWith('20') ? 80 : 100;
+    const parseTone = (s: string, which: 'rx' | 'tx') => {
+      s = (s || '').trim(); if (!s) { c[which + 'SquelchTy'] = 0; return; }
+      const m = s.match(/^D(\d+)([NI])$/i);
+      if (m) { c[which + 'SquelchTy'] = 2; c[which + 'Dpl'] = parseInt(m[1], 10); c[which + 'DplInvert'] = m[2].toUpperCase() === 'I'; }
+      else { const hz = parseFloat(s); if (!isNaN(hz)) { c[which + 'SquelchTy'] = 1; c[which + 'ToneHz'] = hz; } }
+    };
+    parseTone(r[7] ?? '', 'rx'); parseTone(r[8] ?? '', 'tx');
+    if (r[9]) set('colorCode', parseInt(r[9], 10));
+    if (r[10]) c.timeslot = (parseInt(r[10], 10) || 1) - 1;
+    const pw = (r[11] ?? '').trim(); if (pw) c.power = /high/i.test(pw) ? 1 : 0;
+    if (r[13]) set('tot', parseInt(r[13], 10));
+    edited++;
+  }
+  renderTrboRows(trboChannels);
+  if (edited) { trboDirty = true; ($('write') as HTMLButtonElement).disabled = false; }
+  setStatus('ok', `CSV applied to ${edited} channel(s) — ⬆ Write to send to the radio`);
+}
 $('tb-file').addEventListener('change', async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
   const rows = parseCsv(await f.text()); if (!rows.length) { ($<HTMLInputElement>('tb-file')).value = ''; return; }
+  if (currentRadioModel() === 'mototrbo') { trboImportCsv(rows); ($<HTMLInputElement>('tb-file')).value = ''; return; }
   const start = /name/i.test(rows[0][1] ?? '') || /no/i.test(rows[0][0] ?? '') ? 1 : 0;
   channels = rows.slice(start).filter((r) => (r[1] ?? '').trim() !== '' || (r[3] ?? '').trim() !== '').map((r, i) => {
     const c = blankChannel(); c.num = i + 1;

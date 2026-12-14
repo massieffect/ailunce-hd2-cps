@@ -87,6 +87,18 @@ const F = {
   name:         { off: 0x3c, kind: 'strBE', len: 32 },       // CP_CNVPERSALIAS (UTF-16, 16 chars)
   txDpl:        { off: 0x60, kind: 'u16' },                  // CP_TXTDPLCD (octal DPL)
   rxDpl:        { off: 0x62, kind: 'u16' },                  // CP_RXDPLCD
+  // Additional conventional fields exposed by the CPS channel screen (FieldAttribute.PCR.
+  // ConventionalPersonality: Visible+Editable). Offsets/bits from CNV_PER_CMP_TYPE.
+  autoScan:     { off: 0x00, kind: 'bits', bits: [5, 1] },   // CP_UTOSCANEN  "Auto Scan"
+  vox:          { off: 0x08, kind: 'bits', bits: [4, 1] },   // CP_VOXSTATE   "VOX"
+  loneWorker:   { off: 0x08, kind: 'bits', bits: [0, 1] },   // CP_LONEWORKEN "Lone Worker"
+  optionBoard:  { off: 0x0b, kind: 'bits', bits: [0, 1] },   // CP_OPBEN      "Option Board"
+  emphasis:     { off: 0x09, kind: 'bits', bits: [1, 2] },   // CP_EMPHASEL   "Voice Emphasis"
+  rfAgc:        { off: 0x11, kind: 'bits', bits: [4, 3] },   // CP_ADVRFAGC   "RF AGC"
+  audioEnh:     { off: 0x13, kind: 'bits', bits: [6, 2] },   // CP_HCS        "Audio Enhancement"
+  squelchLevel: { off: 0x76, kind: 'bits', bits: [7, 4] },   // CP_SQUELCHLEVELSETTING "Squelch Level"
+  allowInterrupt:{ off: 0x15, kind: 'bits', bits: [4, 1] },  // CP_VOICECALLINT "Allow Interruption"
+  inCallCrit:   { off: 0x15, kind: 'bits', bits: [7, 3] },   // CP_MYCALLADCRTR "In Call Criteria"
 } satisfies Record<string, Field>;
 
 export interface MototrboChannel {
@@ -119,6 +131,17 @@ export interface MototrboChannel {
   colorCode: number;
   timeslot: number;      // 0 = slot 1, 1 = slot 2
   contactRef: number;
+  // additional conventional CPS fields
+  autoScan: boolean;
+  vox: boolean;
+  loneWorker: boolean;
+  optionBoard: boolean;
+  emphasis: number;        // EMPHASEL (analog)
+  rfAgc: number;           // ADVRFAGC (analog)
+  audioEnh: number;        // HCS (analog)
+  squelchLevel: number;    // SQUELCHLEVELSETTING 0..9 (analog)
+  allowInterrupt: boolean; // VOICECALLINT (digital)
+  inCallCrit: number;      // MYCALLADCRTR (digital)
   /** Full 132-byte record, preserved verbatim for byte-identical round-trip. */
   raw: Uint8Array;
 }
@@ -191,6 +214,16 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     colorCode: rdBits(raw, F.colorCode),
     timeslot: rdBits(raw, F.timeslot),
     contactRef: (raw[0x20] << 24) | (raw[0x21] << 16) | (raw[0x22] << 8) | raw[0x23],
+    autoScan: rdBits(raw, F.autoScan) === 1,
+    vox: rdBits(raw, F.vox) === 1,
+    loneWorker: rdBits(raw, F.loneWorker) === 1,
+    optionBoard: rdBits(raw, F.optionBoard) === 1,
+    emphasis: rdBits(raw, F.emphasis),
+    rfAgc: rdBits(raw, F.rfAgc),
+    audioEnh: rdBits(raw, F.audioEnh),
+    squelchLevel: rdBits(raw, F.squelchLevel),
+    allowInterrupt: rdBits(raw, F.allowInterrupt) === 1,
+    inCallCrit: rdBits(raw, F.inCallCrit),
     raw: Uint8Array.from(raw),
   };
 }
@@ -222,6 +255,16 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.txDplInv, ch.txDplInvert ? 1 : 0);
   wrBits(out, F.colorCode, ch.colorCode);
   wrBits(out, F.timeslot, ch.timeslot);
+  wrBits(out, F.autoScan, ch.autoScan ? 1 : 0);
+  wrBits(out, F.vox, ch.vox ? 1 : 0);
+  wrBits(out, F.loneWorker, ch.loneWorker ? 1 : 0);
+  wrBits(out, F.optionBoard, ch.optionBoard ? 1 : 0);
+  wrBits(out, F.emphasis, ch.emphasis);
+  wrBits(out, F.rfAgc, ch.rfAgc);
+  wrBits(out, F.audioEnh, ch.audioEnh);
+  wrBits(out, F.squelchLevel, ch.squelchLevel);
+  wrBits(out, F.allowInterrupt, ch.allowInterrupt ? 1 : 0);
+  wrBits(out, F.inCallCrit, ch.inCallCrit);
   return out;
 }
 

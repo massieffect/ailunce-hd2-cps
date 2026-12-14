@@ -2173,6 +2173,12 @@ const TRBO_SLOT_OPTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const TRBO_CC_OPTS: [number, string][] = Array.from({ length: 16 }, (_, i) => [i, String(i)] as [number, string]);
 const TRBO_TOT_OPTS: [number, string][] = [[0, 'Infinite (off)'], ...Array.from({ length: 33 }, (_, i) => [(i + 1) * 15, `${(i + 1) * 15} s`] as [number, string])];
 const TRBO_CTCSS: number[] = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+// Enum option lists (values from CP_*_Lov; labels/field set from FieldAttribute.PCR.ConventionalPersonality — the real CPS screen).
+const TRBO_EMPHASIS_OPTS: [number, string][] = [[0, 'None'], [1, 'De-emphasis'], [2, 'Pre-emphasis'], [3, 'De+Pre-emphasis']];
+const TRBO_AGC_OPTS: [number, string][] = [[0, 'Disabled'], [1, 'Standard'], [2, 'Enhanced']];
+const TRBO_HCS_OPTS: [number, string][] = [[0, 'None'], [1, 'Companding'], [2, 'Flutter Fighter'], [3, 'HearClear']];
+const TRBO_INCALL_OPTS: [number, string][] = [[0, 'Always'], [1, 'Follow Admit Criteria'], [2, 'Transmitter Interrupt']];
+const TRBO_SQLVL_OPTS: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)] as [number, string]);
 const trboCtcssOpts = (cur: number): string =>
   `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
   TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
@@ -2276,38 +2282,56 @@ function openTrboModal(i: number): void {
   const dig = c.channelType === 1;
   $('tmTitle').textContent = `Channel ${c.number} — ${c.name || '(unnamed)'}`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-tf="${f}"${v ? ' checked' : ''}></span>`;
+  // Labels are the exact CPS UINames (FieldAttribute.PCR.ConventionalPersonality).
   $('tmBody').innerHTML = `
     <div class="sec">General</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-tf="channelType">${opts(TRBO_TYPE_OPTS, c.channelType)}</select>`)}
       ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-tf="name" value="${esc(c.name)}">`)}
-      ${fieldRow('RX Frequency [MHz]', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('TX Frequency [MHz]', `<input type="number" step="0.00001" data-tf="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('TX Power', `<select data-tf="power">${opts(TRBO_PWR_OPTS, c.power)}</select>`)}
-      ${fieldRow('TX Admit Criteria', `<select data-tf="admit">${opts(TRBO_ADMIT_OPTS, c.admit)}</select>`)}
-      ${fieldRow('TOT [s]', `<select data-tf="tot">${opts(TRBO_TOT_OPTS, c.tot)}</select>`)}
+      ${fieldRow('Power Level', `<select data-tf="power">${opts(TRBO_PWR_OPTS, c.power)}</select>`)}
+      ${fieldRow('Admit Criteria', `<select data-tf="admit">${opts(TRBO_ADMIT_OPTS, c.admit)}</select>`)}
+      ${fieldRow('TOT (sec)', `<select data-tf="tot">${opts(TRBO_TOT_OPTS, c.tot)}</select>`)}
       ${fieldRow('RX Only', chk('rxOnly', c.rxOnly))}
-      ${fieldRow('Talkaround', chk('talkaround', c.talkaround))}
+      ${fieldRow('Allow Talkaround', chk('talkaround', c.talkaround))}
+      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
+      ${fieldRow('VOX', chk('vox', c.vox))}
+      ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
+      ${fieldRow('Option Board', chk('optionBoard', c.optionBoard))}
+    </div>
+
+    <div class="sec">TX</div>
+    <div class="form4">
+      ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="txMHz" value="${c.txMHz || ''}">`)}
+    </div>
+    <div class="sec">RX</div>
+    <div class="form4">
+      ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
     </div>
 
     <div class="sec" data-trbo-only="1">Digital (DMR)</div>
     <div class="form4" data-trbo-only="1">
       ${fieldRow('Color Code', `<select data-tf="colorCode">${opts(TRBO_CC_OPTS, c.colorCode)}</select>`)}
-      ${fieldRow('Time Slot', `<select data-tf="timeslot">${opts(TRBO_SLOT_OPTS, c.timeslot)}</select>`)}
-      ${fieldRow('Contact', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact assignment editing is pending write-path validation">`)}
+      ${fieldRow('Repeater/Time Slot', `<select data-tf="timeslot">${opts(TRBO_SLOT_OPTS, c.timeslot)}</select>`)}
+      ${fieldRow('In Call Criteria', `<select data-tf="inCallCrit">${opts(TRBO_INCALL_OPTS, c.inCallCrit)}</select>`)}
+      ${fieldRow('Allow Interruption', chk('allowInterrupt', c.allowInterrupt))}
+      ${fieldRow('Group List', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact/Group assignment editing is pending write-path validation">`)}
     </div>
 
     <div class="sec" data-trbo-only="0">Analog (FM)</div>
     <div class="form4" data-trbo-only="0">
-      ${fieldRow('Band Width', `<select data-tf="bandwidth">${opts(TRBO_BW_OPTS, c.bandwidth)}</select>`)}
-      ${fieldRow('RX Signaling', `<select data-tf="rxSquelchTy">${opts(TRBO_SQ_OPTS, c.rxSquelchTy)}</select>`)}
-      ${fieldRow('TX Signaling', `<select data-tf="txSquelchTy">${opts(TRBO_SQ_OPTS, c.txSquelchTy)}</select>`)}
-      ${fieldRow('RX CTCSS [Hz]', `<select data-tf="rxToneHz">${trboCtcssOpts(c.rxToneHz)}</select>`)}
-      ${fieldRow('TX CTCSS [Hz]', `<select data-tf="txToneHz">${trboCtcssOpts(c.txToneHz)}</select>`)}
-      ${fieldRow('RX DPL Code', `<input type="number" min="0" max="777" data-tf="rxDpl" value="${c.rxDpl || 0}">`)}
-      ${fieldRow('TX DPL Code', `<input type="number" min="0" max="777" data-tf="txDpl" value="${c.txDpl || 0}">`)}
+      ${fieldRow('Channel Bandwidth (kHz)', `<select data-tf="bandwidth">${opts(TRBO_BW_OPTS, c.bandwidth)}</select>`)}
+      ${fieldRow('Squelch Type (RX)', `<select data-tf="rxSquelchTy">${opts(TRBO_SQ_OPTS, c.rxSquelchTy)}</select>`)}
+      ${fieldRow('Squelch Type (TX)', `<select data-tf="txSquelchTy">${opts(TRBO_SQ_OPTS, c.txSquelchTy)}</select>`)}
+      ${fieldRow('RX TPL Frequency (Hz)', `<select data-tf="rxToneHz">${trboCtcssOpts(c.rxToneHz)}</select>`)}
+      ${fieldRow('TX TPL Frequency (Hz)', `<select data-tf="txToneHz">${trboCtcssOpts(c.txToneHz)}</select>`)}
+      ${fieldRow('RX DPL Code (Octal)', `<input type="number" min="0" max="777" data-tf="rxDpl" value="${c.rxDpl || 0}">`)}
+      ${fieldRow('TX DPL Code (Octal)', `<input type="number" min="0" max="777" data-tf="txDpl" value="${c.txDpl || 0}">`)}
       ${fieldRow('RX DPL Invert', chk('rxDplInvert', c.rxDplInvert))}
       ${fieldRow('TX DPL Invert', chk('txDplInvert', c.txDplInvert))}
+      ${fieldRow('Voice Emphasis', `<select data-tf="emphasis">${opts(TRBO_EMPHASIS_OPTS, c.emphasis)}</select>`)}
+      ${fieldRow('RF AGC', `<select data-tf="rfAgc">${opts(TRBO_AGC_OPTS, c.rfAgc)}</select>`)}
+      ${fieldRow('Audio Enhancement', `<select data-tf="audioEnh">${opts(TRBO_HCS_OPTS, c.audioEnh)}</select>`)}
+      ${fieldRow('Squelch Level', `<select data-tf="squelchLevel">${opts(TRBO_SQLVL_OPTS, c.squelchLevel)}</select>`)}
     </div>`;
   trboModalToggleSections(dig);
   $('tmBody').querySelector('[data-tf="channelType"]')?.addEventListener('change', (e) => {

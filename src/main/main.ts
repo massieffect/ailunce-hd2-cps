@@ -573,6 +573,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
           rxToneHz: c.rxToneHz, txToneHz: c.txToneHz, rxDpl: c.rxDpl, txDpl: c.txDpl,
           rxDplInvert: c.rxDplInvert, txDplInvert: c.txDplInvert,
           colorCode: c.colorCode, timeslot: c.timeslot, contactRef: c.contactRef, contactName,
+          autoScan: c.autoScan, vox: c.vox, loneWorker: c.loneWorker, optionBoard: c.optionBoard,
+          emphasis: c.emphasis, rfAgc: c.rfAgc, audioEnh: c.audioEnh, squelchLevel: c.squelchLevel,
+          allowInterrupt: c.allowInterrupt, inCallCrit: c.inCallCrit,
         };
       });
       const blk = findPasswordBlock(items);

@@ -355,11 +355,23 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > **Gap inventory by this gate (2026-12-14):** BUILT: Digital Signaling, Digital Emergency, Phone System, Cap+ ESS,
 > **QCII System**, **MDC System** (17 shown fields, built 2026-12-14 — see below), **MDC Calls** + **QCII Calls**
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
-> rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general. REAL GAPS still open:
+> rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general/**telemetry**
+> (built 2026-12-14 — see below). REAL GAPS still open:
 > **Cap+ trunking site lists**
-> (structural), the **2nd–4th MDC/QCII system blocks** (MaxBlockNum=4; the built screens edit the first), possibly
-> **Telemetry** (`TelemetryListItems` 10 — niche, confirm shown). NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor
-> Locations, MDC message/status lists, Telegrams.
+> (structural) and the **2nd–4th MDC/QCII system blocks** (MaxBlockNum=4; the built screens edit the first).
+> NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
+> **Telemetry (VIO) — BUILT 2026-12-14.** `TEL_CMP` 0x1000, 6 FIXED composite entries (3 buttons + 3 VIO, the
+> fixed "Feature" labels). Per-entry: Description (String @0), Action (`TEL_IOCONFIG` 11-value enum @42), Mode
+> (`TEL_MODETYPE` @41 b2w3), Pulse Time ms (`TEL_PULWIDTH` @43, raw×200), Target VIO (`TEL_TGTVIO` @40 bitmask
+> VIO1-5), Channel (`TEL_OTTRPIT` ref 0x0FFB @44), Call (`TEL_DUCLITEM` digital-contact ref 0x0FBE @32), Text
+> Message (`TEL_QTXTMSGITEM` quick-text ref 0x0FBB @36). All 9 shown fields `ProductFamily="Matrix"` + friendly
+> help titles. Offsets from the CPLayout TEL_CMP block; enums from decompiled `TEL_*_Lov`; range from the
+> FieldAttribute. New "Telemetry" nav + a 6-row table with a per-entry detail modal. Both paths: `.ctb` import
+> (ctb.ts) + radio binary (mototrbo.ts telemetryFromItems/applyTelemetry). verify.ts +3 asserts PASS; drove the
+> real `Sample_XPR6550.ctb` — all 6 rows render with the codeplug's default values (Action None, Channel Selected,
+> Pulse 200 ms, no VIO), matching the XML. (His sample has no configured telemetry, so the only unconfirmed-
+> against-real-data detail is the Pulse-Time ×200 scaling, taken from the FieldAttribute Min/Max/Step and
+> round-trip-proven.)
 > **GPS/Location — NOT a gap (resolved 2026-12-14):** the only portable-shown GPS field is `GPS_GPSEN` (help topic
 > "GNSS"; FieldAttribute UIName "GPS"; report-referenced), and it is ALREADY built — `GENSET_FIELDS` carries it with
 > `blk: 0x6f` (GPS_CONFIG_CMP_TYPE 111), so the generic multi-block engine reads/writes it from the right block;

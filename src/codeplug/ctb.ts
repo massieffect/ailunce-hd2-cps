@@ -31,6 +31,7 @@ export interface CtbImportResult {
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
   mdcSystems?: Array<Record<string, any>>;
   qciiSystems?: Array<Record<string, any>>;
+  telemetry?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; mdcSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
@@ -158,6 +159,11 @@ const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DG
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
 // QCII-contact call format (QU_CALLFORMAT_Lov): Two Tone / Long Tone.
 const QU_CALLFORMAT_MAP: Record<string, number> = { TWO_TONE: 0, LONG_TONE: 1 };
+// Telemetry (VIO) enums — from the decompiled TEL_*_Lov consts.
+const TEL_IOCONFIG_MAP: Record<string, number> = { NOCONFIG: 0, PINVOLTHIGH: 1, PINVOLTLOW: 2, TGLVOLTLVL: 3, PULSE: 4, ANNCVIOSSTAT: 5, ANNCSTATTXT: 6, QUERYSTATUS: 7, CPBLESETPINVLT: 128, CPBLETGLPINVLT: 129, CPBLEMAKEPULSE: 130 };
+const TEL_MODETYPE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, ID_LOCAL: 3 };
+const TEL_TGTVIO_MAP: Record<string, number> = { NONE: 0, VIO1: 1, VIO2: 2, VIO3: 4, VIO4: 8, VIO5: 16 };
+const TELEMETRY_FEATURES_CTB = ['Telemetry Button 1', 'Telemetry Button 2', 'Telemetry Button 3', 'Telemetry VIO 1', 'Telemetry VIO 2', 'Telemetry VIO 3'];
 // Scan list "PL Type" (SP_SCPLTYPE_Lov): disabled / non-priority / priority / priority+non-priority channel.
 const SP_SCPLTYPE_MAP: Record<string, number> = { STR_DISABLED: 0, NONPRIORCHAN: 1, PRIORCHAN: 2, PRIORNONPRIORCHAN: 3 };
 // CP_MLTSTSLTEN_Lov (IP Site Connect slot).
@@ -237,6 +243,25 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const qciiSystems: Array<Record<string, any>> = [];
   for (const { attrs, body } of elements(xml, 'QCII_SYS_CMP_TYPE')) {
     qciiSystems.push({ itemId: listId(attrs), name: g(body, 'QCIISYS_QCIISYSALIAS') ?? '' });
+  }
+  // Telemetry (VIO) — 6 fixed TEL_CMP entries (3 buttons + 3 VIO). Refs: Call→digital contact (0x0FBE),
+  // Text Message→quick text (0x0FBB), Channel→channel (0x0FFB, None/Selected/channel). PULWIDTH is in ms.
+  const telemetry: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'TEL_CMP_TYPE')) {
+    const id = listId(attrs);
+    const callType = g(body, 'TEL_DUCLITEMTYPE');
+    const callRef = callType && callType !== 'NONE' ? (((0x0fbe << 16) | gi(body, 'TEL_DUCLITEMID')) >>> 0) : 0;
+    const textType = g(body, 'TEL_QTXTMSGITEMTYPE');
+    const textRef = textType && textType !== 'NONE' ? (((0x0fbb << 16) | gi(body, 'TEL_QTXTMSGITEMID')) >>> 0) : 0;
+    const chType = g(body, 'TEL_OTTRPITTYPE');
+    const channelRef = chType === 'SELECTED' ? 0x0000ffff : (chType && chType !== 'NONE' ? (((0x0ffb << 16) | gi(body, 'TEL_OTTRPITID')) >>> 0) : 0);
+    telemetry.push({ itemId: id, feature: TELEMETRY_FEATURES_CTB[id] ?? `Telemetry ${id + 1}`,
+      desc: g(body, 'TEL_DESC') ?? '',
+      ioConfig: mapTok(TEL_IOCONFIG_MAP, g(body, 'TEL_IOCONFIG'), 0, `telemetry ${id} action`),
+      mode: mapTok(TEL_MODETYPE_MAP, g(body, 'TEL_MODETYPE'), 0, `telemetry ${id} mode`),
+      pulseMs: parseInt(g(body, 'TEL_PULWIDTH') ?? '0', 10) || 0,
+      targetVio: mapTok(TEL_TGTVIO_MAP, g(body, 'TEL_TGTVIO'), 0, `telemetry ${id} target VIO`),
+      channelRef, callRef, textRef });
   }
   // Enhanced Privacy keys (ENHPRI_CMP, 40-bit RC4 key table). Exposed in Massi (entitlement-gated in OEM CPS).
   const privacyKeys: Array<Record<string, any>> = [];
@@ -543,7 +568,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, privacyKeys,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, menu, network,
     controlButtons, phone,
     importGaps: gaps,

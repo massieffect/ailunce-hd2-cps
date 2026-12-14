@@ -28,6 +28,9 @@ import {
   MOTOTRBO_DIGITAL_UCL_HDR,
   MOTOTRBO_ANALOG_UCL_HDR,
   MOTOTRBO_QCII_UCL_HDR,
+  telemetryFromItems as trboTelemetryFromItems,
+  applyTelemetry as trboApplyTelemetry,
+  MOTOTRBO_TELEMETRY_TYPE,
   applyZoneEdits as trboApplyZoneEdits,
   newZoneHeader as trboNewZoneHeader,
   zoneName as trboZoneName,
@@ -576,6 +579,27 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO QCII edit: byte0 Two Tone+no-strip, tones 3047/3130 @field+6/+8, revert channel ref @field+2',
     (quEd.data[6] & 0x03) === 0 && ((quEd.data[12] << 8) | quEd.data[13]) === 3047 && ((quEd.data[14] << 8) | quEd.data[15]) === 3130
     && ((quEd.data[8] << 8) | quEd.data[9]) === 0x0ffb && ((quEd.data[10] << 8) | quEd.data[11]) === 5);
+
+  // Telemetry (TEL_CMP 0x1000, 48-byte composite). desc @0 sz32; call @32 / text @36 / channel @44 refs;
+  // TGTVIO @40 bitmask; MODETYPE @41 b2 w3; IOCONFIG @42; PULWIDTH @43 (raw×200 ms).
+  const telBlk = new Uint8Array(48);
+  telBlk[41] = (2 << 2);  // mode = Capacity Plus (2) in b2.w3
+  telBlk[42] = 4;         // ioConfig = Send Pulse Command
+  telBlk[43] = 5;         // pulse raw 5 → 1000 ms
+  telBlk[40] = 1 | 4;     // target VIO 1 + VIO 3
+  telBlk[44] = 0x0f; telBlk[45] = 0xfb; telBlk[46] = 0x00; telBlk[47] = 0x07; // channel ref 0x0FFB id 7
+  for (let i = 0; i < 2; i++) { telBlk[i * 2] = 0; telBlk[i * 2 + 1] = 'IO'.charCodeAt(i); } // desc "IO"
+  const telItems = [{ part: 0x80, type: MOTOTRBO_TELEMETRY_TYPE, id: 3, data: telBlk }];
+  const telP = trboTelemetryFromItems(telItems)[0] as any;
+  check('MOTOTRBO Telemetry parse: feature by id (VIO 1), desc, mode 2, ioConfig 4, pulse 1000ms, VIO bitmask 5, channel ref',
+    telP.feature === 'Telemetry VIO 1' && telP.desc === 'IO' && telP.mode === 2 && telP.ioConfig === 4
+    && telP.pulseMs === 1000 && telP.targetVio === 5 && telP.channelRef === (((0x0ffb << 16) | 7) >>> 0));
+  const telE = trboApplyTelemetry(telItems, [{ itemId: 3, desc: 'OUT', ioConfig: 1, mode: 1, pulseMs: 3000, targetVio: 2 | 16, callRef: ((0x0fbe << 16) | 2) >>> 0, channelRef: 0x0000ffff }]);
+  const tb = telE.find((it) => it.type === MOTOTRBO_TELEMETRY_TYPE)!.data;
+  check('MOTOTRBO Telemetry edit: ioConfig/mode/pulse(raw15)/VIO bitmask/call ref/channel Selected written at the right offsets',
+    tb[42] === 1 && ((tb[41] >> 2) & 0x07) === 1 && tb[43] === 15 && tb[40] === (2 | 16)
+    && ((tb[32] << 8) | tb[33]) === 0x0fbe && ((tb[34] << 8) | tb[35]) === 2
+    && tb[44] === 0 && tb[45] === 0 && tb[46] === 0xff && tb[47] === 0xff);
 }
 
 // ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──
@@ -1116,6 +1140,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS><AU_MDCSYS>0</AU_MDCSYS><AU_MDCSYSID>0</AU_MDCSYSID><AU_MDCSYSTYPE>MDC_SYS_CMP_TYPE</AU_MDCSYSTYPE></ANALOG_UCL_DLL_TYPE>'
     + '<QCII_SYS_CMP_TYPE ListID="0"><QCIISYS_QCIISYSALIAS>QcSys0</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
     + '<QCII_UCL_DLL_TYPE ListID="0"><QU_CALLFORMAT>TWO_TONE</QU_CALLFORMAT><QU_STRIPPLDPL>0</QU_STRIPPLDPL><QU_RVRTPERS>0</QU_RVRTPERS><QU_RVRTPERSTYPE>SELECTED</QU_RVRTPERSTYPE><QU_RVRTPERSID>0</QU_RVRTPERSID><QU_TONEATXFRE>288.5</QU_TONEATXFRE><QU_TONEBTXFRE>296.5</QU_TONEBTXFRE><QU_CALLENTRYALIAS>QcCall</QU_CALLENTRYALIAS><QU_QCIISYS>0</QU_QCIISYS><QU_QCIISYSID>0</QU_QCIISYSID><QU_QCIISYSTYPE>QCII_SYS_CMP_TYPE</QU_QCIISYSTYPE></QCII_UCL_DLL_TYPE>'
+    + '<TEL_CMP_TYPE ListID="0"><TEL_DESC>VIOa</TEL_DESC><TEL_DUCLITEMTYPE>DIGITAL_UCL_DLL_TYPE</TEL_DUCLITEMTYPE><TEL_DUCLITEMID>0</TEL_DUCLITEMID><TEL_QTXTMSGITEMTYPE>NONE</TEL_QTXTMSGITEMTYPE><TEL_QTXTMSGITEMID>0</TEL_QTXTMSGITEMID><TEL_TGTVIO>VIO1</TEL_TGTVIO><TEL_MODETYPE>DGTLCONV6PT25</TEL_MODETYPE><TEL_IOCONFIG>PULSE</TEL_IOCONFIG><TEL_PULWIDTH>1000</TEL_PULWIDTH><TEL_OTTRPITTYPE>SELECTED</TEL_OTTRPITTYPE><TEL_OTTRPITID>0</TEL_OTTRPITID></TEL_CMP_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
     + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="0"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>1</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
@@ -1170,6 +1195,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'
     && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
+  const tel0 = (r as any).telemetry![0] as any;
+  check('CTB telemetry: feature "Telemetry Button 1", desc VIOa, action PULSE(4), mode Digital(1), VIO1(1), pulse 1000ms, call ref 0x0FBE, channel Selected',
+    (r as any).telemetry!.length === 1 && tel0.feature === 'Telemetry Button 1' && tel0.desc === 'VIOa'
+    && tel0.ioConfig === 4 && tel0.mode === 1 && tel0.targetVio === 1 && tel0.pulseMs === 1000
+    && tel0.callRef === (((0x0fbe << 16) | 0) >>> 0) && tel0.channelRef === 0x0000ffff);
   const qc = r.contacts!.find((c: any) => c.kind === 'qcii') as any;
   check('CTB QCII contact: name, Two Tone, strip off, revert Selected, tones Hz×10 (2885/2965), QCII-sys ref + systems list',
     !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0x0000ffff

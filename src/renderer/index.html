@@ -508,6 +508,7 @@
           <div class="navitem" data-view="qcii">Quik Call II</div>
           <div class="navitem" data-view="mdcsys">MDC System</div>
           <div class="navitem" data-view="phone">Phone System</div>
+          <div class="navitem" data-view="telemetry">Telemetry</div>
         </div>
       </div>
 
@@ -777,6 +778,12 @@
       <section id="view-phone" hidden>
         <h2>Phone System</h2>
         <p class="muted" style="margin-top:-4px">Read the radio to load the phone system.</p>
+      </section>
+
+      <section id="view-telemetry" hidden>
+        <h2>Telemetry</h2>
+        <p class="muted" style="margin-top:-4px">Telemetry VIO entries (3 buttons + 3 VIO). Double-click a row to edit its action, channel, call and target VIO. Read the radio to load.</p>
+        <table class="grid" id="telTable"><thead><tr><th>Feature</th><th>Description</th><th>Action</th><th>Mode</th><th>Channel</th></tr></thead><tbody id="telRows"></tbody></table>
       </section>
 
       <section id="view-v1enc" hidden>
@@ -1309,6 +1316,14 @@
       <header><b id="ctmTitle">Contact</b><button class="x" id="ctmClose">✕</button></header>
       <div class="mbody" id="ctmBody"></div>
       <footer><button id="ctmPrev">← Prev</button><button id="ctmNext" style="margin-right:auto">Next →</button><button id="ctmCancel">Cancel</button><button id="ctmOk" class="primary">OK</button></footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="telModal">
+    <div class="modal" style="max-width:520px">
+      <header><b id="telmTitle">Telemetry</b><button class="x" id="telmClose">✕</button></header>
+      <div class="mbody" id="telmBody"></div>
+      <footer><button id="telmPrev">← Prev</button><button id="telmNext" style="margin-right:auto">Next →</button><button id="telmCancel">Cancel</button><button id="telmOk" class="primary">OK</button></footer>
     </div>
   </div>
 

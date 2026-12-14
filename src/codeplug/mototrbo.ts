@@ -1080,6 +1080,12 @@ function rdU16Z(d: Uint8Array, off: number, maxBytes: number): string {
   let s = ''; for (let i = 0; i < maxBytes; i += 2) { const c = (d[off + i] << 8) | d[off + i + 1]; if (!c) break; s += String.fromCharCode(c); }
   return s;
 }
+/** Write a UTF-16 BE, NUL-filled string into a fixed `maxBytes` region (matches rdU16Z). */
+function wrU16Z(d: Uint8Array, off: number, maxBytes: number, s: string): void {
+  for (let i = 0; i < maxBytes; i++) d[off + i] = 0;
+  const n = Math.min(s.length, maxBytes / 2);
+  for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[off + i * 2] = (c >> 8) & 0xff; d[off + i * 2 + 1] = c & 0xff; }
+}
 export function radioConfigFromItems(items: MototrboItem[]): MototrboRadioConfig | null {
   const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RADIO_CFG_TYPE && x.data.length >= 0xb4);
   if (!it) return null;
@@ -1653,6 +1659,45 @@ export function quickTextFromItems(items: MototrboItem[]): string[] {
     out.push(s);
   }
   return out;
+}
+
+// ── Telemetry / VIO (TEL_CMP, type 0x1000) — 6 FIXED composite entries (3 buttons + 3 VIO), 48 bytes each.
+//   TEL_DESC String @0 sz32 (Description); TEL_DUCLITEM Int32 @32 (digital-contact ref 0x0FBE "Call");
+//   TEL_QTXTMSGITEM Int32 @36 (quick-text ref 0x0FBB "Text Message"); TEL_TGTVIO Byte @40 (VIO target bitmask
+//   VIO1..5 = 1/2/4/8/16); TEL_MODETYPE @41 b2 w3 (Mode); TEL_IOCONFIG Byte @42 (Action enum); TEL_PULWIDTH
+//   Byte @43 (Pulse Time, raw×200 → ms, 200..50000); TEL_OTTRPIT Int32 @44 (channel ref 0x0FFB "Channel").
+//   "Feature" (TEL_HEADER) is a fixed label by row index, not stored. Offsets from the CPLayout TEL_CMP block,
+//   enums from the decompiled TEL_*_Lov consts, ranges from the PCR.TelemetryListItems FieldAttribute.
+export const MOTOTRBO_TELEMETRY_TYPE = 0x1000;
+export const TELEMETRY_FEATURES = ['Telemetry Button 1', 'Telemetry Button 2', 'Telemetry Button 3', 'Telemetry VIO 1', 'Telemetry VIO 2', 'Telemetry VIO 3'];
+export interface MototrboTelemetry { itemId: number; feature: string; desc: string; ioConfig: number; mode: number; pulseMs: number; targetVio: number; channelRef: number; callRef: number; textRef: number; }
+export function telemetryFromItems(items: MototrboItem[]): MototrboTelemetry[] {
+  const out: MototrboTelemetry[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_TELEMETRY_TYPE || it.data.length < 48) continue;
+    const d = it.data;
+    out.push({ itemId: it.id, feature: TELEMETRY_FEATURES[it.id] ?? `Telemetry ${it.id + 1}`,
+      desc: rdU16Z(d, 0, 32), callRef: rdU32(d, 32), textRef: rdU32(d, 36),
+      targetVio: d[40], mode: (d[41] >> 2) & 0x07, ioConfig: d[42], pulseMs: d[43] * 200, channelRef: rdU32(d, 44) });
+  }
+  out.sort((a, b) => a.itemId - b.itemId);
+  return out;
+}
+export function applyTelemetry(items: MototrboItem[], edits: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>): MototrboItem[] {
+  const byId = new Map(edits.map((e) => [e.itemId, e]));
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_TELEMETRY_TYPE && byId.has(it.id) && it.data.length >= 48)) return it;
+    const e = byId.get(it.id)!; const d = Uint8Array.from(it.data);
+    if (e.desc !== undefined) wrU16Z(d, 0, 32, e.desc);
+    if (e.callRef !== undefined) wrU32(d, 32, e.callRef >>> 0);
+    if (e.textRef !== undefined) wrU32(d, 36, e.textRef >>> 0);
+    if (e.targetVio !== undefined) d[40] = e.targetVio & 0xff;
+    if (e.mode !== undefined) d[41] = (d[41] & ~0x1c) | ((e.mode & 0x07) << 2);
+    if (e.ioConfig !== undefined) d[42] = e.ioConfig & 0xff;
+    if (e.pulseMs !== undefined) d[43] = Math.max(0, Math.min(255, Math.round(e.pulseMs / 200)));
+    if (e.channelRef !== undefined) wrU32(d, 44, e.channelRef >>> 0);
+    return { ...it, data: d };
+  });
 }
 
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {

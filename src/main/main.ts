@@ -600,7 +600,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         password: password ?? radioCfg?.cpsPassword ?? null,
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType })),
-        zones: zones.map((z) => ({ name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
+        zones: zones.map((z) => ({ itemId: z.itemId, name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
         scanLists: scanLists.map((s) => ({ name: s.name, memberCount: s.memberRefs.length,
           priority1: s.priority1Ref, priority2: s.priority2Ref })),
         rxGroups: rxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length })),
@@ -628,13 +628,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, allowStructural?: boolean) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, allowStructural?: boolean) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, rebuildChannelList, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyPhoneSystem, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
@@ -672,7 +672,14 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (digSigEdits && Object.keys(digSigEdits).length) work = applyDigSig(work, digSigEdits);
     if (digEmerEdits && Object.keys(digEmerEdits).length) work = applyDigEmer(work, digEmerEdits);
     if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
-    const newItems = rebuildChannelList(work, mergedChannels as any);
+    let newItems = rebuildChannelList(work, mergedChannels as any);
+    // Zone↔channel assignment edits (reorder / add / remove a channel within a zone): rebuild every
+    // zone chain from the edited membership (record ids; deleted records are filtered out).
+    if (zoneAssignEdits && zoneAssignEdits.length) {
+      const membership = new Map<number, number[]>();
+      for (const z of zoneAssignEdits) membership.set(z.zoneItemId, z.recordIds);
+      newItems = rebuildZoneAssignments(newItems, membership);
+    }
 
     // Diff newItems vs the cached read over part 0x80 → create / overwrite / delete.
     const origByKey = new Map<string, Buffer>();

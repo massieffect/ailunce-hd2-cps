@@ -481,24 +481,35 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
  */
 export function rebuildZoneAssignments(items: MototrboItem[], membership: Map<number, number[]>): MototrboItem[] {
   const recordIds = new Set(items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id));
-  // Zones that own a chain (letType 0x0FFD at header [8:10]), ordered by their current head let id to
-  // match the vendor's sequential let-id layout.
+  const chains = readAssignChains(items);                       // head let id -> ordered {letId, recId}
+  const allLetIds = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE).map((it) => it.id);
+  let nextFree = (allLetIds.length ? Math.max(...allLetIds) : -1) + 1;
+  const freeList: number[] = [];                                // let ids freed by removals, reused for adds
+  const allocId = () => (freeList.length ? freeList.sort((a, b) => a - b).shift()! : nextFree++);
+  // Zones that own a chain (letType 0x0FFD at header [8:10]), in head-let-id order.
   const zoneHdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4
     && ((it.data[ZONE_HDR_HEAD_OFF] << 8) | it.data[ZONE_HDR_HEAD_OFF + 1]) === MOTOTRBO_CHANNEL_PTR_TYPE)
     .sort((a, b) => ((a.data[ZONE_HDR_HEAD_OFF + 2] << 8) | a.data[ZONE_HDR_HEAD_OFF + 3]) - ((b.data[ZONE_HDR_HEAD_OFF + 2] << 8) | b.data[ZONE_HDR_HEAD_OFF + 3]));
   const headByZone = new Map<number, number | null>();
-  const newLets: MototrboItem[] = [];
-  let letId = 0;
+  const perZoneLets = new Map<number, Array<{ id: number; recId: number }>>();
+  // Pass 1: assign let ids per zone, reusing each zone's OWN existing let ids in place first (minimal
+  // churn), freeing leftovers. New members pull from the global free pool / a fresh id.
   for (const z of zoneHdrs) {
+    const headId = (z.data[ZONE_HDR_HEAD_OFF + 2] << 8) | z.data[ZONE_HDR_HEAD_OFF + 3];
+    const origIds = (chains.get(headId) ?? []).map((e) => e.letId);
     const members = (membership.get(z.id) ?? []).filter((r) => recordIds.has(r));
-    if (!members.length) { headByZone.set(z.id, null); continue; }
-    headByZone.set(z.id, letId);
-    members.forEach((recId, i) => {
-      const myId = letId + i;
-      const next = i < members.length - 1 ? myId + 1 : null;
-      newLets.push({ part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: myId, data: buildAssignLet(next, recId) });
-    });
-    letId += members.length;
+    const reuse = Math.min(members.length, origIds.length);
+    for (let i = reuse; i < origIds.length; i++) freeList.push(origIds[i]);   // surplus original ids freed
+    perZoneLets.set(z.id, members.map((recId, i) => ({ id: i < origIds.length ? origIds[i] : -1, recId })));
+  }
+  // Pass 2: allocate ids for the still-unassigned (added) members from the free pool / fresh ids.
+  for (const z of zoneHdrs) { const rows = perZoneLets.get(z.id)!; for (const r of rows) if (r.id < 0) r.id = allocId(); }
+  // Emit each zone's chain, threading next-pointers in member order and recording the head.
+  const newLets: MototrboItem[] = [];
+  for (const z of zoneHdrs) {
+    const rows = perZoneLets.get(z.id)!;
+    headByZone.set(z.id, rows.length ? rows[0].id : null);
+    rows.forEach((r, i) => newLets.push({ part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: r.id, data: buildAssignLet(i < rows.length - 1 ? rows[i + 1].id : null, r.recId) }));
   }
   const zonesFixed = items.map((it) => {
     if (it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && headByZone.has(it.id)) {

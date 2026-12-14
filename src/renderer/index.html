@@ -114,6 +114,9 @@
     #chGrid.rt97 .col-dmr { display: none; }
     table.grid td.pencil { text-align: center; cursor: pointer; font-size: 15px; }
     table.grid td.pencil:hover { color: var(--accent); }
+    button.mini { font-size: 12px; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
+    button.mini:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button.mini:disabled { opacity: .4; cursor: default; }
     .badge { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); }
     .badge.dmr { color: var(--accent); border-color: var(--accent); } .badge.fm { opacity: .6; }
 

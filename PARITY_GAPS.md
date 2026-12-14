@@ -605,8 +605,13 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    (reorder stays per-zone, see below). ⚠️ The structural RADIO write (create/delete items) is RE'd but **not
    yet hardware-proven** (ordinary field edits ARE) → it is confirm-gated with an honest warning; backup +
    rollback protect it, first run supervised. **Reorder** is NOT a pool concept on MOTOTRBO (order is per-zone
-   via the chain) — global pool reorder is intentionally not offered. **Still TODO:** add/delete ZONES and
-   CONTACTS (same chain-rebuild technique, their own list types), and a zone↔channel assignment editor (assign
-   an existing/new channel into a specific zone's chain).
+   via the chain) — global pool reorder is intentionally not offered. **Zone↔channel assignment editor DONE
+   2026-12-14:** the zone detail view adds per-zone **add / remove / reorder** of channels; `rebuildZoneAssignments`
+   re-emits that zone's ZN_PER_ASGN chain **minimal-diff** (reuses the zone's own let ids in place, frees surplus,
+   pulls a fresh/freed id for an add, re-threads next-pointers, updates the head pointer). Byte-validated on his
+   codeplug: no-op 0/0/0, reorder = overwrites of only that zone's lets (non-structural → proven write path),
+   remove = a few overwrites + 1 let delete (structural → confirm-gated), add = 1 let create. **Still TODO:**
+   add/delete ZONES and CONTACTS (same chain-rebuild technique, their own list types) + assigning a brand-new
+   (unsaved) channel into a zone in one write (today: add channel → write → re-read → assign).
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

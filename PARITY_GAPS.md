@@ -353,9 +353,10 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > work) is the right signal; the ExistInModels sub-token is not. (Two audits mis-used ExistInModels — §2's "MDC/QCII
 > false gaps" and a same-day revert of QCII — both corrected.)
 > **Gap inventory by this gate (2026-12-14):** BUILT: Digital Signaling, Digital Emergency, Phone System, Cap+ ESS,
-> **QCII System**, **MDC System** (17 shown fields, built 2026-12-14 — see below), + channels/contacts/zones/scan/
+> **QCII System**, **MDC System** (17 shown fields, built 2026-12-14 — see below), **MDC Calls** + **QCII Calls**
+> per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general. REAL GAPS still open:
-> **QCII Calls** (10) + **MDC Calls** (6) per-call sub-lists, **GPS/Location** (`GPS_` fields are Matrix in GeneralSettings
+> **GPS/Location** (`GPS_` fields are Matrix in GeneralSettings
 > but some live in the `GPS_CONFIG` sibling block Massi's RAD_CFG-only reader misses), **Cap+ trunking site lists**
 > (structural), the **2nd–4th MDC/QCII system blocks** (MaxBlockNum=4; the built screens edit the first), possibly
 > **Telemetry** (`TelemetryListItems` 10 — niche, confirm shown). NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor
@@ -367,6 +368,21 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > channel — reuses the DESS pattern). Offsets from the CPLayout MDC block; scalings from the `PCR.MDCSystems` FieldAttribute
 > Min/Max/Step. verify.ts +22 asserts PASS; drove the real `Sample_XPR6550.ctb` → renders "Sys1" with every grounded
 > value. Edits the FIRST MDC system (MaxBlockNum=4; 2nd–4th = follow-up).
+>
+> **MDC Calls + QCII Calls sub-lists — BUILT 2026-12-14.** These are the two analog-signaling contact lists
+> ("Calls" under MDC / Quik-Call II in the OEM tree), integrated into Massi's Contacts screen as a third contact
+> kind. (1) **MDC Calls** = ANALOG_UCL contacts (already had Call Type / Call ID / MDC System) — added the one
+> missing shown field **Revert Channel** (AU_RVRTPERS Int32 ItemRef @field+2, IshType 4091 = channel; None/
+> Selected/channel; AU_RVRTPERS_Zone is FamilyTieredOut on Matrix). (2) **QCII Calls** = QCII_UCL_DLL (let type
+> 0x0F9D, separate list; header 0x7B) — a whole new contact kind Massi lacked, with ALL 9 shown fields: Contact
+> Name (QU_CALLENTRYALIAS), Call Format (QU_CALLFORMAT Two/Long Tone), Revert Channel (QU_RVRTPERS), Tone A/B Freq
+> (QU_TONEATXFRE/QU_TONEBTXFRE u16 Hz×10 @field+6/+8) each with a Code dropdown (QU_CODEA/QU_CODEB = 138 standard
+> Motorola Reed tone codes, decompiled from `QU_CODEA_Lov`; derived from the freq — no own byte), Quik-Call II
+> System (QU_QCIISYS ref 0x0F9E), Strip TPL/DPL (QU_STRIPPLDPL). All 9 verified `ProductFamily="Matrix"`. Offsets
+> from the CPLayout QCII_UCL block; LOVs from re-decompiled consts. Both paths done: `.ctb` import (ctb.ts, +2
+> asserts) and the radio binary let (mototrbo.ts contactsFromItems/encodeContactLet/rebuildContactList — now a
+> 3-kind list, +2 round-trip asserts). Drove the real `Sample_XPR6550.ctb`: the QCII contact "Call1" renders
+> Two Tone / Revert Selected / Tone A+B 288.5 Hz → Code 138 / QCII System Sys1 / Strip off — matching the XML.
 >
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by

@@ -24,8 +24,10 @@ import {
   MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN,
   MOTOTRBO_DIGITAL_CONTACT_TYPE,
   MOTOTRBO_ANALOG_CONTACT_TYPE,
+  MOTOTRBO_QCII_CONTACT_TYPE,
   MOTOTRBO_DIGITAL_UCL_HDR,
   MOTOTRBO_ANALOG_UCL_HDR,
+  MOTOTRBO_QCII_UCL_HDR,
   applyZoneEdits as trboApplyZoneEdits,
   newZoneHeader as trboNewZoneHeader,
   zoneName as trboZoneName,
@@ -551,6 +553,29 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     ((anNew.data[12] << 8) | anNew.data[13]) === 0xf123 && (anNew.data[6] & 0x07) === 2 && ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc);
   check('MOTOTRBO analog add: AU_RVRTPERS Selected (0x0000ffff) written @ field+2 (data[8:11])',
     anNew.data[8] === 0 && anNew.data[9] === 0 && anNew.data[10] === 0xff && anNew.data[11] === 0xff);
+
+  // Quik-Call II contact (QCII_UCL_DLL, let type 0x0F9D): field byte0 b0 CALLFORMAT / b1 STRIPPLDPL,
+  // QU_RVRTPERS i32 @field+2, QU_TONEATXFRE/QU_TONEBTXFRE u16 @field+6/+8 (Hz×10), QU_QCIISYS i32 @field+42.
+  const quLet = new Uint8Array(52); quLet[4] = 0; quLet[5] = 1;
+  quLet[6] = 0x03;               // byte0: CALLFORMAT=1 (Long Tone) + STRIPPLDPL=1
+  quLet[8] = 0; quLet[9] = 0; quLet[10] = 0xff; quLet[11] = 0xff;  // QU_RVRTPERS Selected
+  quLet[12] = (2885 >> 8) & 0xff; quLet[13] = 2885 & 0xff;  // Tone A 288.5 Hz (×10)
+  quLet[14] = (2965 >> 8) & 0xff; quLet[15] = 2965 & 0xff;  // Tone B 296.5 Hz (×10)
+  quLet[48] = 0x0f; quLet[49] = 0x9e;  // QU_QCIISYS ref 0x0F9E id 0
+  for (let i = 0; i < 4; i++) { quLet[16 + i * 2] = 0; quLet[16 + i * 2 + 1] = 'QCII'.charCodeAt(i); }
+  const quItems = [uclHdr(MOTOTRBO_QCII_UCL_HDR, MOTOTRBO_QCII_CONTACT_TYPE, 0, 1), { part: 0x80, type: MOTOTRBO_QCII_CONTACT_TYPE, id: 0, data: quLet }];
+  const quParsed = trboContactsFromItems(quItems).find((c) => c.kind === 'qcii')! as any;
+  check('MOTOTRBO QCII parse: callFormat 1 (Long Tone), stripTones, revert Selected, tones 2885/2965, QCII-sys ref',
+    quParsed.callFormat === 1 && quParsed.stripTones === true && quParsed.revertRef === 0x0000ffff
+    && quParsed.toneA === 2885 && quParsed.toneB === 2965 && quParsed.qciiSysRef === (((0x0f9e << 16) | 0) >>> 0));
+  // edit: flip to Two Tone, clear strip, change tones + revert to a channel; round-trip the bytes.
+  const quAdd = trboRebuildContactList(quItems, [
+    { itemId: 0, kind: 'qcii', name: 'QCII', callId: 0, callType: 0, callFormat: 0, stripTones: false,
+      revertRef: ((0x0ffb << 16) | 5) >>> 0, toneA: 3047, toneB: 3130, qciiSysRef: ((0x0f9e << 16) | 0) >>> 0 }]);
+  const quEd = quAdd.items.filter((it) => it.type === MOTOTRBO_QCII_CONTACT_TYPE).find((it) => it.id === 0)!;
+  check('MOTOTRBO QCII edit: byte0 Two Tone+no-strip, tones 3047/3130 @field+6/+8, revert channel ref @field+2',
+    (quEd.data[6] & 0x03) === 0 && ((quEd.data[12] << 8) | quEd.data[13]) === 3047 && ((quEd.data[14] << 8) | quEd.data[15]) === 3130
+    && ((quEd.data[8] << 8) | quEd.data[9]) === 0x0ffb && ((quEd.data[10] << 8) | quEd.data[11]) === 5);
 }
 
 // ── MOTOTRBO scan list + RX group list member editing (generic single-chain DLL) ──
@@ -1089,6 +1114,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<MDC_SYS_CMP_TYPE ListID="0"><MDCSYS_MDCSYSALIAS>MdcSys0</MDCSYS_MDCSYSALIAS></MDC_SYS_CMP_TYPE>'
     + '<ENHPRI_CMP_TYPE ListID="0"><ENHPRI_PKEYID>1</ENHPRI_PKEYID><ENHPRI_PKEY>AABBCCDDEE</ENHPRI_PKEY><ENHPRI_PKEYALIAS>Privacy Key1</ENHPRI_PKEYALIAS></ENHPRI_CMP_TYPE>'
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS><AU_MDCSYS>0</AU_MDCSYS><AU_MDCSYSID>0</AU_MDCSYSID><AU_MDCSYSTYPE>MDC_SYS_CMP_TYPE</AU_MDCSYSTYPE></ANALOG_UCL_DLL_TYPE>'
+    + '<QCII_SYS_CMP_TYPE ListID="0"><QCIISYS_QCIISYSALIAS>QcSys0</QCIISYS_QCIISYSALIAS></QCII_SYS_CMP_TYPE>'
+    + '<QCII_UCL_DLL_TYPE ListID="0"><QU_CALLFORMAT>TWO_TONE</QU_CALLFORMAT><QU_STRIPPLDPL>0</QU_STRIPPLDPL><QU_RVRTPERS>0</QU_RVRTPERS><QU_RVRTPERSTYPE>SELECTED</QU_RVRTPERSTYPE><QU_RVRTPERSID>0</QU_RVRTPERSID><QU_TONEATXFRE>288.5</QU_TONEATXFRE><QU_TONEBTXFRE>296.5</QU_TONEBTXFRE><QU_CALLENTRYALIAS>QcCall</QU_CALLENTRYALIAS><QU_QCIISYS>0</QU_QCIISYS><QU_QCIISYSID>0</QU_QCIISYSID><QU_QCIISYSTYPE>QCII_SYS_CMP_TYPE</QU_QCIISYSTYPE></QCII_UCL_DLL_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
     + '<RX_TG_LIST_DLL_TYPE ListID="0" ListLetID="0"><RXTG_DGUCLCOMPID>0</RXTG_DGUCLCOMPID><RX_TG_LIST_DLL_TYPE_NTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLL_TYPE_NTLLISHTYPE><RX_TG_LIST_DLL_TYPE_NTLLISHID>1</RX_TG_LIST_DLL_TYPE_NTLLISHID></RX_TG_LIST_DLL_TYPE>'
@@ -1139,10 +1166,15 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.privacyKeys![0] as any).key === 'AABBCCDDEE' && (r.privacyKeys![0] as any).name === 'Privacy Key1');
   const c2 = r.channels![1] as any;
   check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0 && c2.privacyAliasRef === 0);
-  check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2
+  check('CTB contacts (digital group id9 + analog + qcii)', r.contacts!.length === 3
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'
     && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
+  const qc = r.contacts!.find((c: any) => c.kind === 'qcii') as any;
+  check('CTB QCII contact: name, Two Tone, strip off, revert Selected, tones Hz×10 (2885/2965), QCII-sys ref + systems list',
+    !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0x0000ffff
+    && qc.toneA === 2885 && qc.toneB === 2965 && qc.qciiSysRef === (((0x0f9e << 16) | 0) >>> 0)
+    && (r as any).qciiSystems!.length === 1 && (r as any).qciiSystems![0].name === 'QcSys0');
   check('CTB digital contact per-contact fields (ring/route/tones)',
     (r.contacts![0] as any).ringType === 3 && (r.contacts![0] as any).routeType === 1
     && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);

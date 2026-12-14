@@ -27,9 +27,11 @@ export const MOTOTRBO_CHANNEL_PTR_TYPE = 0x0ffd;   // ZN_PER_ASGN_DLL (list let)
 export const MOTOTRBO_ZONE_HDR_TYPE = 0x0ffc;      // ZN_PER_ASGN_DLH (list header): zone name + index
 export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list let)
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
+export const MOTOTRBO_QCII_CONTACT_TYPE = 0x0f9d;    // QCII_UCL_DLL (list let) — Quik-Call II contacts (listEntrySize 46)
 export const MOTOTRBO_MDC_SYS_TYPE = 0x0fcc;         // MDC_SYS_CMP (analog MDC signaling system): alias UTF-16 BE @20
 export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
+export const MOTOTRBO_QCII_UCL_HDR = 0x007b;         // QCII_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
@@ -695,13 +697,19 @@ export const CONTACT_CALL_TYPE: Record<number, string> = { 1: 'Private', 2: 'Gro
 
 export interface MototrboContact {
   itemId: number;
-  kind: 'digital' | 'analog';
+  kind: 'digital' | 'analog' | 'qcii';
   name: string;
   callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
   mdcSysRef?: number; // analog only — AU_MDCSYS (MDC System ref, type<<16|id into 0x0FCC), 0 = None
-  revertRef?: number; // analog only — AU_RVRTPERS (Revert Channel ref @field+2; 0 None / 0x0000ffff Selected / 0x0FFB<<16|id)
+  revertRef?: number; // analog/qcii — AU_RVRTPERS / QU_RVRTPERS (Revert Channel ref @field+2; 0 None / 0x0000ffff Selected / 0x0FFB<<16|id)
+  // Quik-Call II contact (QCII_UCL_DLL) fields — all at the let field area (prefix+N):
+  callFormat?: number;  // qcii — QU_CALLFORMAT b0 (0 Two Tone / 1 Long Tone)
+  stripTones?: boolean; // qcii — QU_STRIPPLDPL b1 (strip TPL/DPL from received signal)
+  toneA?: number;       // qcii — QU_TONEATXFRE u16 @field+6, Hz×10 (288.5 Hz → 2885)
+  toneB?: number;       // qcii — QU_TONEBTXFRE u16 @field+8, Hz×10
+  qciiSysRef?: number;  // qcii — QU_QCIISYS (Quik-Call II System ref, 0x0F9E<<16|id into QCII_SYS), 0 = None
   // digital-only per-contact behaviours (DIGITAL_UCL let, field byte 0 + field+42)
   ringType?: number;        // DU_RINGTYPE @field+42 b3 w4: 0 No Style, 1-10 Ringer1-10
   routeType?: number;       // DU_ROUTETYPE @field0 b7 w2: 0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast
@@ -745,6 +753,17 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
         // AU_RVRTPERS (Revert Channel) Int32 ItemReference @ field+2 ([refType:2 BE][refId:2 BE]; 0 None / 0x0000ffff Selected / 0x0FFB channel).
         revertRef: it.data.length >= LIST_LET_PREFIX + 6 ? rdU32(it.data, LIST_LET_PREFIX + 2) : 0,
         mdcSysRef: it.data.length >= LIST_LET_PREFIX + 46 ? rdU32(it.data, LIST_LET_PREFIX + 42) : 0 });
+    } else if (it.type === MOTOTRBO_QCII_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 10) {
+      // Quik-Call II contact (QCII_UCL_DLL). Field byte 0: QU_CALLFORMAT b0, QU_STRIPPLDPL b1. Tones = u16
+      // Hz×10 @field+6/+8. QU_RVRTPERS ref @field+2, QU_QCIISYS ref @field+42. Name UTF-16 BE @field+10.
+      const d = it.data;
+      out.push({ itemId: it.id, kind: 'qcii', name: rdLetStrBE(d, 10, 32), callId: 0, callType: 0,
+        callFormat: d[LIST_LET_PREFIX] & 0x01,
+        stripTones: ((d[LIST_LET_PREFIX] >> 1) & 1) === 1,
+        revertRef: d.length >= LIST_LET_PREFIX + 6 ? rdU32(d, LIST_LET_PREFIX + 2) : 0,
+        toneA: d.length >= LIST_LET_PREFIX + 8 ? rdU16(d, LIST_LET_PREFIX + 6) : 0,
+        toneB: d.length >= LIST_LET_PREFIX + 10 ? rdU16(d, LIST_LET_PREFIX + 8) : 0,
+        qciiSysRef: d.length >= LIST_LET_PREFIX + 46 ? rdU32(d, LIST_LET_PREFIX + 42) : 0 });
     }
   }
   return out;
@@ -763,7 +782,7 @@ const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
-export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number }): Uint8Array {
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
   for (let i = 0; i < 32; i++) d[CONTACT_NAME_OFF + i] = 0;
   const nm = (c.name || '').slice(0, 16);
@@ -790,6 +809,18 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     if (c.revertRef !== undefined && d.length >= LIST_LET_PREFIX + 6) wrU32(d, LIST_LET_PREFIX + 2, c.revertRef >>> 0);
     // AU_MDCSYS (MDC System ref) i32 BE @ field+42 ([type][id], 0 = None).
     if (c.mdcSysRef !== undefined && d.length >= LIST_LET_PREFIX + 46) wrU32(d, LIST_LET_PREFIX + 42, c.mdcSysRef >>> 0);
+  } else if (c.kind === 'qcii') {
+    // QU_CALLFORMAT b0 (0 Two Tone / 1 Long Tone) + QU_STRIPPLDPL b1 in field byte 0 (preserve the rest).
+    let b0 = d[LIST_LET_PREFIX];
+    if (c.callFormat !== undefined) b0 = (b0 & ~0x01) | (c.callFormat & 0x01);
+    if (c.stripTones !== undefined) b0 = (b0 & ~0x02) | (c.stripTones ? 0x02 : 0);
+    d[LIST_LET_PREFIX] = b0;
+    // QU_RVRTPERS (Revert Channel) i32 BE @ field+2; QU_TONEATXFRE/QU_TONEBTXFRE u16 BE @ field+6/+8 (Hz×10);
+    // QU_QCIISYS (Quik-Call II System ref) i32 BE @ field+42.
+    if (c.revertRef !== undefined && d.length >= LIST_LET_PREFIX + 6) wrU32(d, LIST_LET_PREFIX + 2, c.revertRef >>> 0);
+    if (c.toneA !== undefined && d.length >= LIST_LET_PREFIX + 8) wrU16(d, LIST_LET_PREFIX + 6, c.toneA & 0xffff);
+    if (c.toneB !== undefined && d.length >= LIST_LET_PREFIX + 10) wrU16(d, LIST_LET_PREFIX + 8, c.toneB & 0xffff);
+    if (c.qciiSysRef !== undefined && d.length >= LIST_LET_PREFIX + 46) wrU32(d, LIST_LET_PREFIX + 42, c.qciiSysRef >>> 0);
   }
   return d;
 }
@@ -807,11 +838,13 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
-export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
-  const kinds: Array<{ kind: 'digital' | 'analog'; letType: number; hdrType: number }> = [
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+  const kinds: Array<{ kind: 'digital' | 'analog' | 'qcii'; letType: number; hdrType: number }> = [
     { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
     { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },
+    { kind: 'qcii', letType: MOTOTRBO_QCII_CONTACT_TYPE, hdrType: MOTOTRBO_QCII_UCL_HDR },
   ];
+  const letTypeByHdr = new Map<number, number>(kinds.map((k) => [k.hdrType, k.letType]));
   const newLets: MototrboItem[] = [];
   const headByHdrType = new Map<number, number | null>();
   const countByHdrType = new Map<number, number>();
@@ -839,12 +872,13 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
   }
 
   // Rewrite each UCL header's head ref + count; drop old contact lets; keep everything else.
-  const kept = items.filter((it) => !(it.part === 0x80 && (it.type === MOTOTRBO_DIGITAL_CONTACT_TYPE || it.type === MOTOTRBO_ANALOG_CONTACT_TYPE)))
+  const letTypes = new Set(kinds.map((k) => k.letType));
+  const kept = items.filter((it) => !(it.part === 0x80 && letTypes.has(it.type)))
     .map((it) => {
       if (it.part === 0x80 && headByHdrType.has(it.type) && it.data.length >= 16) {
         const d = Uint8Array.prototype.slice.call(it.data);
         const head = headByHdrType.get(it.type)!;
-        const letType = it.type === MOTOTRBO_DIGITAL_UCL_HDR ? MOTOTRBO_DIGITAL_CONTACT_TYPE : MOTOTRBO_ANALOG_CONTACT_TYPE;
+        const letType = letTypeByHdr.get(it.type)!;
         if (head === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; }
         else { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (head >> 8) & 0xff; d[11] = head & 0xff; }
         const cnt = countByHdrType.get(it.type)!;
@@ -1146,6 +1180,16 @@ export function mdcSystemsFromItems(items: MototrboItem[]): MototrboMdcSystem[] 
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_MDC_SYS_TYPE || it.data.length < 22) continue;
     out.push({ itemId: it.id, name: rdU16Z(it.data, 20, 32) });
+  }
+  return out;
+}
+
+/** Quik-Call II systems (QCII_SYS_CMP, type 0x0F9E) — alias UTF-16 BE @14 — for the QCII contact's System dropdown. */
+export function qciiSystemsFromItems(items: MototrboItem[]): MototrboMdcSystem[] {
+  const out: MototrboMdcSystem[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_QCII_SYS_TYPE || it.data.length < 16) continue;
+    out.push({ itemId: it.id, name: rdU16Z(it.data, 14, 32) });
   }
   return out;
 }

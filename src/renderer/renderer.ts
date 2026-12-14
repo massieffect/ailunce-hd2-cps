@@ -190,7 +190,7 @@ declare global {
         scanLists?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>;
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[]; importGaps?: string[] }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Record<string, number | string>, mdcSysEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Record<string, number | string>, mdcSysEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1339,7 +1339,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii([]); renderTrboMdcSys([]); renderTrboPhone([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii([]); renderTrboMdcSys([]); renderTrboPhone([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1896,6 +1896,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
   trboContacts = (r.contacts ?? []) as any[];
   trboMdcSystems = ((r as any).mdcSystems ?? []) as Array<{ itemId: number; name: string }>;
+  trboQciiSystems = ((r as any).qciiSystems ?? []) as Array<{ itemId: number; name: string }>;
   trboPrivacyKeys = ((r as any).privacyKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string }>;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
   trboZones = (r.zones ?? []) as any[];
@@ -2265,8 +2266,9 @@ function select(i: number) {
 // step (RE'd but not yet hardware-proven, so the ⬆ Write path stays supervised — see renderTrboInfo).
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
 let trboChannels: Array<Record<string, any>> = [];
-let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }> = [];
+let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }> = [];
 let trboMdcSystems: Array<{ itemId: number; name: string }> = [];
+let trboQciiSystems: Array<{ itemId: number; name: string }> = [];
 let trboPrivacyKeys: Array<{ itemId: number; keyId: number; key: string; name: string }> = [];
 let trboContactSel = -1;        // selected contact row index
 let trboContactsDirty = false;
@@ -2594,7 +2596,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   };
 }
 
-function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): void {
+function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; toneA?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): void {
   const rows = document.getElementById('ctRows'); if (!rows) return;
   // MOTOTRBO native call type: 0 = All Call, 1 = Private Call, 2 = Group Call (CONTACT_CALL_TYPE).
   const ctOpts = [[1, 'Private Call'], [2, 'Group Call'], [0, 'All Call']] as const;
@@ -2604,10 +2606,14 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
         <td><input type="text" class="tc-name" maxlength="16" value="${esc(c.name)}" style="width:170px"></td>
         <td>${c.kind === 'digital'
           ? `<select class="tc-ctype">${ctOpts.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select>`
-          : `<span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span>`}</td>
+          : c.kind === 'qcii'
+            ? `<span class="muted">Quik Call II</span>`
+            : `<span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span>`}</td>
         <td class="num">${c.kind === 'digital'
           ? `<input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px">`
-          : (c.callId ? `<span class="muted">${(c.callId & 0xffff).toString(16).toUpperCase().padStart(4, '0')}</span>` : '<span class="muted">—</span>')}</td>
+          : c.kind === 'qcii'
+            ? `<span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)} Hz</span>`
+            : (c.callId ? `<span class="muted">${(c.callId & 0xffff).toString(16).toUpperCase().padStart(4, '0')}</span>` : '<span class="muted">—</span>')}</td>
         <td></td><td></td><td></td></tr>`).join('')
     : '<tr><td colspan="7" class="placeholder">Read the radio to list contacts.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => {
@@ -2630,11 +2636,23 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
   if (st) st.textContent = contacts.length ? `${contacts.length} contact(s)` : '';
 }
 
+// Quik-Call II standard tone-code table (QU_CODEA_Lov / QU_CODEB_Lov, decompiled from PCR.Consts):
+// "<label>:<freq Hz ×10>" — the stored tone u16 is Hz×10, and each code's LOV value IS that same ×10 freq,
+// so Code and Tone Freq are two views of one value. 138 standard Motorola Reed codes; unmatched freq = custom.
+const QCII_CODES: Array<[string, number]> = ('138:2885,108:2965,139:3047,109:3130,140:3217,110:3305,141:3396,CZ:3467,111:3490,142:3586,CA:3589,112:3685,CB:3715,143:3786,DZ:3846,113:3890,DA:3981,144:3998,114:4108,DB:4121,145:4221,EZ:4266,115:4337,EA:4416,146:4457,EB:4571,116:4579,147:4705,FZ:4732,117:4835,FA:4898,148:4968,FB:5070,118:5105,B7:5175,149:5246,GZ:5248,C7:5325,119:5390,GA:5433,A7:5475,150:5539,GB:5623,B8:5625,120:5691,C8:5775,HZ:5821,151:5848,A1:5925,121:6009,HA:6026,B1:6075,152:6174,C9:6225,HB:6237,122:6345,A9:6375,JZ:6457,153:6519,B0:6525,C0:6675,JA:6683,123:6699,A0:6825,154:6883,JB:6918,B9:6975,124:7073,C1:7125,KZ:7167,155:7268,A8:7275,KA:7413,125:7468,A2:7575,156:7674,C2:7725,B2:7875,126:7885,LZ:7943,A3:8025,157:8102,C3:8175,LA:8222,127:8325,A4:8475,LB:8511,158:8555,C4:8625,B4:8775,128:8790,MZ:8810,A5:8925,159:9032,C5:9075,MA:9120,B5:9225,129:9281,A6:9375,MB:9441,C6:9525,160:9537,B6:9675,130:9799,161:10069,131:10347,162:10632,189:10924,190:11225,191:11534,192:11852,193:12178,194:12514,195:12858,196:13212,197:13576,198:13950,199:14334,170:14729,171:15135,172:15552,173:15980,174:16420,175:16872,176:17337,177:17815,178:18305,179:18810,200:19302,201:19891,202:20438,203:20945,204:21556,205:22122,206:22717,207:23346,208:24010,209:24682')
+  .split(',').map((p) => { const [l, f] = p.split(':'); return [l, parseInt(f, 10)] as [string, number]; });
+function qciiCodeOptions(curFx: number): string {
+  const match = QCII_CODES.some(([, f]) => f === curFx);
+  const custom = match ? '' : `<option value="${curFx}" selected>Custom (${(curFx / 10).toFixed(1)} Hz)</option>`;
+  return custom + QCII_CODES.map(([l, f]) => `<option value="${f}"${f === curFx ? ' selected' : ''}>${l}</option>`).join('');
+}
+
 // ── MOTOTRBO digital-contact detail modal (per-contact behaviours the grid doesn't show) ──
 let ctDraftIdx = -1;
 function openCtModal(i: number): void {
   const c = trboContacts[i];
-  if (!c || (c.kind !== 'digital' && c.kind !== 'analog')) return;
+  if (!c || (c.kind !== 'digital' && c.kind !== 'analog' && c.kind !== 'qcii')) return;
+  if (c.kind === 'qcii') { openQciiCtModal(i); return; }
   ctDraftIdx = i;
   $('ctmTitle').textContent = `Contact ${i + 1} — ${c.name || '(unnamed)'}`;
   if (c.kind === 'analog') {
@@ -2670,6 +2688,45 @@ function openCtModal(i: number): void {
     </div>`;
   ($('ctModal')).classList.add('show');
 }
+// Quik-Call II contact modal — QU_CALLENTRYALIAS / QU_CALLFORMAT / QU_STRIPPLDPL / QU_RVRTPERS /
+// QU_TONEATXFRE + QU_CODEA / QU_TONEBTXFRE + QU_CODEB / QU_QCIISYS. Tones stored as Hz×10; the Code
+// dropdown is a derived standard-tone preset that just sets the matching freq (no separate byte).
+function openQciiCtModal(i: number): void {
+  const c = trboContacts[i];
+  ctDraftIdx = i;
+  $('ctmTitle').textContent = `Quik Call II Contact ${i + 1} — ${c.name || '(unnamed)'}`;
+  const cfOpts = [[0, 'Two Tone'], [1, 'Long Tone']] as [number, string][];
+  const chRefOf = (ch: Record<string, any>) => ((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0;
+  const revertOpts = ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, idx) => [chRefOf(ch), `${idx + 1}. ${ch.name || '(unnamed)'}`] as [number, string]));
+  const qsRefOf = (s: { itemId: number }) => ((0x0f9e << 16) | s.itemId) >>> 0;
+  const qsOpts = ([[0, 'None']] as [number, string][]).concat(trboQciiSystems.map((s) => [qsRefOf(s), s.name || '#' + s.itemId] as [number, string]));
+  const toneAfx = c.toneA ?? 0, toneBfx = c.toneB ?? 0;
+  $('ctmBody').innerHTML = `
+    <div class="form4">
+      ${fieldRow('Contact Name', `<input type="text" maxlength="16" data-cf="name" value="${esc(c.name)}">`)}
+      ${fieldRow('Call Format', `<select data-cf="callFormat">${opts(cfOpts, c.callFormat ?? 0)}</select>`)}
+      ${fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0x0000ffff) >>> 0)}</select>`)}
+      ${fieldRow('Tone A Freq (Hz)', `<input type="number" min="288.5" max="3086.0" step="0.1" data-cf="toneAhz" id="quToneAHz" value="${(toneAfx / 10).toFixed(1)}" style="width:110px">`)}
+      ${fieldRow('Code A', `<select id="quCodeA">${qciiCodeOptions(toneAfx)}</select>`)}
+      ${fieldRow('Tone B Freq (Hz)', `<input type="number" min="288.5" max="3086.0" step="0.1" data-cf="toneBhz" id="quToneBHz" value="${(toneBfx / 10).toFixed(1)}" style="width:110px">`)}
+      ${fieldRow('Code B', `<select id="quCodeB">${qciiCodeOptions(toneBfx)}</select>`)}
+      ${fieldRow('Quik-Call II System', `<select data-cf="qciiSysRef">${opts(qsOpts, (c.qciiSysRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Strip TPL/DPL', `<span><input type="checkbox" data-cf="stripTones"${c.stripTones ? ' checked' : ''}></span>`)}
+    </div>`;
+  // Code dropdown picks a standard tone → sets the matching freq input; editing the freq re-selects the code.
+  const wireCode = (codeId: string, hzId: string) => {
+    const code = document.getElementById(codeId) as HTMLSelectElement | null;
+    const hz = document.getElementById(hzId) as HTMLInputElement | null;
+    if (!code || !hz) return;
+    code.addEventListener('change', () => { hz.value = (parseInt(code.value, 10) / 10).toFixed(1); });
+    hz.addEventListener('input', () => {
+      const fx = Math.round((parseFloat(hz.value) || 0) * 10);
+      code.innerHTML = qciiCodeOptions(fx);
+    });
+  };
+  wireCode('quCodeA', 'quToneAHz'); wireCode('quCodeB', 'quToneBHz');
+  ($('ctModal')).classList.add('show');
+}
 function closeCtModal(): void { ($('ctModal')).classList.remove('show'); ctDraftIdx = -1; }
 function saveCtModal(): void {
   if (ctDraftIdx < 0) return;
@@ -2680,6 +2737,8 @@ function saveCtModal(): void {
     const v = (el as HTMLInputElement | HTMLSelectElement).value;
     if (f === 'name') c.name = v;
     else if (f === 'callIdHex') c.callId = (parseInt(v, 16) || 0) & 0xffff;   // AU_CALLLSTID (MDC ANI id, hex)
+    else if (f === 'toneAhz') c.toneA = Math.round((parseFloat(v) || 0) * 10); // QU_TONEATXFRE Hz → Hz×10
+    else if (f === 'toneBhz') c.toneB = Math.round((parseFloat(v) || 0) * 10); // QU_TONEBTXFRE Hz → Hz×10
     else (c as any)[f] = parseInt(v, 10) || 0;
   });
   trboContactsDirty = true;
@@ -4141,7 +4200,7 @@ $('write').onclick = async () => {
     // Contact edits (field edits + add/delete, both kinds). Sent whenever contacts are dirty; a no-op
     // when nothing changed (every existing contact kept → byte-identical).
     const contactEdits = trboContactsDirty
-      ? trboContacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone }))
+      ? trboContacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, callFormat: c.callFormat, stripTones: c.stripTones, toneA: c.toneA, toneB: c.toneB, qciiSysRef: c.qciiSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone }))
       : undefined;
     const zoneAssignEdits = trboZonesDirty
       ? Object.entries(trboZoneMembers).map(([zid, recs]) => ({ zoneItemId: Number(zid), recordIds: recs }))

@@ -30,6 +30,7 @@ export interface CtbImportResult {
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
   mdcSystems?: Array<Record<string, any>>;
+  qciiSystems?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; mdcSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
@@ -155,6 +156,8 @@ const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 
 const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DGTLCONVCAPPLUS: 2, HOME_REVERT: 3, MDCMODE: 4, DMR3MODE: 6 };
 // Analog-contact call type (AU_CALLTYPE_Lov): MDC group / MDC private / analog all-system call.
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
+// QCII-contact call format (QU_CALLFORMAT_Lov): Two Tone / Long Tone.
+const QU_CALLFORMAT_MAP: Record<string, number> = { TWO_TONE: 0, LONG_TONE: 1 };
 // Scan list "PL Type" (SP_SCPLTYPE_Lov): disabled / non-priority / priority / priority+non-priority channel.
 const SP_SCPLTYPE_MAP: Record<string, number> = { STR_DISABLED: 0, NONPRIORCHAN: 1, PRIORCHAN: 2, PRIORNONPRIORCHAN: 3 };
 // CP_MLTSTSLTEN_Lov (IP Site Connect slot).
@@ -230,6 +233,11 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'MDC_SYS_CMP_TYPE')) {
     mdcSystems.push({ itemId: listId(attrs), name: g(body, 'MDCSYS_MDCSYSALIAS') ?? '' });
   }
+  // Quik-Call II systems (referenced by QCII contacts' QU_QCIISYS) — alias + itemId for the dropdown.
+  const qciiSystems: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'QCII_SYS_CMP_TYPE')) {
+    qciiSystems.push({ itemId: listId(attrs), name: g(body, 'QCIISYS_QCIISYSALIAS') ?? '' });
+  }
   // Enhanced Privacy keys (ENHPRI_CMP, 40-bit RC4 key table). Exposed in Massi (entitlement-gated in OEM CPS).
   const privacyKeys: Array<Record<string, any>> = [];
   for (const { attrs, body } of elements(xml, 'ENHPRI_CMP_TYPE')) {
@@ -250,6 +258,24 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`),
       revertRef,
       mdcSysRef: mdcType && mdcType !== 'NONE' ? (((0x0fcc << 16) | gi(body, 'AU_MDCSYSID')) >>> 0) : 0 });
+  }
+  for (const { attrs, body } of elements(xml, 'QCII_UCL_DLL_TYPE')) {
+    const id = listId(attrs);
+    const quName = g(body, 'QU_CALLENTRYALIAS') ?? '';
+    // QU_RVRTPERS (Revert Channel): NONE → 0, SELECTED → 0x0000ffff, else channel ref (0x0FFB<<16 | id).
+    const rvType = g(body, 'QU_RVRTPERSTYPE');
+    const quRevert = rvType === 'SELECTED' ? 0x0000ffff
+      : (rvType && rvType !== 'NONE') ? (((0x0ffb << 16) | gi(body, 'QU_RVRTPERSID')) >>> 0) : 0;
+    // QU_QCIISYS → Quik-Call II System ref (0x0F9E<<16 | id) when set (not NONE), else 0.
+    const qsType = g(body, 'QU_QCIISYSTYPE');
+    const qciiSysRef = qsType && qsType !== 'NONE' ? (((0x0f9e << 16) | gi(body, 'QU_QCIISYSID')) >>> 0) : 0;
+    // Tones are stored as Hz; Massi keeps them as Hz×10 (integer) to match the binary u16 + the Code LOV.
+    contacts.push({ itemId: id, kind: 'qcii', name: quName, callId: 0, callType: 0,
+      callFormat: mapTok(QU_CALLFORMAT_MAP, g(body, 'QU_CALLFORMAT'), 0, `QCII contact "${quName}" call format`),
+      stripTones: g(body, 'QU_STRIPPLDPL') === '1',
+      toneA: Math.round(parseFloat(g(body, 'QU_TONEATXFRE') ?? '0') * 10),
+      toneB: Math.round(parseFloat(g(body, 'QU_TONEBTXFRE') ?? '0') * 10),
+      revertRef: quRevert, qciiSysRef });
   }
 
   // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──
@@ -517,7 +543,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, privacyKeys,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, privacyKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, menu, network,
     controlButtons, phone,
     importGaps: gaps,

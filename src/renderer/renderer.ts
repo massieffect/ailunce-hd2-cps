@@ -2211,6 +2211,10 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   RC_ACTMICSRC: [[0, 'Accessory Mic'], [1, 'Front Accessory Mic'], [2, 'Internal Mic']],
   RC_OORIND: [[0, 'Disabled'], [1, 'Alert Only'], [2, 'Display Only'], [3, 'Alert + Display']],
   RC_CODEPLUGPASSWORDPOLICY: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
+  CR_MONTYPE: [[0, 'Open Squelch'], [1, 'Silent']],
+  // Cable Type — single-connector portable subset (MBPTT a_MATRIX-hidden; DEFAULT subscriber-hidden;
+  // FRONT/REAR = mobile dual-connector). Values + labels from ACCY_3RDPPCBLMD_Lov + RFResources.
+  ACCY_3RDPPCBLMD: [[0, 'Motorola Solutions'], [1, 'PC & Audio'], [2, 'Data Accessory'], [3, 'Telemetry'], [4, 'Generic']],
 };
 
 // Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
@@ -2234,6 +2238,10 @@ const TRBO_REFFREQ_OPTS: [number, string][] = [[0, 'Default'], [1, '8.4 MHz'], [
 const TRBO_SIGSQL_OPTS: [number, string][] = [[0, 'And'], [1, 'Or']];
 const TRBO_REVBURST_OPTS: [number, string][] = [[0, 'None'], [1, 'Non-Standard'], [2, 'Standard']];
 const TRBO_IFFILTER_OPTS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];
+// CP_UNMUTETYPE "Unmute Rule" (0-2) + CP_TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (Matrix
+// 1-bit field → only None/MSI reachable; DMR Standard=2 needs a 2-bit field on newer families).
+const TRBO_UNMUTE_OPTS: [number, string][] = [[0, 'Std Unmute, Mute'], [1, 'And Unmute, Mute'], [2, 'And Unmute, Or Mute']];
+const TRBO_COMPUDP_OPTS: [number, string][] = [[0, 'None'], [1, 'MSI']];
 const trboCtcssOpts = (cur: number): string =>
   `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
   TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
@@ -2559,6 +2567,7 @@ function openTrboModal(i: number): void {
       ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
       ${fieldRow('Ref Frequency (MHz)', `<select data-tf="rxRefFreq">${opts(TRBO_REFFREQ_OPTS, c.rxRefFreq)}</select>`)}
       ${fieldRow('Signaling Squelch', `<select data-tf="rxSigSql">${opts(TRBO_SIGSQL_OPTS, c.rxSigSql)}</select>`)}
+      ${fieldRow('Unmute Rule', `<select data-tf="unmuteRule">${opts(TRBO_UNMUTE_OPTS, c.unmuteRule)}</select>`)}
     </div>
 
     <div class="sec" data-trbo-only="1">Digital (DMR)</div>
@@ -2570,6 +2579,7 @@ function openTrboModal(i: number): void {
       ${fieldRow('Private Call Confirmed', chk('prvtClStPop', c.prvtClStPop))}
       ${fieldRow('Data Call Confirmed', chk('devMedData', c.devMedData))}
       ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
+      ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
       ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
       ${fieldRow('Group List', `<input type="text" value="${esc(trboContactName(c))}" disabled title="Contact/Group assignment editing is pending write-path validation">`)}
     </div>

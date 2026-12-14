@@ -120,6 +120,8 @@ const F = {
   plReqData:    { off: 0x10, kind: 'bits', bits: [7, 1] },   // CP_PLREQDATA  "PL for Data"
   prvtClStPop:  { off: 0x12, kind: 'bits', bits: [1, 2] },   // CP_PRVTCLSTPOP "Private Call Confirmed"
   iffilter:     { off: 0x2c, kind: 'bits', bits: [2, 1] },   // CP_IFFILTER   "IF Filter Type"
+  unmuteRule:   { off: 0x00, kind: 'bits', bits: [1, 2] },   // CP_UNMUTETYPE "Unmute Rule" (0-2)
+  compUdpHeader:{ off: 0x09, kind: 'bits', bits: [7, 1] },   // CP_TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (1-bit on Matrix: None/MSI)
 } satisfies Record<string, Field>;
 
 export interface MototrboChannel {
@@ -176,6 +178,8 @@ export interface MototrboChannel {
   plReqData: boolean;      // PLREQDATA "PL for Data"
   prvtClStPop: boolean;    // PRVTCLSTPOP "Private Call Confirmed" (digital)
   iffilter: number;        // IFFILTER "IF Filter Type" (analog)
+  unmuteRule: number;      // UNMUTETYPE "Unmute Rule" (0 Std / 1 And+Std / 2 And+Or)
+  compUdpHeader: number;   // TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (0 None / 1 MSI; Matrix 1-bit)
   /** Full 132-byte record, preserved verbatim for byte-identical round-trip. */
   raw: Uint8Array;
 }
@@ -271,6 +275,8 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     plReqData: rdBits(raw, F.plReqData) === 1,
     prvtClStPop: rdBits(raw, F.prvtClStPop) !== 0,
     iffilter: rdBits(raw, F.iffilter),
+    unmuteRule: rdBits(raw, F.unmuteRule),
+    compUdpHeader: rdBits(raw, F.compUdpHeader),
     raw: Uint8Array.from(raw),
   };
 }
@@ -325,6 +331,8 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.plReqData, ch.plReqData ? 1 : 0);
   wrBits(out, F.prvtClStPop, ch.prvtClStPop ? 1 : 0);
   wrBits(out, F.iffilter, ch.iffilter);
+  wrBits(out, F.unmuteRule, ch.unmuteRule);
+  wrBits(out, F.compUdpHeader, ch.compUdpHeader);
   return out;
 }
 

@@ -128,6 +128,21 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('MOTOTRBO admit edit does NOT clobber Busy LED bit4', (e2[0] & 0x10) === 0x10);
   }
 
+  // Unmute Rule (CP_UNMUTETYPE off0 bits1..0) + Compressed UDP Data Header (CP_TXCOMPUDPIPHEADEN off9 bit7)
+  {
+    const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+    r[0] = 0x5a;   // ...ADMIT(3:2)=2, UNMUTE(1:0)=2 (And Unmute, Or Mute)
+    r[9] = 0x83;   // bit7=1 (MSI) + low bits preserved
+    const c = parseTrboChannel(r, 1, 0);
+    check('MOTOTRBO Unmute Rule decodes bits1..0 (0x5a → 2)', c.unmuteRule === 2);
+    check('MOTOTRBO Compressed UDP Header decodes bit7 (0x83 → 1=MSI)', c.compUdpHeader === 1);
+    const e = encodeTrboChannel({ ...c, unmuteRule: 0, compUdpHeader: 0 });
+    check('MOTOTRBO Unmute/UDP edit touches only bytes 0 and 9',
+      e.every((b, i) => (i === 0 || i === 9) || b === r[i]));
+    check('MOTOTRBO Unmute Rule 2→0 preserves admit bits3..2', ((e[0] >> 2) & 3) === 2);
+    check('MOTOTRBO Compressed UDP 1→0 preserves off9 low bits', (e[9] & 0x7f) === 0x03);
+  }
+
   // Edit TX to 467.5625 MHz, confirm only the TX dword (0x24..0x27) changes.
   const edited = { ...ch, txMHz: 467.5625 };
   const out = encodeTrboChannel(edited);
@@ -236,12 +251,14 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const pswd = new Uint8Array(12);                            // PSWD string "1111" UTF-16BE
   for (let i = 0; i < 4; i++) { pswd[i*2] = 0; pswd[i*2+1] = 0x31; }
   const gps = new Uint8Array(12);   gps[1] = 0x01;            // GPS_GPSEN on
+  const cnv = new Uint8Array(4);    cnv[0] = 1 << 4;          // CR_MONTYPE byte0 bit4 = 1 (Silent)
   const items = [
     { part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: radcfg },
     { part: 0x80, type: 0x7d, id: 0, data: surc },
     { part: 0x80, type: 0x6b, id: 0, data: txt },
     { part: 0x80, type: 0x7c, id: 0, data: pswd },
     { part: 0x80, type: 0x6f, id: 0, data: gps },
+    { part: 0x80, type: 0x26, id: 0, data: cnv },
   ];
   const s = trboSettingsFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
@@ -252,6 +269,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO GenSet SURC_TXTMSGALTTNDUR reads 5 (SURC block)', val('SURC_TXTMSGALTTNDUR') === 5);
   check('MOTOTRBO GenSet PSWD_PSWDDATA reads "1111" (PSWD block)', val('PSWD_PSWDDATA') === '1111');
   check('MOTOTRBO GenSet GPS_GPSEN reads on (GPS block)', val('GPS_GPSEN') === 1);
+  check('MOTOTRBO GenSet CR_MONTYPE reads 1=Silent (CNV_RAD byte0 bit4)', val('CR_MONTYPE') === 1);
   // no-op apply (every field at its read value) is byte-identical across every block
   const noop: Record<string, number | string> = {};
   for (const f of s) noop[f.name] = f.value;
@@ -271,11 +289,18 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const cfgOut = out.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
   check('MOTOTRBO GenSet SURC edit writes the SURC block', surcOut[11] === 30);
   check('MOTOTRBO GenSet SURC edit leaves RAD_CFG untouched', cfgOut.every((b, i) => b === radcfg[i]));
+  // cross-block routing: CR_MONTYPE lives in CNV_RAD (0x26); editing it touches only byte0 bit4 there
+  const outM = trboApplySettings(items as any, { CR_MONTYPE: 0 });  // → Open Squelch (clear bit4)
+  const cnvOut = outM.find((x) => x.type === 0x26)!.data;
+  const cfgOutM = outM.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet CR_MONTYPE 0 clears CNV_RAD byte0 bit4', (cnvOut[0] & 0x10) === 0);
+  check('MOTOTRBO GenSet CR_MONTYPE edit leaves RAD_CFG untouched', cfgOutM.every((b, i) => b === radcfg[i]));
 }
 
 // ── MOTOTRBO Accessories: ACCESSORY_CONNECTOR (0x6d) + RAD_CFG accessory mic gains ──
 {
   const acc = new Uint8Array(16); acc[0] = 0x01;            // ACCY_VOLCTRLEN bit0 = Volume Control on
+  acc[1] = 2;                                               // ACCY_3RDPPCBLMD = 2 (Data Accessory)
   const radcfg = new Uint8Array(372);
   radcfg[27] = 15;  // RC_EXTANLGFX raw 15 → -30+15 = -15 dB
   radcfg[29] = 16;  // RC_EXTDIGFX raw 16 → -30+16 = -14 dB
@@ -286,6 +311,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const s = trboAccessoriesFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
   check('MOTOTRBO Accessories Volume Control on (0x6d)', val('ACCY_VOLCTRLEN') === 1);
+  check('MOTOTRBO Accessories Cable Type raw 2 → Data Accessory (0x6d byte1)', val('ACCY_3RDPPCBLMD') === 2);
   check('MOTOTRBO Accessories Analog Accessory Mic Gain raw 15 → -15 dB', val('RC_EXTANLGFX') === -15);
   check('MOTOTRBO Accessories Digital Accessory Mic Gain raw 16 → -14 dB', val('RC_EXTDIGFX') === -14);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
@@ -304,6 +330,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const acc2 = out2.find((x) => x.type === 0x6d)!.data;
   check('MOTOTRBO Accessories Volume Control off touches only 0x6d byte 0',
     acc2[0] === 0 && acc2.every((b, i) => i === 0 || b === acc[i]));
+  // Cable Type edit → only 0x6d byte 1 changes
+  const out3 = trboApplyAccessories(items as any, { ACCY_3RDPPCBLMD: 4 });  // Generic
+  const acc3 = out3.find((x) => x.type === 0x6d)!.data;
+  check('MOTOTRBO Accessories Cable Type edit touches only 0x6d byte 1',
+    acc3[1] === 4 && acc3.every((b, i) => i === 1 || b === acc[i]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

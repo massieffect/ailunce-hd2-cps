@@ -183,7 +183,7 @@ export const CHANNEL_ENUMS: Record<string, TrboEnum[]> = {
   "TXSIGSYSIT": [{ value: 0, label: "None" }],
   "TXSQCHTY": [{ value: 0, label: "None (CSQ)" }],
   "UKPPERS": [{ value: 0, label: "None" }],
-  "UNMUTETYPE": [{ value: 0, label: "Stdunmutestdmute" }],
+  "UNMUTETYPE": [{ value: 0, label: "Std Unmute, Mute" }, { value: 1, label: "And Unmute, Mute" }, { value: 2, label: "And Unmute, Or Mute" }],
   "USELD": [{ value: 0, label: "Off" }, { value: 1, label: "On" }],
   "WIRELINEMUTEGPIOINDEX": [{ value: 0, label: "None" }, { value: 2, label: "Gpio2" }, { value: 3, label: "Gpio3" }, { value: 5, label: "Gpio5" }, { value: 6, label: "Gpio6" }, { value: 7, label: "Gpio7" }, { value: 8, label: "Gpio8" }, { value: 10, label: "Gpio10" }],
   "XSQCHTY": [{ value: 0, label: "None (CSQ)" }],
@@ -243,14 +243,20 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "SURC_CALLALTTNDUR", label: "Call Alert Tone Duration (sec)", off: 4, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 5, max: 1200, blk: 0x7d },
   { name: "SURC_TXTMSGALTTNDUR", label: "Text Message Alert Tone Duration (min)", off: 11, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 60, blk: 0x7d },
   { name: "CTMSG_SCANPREAMBLEDUR", label: "TX Preamble Duration (ms)", off: 2, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 60, max: 8640, blk: 0x6b },
+  // Monitor Type (CNV_RAD_CMP_TYPE 0x26, "All" models incl. Matrix; CR_MONTYPE byteOff0 bit4 1-bit).
+  { name: "CR_MONTYPE", label: "Monitor Type", off: 0, bit: 4, width: 1, size: 1, type: "Byte", ftype: "List", lov: "CR_MONTYPE", blk: 0x26 },
 ];
 // ── Accessories screen ── the only accessory-connector fields a portable (XPR 6550) actually
 // exposes: Volume Control (ACCESSORY_CONNECTOR 0x6d), and the accessory mic gains (RAD_CFG).
 // The vendor's Accessories page is mostly repeater/wireline/GPIO (GCAI_MAP/BASE_REPEATER) and
 // newer-model (NEO/MORPHEUS) blocks — none present in a portable's codeplug. Cable Type
-// (ACCY_3RDPPCBLMD) is omitted: its option list is not in the decrypted metadata (no guessing).
+// (ACCY_3RDPPCBLMD) IS a_MATRIX-visible (ModelTiering Share: <IsVisible option="a_MATRIX"/>) and
+// present in the Matrix CPLayout — his real codeplug stores it in the 0x6d block (byteOff1, =0
+// Motorola Solutions). The value list is the single-connector subset for his portable: MBPTT is
+// a_MATRIX-hidden, DEFAULT is subscriber-hidden, and FRONT/REAR variants are mobile dual-connector.
 export const ACCY_FIELDS: typeof GENSET_FIELDS = [
   { name: "ACCY_VOLCTRLEN", label: "Volume Control", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6d },
+  { name: "ACCY_3RDPPCBLMD", label: "Cable Type", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "ACCY_3RDPPCBLMD", blk: 0x6d },
   { name: "RC_EXTANLGFX", label: "Analog Accessory Mic Gain (dB)", off: 27, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
   { name: "RC_EXTDIGFX", label: "Digital Accessory Mic Gain (dB)", off: 29, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
 ];

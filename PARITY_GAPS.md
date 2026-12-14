@@ -387,3 +387,11 @@ the same way; not yet transcribed.
 `CHANNEL_FIELD_OFFSETS` entry, confirm the value decodes correctly (cross-ref his CSV) and
 resolve its enum table → add the UI control → round-trip vs real bytes. Offsets are done; this
 is validation + enums + UI. Until all 34 have a validated control, this stays Beta.
+
+**Zone layout also lifted from the CPLayout (for the 1–16/zone display):** zone NAME table =
+`ZN_CHAN_PER_ASGN_FRONT_DISPLAY_TXT_LIST_TYPE` (wireType 3829, 34-byte UTF-16 `ZP_ZONEALIAS`);
+zone→channel assignment = `ZN_PER_ASGN_LIST_TYPE` (wireType 3831, 18-byte entries:
+`ZP_PERSIT` Int32 channel/personality ref + `ZCPALELL_CNVPEROPTLSTENID` + `ZCPALELL_CHANTY`).
+⚠ his part-0x80 read item sizes (0x0F8C/0x0FB1/0x0FFC) don't match these entry sizes directly —
+zones use the ISH list header/listlet wrapper, so decoding needs that serialization resolved
+or a complete multi-partition read. Deferred with channel sub-fields.

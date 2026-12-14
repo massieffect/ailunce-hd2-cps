@@ -147,6 +147,8 @@ const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DG
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
 // Scan list "PL Type" (SP_SCPLTYPE_Lov): disabled / non-priority / priority / priority+non-priority channel.
 const SP_SCPLTYPE_MAP: Record<string, number> = { STR_DISABLED: 0, NONPRIORCHAN: 1, PRIORCHAN: 2, PRIORNONPRIORCHAN: 3 };
+// CP_MLTSTSLTEN_Lov (IP Site Connect slot).
+const IPSC_SLOT_MAP: Record<string, number> = { NONE: 0, MULTISITESLOT1: 1, MULTISITESLOT2: 2, SLOT1AND2: 3 };
 // Per-digital-contact: DU_RINGTYPE_Lov (No Style + Ringer1-10) and DU_ROUTETYPE_Lov.
 const DU_RINGTYPE_MAP: Record<string, number> = { NOSTYLE: 0, RINGER1: 1, RINGER2: 2, RINGER3: 3, RINGER4: 4, RINGER5: 5, RINGER6: 6, RINGER7: 7, RINGER8: 8, RINGER9: 9, RINGER10: 10 };
 const DU_ROUTETYPE_MAP: Record<string, number> = { REGULAR: 0, OPTIONBOARD: 1, NONIP_PERIPHERAL: 2, BROADCAST: 3 };
@@ -295,6 +297,14 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       contactRef, contactName, groupListRef, groupListName,
       scanListRef, emSysRef, phoneSysRef,
       enhancedGps: g(body, 'CP_SCHGPSEN') === '1',
+      // Entitlement-gated features (exposed in Massi — no entitlement gating).
+      ipSiteConnect: g(body, 'CP_MLTSTPSNLTIND') === '1',
+      ipscSlot: mapTok(IPSC_SLOT_MAP, g(body, 'CP_MLTSTSLTEN'), 0, `channel "${name}" IPSC slot`),
+      optionBoardTrunking: g(body, 'CP_OBTRUNKMODE') === '1',
+      enhChannelAccess: g(body, 'CP_TRTEN') === '1',
+      emCallInd: g(body, 'CP_EMCALINDEN') === '1',
+      emAlarmInd: g(body, 'CP_EMALRMINDEN') === '1',
+      emAlarmAck: g(body, 'CP_EMACKEN') === '1',
       autoScan: g(body, 'CP_UTOSCANEN') === '1', vox: g(body, 'CP_VOXSTATE') === '1',
       loneWorker: false, optionBoard: g(body, 'CP_OPBEN') === '1',
       emphasis: 0, rfAgc: 0, audioEnh: 0, squelchLevel: 0, allowInterrupt: false, inCallCrit: 0,

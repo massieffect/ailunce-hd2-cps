@@ -132,7 +132,19 @@ const F = {
   emSysRef:     { off: 0x1c, kind: 'i32' },                  // CP_EMSYSIT — Emergency System ref, 0 = None
   phoneSysRef:  { off: 0x78, kind: 'i32' },                  // CP_PHONESYSIT — Phone System ref, 0 = None
   enhancedGps:  { off: 0x3a, kind: 'bits', bits: [4, 1] },   // CP_SCHGPSEN "Enhanced GPS"
+  // Entitlement-gated channel features — the OEM CPS hides these unless the matching license/system is
+  // installed, but Massi has no entitlement server, so it exposes them all (owner's unlock, 2026-12-14).
+  // Bits/offsets from CNV_PER_CMP_TYPE; all bit-disjoint from the fields above.
+  ipSiteConnect:       { off: 0x08, kind: 'bits', bits: [7, 1] }, // CP_MLTSTPSNLTIND "IP Site Connect"
+  ipscSlot:            { off: 0x11, kind: 'bits', bits: [7, 2] }, // CP_MLTSTSLTEN (0 None/1 Slot1/2 Slot2/3 Slot1&2)
+  optionBoardTrunking: { off: 0x0a, kind: 'bits', bits: [6, 1] }, // CP_OBTRUNKMODE "Option Board Trunking"
+  enhChannelAccess:    { off: 0x2f, kind: 'bits', bits: [0, 1] }, // CP_TRTEN "Enhanced Channel Access"
+  emCallInd:           { off: 0x3a, kind: 'bits', bits: [3, 1] }, // CP_EMCALINDEN "Emergency Call Indication"
+  emAlarmInd:          { off: 0x3a, kind: 'bits', bits: [2, 1] }, // CP_EMALRMINDEN "Emergency Alarm Indication"
+  emAlarmAck:          { off: 0x3a, kind: 'bits', bits: [0, 1] }, // CP_EMACKEN "Emergency Alarm Ack"
 } satisfies Record<string, Field>;
+// CP_MLTSTSLTEN_Lov (IP Site Connect slot) display labels.
+export const IPSC_SLOT: Record<number, string> = { 0: 'None', 1: 'Slot 1', 2: 'Slot 2', 3: 'Slot 1 and 2' };
 
 export interface MototrboChannel {
   /** 1-based channel number for display (no channel 0). */
@@ -169,6 +181,14 @@ export interface MototrboChannel {
   emSysRef: number;      // CP_EMSYSIT @0x1C — Emergency System, 0 = None
   phoneSysRef: number;   // CP_PHONESYSIT @0x78 — Phone System, 0 = None
   enhancedGps: boolean;  // CP_SCHGPSEN "Enhanced GPS"
+  // Entitlement-gated features (exposed; see F-table note).
+  ipSiteConnect: boolean;       // CP_MLTSTPSNLTIND
+  ipscSlot: number;             // CP_MLTSTSLTEN (0-3)
+  optionBoardTrunking: boolean; // CP_OBTRUNKMODE
+  enhChannelAccess: boolean;    // CP_TRTEN
+  emCallInd: boolean;           // CP_EMCALINDEN
+  emAlarmInd: boolean;          // CP_EMALRMINDEN
+  emAlarmAck: boolean;          // CP_EMACKEN
   // additional conventional CPS fields
   autoScan: boolean;
   vox: boolean;
@@ -272,6 +292,13 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     emSysRef: rdU32(raw, F.emSysRef.off),          // CP_EMSYSIT @0x1C — Emergency System
     phoneSysRef: rdU32(raw, F.phoneSysRef.off),    // CP_PHONESYSIT @0x78 — Phone System
     enhancedGps: rdBits(raw, F.enhancedGps) === 1,
+    ipSiteConnect: rdBits(raw, F.ipSiteConnect) === 1,
+    ipscSlot: rdBits(raw, F.ipscSlot),
+    optionBoardTrunking: rdBits(raw, F.optionBoardTrunking) === 1,
+    enhChannelAccess: rdBits(raw, F.enhChannelAccess) === 1,
+    emCallInd: rdBits(raw, F.emCallInd) === 1,
+    emAlarmInd: rdBits(raw, F.emAlarmInd) === 1,
+    emAlarmAck: rdBits(raw, F.emAlarmAck) === 1,
     autoScan: rdBits(raw, F.autoScan) === 1,
     vox: rdBits(raw, F.vox) === 1,
     loneWorker: rdBits(raw, F.loneWorker) === 1,
@@ -361,6 +388,13 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.emSysRef.off, (ch.emSysRef ?? 0) >>> 0);
   wrU32(out, F.phoneSysRef.off, (ch.phoneSysRef ?? 0) >>> 0);
   wrBits(out, F.enhancedGps, ch.enhancedGps ? 1 : 0);
+  wrBits(out, F.ipSiteConnect, ch.ipSiteConnect ? 1 : 0);
+  wrBits(out, F.ipscSlot, ch.ipscSlot);
+  wrBits(out, F.optionBoardTrunking, ch.optionBoardTrunking ? 1 : 0);
+  wrBits(out, F.enhChannelAccess, ch.enhChannelAccess ? 1 : 0);
+  wrBits(out, F.emCallInd, ch.emCallInd ? 1 : 0);
+  wrBits(out, F.emAlarmInd, ch.emAlarmInd ? 1 : 0);
+  wrBits(out, F.emAlarmAck, ch.emAlarmAck ? 1 : 0);
   return out;
 }
 

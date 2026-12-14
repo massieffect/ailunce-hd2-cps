@@ -781,7 +781,33 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
      needs the OEM's dynamic-visibility rules (domain knowledge / the prior audit), which `Applicable` alone can't supply.
      Building the 11 on the `Applicable` signal would have re-created the ARS/All-System-Call phantom class.
 
-**→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED** (the #7 reptok-gated audit's
+13. **Entitlement-UNLOCK (owner directive 2026-12-14) — expose the CPS-16 feature-gated channel fields rather than mirror
+    Motorola's gating.** The OEM CPS hides these behind purchased entitlements (and a live entitlement server); Massi has no
+    entitlement server and the radio firmware honours whatever the codeplug carries, so on a radio the owner owns we EXPOSE the
+    fields directly. This intentionally reverses item 12's "exclude the feature-gated set to match the OEM" stance — for these,
+    the owner wants them shown. **Batch A (built + byte-validated + driven on the real app vs Sample_XPR6550.ctb, 2026-12-14):**
+    the 7 channel bits that need no entity list — IP Site Connect (CP_MLTSTPSNLTIND off0x08 b7), IP Site Connect Slot
+    (CP_MLTSTSLTEN off0x11 b7:6, CP_MLTSTSLTEN_Lov 0 None/1 Slot 1/2 Slot 2/3 Slot 1 and 2), Option Board Trunking
+    (CP_OBTRUNKMODE off0x0a b6), Enhanced Channel Access (CP_TRTEN off0x2f b0), Emergency Call Indication (CP_EMCALINDEN
+    off0x3a b3), Emergency Alarm Indication (CP_EMALRMINDEN off0x3a b2), Emergency Alarm Ack (CP_EMACKEN off0x3a b0). Added to
+    the F-table + `MototrboChannel` + `channelFromItems`/`encodeChannelRecord` (mototrbo.ts), the `.ctb` channel parse (ctb.ts),
+    and the renderer channel-modal Digital section + `TRBO_IPSC_SLOT_OPTS`. **Channel Bandwidth was already fully unlocked**
+    (`TRBO_BW_OPTS` = 12.5/20/25 kHz, verified on the real app). **Also fixed a real coverage bug surfaced while wiring the
+    write path:** `scanListRef`, `emSysRef`, `phoneSysRef`, `unmuteRule`, `compUdpHeader`, `enhancedGps` had editor controls but
+    were MISSING from main.ts's `EDITABLE` channel-merge allowlist, so their edits were silently dropped on write; all 6 (plus
+    the Batch-A 7) are now in `EDITABLE`. verify.ts: 11 new entitlement-field assertions PASS (parse + byte-placement + no-op
+    round-trip + edit-isolation). **Batch B (NOT yet built):** the ref-based gated channel fields that need an entity list to
+    pick from — Privacy Alias (CP_ENHCPRVCYIT, ENHPRI_CMP), Signaling System TX/RX (CP_TXSIGSYSIT/CP_RXSIGSYSIT →
+    MDC_SYS/DIGITAL_SIG_SYS/QCII_SYS), GPS Revert (CP_GPSRVRTPERSIT channel ref), RAS (CP_RASDATAITEM), Phone Gateway
+    (CP_PHONEGWEN — offset still ambiguous, needs disambiguation). These require surfacing the backing entity lists first.
+    - ⚠️ **1000-channel capacity is NOT a pure CPS unlock** and is deliberately NOT exposed as one: channel capacity is a
+      device-level entitlement the radio's own firmware enforces (its option/model region), unlike the above CPS-side flags.
+      Exposing 1000 slots in Massi would not make a lower-capacity radio accept them — the radio rejects/truncates. Treat
+      capacity as hardware-gated until proven otherwise on physical hardware.
+
+**→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is CLOSED** (the #7 reptok-gated audit's
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
 which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
-The only thing holding Beta is the structural RADIO WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.
+**Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B =
+the ref-list-backed ones, still to build].** The only thing holding Beta is the structural RADIO WRITE not yet being
+hardware-proven (item 4's blocker), NOT any missing field/screen.

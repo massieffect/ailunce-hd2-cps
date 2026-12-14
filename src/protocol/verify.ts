@@ -256,6 +256,36 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     noop.length === out.length && noop.every((b, i) => b === out[i]));
 }
 
+// ── MOTOTRBO entitlement-unlock channel fields (IP Site Connect + slot, Option Board Trunking,
+// Enhanced Channel Access, Emergency Call/Alarm indications/ack). In the OEM CPS these are gated
+// behind feature entitlements; Massi exposes them directly. Verify parse + edit byte-placement. ──
+{
+  const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+  r[0x08] = 0x80;  // ipSiteConnect bit7
+  r[0x11] = 0xc0;  // ipscSlot bits7:6 = 3 (Slot 1 and 2)
+  r[0x0a] = 0x40;  // optionBoardTrunking bit6
+  r[0x2f] = 0x01;  // enhChannelAccess bit0
+  r[0x3a] = 0x0d;  // emCallInd(b3)=1, emAlarmInd(b2)=1, emAlarmAck(b0)=1, enhancedGps(b4)=0
+  const c = parseTrboChannel(r, 1, 0);
+  check('MOTOTRBO IP Site Connect decodes off0x08 bit7', c.ipSiteConnect === true);
+  check('MOTOTRBO IP Site Connect Slot decodes off0x11 bits7:6 = 3', c.ipscSlot === 3);
+  check('MOTOTRBO Option Board Trunking decodes off0x0a bit6', c.optionBoardTrunking === true);
+  check('MOTOTRBO Enhanced Channel Access decodes off0x2f bit0', c.enhChannelAccess === true);
+  check('MOTOTRBO Emergency Call Indication decodes off0x3a bit3', c.emCallInd === true);
+  check('MOTOTRBO Emergency Alarm Indication decodes off0x3a bit2', c.emAlarmInd === true);
+  check('MOTOTRBO Emergency Alarm Ack decodes off0x3a bit0', c.emAlarmAck === true);
+  check('MOTOTRBO Enhanced GPS stays off (off0x3a bit4) alongside emergency bits', c.enhancedGps === false);
+  const back = encodeTrboChannel(c);
+  check('MOTOTRBO entitlement fields round-trip byte-identical', back.every((b, i) => b === r[i]));
+  // Clear them all; only bytes 0x08/0x0a/0x11/0x2f/0x3a may change.
+  const e = encodeTrboChannel({ ...c, ipSiteConnect: false, ipscSlot: 0, optionBoardTrunking: false,
+    enhChannelAccess: false, emCallInd: false, emAlarmInd: false, emAlarmAck: false });
+  check('MOTOTRBO entitlement clear touches only off 0x08/0x0a/0x11/0x2f/0x3a',
+    e.every((b, i) => (i === 0x08 || i === 0x0a || i === 0x11 || i === 0x2f || i === 0x3a) || b === r[i]));
+  check('MOTOTRBO entitlement clear zeroes the fields',
+    e[0x08] === 0 && e[0x0a] === 0 && (e[0x11] & 0xc0) === 0 && (e[0x2f] & 0x01) === 0 && (e[0x3a] & 0x0d) === 0);
+}
+
 // ── MOTOTRBO structural rebuild: add / delete across per-zone assignment chains ──
 {
   // Two zones: A = recs [0,1] (lets 0->1), B = rec [2] (let 2). Headers point to head let id.

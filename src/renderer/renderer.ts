@@ -2344,6 +2344,8 @@ const TRBO_IFFILTER_OPTS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];
 // 1-bit field → only None/MSI reachable; DMR Standard=2 needs a 2-bit field on newer families).
 const TRBO_UNMUTE_OPTS: [number, string][] = [[0, 'Std Unmute, Mute'], [1, 'And Unmute, Mute'], [2, 'And Unmute, Or Mute']];
 const TRBO_COMPUDP_OPTS: [number, string][] = [[0, 'None'], [1, 'MSI']];
+// CP_MLTSTSLTEN "IP Site Connect Slot" (CP_MLTSTSLTEN_Lov).
+const TRBO_IPSC_SLOT_OPTS: [number, string][] = [[0, 'None'], [1, 'Slot 1'], [2, 'Slot 2'], [3, 'Slot 1 and 2']];
 const trboCtcssOpts = (cur: number): string =>
   `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
   TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
@@ -2991,6 +2993,13 @@ function openTrboModal(i: number): void {
       ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Emergency System', `<select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('IP Site Connect', chk('ipSiteConnect', c.ipSiteConnect))}
+      ${fieldRow('IP Site Connect Slot', `<select data-tf="ipscSlot">${opts(TRBO_IPSC_SLOT_OPTS, c.ipscSlot ?? 0)}</select>`)}
+      ${fieldRow('Option Board Trunking', chk('optionBoardTrunking', c.optionBoardTrunking))}
+      ${fieldRow('Enhanced Channel Access', chk('enhChannelAccess', c.enhChannelAccess))}
+      ${fieldRow('Emergency Call Indication', chk('emCallInd', c.emCallInd))}
+      ${fieldRow('Emergency Alarm Indication', chk('emAlarmInd', c.emAlarmInd))}
+      ${fieldRow('Emergency Alarm Ack', chk('emAlarmAck', c.emAlarmAck))}
     </div>
 
     <div class="sec" data-trbo-only="0">Analog (FM)</div>

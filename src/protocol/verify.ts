@@ -9,6 +9,8 @@ import {
   channelsFromItems as trboChannelsFromItems,
   applyChannels as trboApplyChannels,
   rebuildChannelList as trboRebuildChannelList,
+  rebuildZoneAssignments as trboRebuildZoneAssignments,
+  zonesFromItems as trboZonesFromItems,
   blankChannelRecord as trboBlankChannelRecord,
   mhzToUnits as trboMhzToUnits,
   MOTOTRBO_CHANNEL_LEN,
@@ -246,8 +248,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     return { part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: letId, data: d };
   };
   const zone = (zid: number, headLet: number) => {
-    const d = new Uint8Array(16);
+    const d = new Uint8Array(48);  // 12-byte header prefix + 32-byte name + type/index (>= LIST_HDR_PREFIX+36)
     d[8] = (MOTOTRBO_CHANNEL_PTR_TYPE >> 8) & 0xff; d[9] = MOTOTRBO_CHANNEL_PTR_TYPE & 0xff; d[10] = (headLet >> 8) & 0xff; d[11] = headLet & 0xff;
+    d[12 + 34] = (zid >> 8) & 0xff; d[12 + 35] = zid & 0xff;  // zoneIndex = zid (keeps read order stable)
     return { part: 0x80, type: MOTOTRBO_ZONE_HDR_TYPE, id: zid, data: d };
   };
   const items = [
@@ -288,6 +291,25 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO rebuild add allocates the next record id (3)', addedIds.length === 4 && addedIds[3] === 3);
   check('MOTOTRBO rebuild add leaves zone chains untouched',
     rAdd.filter((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE).length === 3);
+
+  // Zone-assignment rebuild: reorder / add / remove a channel within a zone's chain.
+  const zones0 = trboZonesFromItems(items);
+  const zA = zones0.find((z) => !z.isPool)!;             // zone 0: recs [0,1]
+  const memOf = (zid: number, recs: number[]) => { const m = new Map<number, number[]>(); for (const z of zones0) if (!z.isPool) m.set(z.itemId, z.itemId === zid ? recs : z.channelNumbers.map((n) => chans[n - 1].itemId)); return m; };
+  // unchanged membership → byte-identical chain+header set
+  const memSame = new Map<number, number[]>(); for (const z of zones0) if (!z.isPool) memSame.set(z.itemId, z.channelNumbers.map((n) => chans[n - 1].itemId));
+  const rz0 = trboRebuildZoneAssignments(items, memSame);
+  const sigZ = (a: any[]) => a.filter((it) => it.part === 0x80 && (it.type === MOTOTRBO_CHANNEL_PTR_TYPE || it.type === MOTOTRBO_ZONE_HDR_TYPE))
+    .map((it) => `${it.type}:${it.id}:${Array.from(it.data as Uint8Array).join(',')}`).sort().join('|');
+  check('MOTOTRBO zone-assign rebuild unchanged is byte-identical', sigZ(rz0) === sigZ(items));
+  // remove rec 0 from zone A → zone A chain now [1], head let re-pointed, let for rec0 gone
+  const rzDel = trboRebuildZoneAssignments(items, memOf(zA.itemId, [1]));
+  const zChainLen = rzDel.filter((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE).length;
+  check('MOTOTRBO zone-assign remove shortens the total let count', zChainLen === 2);
+  // add rec 2 into zone A → zone A chain [0,1,2]
+  const rzAdd = trboRebuildZoneAssignments(items, memOf(zA.itemId, [0, 1, 2]));
+  check('MOTOTRBO zone-assign add lengthens the total let count',
+    rzAdd.filter((it) => it.type === MOTOTRBO_CHANNEL_PTR_TYPE).length === 4);
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

@@ -472,6 +472,48 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
   return [...kept, ...records, ...newLets];
 }
 
+/**
+ * Rebuild every zone's assignment chain from edited per-zone membership (reorder / add / remove a
+ * channel within a zone). `membership` maps a zone's header itemId → the ordered record ids it should
+ * contain. Lets are re-emitted with globally-sequential ids in head-let-id order (reproducing the
+ * vendor layout), each zone header's head pointer is set to its first let id (0 if the zone is empty),
+ * and 0x0FFB records are left untouched. Unchanged membership round-trips byte-identically.
+ */
+export function rebuildZoneAssignments(items: MototrboItem[], membership: Map<number, number[]>): MototrboItem[] {
+  const recordIds = new Set(items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id));
+  // Zones that own a chain (letType 0x0FFD at header [8:10]), ordered by their current head let id to
+  // match the vendor's sequential let-id layout.
+  const zoneHdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4
+    && ((it.data[ZONE_HDR_HEAD_OFF] << 8) | it.data[ZONE_HDR_HEAD_OFF + 1]) === MOTOTRBO_CHANNEL_PTR_TYPE)
+    .sort((a, b) => ((a.data[ZONE_HDR_HEAD_OFF + 2] << 8) | a.data[ZONE_HDR_HEAD_OFF + 3]) - ((b.data[ZONE_HDR_HEAD_OFF + 2] << 8) | b.data[ZONE_HDR_HEAD_OFF + 3]));
+  const headByZone = new Map<number, number | null>();
+  const newLets: MototrboItem[] = [];
+  let letId = 0;
+  for (const z of zoneHdrs) {
+    const members = (membership.get(z.id) ?? []).filter((r) => recordIds.has(r));
+    if (!members.length) { headByZone.set(z.id, null); continue; }
+    headByZone.set(z.id, letId);
+    members.forEach((recId, i) => {
+      const myId = letId + i;
+      const next = i < members.length - 1 ? myId + 1 : null;
+      newLets.push({ part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: myId, data: buildAssignLet(next, recId) });
+    });
+    letId += members.length;
+  }
+  const zonesFixed = items.map((it) => {
+    if (it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && headByZone.has(it.id)) {
+      const nh = headByZone.get(it.id)!;
+      const d = Uint8Array.prototype.slice.call(it.data);
+      if (nh === null) { d[ZONE_HDR_HEAD_OFF + 2] = 0; d[ZONE_HDR_HEAD_OFF + 3] = 0; }
+      else { d[ZONE_HDR_HEAD_OFF + 2] = (nh >> 8) & 0xff; d[ZONE_HDR_HEAD_OFF + 3] = nh & 0xff; }
+      return { ...it, data: d };
+    }
+    return it;
+  });
+  const kept = zonesFixed.filter((it) => !(it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE));
+  return [...kept, ...newLets];
+}
+
 // ── Contacts (DIGITAL_UCL / ANALOG_UCL list lets) ──
 // Digital contact let fields (after the 6-byte let prefix): DU_CALLTYPE @0 b2.3, DU_CALLLSTID @6
 // (u32 DMR ID), DU_CALLALIAS @10 (32-byte UTF-16 BE). Analog: AU_CALLALIAS @10. Validated vs his

@@ -887,18 +887,27 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       (channels, General Settings, Network, Menu, Accessories, Control Buttons, Scan, Digital Signaling, Digital Emergency,
       MDC, Phone system, One-Touch, Program Keys, Quick Text, Contacts, Zones, Scan Lists, RX Groups, Enhanced Privacy,
       password) + this session's Cap+ ESS and Cap+ channel. **Genuine remaining gaps for this radio:**
-      - **Quik Call II signaling (`QCII_SYS` + `QuikCallIICalls`) — REAL, the biggest gap.** A full analog signaling
-        subsystem Massi lacks (it has MDC + Digital Signaling, QCII is the third). QuikCallIISystems = 16 shown fields
-        (System Name, Call Type, Call Format, Tone A/B/C/D Freq + Codes, Auto Reset Timer, Sidetone, Pretime, Long Tone
-        Duration, Limited Patience Timer); QuikCallIICalls = 8 (Quik-Call II System ref, Revert Channel, Call Format,
-        Tone A/B + Codes, Strip TPL/DPL). On the sample the call-level tone fields are `NA` (CALLTYPE=NONE default) but
-        the system block is present with real data. **Not built.**
-      - **GPS / Location settings (`GPS_CONFIG` block) — REAL, small.** These belong on the General Settings page but are
-        stored in the `GPS_CONFIG` CMP block, which Massi's General Settings (RAD_CFG only) does not read: GPS enable
-        (`GPS_GPSEN`), periodic update interval, location-update destination, wait-for-ack timer — a handful of genuine
-        fields, `Applicable="Enabled"` on the sample. **Not built.**
-      - **Phone Number List (`TEL_CMP`) — REAL, tiny.** 2 shown fields (Number, Category) — the dialable phone entries
-        (distinct from the Phone *system* `CNV_SYS` which IS built). **Not built.**
+      - **Quik Call II signaling (`QCII_SYS` + `QuikCallIICalls`) — NOT a gap (corrected 2026-12-14).** This bullet
+        originally called QCII "the biggest gap" — that was the exact **block-present ≠ screen-shown** error the §2 note
+        warns about, made from the full-codeplug enumeration (the sample's `QCII_SYS` block carries real data: "Sys1",
+        Call Type None, Pretime 500, Long Tone Dur 9, Limited Patience 60). On checking the authoritative per-model gate,
+        `QCII_SYS_CMP_TYPE` (3998/0xF9E) has `ExistInModels="ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP"` — **no `a_MATRIX`**
+        — **byte-identical to the already-accepted-false `MDC_SYS_CMP_TYPE`** gate, and no QuikCall row co-occurs with
+        a_MATRIX in ModelTiering. His XPR 6550 (a_MATRIX) CPS shows **no Quik Call II System screen**; the block data is
+        the ISH container-allocation trap. Building it (briefly done + reverted the same day) would make Massi expose a
+        screen the OEM CPS does not — a parity defect, not parity. The a_MATRIX-visible QCII/Sel-Call radio-wide fields
+        (RC_QCII*) ARE built on General Settings (§2). **Correctly NOT built.**
+      - **GPS / Location settings (`GPS_CONFIG` block) — NOT a confirmed a_MATRIX gap (corrected 2026-12-14).** Same
+        trap as QCII: `GPS_CONFIG_CMP_TYPE` (Type 111) has `ExistInModels="ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP"` —
+        **no `a_MATRIX`**. The block is in his read (container allocation) but the standalone GPS_CONFIG screen is a
+        NEO/Morpheus surface. A GPS-equipped XPR 6550 may expose location config through an entitlement/option path the
+        way Cap+ is exposed, but that is unverified and would need a real GPS-provisioned a_MATRIX codeplug — **do not
+        build speculatively.** Per-channel GPS Revert (`CP_GPSRVRTPERSIT`) is already built. **Not a parity gap as far
+        as the metadata shows.**
+      - **Phone Number List (`TEL_CMP`) — NOT an a_MATRIX gap (corrected 2026-12-14).** `TEL_CMP_TYPE` (Type 4096) has
+        the identical NEO/Morpheus-only `ExistInModels` (no `a_MATRIX`). The dialable phone *entries* list is a
+        NEO/Morpheus surface; the XPR 6550's Phone *system* (`CNV_SYS`, `ExistInModels="All"`) IS built. **Not built —
+        correctly.**
       - **Display (`RAD_DISPLAY` block) — NOT a gap (corrected).** First flagged from the gen-2 `Common.Display.xml`
         (35 fields, `DispMenu*_Axxxx` — a NEWER CPS field set that does not apply to the gen-1 XPR6550). The gen-1
         `RDIS_*` fields that actually back this radio are almost all `UIName==UITag` (unlabeled/internal) + `Editable=false`
@@ -907,9 +916,19 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       - **Capacity Plus trunking LISTS — structural, larger.** Voice / RX-Group / Site Channel Lists
         (`CP_TRUNKCHANLISTIT` "Voice List" ref target) + new-ESS/Cap+-talkgroup creation. Needed only to fully provision a
         Cap+ channel; the channel-side fields are built (above).
-      So the honest state: ~20 screens 1:1 + the entitlement unlocks done; remaining = QCII (~24 fields), GPS-on-General-
-      Settings (~6), Phone Number List (2), and the Cap+ trunking lists. (Earlier "90%" was an unmeasured figure and was
-      wrong to state as fact; this bullet is the measured replacement.)
+      So the honest state: ~20 screens 1:1 + the Cap+ entitlement-unlock superset done. **Correction (2026-12-14):
+      the only remaining a_MATRIX settings gap this audit named that survives the `ExistInModels` check is the Cap+
+      trunking LISTS (structural). QCII, GPS_CONFIG, and Phone Number List (`TEL_CMP`) all carry the NEO/Morpheus-only
+      `ExistInModels` gate (no `a_MATRIX`) — byte-identical to the already-accepted-false `MDC_SYS` gap — so they are
+      NOT a_MATRIX parity gaps; the full-codeplug enumeration had re-made the block-present ≠ screen-shown error for
+      all three.** Methodology now validated both directions: every confirmed-shown a_MATRIX settings block (Phone
+      System `CNV_SYS`, Digital Signaling, Digital Emergency) reads `ExistInModels="All"`. ⚠️ **Open question for the
+      owner:** `CAPACITY_PLUS_ESS_CMP_TYPE` carries the SAME NEO/Morpheus-only gate, yet the XPR 6550 genuinely
+      supports Capacity Plus (the whole `.ctb` entitlement-unlock premise) — so for Cap+ the gate reflects block-layout
+      generation, not capability. Cap+ ESS was built as an intentional entitlement-unlock superset (not claimed 1:1)
+      and validated only against a synthetic fixture (no real a_MATRIX Cap+ codeplug decodes). Keep it, but treat its
+      ESS field map as fixture-validated pending a real Cap+-provisioned a_MATRIX read. (Earlier "90%" was an unmeasured
+      figure and was wrong to state as fact; this bullet is the measured replacement.)
     - **Phone Gateway (CP_PHONEGWEN) — RESOLVED: not a gap on the XPR 6550.** It reads `Applicable="NA"` on every channel
       of the real sample (value NONE) — tiered-out / not shown on this radio — so the two conflicting matrix offsets
       (off44 vs off59) are moot and correctly excluded per "only expose fields the CPS shows." No build needed.

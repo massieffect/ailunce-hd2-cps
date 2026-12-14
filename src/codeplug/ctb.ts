@@ -19,8 +19,8 @@
 // reports "not configured", like the radio link.
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
-import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
+import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -32,7 +32,7 @@ export interface CtbImportResult {
   mdcSystems?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
-  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
+  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; mdcSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
   controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
   importGaps?: string[];
@@ -62,6 +62,11 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   CAPPLUSESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
   QCIISYS_CALLTYPE: { NONE: 0, CALLALRT: 1, CALLALRT_WVOICE: 2, SELECTIVE_CALL: 3 },
   QCIISYS_PTTSTTYPE: { NONE: 0, SHORT: 1, LONG: 2 },
+  MDCSYS_PTTIDTYPE: { NONE: 0, PREONLY: 1, POSTONLY: 2, PREANDPOST: 3 },
+  MDCSYS_PTTSTTYPE: { NONE: 0, SHORT: 1, LONG: 2 },
+  MDCSYS_DOSCRTTYPE: { STR_1200HZOR1800HZ: 0, STR_1200HZAND1800HZ: 1 },
+  MDCSYS_EMGCYATYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
+  MDCSYS_EMGCYTYPE: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
 };
 
 // Control-button feature token→code, the unified set mined from every `CBP_*BTN{SHORT,LONG}_Lov`
@@ -392,6 +397,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       if (raw == null) continue;
       let value: number | string;
       if (f.type === 'String') value = raw;
+      else if (f.ftype === 'HexU16') value = raw;   // MDC Primary/Group ID: the XML text IS the hex display
       else if (SETTINGS_ENUM_TOKENS[f.name]) {
         const m = SETTINGS_ENUM_TOKENS[f.name];
         if (raw in m) value = m[raw];
@@ -430,6 +436,27 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     if (at >= 0) capPlusSystem.splice(at + 1, 0, contactRow); else capPlusSystem.push(contactRow);
   }
   const qciiSystem = settingsFromXml(QCII_SYS_FIELDS);   // Quik Call II System — scalar-only, shown on XPR6550
+  // MDC System (MDC_SYS_CMP) — shown on the XPR6550. The scalar/enum/string + HexU16 ID fields come from
+  // settingsFromXml; the Revert Channel (MDCSYS_MDCEMGCYPERS) is an item ref resolved from its TypeID (NONE
+  // → 0, SELECTED → 0xFFFF, else a channel ref) with options = None/Selected + this codeplug's channels
+  // — mirroring the radio-read path (mdcSystemFromItems).
+  const mdcSystem = settingsFromXml(MDC_SYS_FIELDS);
+  if (mdcSystem.length) {
+    const revert = mdcSystem.find((r) => r.name === 'MDCSYS_MDCEMGCYPERS');
+    if (revert) {
+      const options: Array<[number, string]> = [[0, 'None'], [0x0000ffff, 'Selected']];
+      for (const c of channels) options.push([((MOTOTRBO_CHANNEL_TYPE << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);
+      const m = xml.match(/<MDCSYS_MDCEMGCYPERS([^>]*)>([^<]*)</);
+      let refVal = 0;
+      if (m) {
+        const typeId = (m[1].match(/TypeID="([^"]*)"/) || ['', ''])[1];
+        const id = parseInt(m[2], 10) || 0;
+        if (typeId === 'SELECTED') refVal = 0x0000ffff;
+        else if (typeId && typeId !== 'NONE') refVal = ((MOTOTRBO_CHANNEL_TYPE << 16) | (id & 0xffff)) >>> 0;
+      }
+      revert.value = refVal; revert.options = options;
+    }
+  }
   const menu = settingsFromXml(MENU_FIELDS);
 
   // ── Control Buttons (CBP_CMP_TYPE): the 10 portable buttons' Short/Long feature + 2 press timers.
@@ -486,7 +513,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, privacyKeys,
-    settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, menu, network,
+    settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, menu, network,
     controlButtons, phone,
     importGaps: gaps,
   };

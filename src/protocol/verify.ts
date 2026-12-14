@@ -67,6 +67,9 @@ import {
   qciiSystemFromItems as trboQciiFromItems,
   applyQciiSystem as trboApplyQcii,
   MOTOTRBO_QCII_SYS_TYPE,
+  mdcSystemFromItems as trboMdcSysFromItems,
+  applyMdcSystem as trboApplyMdcSys,
+  MOTOTRBO_MDC_SYS_TYPE,
   phoneSystemFromItems as trboPhoneFromItems,
   applyPhoneSystem as trboApplyPhone,
   MOTOTRBO_PHONE_TYPE,
@@ -975,6 +978,63 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const o3 = trboApplyQcii(items as any, { QCIISYS_CALLTYPE: 3 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
   check('MOTOTRBO QCII Call Type=Selective writes off12 b5:4=3', ((o3[12] >> 4) & 0x3) === 3
     && trboQciiFromItems([{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: o3 }] as any).find((f) => f.name === 'QCIISYS_CALLTYPE')!.value === 3);
+}
+
+// ── MOTOTRBO MDC System: MDC_SYS_CMP (0xFCC) — MDC-1200 analog signaling, his sample "Sys1" ──
+{
+  const m = new Uint8Array(52);
+  // off0: PTTIDTYPE(b5:4)=0 None, PTTSTTYPE(b3:2)=1 Short, DOSCRTTYPE(b0)=0 → 0x04
+  m[0] = 0x04;
+  m[1] = 20;             // Auto Mute Duration raw 20 → 500 ms
+  m[2] = 0x00; m[3] = 0x01;   // Primary ID = 0x0001 → "0001"
+  m[4] = 0x00; m[5] = 0x01;   // Group ID = 0x0001 → "001"
+  m[6] = 4;              // Coast Duration raw 4 → 100 ms
+  m[8] = 20;             // Pretime raw 20 → 500 ms
+  m[9] = 0x20;           // EMGCYPTTSTEN(b5)=1, EMGCYATYPE(b3:2)=0, EMGCYTYPE(b1:0)=0
+  m[11] = 0;             // Fixed Retry Wait Time raw 0 → 0.0 s
+  // off12..15: Revert Channel ref = 0 (None)
+  m[16] = 0xf5;          // IMPLTRET(b7:4)=15, PLTRET(b3:0)=5
+  m[17] = 5;             // Preamble Bit Sync = 5
+  const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) { m[20 + i * 2] = 0; m[20 + i * 2 + 1] = nm.charCodeAt(i); }
+  const items = [{ part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 0, data: m }];
+  const channels = [{ itemId: 7, name: 'CH7' }];
+  const s = trboMdcSysFromItems(items as any, channels);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO MDC exposes 17 fields', s.length === 17);
+  check('MOTOTRBO MDC System Name = Sys1', val('MDCSYS_MDCSYSALIAS') === 'Sys1');
+  check('MOTOTRBO MDC Primary ID = 0001 (hex, 4)', val('MDCSYS_PRMID') === '0001');
+  check('MOTOTRBO MDC Group ID = 001 (hex, 3)', val('MDCSYS_GRPID') === '001');
+  check('MOTOTRBO MDC PTT ID Type = 0 (None)', val('MDCSYS_PTTIDTYPE') === 0);
+  check('MOTOTRBO MDC PTT Sidetone = 1 (Short)', val('MDCSYS_PTTSTTYPE') === 1);
+  check('MOTOTRBO MDC Criteria Type = 0', val('MDCSYS_DOSCRTTYPE') === 0);
+  check('MOTOTRBO MDC Auto Mute raw 20 → 500 ms', val('MDCSYS_DOSAUTOMUTEDUR') === 500);
+  check('MOTOTRBO MDC Coast raw 4 → 100 ms', val('MDCSYS_DOSCOASTDRT') === 100);
+  check('MOTOTRBO MDC Pretime raw 20 → 500 ms', val('MDCSYS_PRETIME') === 500);
+  check('MOTOTRBO MDC Alarm Type = 0 / Mode = 0', val('MDCSYS_EMGCYATYPE') === 0 && val('MDCSYS_EMGCYTYPE') === 0);
+  check('MOTOTRBO MDC Fixed Retry raw 0 → 0', val('MDCSYS_DOSFIXRETRYTIME') === 0);
+  check('MOTOTRBO MDC Impolite = 15 / Polite = 5', val('MDCSYS_IMPLTRET') === 15 && val('MDCSYS_PLTRET') === 5);
+  check('MOTOTRBO MDC Preamble Bit Sync = 5', val('MDCSYS_PREAMBLETYPE') === 5);
+  check('MOTOTRBO MDC Emergency PTT Sidetone = 1', val('MDCSYS_EMGCYPTTSTEN') === 1);
+  const rev = s.find((f) => f.name === 'MDCSYS_MDCEMGCYPERS');
+  check('MOTOTRBO MDC Revert = None (0) + options None/Selected/CH7', rev?.value === 0
+    && !!rev?.options && rev.options.length === 3 && rev.options[0][1] === 'None' && rev.options[1][1] === 'Selected' && rev.options[2][1] === 'CH7');
+  // no-op apply byte-identical
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyMdcSys(items as any, noop).find((x) => x.type === MOTOTRBO_MDC_SYS_TYPE)!.data;
+  check('MOTOTRBO MDC no-op apply byte-identical', applied.every((b, i) => b === m[i]));
+  // set Primary ID 1A2B → off2/3 = 0x1A 0x2B; reads back
+  const o2 = trboApplyMdcSys(items as any, { MDCSYS_PRMID: '1A2B' }).find((x) => x.type === MOTOTRBO_MDC_SYS_TYPE)!.data;
+  check('MOTOTRBO MDC set Primary ID 1A2B → 0x1A 0x2B', o2[2] === 0x1a && o2[3] === 0x2b
+    && trboMdcSysFromItems([{ part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'MDCSYS_PRMID')!.value === '1A2B');
+  // set Pretime 1000 → raw 40 at off8
+  const o3 = trboApplyMdcSys(items as any, { MDCSYS_PRETIME: 1000 }).find((x) => x.type === MOTOTRBO_MDC_SYS_TYPE)!.data;
+  check('MOTOTRBO MDC set Pretime 1000 → raw 40 at off8', o3[8] === 40);
+  // set Revert to CH7 → item ref (0x0FFB<<16)|7 at off12 (BE), reads back
+  const ref = (((MOTOTRBO_CHANNEL_TYPE << 16) | 7) >>> 0);
+  const o4 = trboApplyMdcSys(items as any, { MDCSYS_MDCEMGCYPERS: ref }).find((x) => x.type === MOTOTRBO_MDC_SYS_TYPE)!.data;
+  check('MOTOTRBO MDC Revert=CH7 writes item ref [type:2 BE][id:2 BE] at off12',
+    o4[12] === 0x0f && o4[13] === 0xfb && o4[14] === 0x00 && o4[15] === 0x07
+    && trboMdcSysFromItems([{ part: 0x80, type: MOTOTRBO_MDC_SYS_TYPE, id: 0, data: o4 }] as any, channels).find((f) => f.name === 'MDCSYS_MDCEMGCYPERS')!.value === ref);
 }
 
 // ── MOTOTRBO Phone System: CNV_SYS_CMP_TYPE (0xF88) — his real 56-byte block ──

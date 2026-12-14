@@ -370,6 +370,34 @@ export const QCII_SYS_FIELDS: typeof GENSET_FIELDS = [
   { name: "QCIISYS_LTDPTCTIME", label: "Limited Patience Timer (sec)", off: 13, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 255, blk: 0xf9e },
 ];
 
+// MDC (MDC-1200) analog signaling System — MDC_SYS_CMP (4044/0xFCC), 52 B, up to 4 systems. SHOWN on the
+// XPR6550 (25 ProductFamily="Matrix" FieldAttribute fields; 17 genuinely-shown). The §2 "MDC false gap"
+// was WRONG (bad ExistInModels gate) — MDC-1200 is a classic analog feature this radio has. Offsets from
+// the CPLayout MDC block; scalings (min/step/max) from the PCR.MDCSystems FieldAttribute; enum CODES from
+// the decompiled PCR.RadioFeatures.Consts MDCSYS_*_Lov sealed classes — never guessed. Order = OEM CPS
+// field order. PRMID/GRPID are 16-bit IDs shown as fixed-width hex (HexU16; digit width from `max`).
+// MDCEMGCYPERS (Revert Channel) is an Int32 item ref (None 0 / Selected 0xFFFF / channel ref) with options
+// supplied at read time. This table drives ONE MDC system (the first block); 2nd-4th = follow-up.
+export const MDC_SYS_FIELDS: typeof GENSET_FIELDS = [
+  { name: "MDCSYS_MDCSYSALIAS", label: "System Name", off: 20, bit: 7, width: 8, size: 32, type: "String", ftype: "String", blk: 0xfcc },
+  { name: "MDCSYS_PRMID", label: "Primary ID (Hex)", off: 2, bit: -1, width: 0, size: 2, type: "UInt16", ftype: "HexU16", max: 0xffff, blk: 0xfcc },
+  { name: "MDCSYS_PTTIDTYPE", label: "PTT ID Type", off: 0, bit: 5, width: 2, size: 1, type: "Byte", ftype: "List", lov: "MDCSYS_PTTIDTYPE_Lov", blk: 0xfcc },
+  { name: "MDCSYS_PTTSTTYPE", label: "PTT Sidetone", off: 0, bit: 3, width: 2, size: 1, type: "Byte", ftype: "List", lov: "MDCSYS_PTTSTTYPE_Lov", blk: 0xfcc },
+  { name: "MDCSYS_GRPID", label: "Group ID (Hex)", off: 4, bit: -1, width: 0, size: 2, type: "UInt16", ftype: "HexU16", max: 0xfff, blk: 0xfcc },
+  { name: "MDCSYS_PRETIME", label: "Pretime (ms)", off: 8, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 25, max: 4500, blk: 0xfcc },
+  { name: "MDCSYS_PREAMBLETYPE", label: "Preamble Bit Sync", off: 17, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 96, blk: 0xfcc },
+  { name: "MDCSYS_DOSCRTTYPE", label: "Criteria Type", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "List", lov: "MDCSYS_DOSCRTTYPE_Lov", blk: 0xfcc },
+  { name: "MDCSYS_DOSCOASTDRT", label: "Coast Duration (ms)", off: 6, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 25, max: 500, blk: 0xfcc },
+  { name: "MDCSYS_DOSAUTOMUTEDUR", label: "Auto Mute Duration (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 25, max: 4500, blk: 0xfcc },
+  { name: "MDCSYS_DOSFIXRETRYTIME", label: "Fixed Retry Wait Time (sec)", off: 11, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Numeric", min: 0, step: 0.1, max: 17, blk: 0xfcc },
+  { name: "MDCSYS_EMGCYATYPE", label: "Alarm Type", off: 9, bit: 3, width: 2, size: 1, type: "Byte", ftype: "List", lov: "MDCSYS_EMGCYATYPE_Lov", blk: 0xfcc },
+  { name: "MDCSYS_EMGCYTYPE", label: "Mode", off: 9, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "MDCSYS_EMGCYTYPE_Lov", blk: 0xfcc },
+  { name: "MDCSYS_MDCEMGCYPERS", label: "Revert Channel", off: 12, bit: -1, width: 0, size: 4, type: "Int32", ftype: "Refer", blk: 0xfcc },
+  { name: "MDCSYS_IMPLTRET", label: "Impolite Retries", off: 16, bit: 7, width: 4, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 15, blk: 0xfcc },
+  { name: "MDCSYS_PLTRET", label: "Polite Retries", off: 16, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 15, blk: 0xfcc },
+  { name: "MDCSYS_EMGCYPTTSTEN", label: "Emergency PTT Sidetone", off: 9, bit: 5, width: 1, size: 1, type: "Boolean", ftype: "Bool", blk: 0xfcc },
+];
+
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

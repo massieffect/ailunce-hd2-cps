@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -1230,6 +1230,9 @@ function settingsFromItems(items: MototrboItem[], fields: readonly GenField[]): 
     if (!d || f.off + (f.size || 1) > d.length) continue;
     let value: number | string;
     if (f.type === 'String') value = rdU16Z(d, f.off, f.size);
+    // HexU16: a 16-bit ID shown as fixed-width hex (MDC Primary/Group ID). Digit width = hex length
+    // of the field's max (PRMID max 0xFFFF → 4 digits, GRPID max 0xFFF → 3).
+    else if (f.ftype === 'HexU16') value = rdU16(d, f.off).toString(16).toUpperCase().padStart((f.max ?? 0xffff).toString(16).length, '0');
     else value = genScaleFromRaw(f, genReadRaw(f, d));
     out.push({ name: f.name, label: f.label, ftype: f.ftype, lov: f.lov, value, min: f.min, max: f.max, step: f.step });
   }
@@ -1251,6 +1254,8 @@ function applySettings(items: MototrboItem[], edits: Record<string, number | str
         const max = f.size; for (let i = 0; i < max; i++) d[f.off + i] = 0;
         const s = String(v); const n = Math.min(s.length, max / 2);
         for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[f.off + i * 2] = (c >> 8) & 0xff; d[f.off + i * 2 + 1] = c & 0xff; }
+      } else if (f.ftype === 'HexU16') {
+        wrU16(d, f.off, (parseInt(String(v), 16) || 0) & 0xffff);
       } else {
         genWriteRaw(f, d, genRawFromScaled(f, Number(v)));
       }
@@ -1387,6 +1392,26 @@ export function qciiSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
 }
 export function applyQciiSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
   return applySettings(items, edits, QCII_SYS_FIELDS);
+}
+
+/** MDC (MDC-1200) analog signaling System (MDC_SYS_CMP 4044 / 0xFCC). SHOWN on the XPR6550 (25 Matrix
+ *  FieldAttribute fields; 17 shown) — the §2 "false gap" was wrong (bad ExistInModels gate). Drives the
+ *  FIRST MDC system block (up to 4 exist; multi-system is a follow-up). The scalar/enum/string + the two
+ *  HexU16 ID fields go through the generic infra; MDCSYS_MDCEMGCYPERS (Revert Channel, Int32 item ref,
+ *  None 0 / Selected 0xFFFF / channel ref) is a dropdown — caller supplies the channel options. */
+export const MDC_SYS_REVERT_FIELD = 'MDCSYS_MDCEMGCYPERS';
+export function mdcSystemFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[]): MototrboSetting[] {
+  const rows = settingsFromItems(items, MDC_SYS_FIELDS);
+  const revert = rows.find((r) => r.name === MDC_SYS_REVERT_FIELD);
+  if (revert) {
+    const options: [number, string][] = [[0, 'None'], [0x0000ffff, 'Selected']];
+    for (const c of channels ?? []) options.push([((MOTOTRBO_CHANNEL_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
+    revert.options = options;
+  }
+  return rows;
+}
+export function applyMdcSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, MDC_SYS_FIELDS);
 }
 
 /** Phone System (CNV_SYS_CMP_TYPE 3976 / 0xF88, 56 B, ExistInModels=All). The DTMF phone-patch

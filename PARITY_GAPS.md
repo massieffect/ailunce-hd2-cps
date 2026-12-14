@@ -356,11 +356,16 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > **QCII System**, **MDC System** (17 shown fields, built 2026-12-14 — see below), **MDC Calls** + **QCII Calls**
 > per-call sub-lists (built 2026-12-14 — see below), + channels/contacts/zones/scan/
 > rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/privacy/network/general. REAL GAPS still open:
-> **GPS/Location** (`GPS_` fields are Matrix in GeneralSettings
-> but some live in the `GPS_CONFIG` sibling block Massi's RAD_CFG-only reader misses), **Cap+ trunking site lists**
+> **Cap+ trunking site lists**
 > (structural), the **2nd–4th MDC/QCII system blocks** (MaxBlockNum=4; the built screens edit the first), possibly
 > **Telemetry** (`TelemetryListItems` 10 — niche, confirm shown). NOT gaps (0 Matrix): Phone Number List (`TEL`), Indoor
 > Locations, MDC message/status lists, Telegrams.
+> **GPS/Location — NOT a gap (resolved 2026-12-14):** the only portable-shown GPS field is `GPS_GPSEN` (help topic
+> "GNSS"; FieldAttribute UIName "GPS"; report-referenced), and it is ALREADY built — `GENSET_FIELDS` carries it with
+> `blk: 0x6f` (GPS_CONFIG_CMP_TYPE 111), so the generic multi-block engine reads/writes it from the right block;
+> drove the real `Sample_XPR6550.ctb` and the General Settings screen shows `GPS_GPSEN` checked. The other GPS_* in
+> GeneralSettings/Radios are internal tokens (no friendly UIName/help topic → not UI-bound); `GPS_LOCATIONREPEATER*`
+> (Repeater Lat/Long) are repeater-family, not this portable. So no GPS editor screen is needed.
 > **MDC System screen — BUILT 2026-12-14.** `MDC_SYS_CMP` 0x0FCC. 17 OEM-order fields: System Name, Primary/Group ID
 > (hex, new `HexU16` field type = u16 shown as fixed-width hex), PTT ID Type / PTT Sidetone / Criteria Type / Alarm Type /
 > Mode (enums from re-decompiled `MDCSYS_*_Lov` consts), Pretime/Coast/Auto-Mute (×25 ms) / Fixed Retry (×0.1 s) /

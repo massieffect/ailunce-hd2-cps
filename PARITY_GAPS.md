@@ -690,3 +690,33 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    radio, supervised, with a known-good .ctb in hand. Beta stays until that passes.
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.
+6. **Per-channel refs + feature toggles — DONE 2026-12-14** (byte-validated + verified on the real app
+   against the factory `Sample_XPR6550.ctb`). The channel editor now exposes **Scan/Roam List** (CP_SCANPERSLISTIT,
+   ref type 0x0FF1, populated from the radio's scan lists), **Emergency System** (CP_EMSYSIT) + **Phone System**
+   (CP_PHONESYSIT) singleton refs (show None unless assigned), **ARS** (CP_ARSEN @0x34 b2), **Scheduled GPS**
+   (CP_SCHGPSEN @0x3A b4), **All System Call** (CP_ALLSYSCALLEN @0x08 b5), **TOT Pre-Alert (sec)** (CP_TOTWRN
+   @0x0A b3 w4, numeric 0-15). Wired through both input paths (binary read + `.ctb`) and the write/encode path
+   (no-op for unchanged channels). On-device check: TOT Pre-Alert=4, All System Call on, scan/em/phone None —
+   all match the decoded codeplug.
+7. **FULL settings coverage audit vs the a_MATRIX block layout — 2026-12-14.** Audited every editable field in
+   every a_MATRIX block (`moto_re/matrix_blocks.json` = the real byte layout for this radio family) against what
+   Massi ships, using the FA index (`audit_idx.pkl['FA']` = `{token:{ed,vis,un}}`). **Method matters:** a field is a
+   real gap only if it is in an a_MATRIX block AND `ed=true` AND has a resolved UI label (`un != token`). A base-schema
+   field that is `Visible` but `Editable=false`, or that is present in the universal `.ctb`/sample XML with
+   `Applicable="Enabled"` but **absent from the a_MATRIX block layout**, is tiered OUT on this radio and is NOT a gap.
+   **Proven false gaps (do NOT re-add):** the ~10 extra **Menu** toggles (MENU_CONTACTS/SCAN/ZONE/CALLLOG/UTILITIES/
+   WRITESUB/QTEXTSUB/COMPSUB/LANSUB/RADINFOSUB) are all `Editable=false` (UIName unresolved) — the shipped 34 are
+   exactly the `Editable=true` menu toggles; **Privacy/GPS/Site-Search/Display/Accessory-Power-Up-Delay** (ACCY_PWRUPDEL
+   `ed=false`); and the General-Settings / Network "extras" the earlier audit flagged (RC_GUITPT, NETSET_ARSRADIOID,
+   NETSET_TMSRADIOID, SURC_VOICEONLY, NETSET_PCFWFLGPLUS) are in the **base** schema but **not in the a_MATRIX
+   RAD_CFG/NETSET blocks** (shipped peers RC_DISABLEALLT/NETSET_CAINETID *are*), so they don't exist on this radio.
+   GPIO/wireline, MDC/QCII signaling, Capacity Plus / Linked Cap Plus, Base Repeater, Data Revert, Trunking/DMR3/Emerald,
+   Telemetry, RAS = out of scope (their feature blocks are not presented on the a_MATRIX portable).
+8. **Genuine residual field gaps (real, niche, grounded — TODO):**
+   - **Per-digital-contact behaviors** (DIGITAL_UCL let, all `Applicable="Enabled"` in the sample): **Ring Style**
+     (`DU_RINGTYPE` @let+42 b3 w4 = {0 No Style, 1-10 Ringer1-10}), **Route Type** (`DU_ROUTETYPE` @let+0 b7 w2 =
+     {0 Regular, 1 Option Board, 2 Non-IP Peripheral, 3 Broadcast}), **Call Receive Tone** (`DU_CALLPRCDTNEN` @let+0 b4,
+     bool), **Text Message Alert Tone** (`DU_TXTMSGALTTNTP` @let+0 b5, bool). The contact editor today shows name /
+     call-type / DMR-id; these 4 are the remaining per-contact CPS fields.
+   - **Program Key list** (`CP_PGK_CMP_TYPE`): **Mode** (`PGK_KYMDTY` = {0 None, 1 Digital, 2 Cap+, 3 Phone}) + **Call**
+     target (`PGK_UCLITEM`, a UCL ref, Applicable only when Mode≠None). The long-press number-key quick-contact list.

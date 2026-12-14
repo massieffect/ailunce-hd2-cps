@@ -354,6 +354,22 @@ export const CAPPLUS_ESS_FIELDS: typeof GENSET_FIELDS = [
   { name: "CAPPLUSESS_EMERINT", label: "TX Interrupt", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xf9f },
 ];
 
+// Quik Call II (QCII) analog paging/signaling System — QUIK_CALL_II_SYS_CMP (3998/0xF9E). SHOWN on the
+// XPR6550 (16 ProductFamily="Matrix" FieldAttribute OriginalVersions — same validated gate as Cap+ ESS and
+// EnhancedPrivacy, both driven on his radio). Enum CODES mined from the decompiled PCR consts
+// (QCIISYS_*_Lov sealed classes) — never guessed. These SIX are the always-shown fields (Call Type = None
+// default on the sample). The call-type-dependent fields (Call Format, Tone A-D Freq + Code A-D, Auto Reset
+// Timer) are `Applicable="NA"` on the sample and deferred: the tone-frequency u16 scaling (raw vs Hz-offset)
+// can't be grounded without a configured selective-call codeplug or radio data — see PARITY_GAPS.
+export const QCII_SYS_FIELDS: typeof GENSET_FIELDS = [
+  { name: "QCIISYS_QCIISYSALIAS", label: "System Name", off: 14, bit: 7, width: 8, size: 32, type: "String", ftype: "String", blk: 0xf9e },
+  { name: "QCIISYS_CALLTYPE", label: "Call Type", off: 12, bit: 5, width: 2, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_CALLTYPE_Lov", blk: 0xf9e },
+  { name: "QCIISYS_PTTSTTYPE", label: "Sidetone", off: 2, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "QCIISYS_PTTSTTYPE_Lov", blk: 0xf9e },
+  { name: "QCIISYS_SYSPRETIME", label: "Pretime (ms)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 25, max: 4500, blk: 0xf9e },
+  { name: "QCIISYS_LTONEDURAT", label: "Long Tone Duration (sec)", off: 0, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 3, step: 1, max: 33, blk: 0xf9e },
+  { name: "QCIISYS_LTDPTCTIME", label: "Limited Patience Timer (sec)", off: 13, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 255, blk: 0xf9e },
+];
+
 // ── Menu screen (RAD_MENU_CMP_TYPE 0x005E, 16 bytes) ──
 // Which radio menu items appear + Menu Hang Time. Labels = FieldAttribute.PCR.Menu (Visible+Editable),
 // offsets/bits = RAD_MENU_CMP_TYPE (CPLayout). bit = high bit.

@@ -338,8 +338,28 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 essentially CLOSED (2026-12-14): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields all BUILT & byte-validated; MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only blocks, not shown on a_MATRIX); Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + write both HARDWARE-PROVEN on his radio (2026-12-14). Settings 1:1 NOT yet closed (corrected 2026-12-14 — see §0 GATE): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields + **Quik Call II System (built 2026-12-14)** all BUILT & byte-validated. ⚠️ **CORRECTION: "MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only)" was WRONG** — that rested on misreading the CPLayout `ExistInModels` model-token; the validated gate (PCR FieldAttribute `ProductFamily="Matrix"`) shows MDC Systems (25 Matrix fields) and QCII Systems (16) ARE shown on his radio. QCII System now built; **MDC System screen + QCII/MDC Calls sub-lists remain real gaps** (see §0). Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
 
+> **§0 — THE VALIDATED PER-MODEL "SHOWN ON HIS XPR 6550" GATE (2026-12-14, supersedes the `ExistInModels` reasoning).**
+> A feature's screen/fields are shown on his XPR 6550 ⟺ **its PCR FieldAttribute file has ≥1 OriginalVersion with
+> `ProductFamily="Matrix"`.** VALIDATED BOTH WAYS against features DRIVEN on his real radio: EnhancedPrivacy (3 Matrix),
+> ControlButtons (53), Cap+ ESS (8), Phone System (44) all have Matrix OriginalVersions and all render on his radio;
+> IndoorLocations (0 Matrix), Phone Number List / `TEL` `Phone.xml` (0) do not apply. ⛔ **DO NOT use the CPLayout
+> `ExistInModels` model-token list as the gate** — it is NOT "shown on his radio." Proof: Quick Text
+> (`QCK_TXT_MSG_LIST_TYPE`), which is built + driven + shown on his radio, carries
+> `ExistInModels="ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP"` with NO `a_MATRIX` — identical to QCII/MDC. The literal token
+> `a_MATRIX` appears alone only on repeater blocks (`a_MATRIXREPEATER`); his portable's token is in the NEO/Morpheus set,
+> so those strings INCLUDE his radio. `ProductFamily="Matrix"` (the FieldAttribute generation, tied to all HW-validated
+> work) is the right signal; the ExistInModels sub-token is not. (Two audits mis-used ExistInModels — §2's "MDC/QCII
+> false gaps" and a same-day revert of QCII — both corrected.)
+> **Gap inventory by this gate (2026-12-14):** BUILT: Digital Signaling, Digital Emergency, Phone System, Cap+ ESS,
+> **QCII System**, + channels/contacts/zones/scan/rx-groups/menu/accessories/buttons/one-touch/program-keys/quick-text/
+> privacy/network/general. REAL GAPS still open: **MDC System screen** (`MDCSystems` 25 Matrix — only the contact-side
+> MDC ref is built), **QCII Calls** (10) + **MDC Calls** (6) per-call sub-lists, **GPS/Location** (`GPS_` fields are Matrix
+> in GeneralSettings but some live in the `GPS_CONFIG` sibling block Massi's RAD_CFG-only reader misses), **Cap+ trunking
+> site lists** (structural), possibly **Telemetry** (`TelemetryListItems` 10 — niche, confirm shown). NOT gaps (0 Matrix):
+> Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams.
+>
 > **2026-12-14 — authoritative 1:1 audit via the OEM CPS's OWN report + help.** The ground truth
 > for "does the CPS show field X" is the union of its report templates (`reports/*.xsl`, keyed by
 > field token) + help topics (`resources/help_en-us.xml`, `<TOKEN><title>Label</title>`) + UI
@@ -515,15 +535,17 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    wasn't exercised in the proving run — the reset just reloads the stored item, but a committed
    edit surviving a power-cycle is the one write behaviour not yet directly observed. The app gates
    writes behind an explicit confirm and backs up + verifies + restores regardless.
-2. **Signaling / Phone 1:1 — NEARLY CLOSED (2026-12-14).** ⚠️ EARLIER ERROR CORRECTED: I had listed
-   MDC System and Quik-Call II System as a_MATRIX gaps because their blocks are present in his codeplug
-   and their tokens appear in the model-agnostic report/help templates. **Block-present ≠ screen-shown.**
-   The authoritative per-model gate is `ExistInModels` on the CPLayout block (same signal that keeps the
-   NEO/Morpheus Accessory connector off his portable):
-   - `MDC_SYS_CMP_TYPE` (4044) and `QCII_SYS_CMP_TYPE` (3998) are `ExistInModels="ae_NEOD,ae_NEOP,
-     a_MORPHEUS,a_MORPHEUSP"` — **NOT a_MATRIX**. His XPR 6550 CPS shows **no MDC System / Quik-Call II
-     System screen**. These were FALSE gaps; they are not part of his 1:1 surface. (The ISH container
-     still allocates the blocks, hence their presence in his read — a trap, not a gap.)
+2. **Signaling / Phone 1:1 — NOT closed; MDC System + QCII are REAL gaps (corrected 2026-12-14, see §0).**
+   ⛔ **THIS PARAGRAPH'S ORIGINAL CLAIM WAS WRONG.** It said MDC System and Quik-Call II System were FALSE
+   gaps because `ExistInModels` on their CPLayout blocks = `ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP` (no
+   `a_MATRIX`). But `ExistInModels` is NOT the "shown on his radio" gate (§0): Quik Text — built, driven,
+   shown on his radio — carries the identical ExistInModels string. The validated gate is PCR FieldAttribute
+   `ProductFamily="Matrix"`, and by it:
+   - `MDCSystems` = **25 Matrix fields** and `QuikCallIISystems` = **16** → BOTH shown on his XPR 6550. MDC-1200
+     and Quik-Call II are classic analog signaling features this radio genuinely has. **Quik Call II System is
+     now BUILT (2026-12-14)**; the **MDC System screen remains a real gap** (only the contact-side MDC ref is
+     built), as do the QCII/MDC per-call sub-lists. (Block-present ≠ screen-shown is still true — but the right
+     screen-shown test is `ProductFamily="Matrix"`, not the ExistInModels token.)
    - ✅ **Digital Signaling** (`DIGITAL_SIG_SYS` 0xFBD, All) — BUILT, byte-validated.
    - ✅ **Digital Emergency System** (`DIGITAL_ESS` 0xFB6, All) — BUILT 2026-12-14, byte-validated vs his
      real block: all 8 CPS fields incl. the Revert Channel item-ref dropdown (HW-proven
@@ -887,27 +909,23 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       (channels, General Settings, Network, Menu, Accessories, Control Buttons, Scan, Digital Signaling, Digital Emergency,
       MDC, Phone system, One-Touch, Program Keys, Quick Text, Contacts, Zones, Scan Lists, RX Groups, Enhanced Privacy,
       password) + this session's Cap+ ESS and Cap+ channel. **Genuine remaining gaps for this radio:**
-      - **Quik Call II signaling (`QCII_SYS` + `QuikCallIICalls`) — NOT a gap (corrected 2026-12-14).** This bullet
-        originally called QCII "the biggest gap" — that was the exact **block-present ≠ screen-shown** error the §2 note
-        warns about, made from the full-codeplug enumeration (the sample's `QCII_SYS` block carries real data: "Sys1",
-        Call Type None, Pretime 500, Long Tone Dur 9, Limited Patience 60). On checking the authoritative per-model gate,
-        `QCII_SYS_CMP_TYPE` (3998/0xF9E) has `ExistInModels="ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP"` — **no `a_MATRIX`**
-        — **byte-identical to the already-accepted-false `MDC_SYS_CMP_TYPE`** gate, and no QuikCall row co-occurs with
-        a_MATRIX in ModelTiering. His XPR 6550 (a_MATRIX) CPS shows **no Quik Call II System screen**; the block data is
-        the ISH container-allocation trap. Building it (briefly done + reverted the same day) would make Massi expose a
-        screen the OEM CPS does not — a parity defect, not parity. The a_MATRIX-visible QCII/Sel-Call radio-wide fields
-        (RC_QCII*) ARE built on General Settings (§2). **Correctly NOT built.**
-      - **GPS / Location settings (`GPS_CONFIG` block) — NOT a confirmed a_MATRIX gap (corrected 2026-12-14).** Same
-        trap as QCII: `GPS_CONFIG_CMP_TYPE` (Type 111) has `ExistInModels="ae_NEOD,ae_NEOP,a_MORPHEUS,a_MORPHEUSP"` —
-        **no `a_MATRIX`**. The block is in his read (container allocation) but the standalone GPS_CONFIG screen is a
-        NEO/Morpheus surface. A GPS-equipped XPR 6550 may expose location config through an entitlement/option path the
-        way Cap+ is exposed, but that is unverified and would need a real GPS-provisioned a_MATRIX codeplug — **do not
-        build speculatively.** Per-channel GPS Revert (`CP_GPSRVRTPERSIT`) is already built. **Not a parity gap as far
-        as the metadata shows.**
-      - **Phone Number List (`TEL_CMP`) — NOT an a_MATRIX gap (corrected 2026-12-14).** `TEL_CMP_TYPE` (Type 4096) has
-        the identical NEO/Morpheus-only `ExistInModels` (no `a_MATRIX`). The dialable phone *entries* list is a
-        NEO/Morpheus surface; the XPR 6550's Phone *system* (`CNV_SYS`, `ExistInModels="All"`) IS built. **Not built —
-        correctly.**
+      - **⛔ SUPERSEDED BY §0 (2026-12-14): the QCII/GPS/Phone-List "NOT a gap" conclusions below were WRONG.**
+        They used `ExistInModels` as the gate; §0 shows that's not the screen-shown signal. By the validated
+        `ProductFamily="Matrix"` gate: **QCII System IS shown → now BUILT**; **GPS IS a real gap** (`GPS_` fields are
+        Matrix, some in the `GPS_CONFIG` sibling block Massi's RAD_CFG reader misses); **Phone Number List (`TEL`) is
+        correctly NOT a gap** (0 Matrix fields — right answer, wrong original reason). Also real gaps this audit missed
+        entirely: **MDC System screen** (25 Matrix), **QCII/MDC Calls** sub-lists (10/6). Original bullets kept below,
+        struck through, for the paper trail:
+      - ~~**Quik Call II signaling** — NOT a gap~~ (WRONG — now built; see §0). It reasoned from
+        `QCII_SYS_CMP_TYPE` `ExistInModels` lacking `a_MATRIX`, byte-identical to `MDC_SYS` — but Quick Text shares that
+        exact string and IS shown, so the gate was invalid. QCII has 16 `ProductFamily="Matrix"` fields → shown → built.
+      - ~~**GPS / Location settings** — NOT a confirmed gap~~ (WRONG — it IS a gap). The `GPS_CONFIG` block's
+        `ExistInModels` lacks `a_MATRIX`, but the `GPS_` fields carry `ProductFamily="Matrix"` in GeneralSettings →
+        shown. Real partial gap: the General Settings page's GPS fields stored in the `GPS_CONFIG` sibling block that
+        Massi's RAD_CFG-only reader misses. **Not built.**
+      - **Phone Number List (`TEL`) — correctly NOT a gap.** Its FieldAttribute (`Phone.xml` / `PhoneNumberList.xml`)
+        has **0 `ProductFamily="Matrix"`** OriginalVersions → not shown on his radio. (The XPR 6550's Phone *system*,
+        `PhoneSystem` 44 Matrix, IS built.) Right answer; the original ExistInModels rationale was coincidental.
       - **Display (`RAD_DISPLAY` block) — NOT a gap (corrected).** First flagged from the gen-2 `Common.Display.xml`
         (35 fields, `DispMenu*_Axxxx` — a NEWER CPS field set that does not apply to the gen-1 XPR6550). The gen-1
         `RDIS_*` fields that actually back this radio are almost all `UIName==UITag` (unlabeled/internal) + `Editable=false`
@@ -916,19 +934,16 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       - **Capacity Plus trunking LISTS — structural, larger.** Voice / RX-Group / Site Channel Lists
         (`CP_TRUNKCHANLISTIT` "Voice List" ref target) + new-ESS/Cap+-talkgroup creation. Needed only to fully provision a
         Cap+ channel; the channel-side fields are built (above).
-      So the honest state: ~20 screens 1:1 + the Cap+ entitlement-unlock superset done. **Correction (2026-12-14):
-      the only remaining a_MATRIX settings gap this audit named that survives the `ExistInModels` check is the Cap+
-      trunking LISTS (structural). QCII, GPS_CONFIG, and Phone Number List (`TEL_CMP`) all carry the NEO/Morpheus-only
-      `ExistInModels` gate (no `a_MATRIX`) — byte-identical to the already-accepted-false `MDC_SYS` gap — so they are
-      NOT a_MATRIX parity gaps; the full-codeplug enumeration had re-made the block-present ≠ screen-shown error for
-      all three.** Methodology now validated both directions: every confirmed-shown a_MATRIX settings block (Phone
-      System `CNV_SYS`, Digital Signaling, Digital Emergency) reads `ExistInModels="All"`. ⚠️ **Open question for the
-      owner:** `CAPACITY_PLUS_ESS_CMP_TYPE` carries the SAME NEO/Morpheus-only gate, yet the XPR 6550 genuinely
-      supports Capacity Plus (the whole `.ctb` entitlement-unlock premise) — so for Cap+ the gate reflects block-layout
-      generation, not capability. Cap+ ESS was built as an intentional entitlement-unlock superset (not claimed 1:1)
-      and validated only against a synthetic fixture (no real a_MATRIX Cap+ codeplug decodes). Keep it, but treat its
-      ESS field map as fixture-validated pending a real Cap+-provisioned a_MATRIX read. (Earlier "90%" was an unmeasured
-      figure and was wrong to state as fact; this bullet is the measured replacement.)
+      So the honest state (corrected 2026-12-14 per §0): the settings surface is NOT as closed as this audit claimed.
+      BUILT: ~20 screens + Cap+ ESS + **QCII System**. REAL GAPS still open, by the validated `ProductFamily="Matrix"`
+      gate: **MDC System screen** (25 Matrix — only the contact-side MDC ref is built), **QCII Calls** (10) + **MDC
+      Calls** (6) sub-lists, **GPS fields in the `GPS_CONFIG` sibling block** (General Settings page), **Cap+ trunking
+      site lists** (structural), and possibly **Telemetry** (10 Matrix — confirm it is shown before building). NOT gaps:
+      Phone Number List (`TEL`), Indoor Locations, MDC message/status lists, Telegrams (all 0 Matrix). ✅ **Cap+ ESS is
+      genuinely shown** (8 Matrix fields — the earlier "entitlement-superset, maybe not shown" worry is resolved: it IS
+      on his radio), though its field map is still only fixture-validated pending a real Cap+-provisioned a_MATRIX read.
+      (Earlier "90%" was an unmeasured figure; so were the two ExistInModels-based gap calls — all three replaced by the
+      §0-gated inventory.)
     - **Phone Gateway (CP_PHONEGWEN) — RESOLVED: not a gap on the XPR 6550.** It reads `Applicable="NA"` on every channel
       of the real sample (value NONE) — tiered-out / not shown on this radio — so the two conflicting matrix offsets
       (off44 vs off59) are moot and correctly excluded per "only expose fields the CPS shows." No build needed.

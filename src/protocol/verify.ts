@@ -64,6 +64,9 @@ import {
   applyCapPlusSystem as trboApplyCapPlus,
   MOTOTRBO_CAPPLUS_ESS_TYPE,
   CAPPLUS_ESS_CONTACT_FIELD,
+  qciiSystemFromItems as trboQciiFromItems,
+  applyQciiSystem as trboApplyQcii,
+  MOTOTRBO_QCII_SYS_TYPE,
   phoneSystemFromItems as trboPhoneFromItems,
   applyPhoneSystem as trboApplyPhone,
   MOTOTRBO_PHONE_TYPE,
@@ -940,6 +943,38 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     o3[2] === 0x0f && o3[3] === 0xbe && o3[4] === 0x00 && o3[5] === 0x01 && o3.every((b, i) => (i >= 2 && i <= 5) || b === es[i]));
   check('MOTOTRBO Cap+ ESS Contact=Call1 reads back the ref',
     trboCapPlusFromItems([{ part: 0x80, type: MOTOTRBO_CAPPLUS_ESS_TYPE, id: 0, data: o3 }] as any, contacts).find((f) => f.name === CAPPLUS_ESS_CONTACT_FIELD)!.value === refVal);
+}
+
+// ── MOTOTRBO Quik Call II System: QUIK_CALL_II_SYS_CMP (0xF9E) — analog paging/signaling ──
+{
+  const q = new Uint8Array(48);
+  q[0] = 9;              // Long Tone Duration (b7:0 whole byte, literal) = 9 s
+  q[1] = 20;             // Pretime raw 20 → 0 + 20*25 = 500 ms
+  // off2 b1:0 Sidetone (PTTSTTYPE) = 0 None; off12 b5:4 Call Type = 0 None
+  q[13] = 60;            // Limited Patience Timer (literal) = 60 s
+  const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) { q[14 + i * 2] = 0; q[14 + i * 2 + 1] = nm.charCodeAt(i); }
+  const items = [{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: q }];
+  const s = trboQciiFromItems(items as any);
+  const val = (n: string) => s.find((f) => f.name === n)?.value;
+  check('MOTOTRBO QCII exposes 6 fields', s.length === 6);
+  check('MOTOTRBO QCII System Name = Sys1', val('QCIISYS_QCIISYSALIAS') === 'Sys1');
+  check('MOTOTRBO QCII Call Type = 0 (None)', val('QCIISYS_CALLTYPE') === 0);
+  check('MOTOTRBO QCII Sidetone = 0 (None)', val('QCIISYS_PTTSTTYPE') === 0);
+  check('MOTOTRBO QCII Pretime raw 20 → 500 ms', val('QCIISYS_SYSPRETIME') === 500);
+  check('MOTOTRBO QCII Long Tone Duration = 9 s', val('QCIISYS_LTONEDURAT') === 9);
+  check('MOTOTRBO QCII Limited Patience Timer = 60 s', val('QCIISYS_LTDPTCTIME') === 60);
+  // no-op apply byte-identical
+  const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
+  const applied = trboApplyQcii(items as any, noop).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
+  check('MOTOTRBO QCII no-op apply byte-identical', applied.every((b, i) => b === q[i]));
+  // set Pretime 1000 → raw 40 (off1); reads back
+  const o2 = trboApplyQcii(items as any, { QCIISYS_SYSPRETIME: 1000 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
+  check('MOTOTRBO QCII set Pretime 1000 → raw 40 at off1', o2[1] === 40
+    && trboQciiFromItems([{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'QCIISYS_SYSPRETIME')!.value === 1000);
+  // set Call Type Selective Call (3) → off12 b5:4 = 3; reads back
+  const o3 = trboApplyQcii(items as any, { QCIISYS_CALLTYPE: 3 }).find((x) => x.type === MOTOTRBO_QCII_SYS_TYPE)!.data;
+  check('MOTOTRBO QCII Call Type=Selective writes off12 b5:4=3', ((o3[12] >> 4) & 0x3) === 3
+    && trboQciiFromItems([{ part: 0x80, type: MOTOTRBO_QCII_SYS_TYPE, id: 0, data: o3 }] as any).find((f) => f.name === 'QCIISYS_CALLTYPE')!.value === 3);
 }
 
 // ── MOTOTRBO Phone System: CNV_SYS_CMP_TYPE (0xF88) — his real 56-byte block ──

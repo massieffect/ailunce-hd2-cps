@@ -19,7 +19,7 @@
 // overwrites ONLY the fields present in the channel object, bit-packed in place, so an unedited
 // record round-trips byte-identical. Unmapped bytes are preserved verbatim, never invented.
 
-import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, CBP_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, NETSET_FIELDS, MENU_FIELDS } from './mototrbo_tables.js';
 
 export const MOTOTRBO_CHANNEL_TYPE = 0x0ffb;
 export const MOTOTRBO_CHANNEL_LEN = 132;
@@ -1374,6 +1374,19 @@ export function applyCapPlusSystem(items: MototrboItem[], edits: Record<string, 
     });
   }
   return out;
+}
+
+/** Quik Call II (QCII) analog paging/signaling System (QUIK_CALL_II_SYS_CMP 3998 / 0xF9E). SHOWN on the
+ *  XPR6550 — 16 ProductFamily="Matrix" FieldAttribute OriginalVersions (same validated gate as Cap+ ESS +
+ *  EnhancedPrivacy, both driven on his radio). Scalar-only settings screen (no Refer field). Exposes the 6
+ *  always-shown fields; the tone/code/format fields are call-type-dependent (NA on the sample) and deferred
+ *  pending a configured codeplug — see QCII_SYS_FIELDS + PARITY_GAPS. */
+export const MOTOTRBO_QCII_SYS_TYPE = 0xf9e;
+export function qciiSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
+  return settingsFromItems(items, QCII_SYS_FIELDS);
+}
+export function applyQciiSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
+  return applySettings(items, edits, QCII_SYS_FIELDS);
 }
 
 /** Phone System (CNV_SYS_CMP_TYPE 3976 / 0xF88, 56 B, ExistInModels=All). The DTMF phone-patch

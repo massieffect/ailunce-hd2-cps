@@ -20,7 +20,7 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
-import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -32,7 +32,7 @@ export interface CtbImportResult {
   mdcSystems?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
-  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
+  digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
   controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
   importGaps?: string[];
@@ -60,6 +60,8 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   DESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
   CAPPLUSESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
   CAPPLUSESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
+  QCIISYS_CALLTYPE: { NONE: 0, CALLALRT: 1, CALLALRT_WVOICE: 2, SELECTIVE_CALL: 3 },
+  QCIISYS_PTTSTTYPE: { NONE: 0, SHORT: 1, LONG: 2 },
 };
 
 // Control-button feature token→code, the unified set mined from every `CBP_*BTN{SHORT,LONG}_Lov`
@@ -427,6 +429,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const contactRow = { name: 'CAPPLUSESS_CAPPLUSECALLIDITEM', label: 'Contact', ftype: 'Refer', value: refVal, options };
     if (at >= 0) capPlusSystem.splice(at + 1, 0, contactRow); else capPlusSystem.push(contactRow);
   }
+  const qciiSystem = settingsFromXml(QCII_SYS_FIELDS);   // Quik Call II System — scalar-only, shown on XPR6550
   const menu = settingsFromXml(MENU_FIELDS);
 
   // ── Control Buttons (CBP_CMP_TYPE): the 10 portable buttons' Short/Long feature + 2 press timers.
@@ -483,7 +486,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, privacyKeys,
-    settings, accessories, scan, digSig, digEmer, capPlusSystem, menu, network,
+    settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, menu, network,
     controlButtons, phone,
     importGaps: gaps,
   };

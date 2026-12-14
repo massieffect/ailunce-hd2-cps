@@ -635,5 +635,18 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    add = new let + header count/head threaded + parses back, delete = let gone + header None/count 0 + analog list
    intact. **Still TODO:** analog-contact ADD (kind picker + 0x0FCC) + assigning channels to a brand-new (unsaved) zone
    or channel in one write (today: add zone/channel → write → re-read → assign).
+   **SCAN LISTS + RX GROUP LISTS still READ-ONLY — CAPTURE-BLOCKED, not technique-blocked.** They are the SAME
+   DLH/DLL pattern (scan header 0x0FF1 / let 0x0FF0; RX-group header 0x0FB5 / let 0x0FB4; head ref @[8:12] confirmed),
+   so editing them reuses the exact rebuild technique proven for channels/zones/contacts. The blocker is GROUND TRUTH:
+   in his codeplug **both his scan list ("List1") and his RX group are EMPTY** — head ref = `00000000` and there are
+   ZERO member lets (no 0x0FF0, no 0x0FB4) anywhere in the dump. With no populated member let to diff against, a member
+   editor would be a guess, which violates "every block edit must round-trip byte-identical vs his real codeplug." Also
+   both parsers currently assume a SINGLE list (`out[0]` — refine to chain-trace when a multi-list codeplug is seen).
+   To close: ONE capture of his radio after he creates a scan list + RX group WITH members on it (same technique as the
+   HD2-V1 "RXTest" capture), then build member editors + whole-list add/delete and validate byte-identical.
+   **⚠️ BETA-GATING BLOCKER (the one that matters):** the structural RADIO WRITE (any ISH item create/delete, opcode
+   0x0102) is RE'd and backup/rollback-guarded but **NOT yet hardware-proven** — ordinary field overwrites ARE. All
+   structural ops are confirm-gated behind an honest warning; the first real structural write needs to be run on his
+   radio, supervised, with a known-good .ctb in hand. Beta stays until that passes.
 5. **Privacy-key list** — `PRIVACY_SERVICE` (0x73) has 0 Visible+Editable fields in the metadata (the
    key list lives elsewhere / is read-only here); the Privacy *Type* field is covered under #2.

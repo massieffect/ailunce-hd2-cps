@@ -131,6 +131,7 @@ const F = {
   scanListRef:  { off: 0x0c, kind: 'i32' },                  // CP_SCANPERSLISTIT — Scan/Roam List ref (IshType 0x0FF1 SCAN_PER_DLH), 0 = None
   emSysRef:     { off: 0x1c, kind: 'i32' },                  // CP_EMSYSIT — Emergency System ref, 0 = None
   phoneSysRef:  { off: 0x78, kind: 'i32' },                  // CP_PHONESYSIT — Phone System ref, 0 = None
+  privacyAliasRef: { off: 0x64, kind: 'i32' },               // CP_ENHCPRVCYIT — Enhanced Privacy key ref (0x0FAB ENHPRI), 0 = None
   enhancedGps:  { off: 0x3a, kind: 'bits', bits: [4, 1] },   // CP_SCHGPSEN "Enhanced GPS"
   // Entitlement-gated channel features — the OEM CPS hides these unless the matching license/system is
   // installed, but Massi has no entitlement server, so it exposes them all (owner's unlock, 2026-12-14).
@@ -180,6 +181,7 @@ export interface MototrboChannel {
   scanListRef: number;   // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1), 0 = None
   emSysRef: number;      // CP_EMSYSIT @0x1C — Emergency System, 0 = None
   phoneSysRef: number;   // CP_PHONESYSIT @0x78 — Phone System, 0 = None
+  privacyAliasRef: number; // CP_ENHCPRVCYIT @0x64 — Enhanced Privacy key (0x0FAB ENHPRI), 0 = None
   enhancedGps: boolean;  // CP_SCHGPSEN "Enhanced GPS"
   // Entitlement-gated features (exposed; see F-table note).
   ipSiteConnect: boolean;       // CP_MLTSTPSNLTIND
@@ -291,6 +293,7 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     scanListRef: rdU32(raw, F.scanListRef.off),    // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1)
     emSysRef: rdU32(raw, F.emSysRef.off),          // CP_EMSYSIT @0x1C — Emergency System
     phoneSysRef: rdU32(raw, F.phoneSysRef.off),    // CP_PHONESYSIT @0x78 — Phone System
+    privacyAliasRef: rdU32(raw, F.privacyAliasRef.off), // CP_ENHCPRVCYIT @0x64 — Enhanced Privacy key (0x0FAB)
     enhancedGps: rdBits(raw, F.enhancedGps) === 1,
     ipSiteConnect: rdBits(raw, F.ipSiteConnect) === 1,
     ipscSlot: rdBits(raw, F.ipscSlot),
@@ -387,6 +390,7 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.scanListRef.off, (ch.scanListRef ?? 0) >>> 0);
   wrU32(out, F.emSysRef.off, (ch.emSysRef ?? 0) >>> 0);
   wrU32(out, F.phoneSysRef.off, (ch.phoneSysRef ?? 0) >>> 0);
+  wrU32(out, F.privacyAliasRef.off, (ch.privacyAliasRef ?? 0) >>> 0);
   wrBits(out, F.enhancedGps, ch.enhancedGps ? 1 : 0);
   wrBits(out, F.ipSiteConnect, ch.ipSiteConnect ? 1 : 0);
   wrBits(out, F.ipscSlot, ch.ipscSlot);
@@ -1110,6 +1114,22 @@ export function mdcSystemsFromItems(items: MototrboItem[]): MototrboMdcSystem[] 
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_MDC_SYS_TYPE || it.data.length < 22) continue;
     out.push({ itemId: it.id, name: rdU16Z(it.data, 20, 32) });
+  }
+  return out;
+}
+
+// ── Enhanced Privacy keys (ENHPRI_CMP, type 0x0FAB — the 40-bit RC4 key table) ──
+// In the OEM CPS this is entitlement-gated; Massi exposes it. Each key is its own component block:
+// keyId @0 (byte), KEY @1..5 (5 bytes = 40 bits, raw hex), alias @6 (UTF-16 BE, component-offset
+// convention proven for MDC_SYS @20). Channel Privacy Alias (CP_ENHCPRVCYIT) refs these by 0x0FAB<<16|itemId.
+export const MOTOTRBO_ENHPRI_TYPE = 0x0fab;
+export interface MototrboPrivacyKey { itemId: number; keyId: number; key: string; name: string; }
+export function privacyKeysFromItems(items: MototrboItem[]): MototrboPrivacyKey[] {
+  const out: MototrboPrivacyKey[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_ENHPRI_TYPE || it.data.length < 6) continue;
+    const key = Array.from(it.data.slice(1, 6)).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    out.push({ itemId: it.id, keyId: it.data[0], key, name: rdU16Z(it.data, 6, 34) });
   }
   return out;
 }

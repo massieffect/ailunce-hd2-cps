@@ -537,7 +537,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, privacyKeysFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -601,6 +601,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone })),
         mdcSystems: mdcSystemsFromItems(items as any),
+        privacyKeys: privacyKeysFromItems(items as any),
         zones: zones.map((z) => ({ itemId: z.itemId, name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
         scanLists: scanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberCount: s.memberRefs.length,
           priority1: s.priority1Ref, priority2: s.priority2Ref, designatedTx: s.designatedTxRef, memberRefs: s.memberRefs,
@@ -647,7 +648,7 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       'tocEn', 'rxRefFreq', 'txRefFreq', 'totRekeyDelay', 'rxSigSql', 'voicePrivacy', 'intrptMsgDly',
       'devMedData', 'opOnTich', 'revBurst', 'plReqData', 'prvtClStPop', 'iffilter',
       'unmuteRule', 'compUdpHeader', 'enhancedGps',
-      'contactRef', 'groupListRef', 'scanListRef', 'emSysRef', 'phoneSysRef',
+      'contactRef', 'groupListRef', 'scanListRef', 'emSysRef', 'phoneSysRef', 'privacyAliasRef',
       'ipSiteConnect', 'ipscSlot', 'optionBoardTrunking', 'enhChannelAccess',
       'emCallInd', 'emAlarmInd', 'emAlarmAck'];
     const byId = new Map<number, any>();

@@ -19,7 +19,7 @@
 // reports "not configured", like the radio link.
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE } from './mototrbo.js';
+import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
 import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
@@ -30,6 +30,7 @@ export interface CtbImportResult {
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
   mdcSystems?: Array<Record<string, any>>;
+  privacyKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   network?: Array<Record<string, any>>;
@@ -220,6 +221,12 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'MDC_SYS_CMP_TYPE')) {
     mdcSystems.push({ itemId: listId(attrs), name: g(body, 'MDCSYS_MDCSYSALIAS') ?? '' });
   }
+  // Enhanced Privacy keys (ENHPRI_CMP, 40-bit RC4 key table). Exposed in Massi (entitlement-gated in OEM CPS).
+  const privacyKeys: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'ENHPRI_CMP_TYPE')) {
+    privacyKeys.push({ itemId: listId(attrs), keyId: gi(body, 'ENHPRI_PKEYID'),
+      key: (g(body, 'ENHPRI_PKEY') ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(), name: g(body, 'ENHPRI_PKEYALIAS') ?? '' });
+  }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
     const id = listId(attrs);
     const anName = g(body, 'AU_CALLALIAS') ?? '';
@@ -281,6 +288,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const emSysRef = emType !== 'NONE' ? (gi(body, 'CP_EMSYSITID') >>> 0) : 0;
     const phType = g(body, 'CP_PHONESYSITTYPE') ?? 'NONE';
     const phoneSysRef = phType !== 'NONE' ? (gi(body, 'CP_PHONESYSITID') >>> 0) : 0;
+    const privType = g(body, 'CP_ENHCPRVCYITTYPE') ?? 'NONE';
+    const privacyAliasRef = privType !== 'NONE' ? ((MOTOTRBO_ENHPRI_TYPE << 16 | gi(body, 'CP_ENHCPRVCYITID')) >>> 0) : 0;
     channels.push({
       number: num, itemId: id, name,
       rxMHz: gf(body, 'CP_RXFREQ'), txMHz: gf(body, 'CP_TXFREQ'), rxOffGrid: false, txOffGrid: false,
@@ -295,7 +304,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       rxDplInvert: g(body, 'CP_RXDPLINV') === '1', txDplInvert: g(body, 'CP_TXDPLINV') === '1',
       colorCode: gi(body, 'CP_COLORCODE'), timeslot: mapTok(SLOT_MAP, g(body, 'CP_SLTASSGMNT'), 0, `channel "${name}" slot`),
       contactRef, contactName, groupListRef, groupListName,
-      scanListRef, emSysRef, phoneSysRef,
+      scanListRef, emSysRef, phoneSysRef, privacyAliasRef,
       enhancedGps: g(body, 'CP_SCHGPSEN') === '1',
       // Entitlement-gated features (exposed in Massi — no entitlement gating).
       ipSiteConnect: g(body, 'CP_MLTSTPSNLTIND') === '1',
@@ -441,7 +450,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems,
+    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, privacyKeys,
     settings, accessories, scan, digSig, digEmer, menu, network,
     controlButtons, phone,
     importGaps: gaps,

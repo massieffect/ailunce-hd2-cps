@@ -32,6 +32,8 @@ import {
   zonesFromItems as trboZonesFromItems,
   blankChannelRecord as trboBlankChannelRecord,
   mhzToUnits as trboMhzToUnits,
+  privacyKeysFromItems as trboPrivacyKeysFromItems,
+  MOTOTRBO_ENHPRI_TYPE,
   MOTOTRBO_CHANNEL_LEN,
   MOTOTRBO_CHANNEL_TYPE,
   MOTOTRBO_CHANNEL_PTR_TYPE,
@@ -284,6 +286,34 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     e.every((b, i) => (i === 0x08 || i === 0x0a || i === 0x11 || i === 0x2f || i === 0x3a) || b === r[i]));
   check('MOTOTRBO entitlement clear zeroes the fields',
     e[0x08] === 0 && e[0x0a] === 0 && (e[0x11] & 0xc0) === 0 && (e[0x2f] & 0x01) === 0 && (e[0x3a] & 0x0d) === 0);
+}
+
+// ── MOTOTRBO Enhanced Privacy (ENHPRI 0x0FAB, 40-bit RC4 key table) + channel Privacy Alias ref ──
+{
+  // A key block: id=5 @0, 40-bit key AA BB CC DD EE @1..5, alias "DEPOT" UTF-16 BE @6.
+  const d = new Uint8Array(40);
+  d[0] = 5;
+  d[1] = 0xaa; d[2] = 0xbb; d[3] = 0xcc; d[4] = 0xdd; d[5] = 0xee;
+  const alias = 'DEPOT';
+  for (let i = 0; i < alias.length; i++) { d[6 + i * 2] = 0; d[6 + i * 2 + 1] = alias.charCodeAt(i); }
+  const keys = trboPrivacyKeysFromItems([{ part: 0x80, type: MOTOTRBO_ENHPRI_TYPE, id: 3, data: d }]);
+  check('MOTOTRBO ENHPRI parses one key', keys.length === 1 && keys[0].itemId === 3);
+  check('MOTOTRBO ENHPRI key-id @0 = 5', keys[0].keyId === 5);
+  check('MOTOTRBO ENHPRI 40-bit key = AABBCCDDEE', keys[0].key === 'AABBCCDDEE');
+  check('MOTOTRBO ENHPRI alias decodes "DEPOT"', keys[0].name === 'DEPOT');
+
+  // Channel Privacy Alias ref (CP_ENHCPRVCYIT @0x64) — refType 0x0FAB, write + read-back + no-op.
+  const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+  let ch = trboChannelsFromItems([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: rec }])[0];
+  check('MOTOTRBO channel privacyAliasRef = None (0) when unset', ch.privacyAliasRef === 0);
+  const privRef = (((MOTOTRBO_ENHPRI_TYPE << 16) | 3) >>> 0);
+  const out = encodeTrboChannel({ ...ch, privacyAliasRef: privRef });
+  check('MOTOTRBO channel Privacy Alias ref written @0x64 = [0F AB 00 03]',
+    out[0x64] === 0x0f && out[0x65] === 0xab && out[0x66] === 0x00 && out[0x67] === 0x03);
+  ch = trboChannelsFromItems([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: out }])[0];
+  check('MOTOTRBO channel Privacy Alias ref reads back', ch.privacyAliasRef === privRef);
+  const noop = encodeTrboChannel(ch);
+  check('MOTOTRBO channel Privacy Alias no-op byte-identical', noop.every((b, i) => b === out[i]));
 }
 
 // ── MOTOTRBO structural rebuild: add / delete across per-zone assignment chains ──
@@ -881,6 +911,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<RC_RADIOALIAS>TestRadio</RC_RADIOALIAS><RC_SUBSCRIBERID>7</RC_SUBSCRIBERID><RC_LANGSELECT>en-us</RC_LANGSELECT><RC_CPPASSWORD></RC_CPPASSWORD>'
     + '<DIGITAL_UCL_DLL_TYPE ListID="0"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>9</DU_CALLLSTID><DU_CALLALIAS>TG9</DU_CALLALIAS><DU_RINGTYPE>RINGER3</DU_RINGTYPE><DU_ROUTETYPE>OPTIONBOARD</DU_ROUTETYPE><DU_CALLPRCDTNEN>1</DU_CALLPRCDTNEN><DU_TXTMSGALTTNTP>REPETITIVE</DU_TXTMSGALTTNTP></DIGITAL_UCL_DLL_TYPE>'
     + '<MDC_SYS_CMP_TYPE ListID="0"><MDCSYS_MDCSYSALIAS>MdcSys0</MDCSYS_MDCSYSALIAS></MDC_SYS_CMP_TYPE>'
+    + '<ENHPRI_CMP_TYPE ListID="0"><ENHPRI_PKEYID>1</ENHPRI_PKEYID><ENHPRI_PKEY>AABBCCDDEE</ENHPRI_PKEY><ENHPRI_PKEYALIAS>Privacy Key1</ENHPRI_PKEYALIAS></ENHPRI_CMP_TYPE>'
     + '<ANALOG_UCL_DLL_TYPE ListID="0"><AU_CALLTYPE>MDCGPCALL</AU_CALLTYPE><AU_CALLLSTID>E001</AU_CALLLSTID><AU_CALLALIAS>AnCall</AU_CALLALIAS><AU_MDCSYS>0</AU_MDCSYS><AU_MDCSYSID>0</AU_MDCSYSID><AU_MDCSYSTYPE>MDC_SYS_CMP_TYPE</AU_MDCSYSTYPE></ANALOG_UCL_DLL_TYPE>'
     + '<RX_TG_LIST_DLH_TYPE ListID="0"><RXTG_RXTGLISTALIAS>Grp1</RXTG_RXTGLISTALIAS>'
     + '<RX_TG_LIST_DLH_TYPE_FTLLISHTYPE>RX_TG_LIST_DLL_TYPE</RX_TG_LIST_DLH_TYPE_FTLLISHTYPE><RX_TG_LIST_DLH_TYPE_FTLLISHID>0</RX_TG_LIST_DLH_TYPE_FTLLISHID></RX_TG_LIST_DLH_TYPE>'
@@ -901,7 +932,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_UKPPERSTYPE>DIGITAL_UCL_DLL_TYPE</CP_UKPPERSTYPE><CP_UKPPERSID>0</CP_UKPPERSID>'
     + '<CP_TGLISTITTYPE>RX_TG_LIST_DLH_TYPE</CP_TGLISTITTYPE><CP_TGLISTITID>0</CP_TGLISTITID>'
     + '<CP_SCANPERSLISTITTYPE>SCAN_PER_DLH_TYPE</CP_SCANPERSLISTITTYPE><CP_SCANPERSLISTITID>0</CP_SCANPERSLISTITID>'
-    + '<CP_EMSYSITTYPE>NONE</CP_EMSYSITTYPE><CP_PHONESYSITTYPE>NONE</CP_PHONESYSITTYPE><CP_SCHGPSEN>1</CP_SCHGPSEN></CNV_PER_CMP_TYPE>'
+    + '<CP_EMSYSITTYPE>NONE</CP_EMSYSITTYPE><CP_PHONESYSITTYPE>NONE</CP_PHONESYSITTYPE><CP_SCHGPSEN>1</CP_SCHGPSEN>'
+    + '<CP_ENHCPRVCYITTYPE>ENHPRI_CMP_TYPE</CP_ENHCPRVCYITTYPE><CP_ENHCPRVCYITID>0</CP_ENHCPRVCYITID></CNV_PER_CMP_TYPE>'
     + '<CNV_PER_CMP_TYPE ListID="1"><CP_CNVPERSALIAS>Ch2</CP_CNVPERSALIAS><CP_PERSTYPE>ANLGCONV</CP_PERSTYPE>'
     + '<CP_RXFREQ>146.520000</CP_RXFREQ><CP_TXFREQ>146.520000</CP_TXFREQ><CP_CHNLBWDTH>STR_99KHZ</CP_CHNLBWDTH>'
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_SLTASSGMNT>SLOT1</CP_SLTASSGMNT></CNV_PER_CMP_TYPE>'
@@ -925,8 +957,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB ch1 scan-list ref + Enhanced GPS + em/phone None',
     c1.scanListRef === (((0x0ff1 << 16) | 0) >>> 0) && c1.enhancedGps === true
     && c1.emSysRef === 0 && c1.phoneSysRef === 0);
+  check('CTB ch1 Enhanced Privacy alias ref + key table',
+    c1.privacyAliasRef === (((0x0fab << 16) | 0) >>> 0)
+    && r.privacyKeys!.length === 1 && (r.privacyKeys![0] as any).keyId === 1
+    && (r.privacyKeys![0] as any).key === 'AABBCCDDEE' && (r.privacyKeys![0] as any).name === 'Privacy Key1');
   const c2 = r.channels![1] as any;
-  check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0);
+  check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0 && c2.privacyAliasRef === 0);
   check('CTB contacts (digital group id9 + analog)', r.contacts!.length === 2
     && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'

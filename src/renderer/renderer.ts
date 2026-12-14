@@ -1339,7 +1339,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboQuickText = []; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboPhone = []; renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText([]); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboPhone([]); }
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
   $<HTMLButtonElement>('write').disabled = (v1 || bf || any || dm || rt || trbo) ? true : !codeplugLoaded;  // enabled after a read
@@ -1896,6 +1896,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
   trboContacts = (r.contacts ?? []) as any[];
   trboMdcSystems = ((r as any).mdcSystems ?? []) as Array<{ itemId: number; name: string }>;
+  trboPrivacyKeys = ((r as any).privacyKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string }>;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
   trboZones = (r.zones ?? []) as any[];
   trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1;
@@ -2260,6 +2261,7 @@ const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
 let trboChannels: Array<Record<string, any>> = [];
 let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }> = [];
 let trboMdcSystems: Array<{ itemId: number; name: string }> = [];
+let trboPrivacyKeys: Array<{ itemId: number; keyId: number; key: string; name: string }> = [];
 let trboContactSel = -1;        // selected contact row index
 let trboContactsDirty = false;
 let trboNewContactSeq = -1;     // temp itemId for not-yet-written contacts
@@ -2393,6 +2395,15 @@ function trboEmSysRefOpts(c: Record<string, any>): [number, string][] {
 function trboPhoneSysRefOpts(c: Record<string, any>): [number, string][] {
   const cur = (c.phoneSysRef ?? 0) >>> 0;
   return cur ? [[0, 'None'], [cur, 'Phone Sys']] : [[0, 'None']];
+}
+// Enhanced Privacy / Privacy Alias (CP_ENHCPRVCYIT → 0x0FAB ENHPRI). Dropdown fed by the key table.
+const privRefOf = (itemId: number): number => (((0x0fab << 16) | itemId) >>> 0);
+function trboPrivacyRefOpts(c: Record<string, any>): [number, string][] {
+  const out: [number, string][] = [[0, 'None']];
+  for (const k of trboPrivacyKeys) out.push([privRefOf(k.itemId), k.name || ('Key ' + k.keyId)]);
+  const cur = (c.privacyAliasRef ?? 0) >>> 0;
+  if (cur && !out.some(([v]) => v === cur)) out.push([cur, 'Privacy Key']);  // ref with no list entry (display only)
+  return out;
 }
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
@@ -2989,6 +3000,7 @@ function openTrboModal(i: number): void {
       ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
       ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
       ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
+      ${fieldRow('Privacy Alias (Enh)', `<select data-tf="privacyAliasRef">${opts(trboPrivacyRefOpts(c), (c.privacyAliasRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Contact Name', `<select data-tf="contactRef">${opts(trboContactRefOpts(c), (c.contactRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Emergency System', `<select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>`)}

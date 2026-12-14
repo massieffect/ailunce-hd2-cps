@@ -796,10 +796,23 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
     write path:** `scanListRef`, `emSysRef`, `phoneSysRef`, `unmuteRule`, `compUdpHeader`, `enhancedGps` had editor controls but
     were MISSING from main.ts's `EDITABLE` channel-merge allowlist, so their edits were silently dropped on write; all 6 (plus
     the Batch-A 7) are now in `EDITABLE`. verify.ts: 11 new entitlement-field assertions PASS (parse + byte-placement + no-op
-    round-trip + edit-isolation). **Batch B (NOT yet built):** the ref-based gated channel fields that need an entity list to
-    pick from — Privacy Alias (CP_ENHCPRVCYIT, ENHPRI_CMP), Signaling System TX/RX (CP_TXSIGSYSIT/CP_RXSIGSYSIT →
-    MDC_SYS/DIGITAL_SIG_SYS/QCII_SYS), GPS Revert (CP_GPSRVRTPERSIT channel ref), RAS (CP_RASDATAITEM), Phone Gateway
-    (CP_PHONEGWEN — offset still ambiguous, needs disambiguation). These require surfacing the backing entity lists first.
+    round-trip + edit-isolation). **Batch B — ref-based gated channel fields that need a backing entity list:**
+    - **Enhanced Privacy / Privacy Alias — BUILT & verified on the real app 2026-12-14.** The headline 40-bit RC4 item
+      from his research. `ENHPRI_CMP` (CPLayout Type 4011 = runtime ref type **0x0FAB**, confirmed by driving the real
+      Sample_XPR6550.ctb: channel 1's CP_ENHCPRVCYIT @0x64 reads 0x0FAB0000 → resolves to the sample's one key
+      "Privacy Key1"). Layout: key-id @0 (byte), 40-bit KEY @1..5 (5 raw bytes, hex), alias @6 (UTF-16 BE) — mirrors the
+      MDC_SYS component-offset convention. Added `MOTOTRBO_ENHPRI_TYPE`/`privacyKeysFromItems` + channel `privacyAliasRef`
+      (F @0x64 i32) across parse/encode (mototrbo.ts), `.ctb` import of the ENHPRI key table + channel ref (ctb.ts),
+      main.ts read/import forward + `EDITABLE`, and the renderer channel modal "Privacy Alias (Enh)" dropdown fed by
+      `trboPrivacyKeys`. verify.ts: 8 new assertions (binary parse/encode/read-back/no-op + `.ctb` key table + channel ref)
+      ALL PASS. Driven: the dropdown shows `None` + `Privacy Key1 [SEL]` against the real sample. ⚠ *Creating/editing* a
+      key (a new ENHPRI block) is a structural write — not built yet; same confirm-gate + HW-proof requirement as channel-add.
+    - **Still to build:** Signaling System TX/RX (CP_TXSIGSYSIT off24 / CP_RXSIGSYSIT off92 → MDC_SYS 0x0FCC /
+      DIGITAL_SIG_SYS / QCII_SYS), GPS Revert (CP_GPSRVRTPERSIT off4, channel ref), RAS (CP_RASDATAITEM off128 → RASDATA
+      0xF7C). Component CPLayout type codes mined: ENHPRI 4011, RASDATA 3964, DIGITAL_SIG_SYS 4029, QCII 3998, MDC 4044.
+    - **Phone Gateway (CP_PHONEGWEN) — DEFERRED, needs a capture.** The matrix defines it at TWO conflicting offsets
+      (off44 b3 w2 vs off59 b3 w3) with no model tag to disambiguate; writing a guessed byte to his radio is exactly the
+      mistake the rules forbid. CPS 16.0 Build 828 (now on his desktop) or a before/after capture will settle it.
     - ⚠️ **1000-channel capacity is NOT a pure CPS unlock** and is deliberately NOT exposed as one: channel capacity is a
       device-level entitlement the radio's own firmware enforces (its option/model region), unlike the above CPS-side flags.
       Exposing 1000 slots in Massi would not make a lower-capacity radio accept them — the radio rejects/truncates. Treat
@@ -808,6 +821,6 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
 **→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is CLOSED** (the #7 reptok-gated audit's
 last two confirmed gaps [item 10], the analog-contact editing residual [item 11], and the per-record-block sweep [item 12,
 which found & fixed SP_SCPLTYPE and confirmed every other per-record block complete] are all built & verified on the real app).
-**Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B =
-the ref-list-backed ones, still to build].** The only thing holding Beta is the structural RADIO WRITE not yet being
+**Beyond 1:1, the owner-directed entitlement UNLOCK adds the CPS-gated channel features [item 13, Batch A done; Batch B
+Enhanced Privacy done; remaining Batch-B refs = Signaling System TX/RX, GPS Revert, RAS still to build].** The only thing holding Beta is the structural RADIO WRITE not yet being
 hardware-proven (item 4's blocker), NOT any missing field/screen.

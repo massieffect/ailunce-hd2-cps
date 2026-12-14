@@ -731,5 +731,20 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    keys read "None / —" on the factory sample. Confirmed a real a_MORPHEUS screen (its block's `ExistInModels` includes
    `a_MORPHEUS`, this radio's family — the same marker the confirmed-surfaced RAD_MENU / ONE_TCH_CALL / DIGITAL_UCL carry).
 
-**→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED.** The only thing holding
-Beta is the structural RADIO WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.
+10. **Scan-list per-list behaviors + Beacon Interval — DONE & verified on the real app 2026-12-14** (the last two
+   reptok-confirmed field gaps from the #7 audit). (a) **Scan list editor** now exposes the 4 per-list behaviors held in
+   the `SCAN_PER_LIST_TYPE` header (type 0x0FF1, field-area offsets = matrix ByteOffset, read/written at `LIST_HDR_PREFIX(12)+off`):
+   **Talkback** (SP_TLKSCNEN @52 b4, bool), **Channel Marker** (SP_PLLOCKCHMARKEN @52 b5, bool), **Signaling Hold Time (ms)**
+   (SC_SCANSIGHT @53, 8-bit, logical = 50 + raw×25, range 50–6375) and **Priority Sample Time (ms)** (SCAN_RAD_TBPRIOSAMP @18,
+   8-bit, logical = 750 + raw×250, range 750–7750). Parsed in BOTH paths (binary `scanListsFromItems` + `.ctb` XML import,
+   which carries logical values), editable controls in the scan detail pane, and written via `applyScanHeaderRefs`' new
+   `behaviors` arg (bit-set @+52, raw-scaled bytes @+53/+18, guarded on a full-length header). (b) **Beacon Interval (sec)**
+   (RC_BEACONINT, RAD_CFG @106 b5 w6, logical = 10 + raw×10, range 10–600) added to `GENSET_FIELDS` → auto-surfaces in General
+   Settings on both the binary and `.ctb` paths. All scales anchored on the codebase's proven `min + raw×step` convention (no
+   guessing). verify.ts: `.ctb` import + binary parse→apply→re-parse round-trip + raw-byte assertions all PASS. **Driven on the
+   real Electron app against Sample_XPR6550.ctb (not a parser self-check):** Beacon Interval reads 60; the scan editor shows
+   Talkback ✓ / Channel Marker ✓ / Signaling Hold 500 / Priority Sample 2000 — all matching the sample's logical values.
+
+**→ MOTOTRBO settings + per-screen field coverage vs the a_MATRIX/a_MORPHEUS CPS is now CLOSED** (the #7 reptok-gated audit's
+last two confirmed gaps, item 10, are built & verified on the real app). The only thing holding Beta is the structural RADIO
+WRITE not yet being hardware-proven (item 4's blocker), NOT any missing field/screen.

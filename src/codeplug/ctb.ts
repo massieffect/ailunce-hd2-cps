@@ -232,7 +232,10 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const memberRefs = walkChain(xml, 'SCAN_PER_DLL_TYPE', 'SP_CNVPERCOMPID', id, gi(body, 'SCAN_PER_DLH_TYPE_FTLLISHID'), g(body, 'SCAN_PER_DLH_TYPE_FTLLISHTYPE'));
     scanLists.push({ itemId: id, name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '',
       memberCount: memberRefs.length, memberRefs,
-      priority1: gi(body, 'SP_PR1MEMID'), priority2: gi(body, 'SP_PR2MEMID'), designatedTx: gi(body, 'SP_DSGTXMEMID') });
+      priority1: gi(body, 'SP_PR1MEMID'), priority2: gi(body, 'SP_PR2MEMID'), designatedTx: gi(body, 'SP_DSGTXMEMID'),
+      // Per-list behaviors — the `.ctb` stores LOGICAL values (ms direct, toggles as 1/0).
+      talkback: g(body, 'SP_TLKSCNEN') === '1', channelMarker: g(body, 'SP_PLLOCKCHMARKEN') === '1',
+      signalingHoldMs: gi(body, 'SC_SCANSIGHT', 2000), prioritySampleMs: gi(body, 'SCAN_RAD_TBPRIOSAMP', 2000) });
   }
   const rxGroupById = new Map<number, string>(); for (const grp of rxGroups) rxGroupById.set(grp.itemId, grp.name);
 

@@ -476,6 +476,20 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO scan priority1 → channel ref, priority2 None', trboScanListsFromItems(scPri).find((s) => s.itemId === 0)!.priority1Ref === (((MOTOTRBO_CHANNEL_TYPE << 16) | 5) >>> 0) && trboScanListsFromItems(scPri).find((s) => s.itemId === 0)!.priority2Ref === 0);
   // scan rename
   check('MOTOTRBO scan rename', trboScanListsFromItems(trboApplyListName(items, MOTOTRBO_SCAN_HDR_TYPE, 0, 20, 'NEWSL')).find((s) => s.itemId === 0)!.name === 'NEWSL');
+  // scan per-list behaviors: default header (zero bytes) decodes to the scale floors …
+  const scBase = trboScanListsFromItems(items).find((s) => s.itemId === 0)!;
+  check('MOTOTRBO scan behaviors default (off/off/50ms/750ms = scale floors)',
+    scBase.talkback === false && scBase.channelMarker === false && scBase.signalingHoldMs === 50 && scBase.prioritySampleMs === 750);
+  // … write Talkback+Marker on, 500 ms / 2000 ms → raw bytes at hdr+52/+53/+18, and re-parse round-trips
+  const scBeh = trboApplyScanHeaderRefs(items, 0, -1, -1, -1,
+    { talkback: true, channelMarker: true, signalingHoldMs: 500, prioritySampleMs: 2000 });
+  const scBehHdr = scBeh.find((it) => it.type === MOTOTRBO_SCAN_HDR_TYPE && it.id === 0)!.data;
+  check('MOTOTRBO scan behaviors raw bytes (b4|b5 @+52, raw 18 @+53, raw 5 @+18)',
+    scBehHdr[12 + 52] === 0x30 && scBehHdr[12 + 53] === 18 && scBehHdr[12 + 18] === 5);
+  const scBehParsed = trboScanListsFromItems(scBeh).find((s) => s.itemId === 0)!;
+  check('MOTOTRBO scan behaviors round-trip (on/on/500ms/2000ms)',
+    scBehParsed.talkback === true && scBehParsed.channelMarker === true
+    && scBehParsed.signalingHoldMs === 500 && scBehParsed.prioritySampleMs === 2000);
 
   // RX GROUP: add a contact ref (0x0FBE), 10-byte let, parses back
   const RGT = [MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE];
@@ -839,6 +853,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE>ZN_PER_ASGN_DLL_TYPE</ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE><ZN_PER_ASGN_DLH_TYPE_FTLLISHID>0</ZN_PER_ASGN_DLH_TYPE_FTLLISHID></ZN_PER_ASGN_DLH_TYPE>'
     + '<ZN_PER_ASGN_DLL_TYPE ListID="0" ListLetID="0"><ZP_PERSITID>0</ZP_PERSITID><ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE>ZN_PER_ASGN_DLL_TYPE</ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE><ZN_PER_ASGN_DLL_TYPE_NTLLISHID>1</ZN_PER_ASGN_DLL_TYPE_NTLLISHID></ZN_PER_ASGN_DLL_TYPE>'
     + '<ZN_PER_ASGN_DLL_TYPE ListID="0" ListLetID="1"><ZP_PERSITID>1</ZP_PERSITID><ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE>NULL</ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE><ZN_PER_ASGN_DLL_TYPE_NTLLISHID>0</ZN_PER_ASGN_DLL_TYPE_NTLLISHID></ZN_PER_ASGN_DLL_TYPE>'
+    + '<SCAN_PER_DLH_TYPE ListID="0"><SP_SCANLISTALIAS>ScanA</SP_SCANLISTALIAS>'
+    + '<SP_PR1MEMID>0</SP_PR1MEMID><SP_PR2MEMID>0</SP_PR2MEMID><SP_DSGTXMEMID>0</SP_DSGTXMEMID>'
+    + '<SP_TLKSCNEN>1</SP_TLKSCNEN><SP_PLLOCKCHMARKEN>1</SP_PLLOCKCHMARKEN><SC_SCANSIGHT>500</SC_SCANSIGHT><SCAN_RAD_TBPRIOSAMP>2000</SCAN_RAD_TBPRIOSAMP>'
+    + '<SCAN_PER_DLH_TYPE_FTLLISHTYPE>NULL</SCAN_PER_DLH_TYPE_FTLLISHTYPE><SCAN_PER_DLH_TYPE_FTLLISHID>0</SCAN_PER_DLH_TYPE_FTLLISHID></SCAN_PER_DLH_TYPE>'
     + '<CNV_PER_CMP_TYPE ListID="0"><CP_CNVPERSALIAS>Ch1</CP_CNVPERSALIAS><CP_PERSTYPE>DGTLCONV6PT25</CP_PERSTYPE>'
     + '<CP_RXFREQ>403.025000</CP_RXFREQ><CP_TXFREQ>403.025000</CP_TXFREQ><CP_CHNLBWDTH>STR_12PT5KHZ</CP_CHNLBWDTH>'
     + '<CP_TXPWR>HIGHPWR</CP_TXPWR><CP_COLORCODE>3</CP_COLORCODE><CP_SLTASSGMNT>SLOT2</CP_SLTASSGMNT><CP_TOT>60</CP_TOT>'
@@ -855,7 +873,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_PGK_CMP_TYPE ListID="0"><PGK_KYMDTY>NONE</PGK_KYMDTY><PGK_UCLITEM TypeID="NONE">0</PGK_UCLITEM></CP_PGK_CMP_TYPE>'
     + '<CP_PGK_CMP_TYPE ListID="1"><PGK_KYMDTY>DGTLCONV6PT25</PGK_KYMDTY><PGK_UCLITEM TypeID="DIGITAL_UCL_DLL_TYPE">0</PGK_UCLITEM></CP_PGK_CMP_TYPE>'
     + '<CBP_TOPBTNSHORT>EMERGENCYON</CBP_TOPBTNSHORT><CBP_TOPBTNLONG>PERMMNTR</CBP_TOPBTNLONG><CBP_S1BTNSHORT>TGLMNTRONOFF</CBP_S1BTNSHORT>'
-    + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR>'
+    + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR><RC_BEACONINT>60</RC_BEACONINT>'
     + '<CS_CNVSYSALIAS>Sys1</CS_CNVSYSALIAS><DTPSYS_PGID>1</DTPSYS_PGID><DTMFCLELL_ACCCODE>0</DTMFCLELL_ACCCODE><DTMFCLELL_DEACCCODE>0</DTMFCLELL_DEACCCODE>'
     + '<DVSLELL_DGTDUR Applicable="Enabled">100</DVSLELL_DGTDUR><DVSLELL_DGTDUR_REPEATER Applicable="NA">100</DVSLELL_DGTDUR_REPEATER><DVSLELL_ITDGTDL>60</DVSLELL_ITDGTDL><DVSLELL_INITDL>500</DVSLELL_INITDL>'
     + '<RC_OORIND>STR_DISABLED</RC_OORIND><CR_MONTYPE>OPENSQUELCH</CR_MONTYPE><DESS_EMALRTSEL>EMERALRONLY</DESS_EMALRTSEL><DESS_EMGCYALRMTYPE>STR_DISABLED</DESS_EMGCYALRMTYPE><RC_PRVCYSVCTP>BASICPRVCY</RC_PRVCYSVCTP><ACCY_3RDPPCBLMD>MOTOSTR</ACCY_3RDPPCBLMD>'
@@ -881,6 +899,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.contacts![0] as any).callRxTone === true && (r.contacts![0] as any).txMsgAlertTone === 1);
   check('CTB rxGroup members via FTLLISH/NTLLISH chain (2-let chain walked)',
     r.rxGroups!.length === 1 && (r.rxGroups![0] as any).name === 'Grp1' && (r.rxGroups![0] as any).memberCount === 2);
+  check('CTB scan list per-list behaviors (talkback/marker/sig-hold/prio-sample)',
+    r.scanLists!.length === 1 && (r.scanLists![0] as any).name === 'ScanA'
+    && (r.scanLists![0] as any).talkback === true && (r.scanLists![0] as any).channelMarker === true
+    && (r.scanLists![0] as any).signalingHoldMs === 500 && (r.scanLists![0] as any).prioritySampleMs === 2000);
   check('CTB program keys (key0 None, key1 Digital → contact ref 0x0FBE)',
     r.programKeys!.length === 2 && (r.programKeys![0] as any).mode === 0 && (r.programKeys![0] as any).contactRef === 0
     && (r.programKeys![1] as any).mode === 1 && (r.programKeys![1] as any).contactRef === (((0x0fbe << 16) | 0) >>> 0));
@@ -911,6 +933,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB settings enums resolve (OORIND/MONTYPE/EMALRTSEL/EMGCYALRMTYPE/PRVCYSVCTP/3RDPPCBLMD)',
     findSetting('RC_OORIND').value === 0 && findSetting('CR_MONTYPE').value === 0 && findSetting('DESS_EMALRTSEL').value === 0
     && findSetting('DESS_EMGCYALRMTYPE').value === 0 && findSetting('RC_PRVCYSVCTP').value === 1 && findSetting('ACCY_3RDPPCBLMD').value === 0
+    && findSetting('RC_BEACONINT').value === 60
     && !['RC_OORIND', 'CR_MONTYPE', 'DESS_EMALRTSEL', 'DESS_EMGCYALRMTYPE', 'RC_PRVCYSVCTP', 'ACCY_3RDPPCBLMD'].some((n) => r.importGaps!.some((g) => g.includes(n))));
 }
 

@@ -222,6 +222,7 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   { name: "RC_DCADCRWMNTEN", label: "Unlink Monitor", off: 99, bit: 4, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DGTLMICAGCEN", label: "Digital Mic AGC", off: 99, bit: 3, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_MICSELRULE", label: "Mic Selection Rule", off: 106, bit: 7, width: 2, size: 1, type: "Byte", ftype: "List", lov: "RC_MICSELRULE" },
+  { name: "RC_BEACONINT", label: "Beacon Interval (sec)", off: 106, bit: 5, width: 6, size: 1, type: "Byte", ftype: "Int", min: 10, step: 10, max: 600 },
   { name: "RC_CPPASSWORD", label: "Codeplug Password", off: 108, bit: -1, width: -1, size: 16, type: "String", ftype: "String" },
   { name: "RC_TXLOWPWR1", label: "Band 1 TX Low Power (W)", off: 126, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Numeric", min: 0, step: 0.1 },
   { name: "RC_TXHGHPWR1", label: "Band 1 TX High Power (W)", off: 128, bit: 15, width: 16, size: 2, type: "UInt16", ftype: "Numeric", min: 0, step: 0.1 },

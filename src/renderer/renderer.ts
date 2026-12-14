@@ -190,7 +190,7 @@ declare global {
         scanLists?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>;
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[]; importGaps?: string[] }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, phoneEdits?: Record<string, number | string>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -2266,7 +2266,7 @@ let trboZoneMembers: Record<number, number[]> = {};
 let trboZonesDirty = false;
 let trboZoneSelIdx = -1;      // selected zone row index (into trboZones)
 let trboNewZoneSeq = -1;      // temp itemId for not-yet-written zones (decrements per add)
-let trboScanLists: Array<{ itemId: number; name: string; memberCount: number; priority1: number; priority2: number; designatedTx?: number; memberRefs?: number[] }> = [];
+let trboScanLists: Array<{ itemId: number; name: string; memberCount: number; priority1: number; priority2: number; designatedTx?: number; memberRefs?: number[]; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> = [];
 let trboRxGroups: Array<{ itemId: number; name: string; memberCount: number; memberRefs?: number[] }> = [];
 // Editable list state (RX groups + scan lists). members held as RECORD ITEM-IDS (not display #).
 let trboRxMembers: Record<number, number[]> = {};   // rxgroup itemId -> contact itemIds
@@ -2668,6 +2668,11 @@ function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
        <label>Priority 1 <select id="scP1">${chanOpt(pri.p1)}</select></label>
        <label>Priority 2 <select id="scP2">${chanOpt(pri.p2)}</select></label>
        <label>Designated TX <select id="scDtx">${chanOpt(pri.dtx)}</select></label></div>
+     <div class="frow" style="gap:14px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
+       <label><input type="checkbox" id="scTalkback"${s.talkback ? ' checked' : ''}> Talkback</label>
+       <label><input type="checkbox" id="scChanMarker"${s.channelMarker ? ' checked' : ''}> Channel Marker</label>
+       <label>Signaling Hold Time (ms) <input type="number" id="scSigHold" min="50" max="6375" step="25" value="${s.signalingHoldMs ?? 2000}" style="width:90px"></label>
+       <label>Priority Sample Time (ms) <input type="number" id="scPrioSamp" min="750" max="7750" step="250" value="${s.prioritySampleMs ?? 2000}" style="width:90px"></label></div>
      <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="placeholder">No channels in this scan list.</td></tr>'}</tbody></table>
      <div class="frow" style="margin-top:8px;gap:6px"><select id="scAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already added</option>'}</select>
        <button id="scAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add channel</button></div>`;
@@ -2676,6 +2681,10 @@ function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
   (document.getElementById('scP1') as HTMLSelectElement).onchange = (e) => { pri.p1 = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
   (document.getElementById('scP2') as HTMLSelectElement).onchange = (e) => { pri.p2 = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
   (document.getElementById('scDtx') as HTMLSelectElement).onchange = (e) => { pri.dtx = parseInt((e.target as HTMLSelectElement).value, 10); trboDirtyLists(); };
+  (document.getElementById('scTalkback') as HTMLInputElement).onchange = (e) => { s.talkback = (e.target as HTMLInputElement).checked; trboDirtyLists(); };
+  (document.getElementById('scChanMarker') as HTMLInputElement).onchange = (e) => { s.channelMarker = (e.target as HTMLInputElement).checked; trboDirtyLists(); };
+  (document.getElementById('scSigHold') as HTMLInputElement).onchange = (e) => { s.signalingHoldMs = parseInt((e.target as HTMLInputElement).value, 10) || 0; trboDirtyLists(); };
+  (document.getElementById('scPrioSamp') as HTMLInputElement).onchange = (e) => { s.prioritySampleMs = parseInt((e.target as HTMLInputElement).value, 10) || 0; trboDirtyLists(); };
   detail.querySelectorAll<HTMLElement>('[data-scdel]').forEach((b) => b.onclick = () => { members.splice(Number(b.dataset.scdel), 1); re(); });
   detail.querySelectorAll<HTMLElement>('[data-scmv]').forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); const j = i + (b.dataset.scmv === 'up' ? -1 : 1); if (j < 0 || j >= members.length) return; [members[i], members[j]] = [members[j], members[i]]; re(); });
   const ab = document.getElementById('scAddBtn'); const as = document.getElementById('scAddSel') as HTMLSelectElement | null;
@@ -4007,7 +4016,8 @@ $('write').onclick = async () => {
     const listEdits = trboListsDirty ? {
       rxGroups: trboRxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberContactIds: trboRxMembers[g.itemId] ?? [] })),
       scanLists: trboScanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberChannelIds: trboScMembers[s.itemId] ?? [],
-        priority1: trboScPri[s.itemId]?.p1 ?? -1, priority2: trboScPri[s.itemId]?.p2 ?? -1, designatedTx: trboScPri[s.itemId]?.dtx ?? -1 })),
+        priority1: trboScPri[s.itemId]?.p1 ?? -1, priority2: trboScPri[s.itemId]?.p2 ?? -1, designatedTx: trboScPri[s.itemId]?.dtx ?? -1,
+        talkback: s.talkback, channelMarker: s.channelMarker, signalingHoldMs: s.signalingHoldMs, prioritySampleMs: s.prioritySampleMs })),
     } : undefined;
     // Contact edits (field edits + add/delete, both kinds). Sent whenever contacts are dirty; a no-op
     // when nothing changed (every existing contact kept → byte-identical).

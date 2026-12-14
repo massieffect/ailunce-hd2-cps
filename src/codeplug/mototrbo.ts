@@ -860,9 +860,13 @@ export function rebuildListMembers(items: MototrboItem[], hdrType: number, letTy
 /**
  * Set a scan list header's priority-1 / priority-2 / designated-TX channel refs. Each value is a
  * channel RECORD itemId (ref encoded [0x0FFB][id]) or -1 for None (0). Offsets: SP_PR1MEM @ hdr+2,
- * SP_PR2MEM @ +6, SP_DSGTXMEM @ +10 (into the header data area after the 12-byte prefix).
+ * SP_PR2MEM @ +6, SP_DSGTXMEM @ +10 (into the header data area after the 12-byte prefix). The optional
+ * `behaviors` also writes the per-list toggles/timers at +52/+53/+18 (needs a full-length header ≥ +54):
+ * Talkback (SP_TLKSCNEN b4), Channel Marker (SP_PLLOCKCHMARKEN b5), Signaling Hold Time
+ * (SC_SCANSIGHT, raw = (ms−50)/25) and Priority Sample Time (SCAN_RAD_TBPRIOSAMP, raw = (ms−750)/250).
  */
-export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1: number, pri2: number, dsgTx: number): MototrboItem[] {
+export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1: number, pri2: number, dsgTx: number,
+  behaviors?: { talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }): MototrboItem[] {
   const put = (d: Uint8Array, off: number, chId: number) => {
     const base = LIST_HDR_PREFIX + off;
     if (chId < 0) { d[base] = 0; d[base + 1] = 0; d[base + 2] = 0; d[base + 3] = 0; }
@@ -871,6 +875,13 @@ export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1:
   return items.map((it) => {
     if (it.part === 0x80 && it.type === MOTOTRBO_SCAN_HDR_TYPE && it.id === itemId && it.data.length >= LIST_HDR_PREFIX + 14) {
       const d = Uint8Array.prototype.slice.call(it.data); put(d, 2, pri1); put(d, 6, pri2); put(d, 10, dsgTx);
+      if (behaviors && d.length >= LIST_HDR_PREFIX + 54) {
+        const b = LIST_HDR_PREFIX;
+        if (behaviors.talkback != null) d[b + 52] = (d[b + 52] & ~0x10) | (behaviors.talkback ? 0x10 : 0);          // bit4
+        if (behaviors.channelMarker != null) d[b + 52] = (d[b + 52] & ~0x20) | (behaviors.channelMarker ? 0x20 : 0); // bit5
+        if (behaviors.signalingHoldMs != null) d[b + 53] = Math.max(0, Math.min(255, Math.round((behaviors.signalingHoldMs - 50) / 25)));
+        if (behaviors.prioritySampleMs != null) d[b + 18] = Math.max(0, Math.min(255, Math.round((behaviors.prioritySampleMs - 750) / 250)));
+      }
       return { ...it, data: d };
     }
     return it;
@@ -977,6 +988,11 @@ export interface MototrboScanList {
   priority2Ref: number;
   designatedTxRef: number;
   memberRefs: number[];   // channel refs (type<<16 | id)
+  // Per-list behaviors (SCAN_PER_DLH header, after the 12-byte prefix):
+  talkback: boolean;        // SP_TLKSCNEN      @52 bit4
+  channelMarker: boolean;   // SP_PLLOCKCHMARKEN @52 bit5
+  signalingHoldMs: number;  // SC_SCANSIGHT     @53 (8-bit, logical = 50 + raw*25, 50..6375)
+  prioritySampleMs: number; // SCAN_RAD_TBPRIOSAMP @18 (8-bit, logical = 750 + raw*250, 750..7750)
 }
 export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
   const out: MototrboScanList[] = [];
@@ -997,6 +1013,10 @@ export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
       itemId: it.id, name,
       priority1Ref: rdU32(d, b + 2), priority2Ref: rdU32(d, b + 6), designatedTxRef: rdU32(d, b + 10),
       memberRefs,
+      talkback: ((d[b + 52] >> 4) & 1) === 1,          // SP_TLKSCNEN bit4
+      channelMarker: ((d[b + 52] >> 5) & 1) === 1,     // SP_PLLOCKCHMARKEN bit5
+      signalingHoldMs: 50 + d[b + 53] * 25,            // SC_SCANSIGHT (min 50, step 25)
+      prioritySampleMs: 750 + d[b + 18] * 250,         // SCAN_RAD_TBPRIOSAMP (min 750, step 250)
     });
   }
   return out;

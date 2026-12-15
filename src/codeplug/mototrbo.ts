@@ -600,7 +600,15 @@ export function applyZoneEdits(items: MototrboItem[], zones: Array<{ itemId: num
  * round-trips byte-identically; chains keep their original let ids so zone heads stay valid.
  */
 export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChannel[]): MototrboItem[] {
-  const existingRecIds = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE).map((it) => it.id);
+  const allCh = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE);
+  // The radio keeps a RESERVED channel record (HW-observed: a lone 128-byte 0x0FFB item at id =
+  // channel-count, with no zone pointer) alongside the user channels (132-byte records). It is NOT a
+  // user channel (channelsFromItems excludes it by length), so it is absent from `ordered`. Preserve
+  // it verbatim — dropping it would diff as a spurious delete — and, critically, count it when
+  // allocating new ids so a new user channel never collides with it (that collision wrote a 132-byte
+  // record over its 128-byte slot → IshOffsetOutOfRange on the real radio).
+  const reserved = allCh.filter((it) => it.data.length !== MOTOTRBO_CHANNEL_LEN);
+  const existingRecIds = allCh.map((it) => it.id);
   let nextId = (existingRecIds.length ? Math.max(...existingRecIds) : -1) + 1;
   const recIds = ordered.map((ch) => (ch.itemId >= 0 ? ch.itemId : nextId++));
   const surviving = new Set(recIds);
@@ -635,7 +643,7 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
   });
 
   const kept = zonesFixed.filter((it) => !(it.part === 0x80 && (it.type === MOTOTRBO_CHANNEL_TYPE || it.type === MOTOTRBO_CHANNEL_PTR_TYPE)));
-  return [...kept, ...records, ...newLets];
+  return [...kept, ...reserved, ...records, ...newLets];
 }
 
 /**

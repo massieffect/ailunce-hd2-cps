@@ -6,6 +6,10 @@ import { createHash } from 'crypto';
 import { MototrboLink } from './mototrbo_link';
 import { MototrboKeys } from './mototrbo_keys';
 
+// ISH item type for a channel record (0x0FFB). Mirrors MOTOTRBO_CHANNEL_TYPE in ../codeplug/mototrbo;
+// kept as a local literal so this transport module stays free of codeplug-codec imports.
+const CHANNEL_ISH_TYPE = 0x0ffb;
+
 const M = 0xffffffff;
 
 // TEA (32 rounds, BIG-endian — CPS byte-swaps challenge dwords).
@@ -196,7 +200,11 @@ export class MototrboRadio {
     const r = await this.xcmp(body);
     return !!r && r.subarray(0, 2).toString('hex') === '8101' && r[2] === 0;
   }
-  /** Write a whole item, chunked ≤0x80. Returns false on the first refused chunk. */
+  /** Overwrite an EXISTING item (its slot is already sized), chunked ≤0x80. Returns false on the
+   * first refused chunk. Chunking is only valid for overwrites: the radio appends into a pre-sized
+   * slot. For a brand-new item use writeItemCreate — a new item is sized by the FIRST write's byte
+   * count, so a chunked create would allocate only the first chunk and the next chunk fails
+   * IshOffsetOutOfRange (HW-proven on the XPR 6550). */
   async writeItemFull(part: number, type: number, id: number, data: Buffer): Promise<boolean> {
     const isize = data.length;
     for (let off = 0; off < isize; off += 0x80) {
@@ -204,6 +212,15 @@ export class MototrboRadio {
       if (!(await this.writeIshItem(part, type, id, isize, off, chunk))) return false;
     }
     return true;
+  }
+  /** Create a NEW item. The radio sizes a new item by the FIRST write's byte count (it ignores the
+   * declared itemsize for allocation), so the WHOLE record must go in ONE RcmpWriteIshItem — a
+   * chunked create allocates only the first chunk's size and the next chunk fails IshOffsetOutOfRange.
+   * HW-proven: a single 132-byte channel-record write to a free id reads back byte-identical; the old
+   * 0x80-chunked path failed at offset 0x80. Every creatable item (channel 132, zone ~48, contact,
+   * assignment let) fits one write; large items are only ever overwrites (pre-sized slots). */
+  async writeItemCreate(part: number, type: number, id: number, data: Buffer): Promise<boolean> {
+    return this.writeIshItem(part, type, id, data.length, 0, data);
   }
   /**
    * Write edited items back, byte-safe: for each (part,type,id) in `edits`, read the live item
@@ -269,7 +286,12 @@ export class MototrboRadio {
         if (progress) progress('writing', ++done, total);
       }
       for (const e of creates) {
-        if (!(await this.writeItemFull(e.part, e.type, e.id, e.data))) throw new Error(`create refused ${e.type.toString(16)}/${e.id}`);
+        // Collision guard (independent of read completeness): a "create" must land on a FREE id. If the
+        // target already exists, the id allocation raced a stale/truncated read (e.g. the reserved
+        // channel record was missed) — writing would clobber a real item. Abort so the caller re-reads.
+        const pre = await this.readItemFull(e.part, e.type, e.id);
+        if (pre) throw new Error(`create target ${e.type.toString(16)}/${e.id} already exists — refusing to overwrite (re-read the radio)`);
+        if (!(await this.writeItemCreate(e.part, e.type, e.id, e.data))) throw new Error(`create refused ${e.type.toString(16)}/${e.id}`);
         const back = await this.readItemFull(e.part, e.type, e.id);
         if (!back || !back.equals(e.data)) throw new Error(`create verify mismatch ${e.type.toString(16)}/${e.id}`);
         createdOk.push(e);
@@ -284,7 +306,8 @@ export class MototrboRadio {
       await this.programMode(commit ? 1 : 3);
       return { written: overwrites.length, created: creates.length, deleted: deletes.length };
     } catch (err) {
-      for (const b of delBackups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
+      // Recreating a deleted item is a CREATE → single-write (writeItemCreate), not chunked.
+      for (const b of delBackups) { try { await this.writeItemCreate(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
       for (const c of createdOk) { try { await this.deleteIshIds(c.part, c.type, c.id, c.id); } catch { /* ignore */ } }
       for (const b of overBackups) { try { await this.writeItemFull(b.part, b.type, b.id, b.data); } catch { /* ignore */ } }
       try { await this.programMode(3); } catch { /* ignore */ }
@@ -325,6 +348,23 @@ export class MototrboRadio {
             const more = await this.readIshIds(part, type, 0x80, ids.length);
             if (!more || more[0].length === 0) break;
             ids = ids.concat(more[0]); itot = more[1];
+          }
+          // Channel-pool completeness backstop. The radio intermittently UNDER-REPORTS the channel
+          // id-set when tired (observed: it returns 42 ids + total 42 while the pool actually holds 43
+          // — the dropped record is the reserved 128-byte tail record at id = channel-count). The
+          // protocol gives no signal for an under-report (the short total matches the short list), so
+          // the pagination loop above cannot catch it. A missed reserved record makes a structural
+          // write allocate a NEW channel at the reserved id → it overwrites a real record. Backstop:
+          // probe forward from the enumerated max; append any existing 0x0FFB item until the first
+          // free id (bounded). Channel-type only — cheap (1 extra read when the enum was complete).
+          if (part === 0x80 && type === CHANNEL_ISH_TYPE && ids.length) {
+            const have = new Set(ids);
+            for (let id = Math.max(...ids) + 1, probes = 0; probes < 8; id++, probes++) {
+              if (have.has(id)) continue;
+              const extra = await this.readItemFull(part, type, id);
+              if (!extra) break; // first free id ⇒ enumeration was complete from here
+              ids.push(id); have.add(id);
+            }
           }
           for (const id of ids) {
             const data = await this.readItemFull(part, type, id);

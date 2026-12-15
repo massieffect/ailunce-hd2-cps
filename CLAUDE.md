@@ -57,6 +57,19 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   populates identically. IPC `codeplug:openAnytoneRdt`; renderer `openAnytoneFile()` → shared
   `applyAnytonePayload(r, rn, source)` (also used by the radio Read). Lets macOS open OEM codeplugs with no
   Windows CPS. Record/field map + import gaps + why WRITE-from-file is gated OFF: `PARITY_GAPS.md`.
+- `src/codeplug/mototrbo.ts` + `src/main/mototrbo.ts` + `src/codeplug/mototrbo_tables.ts` + `src/codeplug/ctb.ts`
+  — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ✅ Ready, fully 1:1 (2026-12-14).** Native
+  ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
+  `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the
+  preserved raw so untouched bytes stay byte-identical. **Read + field-edit write + structural (add/delete)
+  write all HARDWARE-PROVEN** on his radio (incl. persistence across a radio reset + byte-identical revert).
+  ⚠️ On this radio `commit=false` STILL persists writes to flash — it only skips the RESET; never treat a
+  write/delete probe as non-persisting (read-only probes are the only safe ones). All 22 screens built +
+  byte-validated (channel incl. the final 7 fields 2026-12-14; settings/lists/systems + QCII/MDC
+  systems+sublists 2026-12-14). `.ctb` FILE import via `codeplug:openMototrboCtb` (AES-256-CBC+gzip → XML;
+  keys local-only in `~/.massi/mototrbo.json`, NEVER committed) populates every editor screen with no live
+  radio — validated against the OEM's own `Sample_XPR6550.ctb` (his exact model), zero errors. Full field +
+  screen coverage audit + method: `PARITY_GAPS.md`; phase log: memory `reference_mototrbo_ctb_unlock`.
 
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.
@@ -95,7 +108,7 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Constraints
 - **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **v1.0.5 (2026-12-10)** adds OEM `.rdt`
   codeplug file import for the Anytone D878 / GD-AT10G (open+edit on macOS where the Windows CPS can't run; see
-  `src/codeplug/rdt.ts` + `PARITY_GAPS.md` — write-from-file stays gated off pending HW validation). **shipped v1.0.3 (2026-12-01)** — HD2 V3 now fully 1:1 with the Retevis CPS, and the release advertises all **7 supported radios** (HD2 V3, HD2 V1, DM-32UV, D878UVII+, GD-AT10G, BF-F8HP, RT97S); v1.0.2 was the multi-zone display fix + in-app update checker + `.json` 32-ch auto-detect — cross-platform via GitHub Actions (`.github/workflows/build.yml` — mac `.dmg`/Windows `.exe`/Linux `AppImage` on `vX.Y.Z` tag push, attaches MASSIOS.md + MassiOS-instructions.txt). It's public now, so keep source secret-free: No secrets/crypto keys; `src/firmware/patch.ts` is pure byte-patching + the derived 32-ch injection (no AES, no Retevis binary). `*.bin`/`*.data` stay gitignored (the bundled default codeplugs carry the owner's DMR ID — history was purged of `dm32-default.data`).
+  `src/codeplug/rdt.ts` + `PARITY_GAPS.md` — write-from-file stays gated off pending HW validation). **shipped v1.0.3 (2026-12-01)** — HD2 V3 now fully 1:1 with the Retevis CPS, and the release advertises all **8 supported radios** (HD2 V3, HD2 V1, DM-32UV, D878UVII+, GD-AT10G, BF-F8HP, RT97S, Motorola XPR 6550 / MOTOTRBO); v1.0.2 was the multi-zone display fix + in-app update checker + `.json` 32-ch auto-detect — cross-platform via GitHub Actions (`.github/workflows/build.yml` — mac `.dmg`/Windows `.exe`/Linux `AppImage` on `vX.Y.Z` tag push, attaches MASSIOS.md + MassiOS-instructions.txt). It's public now, so keep source secret-free: No secrets/crypto keys; `src/firmware/patch.ts` is pure byte-patching + the derived 32-ch injection (no AES, no Retevis binary). `*.bin`/`*.data` stay gitignored (the bundled default codeplugs carry the owner's DMR ID — history was purged of `dm32-default.data`).
 - `.gitignore` excludes real radio data + vendor binaries: `*.bin`, `*.data` (bundled default codeplugs `hd2-default.bin`/`dm32-default.data` carry the owner's DMR ID — local only), `*.exe`, `tools/capture.log*`, `release/`, `node_modules/`. Never commit decompiled vendor source (lives in the session scratchpad only).
 - NEVER commit decompiled vendor (Retevis) source, CPS binaries, or firmware `.bin` (see `.gitignore`). Decompile lives only in the session scratchpad.
 

@@ -665,16 +665,28 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     // Build the full ordered channel list the renderer wants: merge edited fields onto the cached
     // record (existing), or clone a template record for a new channel (itemId < 0).
     const template = lastTrboChannels[0];
+    // SAFETY: an existing channel (itemId≥0) MUST be found in the last read's cache. If it isn't, the
+    // renderer's channel list has drifted from the cached read (e.g. a failed-read/retry left them out of
+    // sync) — dropping it would silently DELETE a real channel from the radio. Refuse the whole write
+    // instead; the caller re-reads and retries. (Proven hazard: a stale cache once diffed as −7 deletes.)
+    const missingIds: number[] = [];
     const mergedChannels = edited.map((e) => {
       // Existing channel → its cached record. New channel (itemId<0) → clone a template: the dup
       // source (srcItemId) when duplicating, else channel 0, so reserved/feature bytes are faithful.
-      const base = e.itemId >= 0 ? byId.get(e.itemId) : (e.srcItemId >= 0 ? byId.get(e.srcItemId) : null) ?? template;
+      if (e.itemId >= 0) {
+        const base = byId.get(e.itemId);
+        if (!base) { missingIds.push(e.itemId); return null; }
+        const merged: any = { ...base };
+        for (const k of EDITABLE) if (k in e) merged[k] = e[k];
+        return merged;
+      }
+      const base = (e.srcItemId >= 0 ? byId.get(e.srcItemId) : null) ?? template;
       if (!base) return null;
-      const merged: any = { ...base };
-      if (e.itemId < 0) { merged.itemId = -1; merged.raw = blankChannelRecord(base.raw); }
+      const merged: any = { ...base, itemId: -1, raw: blankChannelRecord(base.raw) };
       for (const k of EDITABLE) if (k in e) merged[k] = e[k];
       return merged;
     }).filter(Boolean);
+    if (missingIds.length) return { ok: false, error: `write aborted: ${missingIds.length} edited channel(s) are not in the last read (id ${missingIds.slice(0, 6).join(', ')}${missingIds.length > 6 ? '…' : ''}). Re-read the radio and try again — refusing to write so existing channels aren't dropped.` };
 
     // Apply config-block edits first (shared blocks accumulate), then rebuild the channel pool +
     // zone chains onto that set. One final item set captures every change (field + structural).

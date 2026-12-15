@@ -161,6 +161,15 @@ const F = {
   capPlusSlot1:        { off: 0x74, kind: 'byte' },              // CP_CAPPLUSCHANNUMSLOT1 "Slot 1 Channel ID"
   capPlusSlot2:        { off: 0x75, kind: 'byte' },              // CP_CAPPLUSCHANNUMSLOT2 "Slot 2 Channel ID" (read-only = Slot1+1)
   capPlusPrefLev:      { off: 0x76, kind: 'bits', bits: [3, 4] }, // CP_CAPPLUSPREFLEV "Preference Level" (ID0..ID10)
+  // Channel fields added 2026-12-14 (1:1 audit vs CNV_PER_CMP_TYPE). Offsets/bits straight from the OEM
+  // CPLayout; all at default in his codeplug + every sample .ctb, so untouched channels re-encode byte-identical.
+  restChanAcqTot: { off: 0x13, kind: 'bits', bits: [4, 5] },  // CP_LOSTAUDTONEINTERVAL "Rest Channel Acquisition TOT (min)" 0-20 (Cap+)
+  phoneGateway:   { off: 0x3b, kind: 'bits', bits: [3, 3] },  // CP_PHONEGWEN "Phone Gateway" (v14 3-bit layout @byte 59)
+  scf1:           { off: 0x77, kind: 'bits', bits: [4, 1] },  // CP_S1SCF "Shared Channel Frequency · Slot 1" (digital)
+  scf2:           { off: 0x77, kind: 'bits', bits: [5, 1] },  // CP_S2SCF "Shared Channel Frequency · Slot 2" (digital)
+  gpsRevertRef:   { off: 0x04, kind: 'i32' },                 // CP_GPSRVRTPERSIT "GNSS Revert" (0 None / 0xffff0000 Selected / 0x0FFB<<16|id)
+  txSigSysRef:    { off: 0x18, kind: 'i32' },                 // CP_TXSIGSYSIT "Signaling System" TX (0 None / 0x0FCC<<16|id MDC)
+  rxSigSysRef:    { off: 0x5c, kind: 'i32' },                 // CP_RXSIGSYSIT "Signaling System" RX (0 None / 0x0FCC<<16|id MDC)
 } satisfies Record<string, Field>;
 export const CAPPLUS_BEACON_STEP_MS = 480;
 // CP_MLTSTSLTEN_Lov (IP Site Connect slot) display labels.
@@ -240,6 +249,13 @@ export interface MototrboChannel {
   iffilter: number;        // IFFILTER "IF Filter Type" (analog)
   unmuteRule: number;      // UNMUTETYPE "Unmute Rule" (0 Std / 1 And+Std / 2 And+Or)
   compUdpHeader: number;   // TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (0 None / 1 MSI; Matrix 1-bit)
+  restChanAcqTot: number;  // CP_LOSTAUDTONEINTERVAL "Rest Channel Acquisition TOT (min)" 0-20 (Cap+)
+  phoneGateway: number;    // CP_PHONEGWEN "Phone Gateway" 0-5 (digital)
+  scf1: boolean;           // CP_S1SCF "Shared Channel Frequency · Slot 1" (digital)
+  scf2: boolean;           // CP_S2SCF "Shared Channel Frequency · Slot 2" (digital)
+  gpsRevertRef: number;    // CP_GPSRVRTPERSIT "GNSS Revert" u32 ref (0 None / 0xffff0000 Selected / channel)
+  txSigSysRef: number;     // CP_TXSIGSYSIT "Signaling System" TX u32 ref (0 None / MDC system) — analog
+  rxSigSysRef: number;     // CP_RXSIGSYSIT "Signaling System" RX u32 ref (0 None / MDC system) — analog
   /** Full 132-byte record, preserved verbatim for byte-identical round-trip. */
   raw: Uint8Array;
 }
@@ -356,6 +372,13 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     iffilter: rdBits(raw, F.iffilter),
     unmuteRule: rdBits(raw, F.unmuteRule),
     compUdpHeader: rdBits(raw, F.compUdpHeader),
+    restChanAcqTot: rdBits(raw, F.restChanAcqTot),
+    phoneGateway: rdBits(raw, F.phoneGateway),
+    scf1: rdBits(raw, F.scf1) === 1,
+    scf2: rdBits(raw, F.scf2) === 1,
+    gpsRevertRef: rdU32(raw, F.gpsRevertRef.off),
+    txSigSysRef: rdU32(raw, F.txSigSysRef.off),
+    rxSigSysRef: rdU32(raw, F.rxSigSysRef.off),
     raw: Uint8Array.from(raw),
   };
 }
@@ -432,6 +455,13 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.emCallInd, ch.emCallInd ? 1 : 0);
   wrBits(out, F.emAlarmInd, ch.emAlarmInd ? 1 : 0);
   wrBits(out, F.emAlarmAck, ch.emAlarmAck ? 1 : 0);
+  wrBits(out, F.restChanAcqTot, ch.restChanAcqTot ?? 5);
+  wrBits(out, F.phoneGateway, ch.phoneGateway ?? 0);
+  wrBits(out, F.scf1, ch.scf1 ? 1 : 0);
+  wrBits(out, F.scf2, ch.scf2 ? 1 : 0);
+  wrU32(out, F.gpsRevertRef.off, (ch.gpsRevertRef ?? 0) >>> 0);
+  wrU32(out, F.txSigSysRef.off, (ch.txSigSysRef ?? 0) >>> 0);
+  wrU32(out, F.rxSigSysRef.off, (ch.rxSigSysRef ?? 0) >>> 0);
   return out;
 }
 

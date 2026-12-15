@@ -2486,6 +2486,30 @@ function trboPrivacyRefOpts(c: Record<string, any>): [number, string][] {
   if (cur && !out.some(([v]) => v === cur)) out.push([cur, 'Privacy Key']);  // ref with no list entry (display only)
   return out;
 }
+// CP_GPSRVRTPERSIT "GNSS Revert": None / Selected (Home) / any applicable digital channel (ref 0x0FFB<<16|itemId).
+function trboGpsRevertRefOpts(c: Record<string, any>): [number, string][] {
+  const out: [number, string][] = [[0, 'None'], [0xffff0000, 'Selected']];
+  for (const ch of trboChannels) {
+    if (ch.channelType === 0) continue;  // digital channels only (OEM: "applicable transmit digital channels")
+    out.push([(((0x0ffb << 16) | ch.itemId) >>> 0), 'CH ' + ch.number + ': ' + (ch.name || '(unnamed)')]);
+  }
+  const cur = (c.gpsRevertRef ?? 0) >>> 0;
+  if (cur && !out.some(([v]) => v === cur)) out.push([cur, 'CH #' + (cur & 0xffff)]);
+  return out;
+}
+// CP_TXSIGSYSIT / CP_RXSIGSYSIT "Signaling System" (analog): None / any MDC system (ref 0x0FCC<<16|itemId).
+function trboSigSysRefOpts(cur: number): [number, string][] {
+  const out: [number, string][] = [[0, 'None']];
+  for (const m of trboMdcSystems) out.push([(((0x0fcc << 16) | m.itemId) >>> 0), m.name || ('MDC ' + m.itemId)]);
+  const v = (cur ?? 0) >>> 0;
+  if (v && !out.some(([val]) => val === v)) out.push([v, 'MDC #' + (v & 0xffff)]);
+  return out;
+}
+// CP_PHONEGWEN "Phone Gateway" — OEM CP_PHONEGWEN_Lov display strings (resx).
+const TRBO_PHONEGW_OPTS: [number, string][] = [
+  [0, 'None'], [1, 'Slot 1'], [2, 'Slot 2'], [3, 'Slot 1 & Slot 2'],
+  [4, 'Slot 1 (Preconfigured) & Slot 2'], [5, 'Slot 1 & Slot 2 (Preconfigured)'],
+];
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
   const w = 'display:inline-block;width:150px';
@@ -3279,6 +3303,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Emergency System', `<select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('GNSS Revert', `<select data-tf="gpsRevertRef">${opts(trboGpsRevertRefOpts(c), (c.gpsRevertRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Phone Gateway', `<select data-tf="phoneGateway">${opts(TRBO_PHONEGW_OPTS, c.phoneGateway ?? 0)}</select>`)}
       ${fieldRow('IP Site Connect', chk('ipSiteConnect', c.ipSiteConnect))}
       ${fieldRow('IP Site Connect Slot', `<select data-tf="ipscSlot">${opts(TRBO_IPSC_SLOT_OPTS, c.ipscSlot ?? 0)}</select>`)}
       ${fieldRow('Option Board Trunking', chk('optionBoardTrunking', c.optionBoardTrunking))}
@@ -3286,6 +3312,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('Emergency Call Indication', chk('emCallInd', c.emCallInd))}
       ${fieldRow('Emergency Alarm Indication', chk('emAlarmInd', c.emAlarmInd))}
       ${fieldRow('Emergency Alarm Ack', chk('emAlarmAck', c.emAlarmAck))}
+      ${fieldRow('Shared Channel Frequency · Slot 1', chk('scf1', c.scf1))}
+      ${fieldRow('Shared Channel Frequency · Slot 2', chk('scf2', c.scf2))}
     </div>
 
     <div class="sec" data-trbo-cap="1">Capacity Plus</div>
@@ -3294,6 +3322,7 @@ function openTrboModal(i: number): void {
       ${fieldRow('Slot 1 Channel ID', `<input type="number" min="0" max="253" data-tf="capPlusSlot1" value="${c.capPlusSlot1 ?? 0}">`)}
       ${fieldRow('Slot 2 Channel ID', `<input type="number" value="${c.capPlusSlot2 ?? 0}" disabled title="Read-only in the Motorola CPS — automatically Slot 1 + 1">`)}
       ${fieldRow('Preference Level', `<select data-tf="capPlusPrefLev">${opts(TRBO_CAPPLUS_PREFLEV_OPTS, c.capPlusPrefLev ?? 0)}</select>`)}
+      ${fieldRow('Rest Channel Acquisition TOT (min)', `<input type="number" min="0" max="20" data-tf="restChanAcqTot" value="${c.restChanAcqTot ?? 5}">`)}
     </div>
 
     <div class="sec" data-trbo-only="0">Analog (FM)</div>
@@ -3312,6 +3341,8 @@ function openTrboModal(i: number): void {
       ${fieldRow('Audio Enhancement', `<select data-tf="audioEnh">${opts(TRBO_HCS_OPTS, c.audioEnh)}</select>`)}
       ${fieldRow('Squelch Level', `<select data-tf="squelchLevel">${opts(TRBO_SQLVL_OPTS, c.squelchLevel)}</select>`)}
       ${fieldRow('IF Filter Type', `<select data-tf="iffilter">${opts(TRBO_IFFILTER_OPTS, c.iffilter)}</select>`)}
+      ${fieldRow('TX Signaling System', `<select data-tf="txSigSysRef">${opts(trboSigSysRefOpts(c.txSigSysRef ?? 0), (c.txSigSysRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('RX Signaling System', `<select data-tf="rxSigSysRef">${opts(trboSigSysRefOpts(c.rxSigSysRef ?? 0), (c.rxSigSysRef ?? 0) >>> 0)}</select>`)}
     </div>`;
   trboModalToggleSections(c.channelType);
   $('tmBody').querySelector('[data-tf="channelType"]')?.addEventListener('change', (e) => {

@@ -361,7 +361,7 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > block: `crc==data[^4..]` LE) computed over an ASSEMBLED partition blob, not raw ISH items; (c) `Pcr_EEPROM_CORRUPT`
 > is device-info/serial, NOT the codeplug check (near-miss, excluded). ⚠️ VERIFICATION BOUNDARY: the ONLY proof a
 > reproduced value is correct is the OEM Windows CPS re-reading a Massi-written codeplug clean — which requires
-> iterative testing in the user's CPS. A candidate cannot be claimed fixed without that loop. Settings 1:1 closed 2026-12-14 (corrected — see §0 GATE): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields + **Quik Call II System (built 2026-12-14)** all BUILT & byte-validated. ⚠️ **CORRECTION: "MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only)" was WRONG** — that rested on misreading the CPLayout `ExistInModels` model-token; the validated gate (PCR FieldAttribute `ProductFamily="Matrix"`) shows MDC Systems (25 Matrix fields) and QCII Systems (16) ARE shown on his radio. QCII System + **MDC System** now BUILT (2026-12-14); **QCII/MDC Calls sub-lists remain real gaps** (see §0). Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
+> iterative testing in the user's CPS. A candidate cannot be claimed fixed without that loop. Settings 1:1 closed 2026-12-14 (corrected — see §0 GATE): Digital Signaling, Digital Emergency, Phone System, Privacy Type, QCII/Sel-Call radio fields + 2 Network fields + **Quik Call II System (built 2026-12-14)** all BUILT & byte-validated. ⚠️ **CORRECTION: "MDC System + Quik-Call II System were FALSE gaps (NEO/Morpheus-only)" was WRONG** — that rested on misreading the CPLayout `ExistInModels` model-token; the validated gate (PCR FieldAttribute `ProductFamily="Matrix"`) shows MDC Systems (25 Matrix fields) and QCII Systems (16) ARE shown on his radio. QCII System + **MDC System** now BUILT (2026-12-14); **QCII/MDC Calls sub-lists + 2nd–4th system blocks also BUILT (2026-12-14; reconciled + test-verified 2026-12-16 — see §0)**. Phone Bch codes RESOLVED by decompiling the CPS Bch codec (editable, byte-validated). Channel Contact Name (TX @0x36) + RX Group List (@0x20) assignment DONE & byte-validated 2026-12-14. Channel ADD/DELETE DONE & byte-validated 2026-12-14 (zone-faithful ISH chain rebuild + RE'd delete opcode 0x0102; radio-write confirm-gated as not-yet-HW-proven). Zone-assignment editor + zone ADD/DELETE/RENAME DONE & byte-validated 2026-12-14 (empty-zone discriminator = header [4:6] 0x0010 user / 0x00a0 pool, FTLLISH None for empty). CONTACT editor (edit name/call-type/DMR-id) + digital ADD/DELETE + edit/delete for both kinds DONE & byte-validated 2026-12-14 (UCL headers digital 0x0060 / analog 0x005F, head ref @[8:12], count @[12] u32 LE; lets chain via NTLLISH @[0:4]; channel TX-contact refs auto-cleared on contact delete). SCAN LISTS + RX GROUP LISTS editor (name + members + scan priorities) + whole-list ADD/DELETE DONE & byte-validated 2026-12-14 (member-let layout mined from OEM Radio1.xml + the letLen=6+LEDSZ invariant; scan let 0x0FF0=12B channel ref, RX-group let 0x0FB4=10B digital-contact ref). Analog-contact ADD DONE 2026-12-14 (clones the template let → preserves its MDC-system ref 0x0FCC + call-list id, byte-validated; "+ Add" kind picker shown when an analog template exists). Analog (MDC) contact EDITING DONE & verified on the real app 2026-12-14 (item 11): the contact detail modal now opens for analog rows too and edits Call Type (AU_CALLTYPE: MDC Group/Private/Analog-All-System), Call ID (Hex) (AU_CALLLSTID, u16 BE — was wrongly read/written as u32; fixed), and MDC System (AU_MDCSYS ref 0x0FCC, dropdown fed by the new MDC-systems list). No residual analog-contact fields.
 
 > ✅ **2026-12-16 — ROOT CAUSE SOLVED + FIX IMPLEMENTED (offline RE, no radio writes).** The OEM "corrupt"
 > on a Massi-written Matrix codeplug is **not** a checksum/CRC — the PCR family's `ChecksumValidation()`
@@ -731,7 +731,13 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    - `MDCSystems` = **25 Matrix fields** and `QuikCallIISystems` = **16** → BOTH shown on his XPR 6550. MDC-1200
      and Quik-Call II are classic analog signaling features this radio genuinely has. **Quik Call II System is
      now BUILT (2026-12-14)**; the **MDC System screen is now BUILT too (2026-12-14)** — 17 fields, drove clean on
-     the real sample "Sys1". Still open: the QCII/MDC per-call sub-lists, and the 2nd–4th system blocks. (Block-present ≠ screen-shown is still true — but the right
+     the real sample "Sys1". ✅ **RESOLVED 2026-12-16 (code+test reconciliation):** the QCII/MDC per-call
+     sub-lists AND the 2nd–4th system blocks are BUILT (see the dated build notes above: "MDC Calls + QCII
+     Calls sub-lists — BUILT 2026-12-14" and "Multiple MDC / QCII systems (2nd–4th blocks) — BUILT
+     2026-12-14"). Verified executably: `kind:'qcii'`/`'capplus'` + MDC-Calls Revert in the code, and
+     `npm run verify` passes the round-trip asserts incl. "QCII Calls edit", "Cap+ Calls edit", "MDC
+     Revert=CH7 writes item ref", and "MDC multi-instance write: targetId 1 writes block 1 and leaves block
+     0 untouched". This "Still open" line was a stale earlier note. (Block-present ≠ screen-shown is still true — but the right
      screen-shown test is `ProductFamily="Matrix"`, not the ExistInModels token.)
    - ✅ **Digital Signaling** (`DIGITAL_SIG_SYS` 0xFBD, All) — BUILT, byte-validated.
    - ✅ **Digital Emergency System** (`DIGITAL_ESS` 0xFB6, All) — BUILT 2026-12-14, byte-validated vs his
@@ -870,8 +876,9 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
    TX-contact ref pointing at a deleted contact. UI: the contact grid is inline-editable (name / call-type / DMR ID),
    with the "+ Add" / "Delete" toolbar. Byte-validated on his codeplug: unchanged 0-diff, edit = only that let changes,
    add = new let + header count/head threaded + parses back, delete = let gone + header None/count 0 + analog list
-   intact. **Still TODO:** analog-contact ADD (kind picker + 0x0FCC) + assigning channels to a brand-new (unsaved) zone
-   or channel in one write (today: add zone/channel → write → re-read → assign).
+   intact. **Analog-contact ADD DONE 2026-12-14** (kind picker + 0x0FCC; `verify.ts` "analog add" passes). Minor
+   workflow note (not a parity gap): assigning channels to a brand-new (unsaved) zone/channel still takes two
+   writes (add zone/channel → write → re-read → assign), not one.
    **SCAN LISTS + RX GROUP LISTS — EDITOR + member add/remove + whole-list add/delete DONE 2026-12-14.** Both his
    lists are empty (no member lets to diff), but the member-let layout was NOT guessed — it was mined from the OEM-
    decoded codeplug `scratchpad/Radio1.xml` (a full LTD_CODEPLUG) + the layout invariant **letLen = 6 (prefix) + LEDSZ**
@@ -1098,18 +1105,23 @@ Keys load from `~/.massi/mototrbo.json` (never in this public repo).
       password) + this session's Cap+ ESS and Cap+ channel. **Genuine remaining gaps for this radio:**
       - **⛔ SUPERSEDED BY §0 (2026-12-14): the QCII/GPS/Phone-List "NOT a gap" conclusions below were WRONG.**
         They used `ExistInModels` as the gate; §0 shows that's not the screen-shown signal. By the validated
-        `ProductFamily="Matrix"` gate: **QCII System IS shown → now BUILT**; **GPS IS a real gap** (`GPS_` fields are
-        Matrix, some in the `GPS_CONFIG` sibling block Massi's RAD_CFG reader misses); **Phone Number List (`TEL`) is
+        `ProductFamily="Matrix"` gate: **QCII System IS shown → now BUILT**; ~~**GPS IS a real gap**~~ → ✅ **NOT a
+        gap (resolved 2026-12-14, re-verified 2026-12-16):** the only portable-shown GPS field is `GPS_GPSEN`,
+        built in General Settings (`blk 0x6f`, byte1 b0; `verify.ts` asserts it reads on), and the per-channel
+        **GNSS Revert** (`CP_GPSRVRTPERSIT`) is built in the channel editor (`gpsRevertRef`, renderer ~L2490).
+        Other `GPS_*` are repeater-family/internal (no UIName). **Phone Number List (`TEL`) is
         correctly NOT a gap** (0 Matrix fields — right answer, wrong original reason). Also real gaps this audit missed
         entirely: **MDC System screen** (25 Matrix), **QCII/MDC Calls** sub-lists (10/6). Original bullets kept below,
         struck through, for the paper trail:
       - ~~**Quik Call II signaling** — NOT a gap~~ (WRONG — now built; see §0). It reasoned from
         `QCII_SYS_CMP_TYPE` `ExistInModels` lacking `a_MATRIX`, byte-identical to `MDC_SYS` — but Quick Text shares that
         exact string and IS shown, so the gate was invalid. QCII has 16 `ProductFamily="Matrix"` fields → shown → built.
-      - ~~**GPS / Location settings** — NOT a confirmed gap~~ (WRONG — it IS a gap). The `GPS_CONFIG` block's
-        `ExistInModels` lacks `a_MATRIX`, but the `GPS_` fields carry `ProductFamily="Matrix"` in GeneralSettings →
-        shown. Real partial gap: the General Settings page's GPS fields stored in the `GPS_CONFIG` sibling block that
-        Massi's RAD_CFG-only reader misses. **Not built.**
+      - ~~**GPS / Location settings** — NOT a confirmed gap~~ ~~(WRONG — it IS a gap)~~ → ✅ **NOT a gap after all
+        (closed 2026-12-14, re-verified 2026-12-16).** The worry here — "the GPS field is in the `GPS_CONFIG`
+        sibling block that Massi's RAD_CFG-only reader misses" — is obsolete: `GENSET_FIELDS` carries `GPS_GPSEN`
+        with `blk: 0x6f`, so the multi-block settings engine reads it from `GPS_CONFIG` (type 111), NOT RAD_CFG,
+        and `verify.ts` proves it. The only other portable GPS control, per-channel GNSS Revert, is in the channel
+        editor. **Built.**
       - **Phone Number List (`TEL`) — correctly NOT a gap.** Its FieldAttribute (`Phone.xml` / `PhoneNumberList.xml`)
         has **0 `ProductFamily="Matrix"`** OriginalVersions → not shown on his radio. (The XPR 6550's Phone *system*,
         `PhoneSystem` 44 Matrix, IS built.) Right answer; the original ExistInModels rationale was coincidental.
@@ -1148,5 +1160,7 @@ Enhanced Privacy done; Capacity Plus System (ESS) screen done + 1:1 field-audite
 per-channel Cap+ fields done + verified against a CREATED Cap+ codeplug. The remaining unlock candidates are tiered-out
 (`NA`) or empty on this radio's only sample — Signaling System TX/RX, GPS Revert, RAS — applicability-documented with
 offsets for a quick build once a codeplug populates the backing data. The deeper Cap+ trunking subsystems (Voice/RX-Group/
-Site Channel Lists, new-ESS/talkgroup creation) are structural and still unbuilt].** The only thing holding Beta is the structural RADIO WRITE not yet being
-hardware-proven (item 4's blocker), NOT any missing field/screen.
+Site Channel Lists, new-ESS/talkgroup creation) are structural and still unbuilt].** UPDATE 2026-12-16: the
+structural RADIO WRITE is now HARDWARE-PROVEN (2026-12-15, §1), so that is no longer the blocker. The only thing
+holding a "1:1/Ready" claim is the codeplug-integrity OEM-CPS re-read (the dynamic-size fix, 2026-12-16 block
+above) — NOT any missing field/screen.

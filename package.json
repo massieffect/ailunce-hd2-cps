@@ -37,7 +37,8 @@
     },
     "asarUnpack": [
       "hd2-default.bin",
-      "dm32-default.data"
+      "dm32-default.data",
+      "dist/native/moto_reenum"
     ]
   },
   "devDependencies": {

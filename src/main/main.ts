@@ -647,6 +647,7 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyCapPlusSystem, applyQciiSystem, applyMdcSystem, applyPhoneSystem, applyTelemetry, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { applyDynamicSize: applyTrboDynamicSize } = await import('../codeplug/mototrbo_integrity.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const EDITABLE = ['name', 'rxMHz', 'txMHz', 'channelType', 'bandwidth', 'power', 'rxOnly', 'talkaround',
@@ -746,6 +747,16 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       for (const z of zoneAssignEdits) membership.set(z.zoneItemId, z.recordIds);
       newItems = rebuildZoneAssignments(newItems, membership);
     }
+
+    // Codeplug integrity: the Matrix OEM CPS computes a dynamic-size consistency field into the 0x000a
+    // (RAD_CFG) header's data[284..287]; a structural edit leaves it stale, which the OEM then reports as
+    // "corrupt". Recompute it over the post-edit item set, calibrating the rule off the cached (pre-edit)
+    // read when that read was valid. The diff below then picks the 0x000a item up as an overwrite iff the
+    // value actually changed. (Mechanism/validation: src/codeplug/mototrbo_integrity.ts + PARITY_GAPS.md.)
+    try {
+      const dyn = applyTrboDynamicSize(newItems as any, lastTrboItems as any);
+      if (dyn?.changed) console.log(`[mototrbo] codeplug integrity: dynamic size ${dyn.oldVal} → ${dyn.newVal} (privacy/pwd ${dyn.countPrivacyPassword ? 'incl' : 'excl'}, ${dyn.calibrated ? 'calibrated' : 'default'})`);
+    } catch { /* integrity recompute is best-effort; never block a write on it */ }
 
     // Diff newItems vs the cached read over part 0x80 → create / overwrite / delete.
     const origByKey = new Map<string, Buffer>();

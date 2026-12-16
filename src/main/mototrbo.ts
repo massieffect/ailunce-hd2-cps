@@ -25,7 +25,7 @@ function tea(challenge: Buffer, keys: MototrboKeys): Buffer {
 }
 
 // Fixed security-unlock transform: RadioKey -> UnlockKey (32-byte LFSR, no password).
-function transformRadioKey(rk: Buffer, seqSeed: number): Buffer {
+export function transformRadioKey(rk: Buffer, seqSeed: number): Buffer {
   let input = rk;
   if (input.length < 32) input = Buffer.concat([input, Buffer.alloc(32 - input.length)]);
   const out = Buffer.alloc(32);
@@ -386,9 +386,71 @@ export class MototrboRadio {
     }
     return items;
   }
+
+  // ── FIRMWARE: version read (RcmpDatecode 0x0019, READ-ONLY) ──
+  // RE'd from Common.Communication.RcmpWrapper RcmpDatecode (Opcode 25): a READ sends only
+  // [00 19][operation]; reply 8019, result @[2], then the datecode/version payload. Non-destructive.
+  async datecode(operation = 0): Promise<Buffer | null> {
+    const r = await this.xcmp(Buffer.from([0x00, 0x19, operation & 0xff]));
+    if (!r || r.subarray(0, 2).toString('hex') !== '8019' || r[2] !== 0) return null;
+    return Buffer.from(r.subarray(3));
+  }
+
+  // ── FIRMWARE: version / capability info (RcmpVersionInformation 0x000F, READ-ONLY) ──
+  // RE'd from RcmpWrapper RcmpVersionInformation (Opcode 15): req [00 0F][VersionInfoType];
+  // reply 800F, result @[2], then m_rawReply. VersionInfoType (byte): HostSoftwareVersion=0,
+  // DspSoftwareVersion=16, FlashBootAppVersion=48, PsdtVersion=80, FlashSize=109. For FlashSize,
+  // rawReply[0] = FlashSizeType (3=8MB, 5=32MB). Pure read — never writes.
+  async versionInfo(type: number): Promise<Buffer | null> {
+    const r = await this.xcmp(Buffer.from([0x00, 0x0f, type & 0xff]));
+    if (!r || r.subarray(0, 2).toString('hex') !== '800f' || r[2] !== 0) return null;
+    return Buffer.from(r.subarray(3));
+  }
+
+  /** RcmpRadioStatus (0x000E) — read a status condition. req=[00 0E][condition], reply 800E + result@[2]
+   *  + payload. Conditions (RcmpWrapper.RadioStatusCondition): 3=BatteryValue, 4=LowBattery, 5=PowerUpStatus.
+   *  Returns payload bytes or null. SAFE — pure read. */
+  async radioStatus(condition: number): Promise<Buffer | null> {
+    const r = await this.xcmp(Buffer.from([0x00, 0x0e, condition & 0xff]));
+    if (!r || r.subarray(0, 2).toString('hex') !== '800e' || r[2] !== 0) return null;
+    return Buffer.from(r.subarray(3));
+  }
+
+  /** Battery safety read before a firmware flash (over the normal link, BEFORE EnterBootMode). Returns
+   *  {low, raw}: low=true ONLY on a confident low signal (LowBattery reports nonzero). Unknown/unsupported
+   *  → low=false (never false-block a flash on an unverified reply; the raw bytes are returned for logging
+   *  so the format is learned on the first real read). SAFE — pure read. */
+  async batteryStatus(): Promise<{ low: boolean; raw: string }> {
+    const lb = await this.radioStatus(4);           // LowBattery
+    if (lb && lb.length) return { low: lb[0] !== 0, raw: 'low[' + lb.toString('hex') + ']' };
+    const bv = await this.radioStatus(3);           // BatteryValue (advisory only)
+    return { low: false, raw: bv && bv.length ? 'val[' + bv.toString('hex') + ']' : 'unsupported' };
+  }
+  /** Flash-size variant: 32 or 8 (MB), or 0 if unknown. Picks the firmware package (.lmx vs .lmx1). */
+  async flashSizeMB(): Promise<number> {
+    const p = await this.versionInfo(109);
+    if (!p || p.length < 1) return 0;
+    return p[0] === 5 ? 32 : p[0] === 3 ? 8 : 0;
+  }
+
+  // ── FIRMWARE: flat memory read (RcmpReadMemory 0x0201, READ-ONLY) ──
+  // RE'd from RcmpReadMemory (Opcode 513): req [02 01][addr:BE32][count:BE16]; reply 8201,
+  // result @[2], then [addr:BE32][count:BE16][data]. The clone route's DUMP primitive — reading
+  // never erases or writes, so this is safe to probe. Returns the data bytes, or null on refusal.
+  async readMemory(addr: number, count: number): Promise<Buffer | null> {
+    const body = Buffer.concat([Buffer.from([0x02, 0x01]), be32(addr), be16(count)]);
+    const r = await this.xcmp(body);
+    if (!r || r.subarray(0, 2).toString('hex') !== '8201' || r[2] !== 0) return null;
+    // reply tail = [addr:4][count:2][data]; be tolerant of a radio that omits the echoed header
+    const n = r.length >= 9 ? r.readUInt16BE(7) : 0;
+    if (n > 0 && r.length >= 9 + n) return Buffer.from(r.subarray(9, 9 + n));
+    return Buffer.from(r.subarray(3));
+  }
+
 }
 
 function be16(n: number): Buffer { const b = Buffer.alloc(2); b.writeUInt16BE(n & 0xffff, 0); return b; }
+function be32(n: number): Buffer { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0, 0); return b; }
 
 // Extract the stored password block from part 0x80 type 0x000A:
 // [AlgorithmID:4=00000001][salt:24][SHA256(salt+pw):32]

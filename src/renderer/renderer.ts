@@ -2002,6 +2002,7 @@ async function openMototrboFile(): Promise<void> {
   applyTrboPayload(r, 'file', label);
 }
 
+
 $('read').onclick = async () => {
   if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
   // Motorola XPR 6550 (MOTOTRBO): native RNDIS/XNL read + 1:1 channel decode (read-only).

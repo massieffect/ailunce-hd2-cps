@@ -16,6 +16,7 @@
 //
 // Proven end-to-end on real hardware (XPR 6550).
 import { usb as usbHost } from 'usb';
+import { reenumerateMototrbo } from './moto_reenum.js';
 
 type CtrlSetup = {
   requestType: 'standard' | 'class' | 'vendor';
@@ -36,6 +37,9 @@ interface UsbDev {
 }
 
 const VID = 0x0cad, PID = 0x1020;
+// MOTOTRBO portables present the RNDIS programming interface under a few PIDs depending on firmware/variant
+// (0x1020 seen on R01.08.x; 0x1021 on older R01.06.x). Try each.
+const RNDIS_PIDS = [0x1020, 0x1021];
 const COMM_IF = 0, DATA_IF = 1;
 const EP_BULK_OUT = 3; // 0x03
 const EP_BULK_IN = 2;  // 0x82
@@ -175,12 +179,18 @@ export class MototrboLink {
 
   // ---- public, socket-like API ----
   async connect() {
+    // macOS: unwedge an older full-speed radio stuck pre-configuration before we
+    // try to open it (no-op otherwise). See moto_reenum.ts / native/moto_reenum.c.
+    await reenumerateMototrbo(dbg);
     let d: UsbDev | null = null;
     for (let i = 0; i < 6 && !d; i++) {
-      d = (await (usbHost as any).findDeviceByIds(VID, PID)) as UsbDev | null;
+      for (const pid of RNDIS_PIDS) {
+        d = (await (usbHost as any).findDeviceByIds(VID, pid)) as UsbDev | null;
+        if (d) break;
+      }
       if (!d) await sleep(800);
     }
-    if (!d) throw new Error(`MOTOTRBO radio not found on USB (VID ${VID.toString(16)} PID ${PID.toString(16)})`);
+    if (!d) throw new Error(`MOTOTRBO radio not found on USB (VID ${VID.toString(16)} PID ${RNDIS_PIDS.map((p) => p.toString(16)).join('/')})`);
     this.dev = d;
     await this.dev.open();
     try { await this.dev.selectConfiguration(1); } catch { /* already */ }

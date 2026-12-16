@@ -58,7 +58,9 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   `applyAnytonePayload(r, rn, source)` (also used by the radio Read). Lets macOS open OEM codeplugs with no
   Windows CPS. Record/field map + import gaps + why WRITE-from-file is gated OFF: `PARITY_GAPS.md`.
 - `src/codeplug/mototrbo.ts` + `src/main/mototrbo.ts` + `src/codeplug/mototrbo_tables.ts` + `src/codeplug/ctb.ts`
-  — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ✅ Ready, fully 1:1 (2026-12-14).** Native
+  — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ feature-complete; structural-write
+  integrity fix implemented 2026-12-16, pending ONE OEM-CPS re-read before any "1:1/Ready" claim is
+  restored.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the
   preserved raw so untouched bytes stay byte-identical. **Read + field-edit write + structural (add/delete)
@@ -70,6 +72,30 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   keys local-only in `~/.massi/mototrbo.json`, NEVER committed) populates every editor screen with no live
   radio — validated against the OEM's own `Sample_XPR6550.ctb` (his exact model), zero errors. Full field +
   screen coverage audit + method: `PARITY_GAPS.md`; phase log: memory `reference_mototrbo_ctb_unlock`.
+  🩹 **Codeplug integrity (2026-12-16):** the OEM "corrupt" after a Massi structural write was a stale
+  dynamic-size field (NOT a CRC) — ISH `0x000a` data[284..287] = BE32 `GetDynamicSize/8`, set by the OEM's
+  `PBAData_Fixup_AfterCompile`. `src/codeplug/mototrbo_integrity.ts` reproduces it (RE'd from the decrypted
+  Matrix CPLayout — structure sizes only, NO keys) and `main.ts` recomputes it on every MOTOTRBO write.
+  Validated offline against his real codeplug (42ch→9818 exact, so 43ch→9948); `npm run verify` has 6
+  anchors. ⚠️ Still NOT confirmed 1:1 — the one remaining proof is the OEM Windows CPS re-reading a
+  Massi-written codeplug clean (do that on the Win7+OEM-CPS laptop). Privacy/password accounting has a
+  documented ±52-byte fallback (`countPrivacyPassword`). Details: `PARITY_GAPS.md`.
+  🛑 **FIRMWARE UPDATE — REMOVED (2026-12-16, owner decision).** The MOTOTRBO/XPR 6550 firmware flasher
+  (FlashZap/Fudally over USB, `fudally.ts`/`mototrbo_fw.ts`/`fudally_frame.ts`/`fzbridge.ts`/
+  `moto_fzbridge.c`/`fw_version_probe.ts`/`moto_fw_flash.ts` + the `flashFirmware`/`flashOverFudally`
+  executor and flash primitives in `mototrbo.ts` + the Tool ▸ Firmware Update modal/IPC) was deleted
+  after two of the owner's radios died during supervised flashing. **Do NOT rebuild it.** MOTOTRBO stays
+  codeplug-only (read / field-edit / structural write) over the RNDIS/XNL link; that is the whole feature.
+  (The HD2 V3 MassiOS firmware patcher — `src/firmware/patch.ts` + `src/main/flash.ts` — is a SEPARATE,
+  HW-proven, shipped feature and is untouched.)
+  ✅ **macOS full-speed USB link to the OLDER radio — SOLVED (2026-12-15).** His R01.06.10 unit enumerates its
+  RNDIS interface at USB *full-speed* (0cad:1021) and macOS left it wedged pre-configuration — answers
+  descriptors but STALLs SET_CONFIGURATION (`kUSBHostReturnPipeStalled` 0xe0005000). Fix is a single IOKit
+  `USBDeviceReEnumerate`: `native/moto_reenum.c` (universal, built by build.mjs → `dist/native/moto_reenum`,
+  asarUnpacked) + `src/main/moto_reenum.ts` `reenumerateMototrbo()` called at the top of `MototrboLink.connect()`
+  (darwin-only, no-op if already configured). PROVEN end-to-end on his radio: connect → RNDIS + ARP + TCP
+  handshake + radio's master-status greeting. No hub, no Windows. Mine confirmed `mototrbo.inf` binds 0cad:1021
+  to RNDIS (mot.rndis5/6).
 
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.

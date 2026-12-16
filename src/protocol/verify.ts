@@ -1,6 +1,13 @@
 // Protocol self-test — prints the HD2 handshake frame and checks invariants.
 // Run:  npm run verify
 import { parseCtbCodeplug } from '../codeplug/ctb.js';
+import {
+  computeDynamicSizeBytes as trboDynSizeBytes,
+  fingerprint as trboFingerprint,
+  detectVariant as trboDetectVariant,
+  applyDynamicSize as trboApplyDynamicSize,
+  type Fingerprint as TrboFingerprint,
+} from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame } from './rdtp.js';
 import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel } from '../codeplug/anytone.js';
@@ -1322,6 +1329,70 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && findSetting('DESS_EMGCYALRMTYPE').value === 0 && findSetting('RC_PRVCYSVCTP').value === 1 && findSetting('ACCY_3RDPPCBLMD').value === 0
     && findSetting('RC_BEACONINT').value === 60
     && !['RC_OORIND', 'CR_MONTYPE', 'DESS_EMALRTSEL', 'DESS_EMGCYALRMTYPE', 'RC_PRVCYSVCTP', 'ACCY_3RDPPCBLMD'].some((n) => r.importGaps!.some((g) => g.includes(n))));
+}
+
+// ── MOTOTRBO codeplug integrity (dynamic-size field) ──────────────────────────────────────────────
+// Anchor: the owner's real R01.12 XPR 6550 codeplug (42 channels) stored dynamic size = 9818 bytes.
+// Reproducing the OEM GetDynamicSize over that codeplug's STRUCTURAL fingerprint (per-type item counts +
+// byte totals only — no frequencies/names/ids) must land on 9818 exactly, which validates the formula
+// and pins 43 channels at 9948. If this ever drifts, the table/formula regressed — do NOT ship.
+{
+  console.log('\nMOTOTRBO codeplug integrity (dynamic-size):');
+  // [ishType, itemCount, totalBytesAcrossItems] — his 42-channel codeplug.
+  const FP42: Array<[number, number, number]> = [
+    [10, 1, 372], [11, 1, 8], [12, 1, 48], [24, 1, 68], [25, 1, 32], [38, 1, 4], [40, 1, 12], [41, 1, 344],
+    [52, 1, 12], [71, 1, 16], [76, 1, 12], [94, 1, 16], [95, 1, 16], [96, 1, 16], [98, 1, 12], [99, 1, 12],
+    [100, 1, 16], [101, 1, 16], [102, 1, 16], [104, 1, 12], [105, 1, 12], [106, 1, 12], [107, 1, 8],
+    [108, 1, 28], [109, 1, 16], [111, 1, 12], [114, 1, 68], [115, 1, 36], [116, 1, 44], [117, 1, 16],
+    [118, 1, 12], [119, 1, 12], [121, 1, 12], [122, 1, 16], [123, 1, 16], [124, 1, 12], [125, 1, 20],
+    [132, 1, 132], [3968, 1, 52], [3969, 1, 48], [3976, 1, 56], [3977, 1, 52], [3980, 10, 80],
+    [3997, 1, 52], [3998, 1, 48], [3999, 1, 40], [4000, 1, 12], [4001, 1, 44], [4002, 1, 48], [4005, 1, 48],
+    [4007, 1, 44], [4010, 1, 68], [4011, 1, 40], [4014, 2, 264], [4015, 1, 12], [4016, 1, 52], [4017, 6, 96],
+    [4021, 1, 44], [4022, 1, 40], [4023, 1, 48], [4024, 1, 48], [4025, 1, 48], [4027, 1, 292], [4029, 1, 60],
+    [4030, 1, 52], [4031, 1, 52], [4044, 1, 52], [4081, 1, 68], [4091, 42, 5544], [4092, 5, 240], [4093, 42, 504],
+  ];
+  const fp42: TrboFingerprint = new Map(FP42.map(([t, c, l]) => [t, { count: c, totalLen: l }]));
+  check('MOTOTRBO GetDynamicSize(42ch, exclude privacy/pwd) == 9818 (matches his real radio)',
+    trboDynSizeBytes(fp42, false) === 9818);
+  check('MOTOTRBO GetDynamicSize(42ch, include privacy/pwd) == 9870 (literal-decompile variant)',
+    trboDynSizeBytes(fp42, true) === 9870);
+
+  // His real radio AFTER adding one channel (43 channels) — captured live. Only 4091 grew (42→43,
+  // +128 bytes); its records vary in size so totalLen isn't a multiple of count. The correct dynamic
+  // size for this codeplug is 9948; the radio still stored the stale 9818 (the corruption).
+  const FP43: Array<[number, number, number]> = FP42.map(([t, c, l]): [number, number, number] =>
+    t === 4091 ? [t, 43, 5672] : [t, c, l]);
+  const fp43: TrboFingerprint = new Map(FP43.map(([t, c, l]) => [t, { count: c, totalLen: l }]));
+  check('MOTOTRBO GetDynamicSize(43ch real dump, exclude) == 9948 (the value that SHOULD be stored)',
+    trboDynSizeBytes(fp43, false) === 9948);
+
+  // Synthesize items from a fingerprint; distribute any remainder onto the first item so the
+  // reconstructed fingerprint is byte-exact even when totalLen isn't a multiple of count.
+  const synth = (rows: Array<[number, number, number]>, dynStored: number) => {
+    const items: Array<{ part: number; type: number; id: number; data: Buffer }> = [];
+    for (const [t, c, total] of rows) {
+      const base = Math.floor(total / c);
+      for (let i = 0; i < c; i++) {
+        const len = i === 0 ? total - base * (c - 1) : base;
+        const data = Buffer.alloc(len);
+        if (t === 10 && len >= 288) data.writeUInt32BE(dynStored, 284); // RAD_CFG header carries the field
+        items.push({ part: 0x80, type: t, id: i, data });
+      }
+    }
+    return items;
+  };
+  const items42 = synth(FP42, 9818);
+  check('MOTOTRBO fingerprint() reproduces 9818 from synthesized items',
+    trboDynSizeBytes(trboFingerprint(items42 as any), false) === 9818);
+  check('MOTOTRBO detectVariant(valid 42ch) == exclude (false)', trboDetectVariant(items42 as any) === false);
+
+  // The 43-channel codeplug with the stale 9818 still in the header, as a real add leaves it.
+  const items43 = synth(FP43, 9818);
+  const res = trboApplyDynamicSize(items43 as any, items42 as any); // calibrate off the valid 42ch read
+  check('MOTOTRBO applyDynamicSize(43ch) recomputes stale 9818 → 9948',
+    !!res && res.changed && res.oldVal === 9818 && res.newVal === 9948 && res.countPrivacyPassword === false);
+  const patched = (items43.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284);
+  check('MOTOTRBO applyDynamicSize writes 9948 into item 0x0a [284..287] BE', patched === 9948);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

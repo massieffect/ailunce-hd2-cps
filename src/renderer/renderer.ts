@@ -191,7 +191,7 @@ declare global {
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[]; importGaps?: string[] }>;
       autoloadCtb(): Promise<{ path: string; view?: string }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -2577,7 +2577,7 @@ function trboChWideCells(c: any): string {
     + `<td class="muted">${esc(trboRefName(c.capDataRef, trboCapData))}</td>`;
 }
 let trboChannels: Array<Record<string, any>> = [];
-let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }> = [];
+let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }> = [];
 let trboMdcSystems: Array<{ itemId: number; name: string }> = [];
 let trboQciiSystems: Array<{ itemId: number; name: string }> = [];
 let trboTelemetry: Array<{ itemId: number; feature: string; desc: string; ioConfig: number; mode: number; pulseMs: number; targetVio: number; channelRef: number; callRef: number; textRef: number }> = [];
@@ -3154,7 +3154,7 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     if (c.kind === 'digital') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, false);
     if (c.kind === 'capplus') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, true) + `<td><input type="checkbox" class="tc-rxtone"${c.callRxTone ? ' checked' : ''}></td>`;
     if (c.kind === 'qcii') return `<td class="num"><span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)}</span></td><td class="num"><span class="muted">${((c.toneB ?? 0) / 10).toFixed(1)}</span></td>`;
-    if (c.kind === 'phone') return `<td><span class="muted">${esc(c.phoneNumber ?? '—')}</span></td>`;
+    if (c.kind === 'phone') return `<td><input type="text" class="tc-phone" maxlength="21" value="${esc(c.phoneNumber ?? '')}" placeholder="dial #" style="width:150px"></td>`;
     // MDC (analog) grid = OEM IMG_0399 columns: Call ID (Hex) | MDC System (name). Call Type stays in the detail editor.
     const mdcName = ((): string => { const ref = (c.mdcSysRef ?? 0) >>> 0; if (!ref) return '—'; const s = trboMdcSystems.find((x) => (((0x0fcc << 16) | x.itemId) >>> 0) === ref); return esc(s?.name || '#' + (ref & 0xffff)); })();
     return `<td class="num">${c.callId ? `<span class="muted">${idHex(c.callId)}</span>` : '<span class="muted">—</span>'}</td><td><span class="muted">${mdcName}</span></td>`;
@@ -3179,6 +3179,7 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     tr.querySelector<HTMLInputElement>('.tc-id')?.addEventListener('input', (e) => { c.callId = parseInt((e.target as HTMLInputElement).value, 10) || 0; mark(); });
     tr.querySelector<HTMLSelectElement>('.tc-route')?.addEventListener('change', (e) => { c.routeType = parseInt((e.target as HTMLSelectElement).value, 10); mark(); });
     tr.querySelector<HTMLInputElement>('.tc-rxtone')?.addEventListener('change', (e) => { c.callRxTone = (e.target as HTMLInputElement).checked; mark(); });
+    tr.querySelector<HTMLInputElement>('.tc-phone')?.addEventListener('input', (e) => { const el = e.target as HTMLInputElement; c.phoneNumber = el.value.replace(/[^0-9*#Pp]/g, '').toUpperCase(); if (el.value !== c.phoneNumber) el.value = c.phoneNumber; mark(); });
     // Double-click a contact row → detail modal. Digital: Ring Style / Route Type / Call Receive Tone /
     // Text Message Alert Tone. Analog (MDC): Call Type / Call ID (Hex) / MDC System.
     tr.addEventListener('dblclick', (ev) => { if ((ev.target as HTMLElement).tagName === 'INPUT') return; openCtModal(parseInt(tr.dataset.ci!, 10)); });
@@ -5507,7 +5508,7 @@ $('write').onclick = async () => {
     // Contact edits (field edits + add/delete, both kinds). Sent whenever contacts are dirty; a no-op
     // when nothing changed (every existing contact kept → byte-identical).
     const contactEdits = trboContactsDirty
-      ? trboContacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, callFormat: c.callFormat, stripTones: c.stripTones, toneA: c.toneA, toneB: c.toneB, qciiSysRef: c.qciiSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone }))
+      ? trboContacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, callFormat: c.callFormat, stripTones: c.stripTones, toneA: c.toneA, toneB: c.toneB, qciiSysRef: c.qciiSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone, phoneNumber: c.phoneNumber }))
       : undefined;
     // Telemetry edits (6 fixed VIO entries). Sent when dirty; a no-op when unchanged (byte-identical).
     const telemetryEdits = trboTelemetryDirty
@@ -5978,10 +5979,18 @@ $('ct-add').onclick = () => {
   if (trboIsMode()) {
     // Kind from the active typed sub-node (Contacts ▸ MDC/QCII/Digital/Cap+/Phone), else the legacy picker.
     // A new analog/capplus/qcii contact clones an existing let of that kind (it carries the trailing system
-    // ref / fixed layout); if no template of the chosen kind exists, fall back to digital. Phone-contact add
-    // isn't wired yet (its list type isn't in Massi's write path), so it also falls back with a note.
+    // ref / fixed layout); if no template of the chosen kind exists, fall back to digital. Phone contacts
+    // (Name + dial Number) clone a blank 52-byte template when none exists, so phone add always works.
     const kindSel = trboCtFilter ?? (document.getElementById('ct-kind') as HTMLSelectElement | null)?.value ?? 'digital';
-    if (kindSel === 'phone') { setStatus('idle', 'Adding Phone contacts isn’t wired yet — edit existing ones; MDC/QCII/Digital/Cap+ add works.'); return; }
+    if (kindSel === 'phone') {
+      // Phone contact = Name + dial Number (PHNUCLELL_CALLALIAS / CALLID). New lets clone an existing phone
+      // let or a blank 52-byte template in the rebuild, so add works with or without an existing entry.
+      const c = { itemId: trboNewContactSeq--, kind: 'phone', name: 'Phone ' + (trboContacts.filter((x) => x.kind === 'phone').length + 1), callId: 0, callType: 0, phoneNumber: '' };
+      trboContacts.push(c); trboContactSel = trboContacts.length - 1;
+      trboContactsDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+      renderTrboContacts(trboContacts); setCount('c-contacts', String(trboContacts.length));
+      return;
+    }
     const kind = ((kindSel === 'analog' || kindSel === 'capplus' || kindSel === 'qcii') && trboContacts.some((x) => x.kind === kindSel)) ? kindSel : 'digital';
     const namePfx = kind === 'analog' ? 'Analog ' : kind === 'capplus' ? 'Cap+ ' : kind === 'qcii' ? 'QCII ' : 'Contact ';
     const c = { itemId: trboNewContactSeq--, kind, name: namePfx + (trboContacts.filter((x) => x.kind === kind).length + 1), callId: 0, callType: 1 };
@@ -6013,8 +6022,10 @@ $('ct-file').addEventListener('change', async (e) => {
 $('ct-del').onclick = () => {
   if (trboIsMode()) {
     const i = trboContactSel; const c = trboContacts[i]; if (!c) return;
-    if (c.kind === 'phone') { setStatus('idle', 'Phone contacts are read-only in Massi (shown to match the OEM) — delete isn’t wired.'); return; }
-    if (!confirm(`Delete contact "${c.name || '(unnamed)'}"?\n\nAny channel whose TX contact is this contact will have it cleared.`)) return;
+    const warn = c.kind === 'phone'
+      ? `Delete phone contact "${c.name || '(unnamed)'}"?`
+      : `Delete contact "${c.name || '(unnamed)'}"?\n\nAny channel whose TX contact is this contact will have it cleared.`;
+    if (!confirm(warn)) return;
     trboContacts.splice(i, 1); trboContactSel = -1;
     ($<HTMLButtonElement>('ct-del')).disabled = true; trboContactsDirty = true;
     ($('write') as HTMLButtonElement).disabled = false;

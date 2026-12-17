@@ -35,6 +35,10 @@ export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header)
 export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_QCII_UCL_HDR = 0x007b;         // QCII_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_CAPPLUS_UCL_HDR = 0x007a;      // CAPACITY_PLUS_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
+// Phone number list: UCL_GLB_PHONE_NUMBER_DLH_TYPE (CPLayout Type=76). headerDataAreaSize=0 → the header is
+// just the 12-byte DLH prefix + head ref @[8:12] (letType 0x0F89 + first let id), NO running-count field
+// (unlike the digital/analog UCL headers). Single instance (Min==Max==1). allowEmptyList=true.
+export const MOTOTRBO_PHONE_UCL_HDR = 0x004c;        // UCL_GLB_PHONE_NUMBER_DLH: head ref @[8:12], NO count (12-byte header)
 export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header): scan list
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
@@ -947,10 +951,11 @@ const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
-export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }): Uint8Array {
+export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; phoneNumber?: string }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
   // Cap+ Calls has the name one field earlier (CALLALIAS @ field+6, since it lacks the Revert field) → base 12.
-  const nameOff = c.kind === 'capplus' ? LIST_LET_PREFIX + 6 : CONTACT_NAME_OFF;
+  // Phone contacts put the alias at CALLALIAS @ field+14 (PHNUCLELL_CALLALIAS) → base LIST_LET_PREFIX+14.
+  const nameOff = c.kind === 'capplus' ? LIST_LET_PREFIX + 6 : c.kind === 'phone' ? LIST_LET_PREFIX + 14 : CONTACT_NAME_OFF;
   for (let i = 0; i < 32; i++) d[nameOff + i] = 0;
   const nm = (c.name || '').slice(0, 16);
   for (let i = 0; i < nm.length; i++) { const ch = nm.charCodeAt(i); d[nameOff + i * 2] = (ch >> 8) & 0xff; d[nameOff + i * 2 + 1] = ch & 0xff; }
@@ -1001,6 +1006,12 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     if (c.ringType !== undefined && d.length > LIST_LET_PREFIX + 38) {
       d[LIST_LET_PREFIX + 38] = (d[LIST_LET_PREFIX + 38] & ~0x0f) | (c.ringType & 0x0f);  // CAPPLUSUCL_RINGTYPE b3 w4
     }
+  } else if (c.kind === 'phone') {
+    // Phone contact (UCL_GLB_PHONE_NUMBER_DLL). Only two OEM-bound fields: name (written above as CALLALIAS
+    // @field+14) and the dial number PHNUCLELL_CALLID — Bch-packed @field+2, Size=11 bytes / StringLength=22
+    // nibbles, Terminator 'F'. Byte 0 (PU_OTCF) is NOT bound by the OEM Phone screen, so it is preserved.
+    const num = bchEncodePhone(c.phoneNumber ?? '', 11, 22);
+    for (let i = 0; i < 11; i++) d[LIST_LET_PREFIX + 2 + i] = num[i];
   }
   return d;
 }
@@ -1011,6 +1022,14 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
   d[0] = (nextType >> 8) & 0xff; d[1] = nextType & 0xff; d[2] = (nextId >> 8) & 0xff; d[3] = nextId & 0xff;
 }
 
+/** A blank UCL_GLB_PHONE_NUMBER_DLL let: 52 bytes (listEntrySize 46 + 6 prefix), tail next-pointer, 0x0001
+ * marker @[4:6], empty name + number. encodeContactLet fills the two bound fields on top. */
+function blankPhoneLet(): Uint8Array {
+  const d = new Uint8Array(LIST_LET_PREFIX + 46);  // 52
+  d[4] = 0; d[5] = 1;  // SP_LLEQ marker 0x0001 (matches every list let)
+  return d;
+}
+
 /**
  * Rebuild both contact linked lists (digital + analog) from an ordered contact array. Existing lets
  * are reused by itemId (field-edited in place → byte-identical when unchanged); new contacts (itemId
@@ -1018,14 +1037,18 @@ function setLetNext(d: Uint8Array, nextType: number, nextId: number | null): voi
  * ref ([8:12]) + live count ([12] u32 LE) are updated. Returns the new item set AND the set of removed
  * DIGITAL contact itemIds so the caller can clear channel TX-contact refs pointing at them.
  */
-export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
-  const kinds: Array<{ kind: 'digital' | 'analog' | 'qcii' | 'capplus'; letType: number; hdrType: number }> = [
-    { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR },
-    { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR },
-    { kind: 'qcii', letType: MOTOTRBO_QCII_CONTACT_TYPE, hdrType: MOTOTRBO_QCII_UCL_HDR },
-    { kind: 'capplus', letType: MOTOTRBO_CAPPLUS_CONTACT_TYPE, hdrType: MOTOTRBO_CAPPLUS_UCL_HDR },
+export function rebuildContactList(items: MototrboItem[], contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; phoneNumber?: string }>): { items: MototrboItem[]; removedDigitalIds: number[] } {
+  // hasCount: the digital/analog/qcii/capplus UCL headers carry a u32-LE live count @[12]; the phone
+  // header (UCL_GLB_PHONE_NUMBER_DLH, headerDataAreaSize=0) is a bare 12-byte DLH with head ref only.
+  const kinds: Array<{ kind: 'digital' | 'analog' | 'qcii' | 'capplus' | 'phone'; letType: number; hdrType: number; hasCount: boolean }> = [
+    { kind: 'digital', letType: MOTOTRBO_DIGITAL_CONTACT_TYPE, hdrType: MOTOTRBO_DIGITAL_UCL_HDR, hasCount: true },
+    { kind: 'analog', letType: MOTOTRBO_ANALOG_CONTACT_TYPE, hdrType: MOTOTRBO_ANALOG_UCL_HDR, hasCount: true },
+    { kind: 'qcii', letType: MOTOTRBO_QCII_CONTACT_TYPE, hdrType: MOTOTRBO_QCII_UCL_HDR, hasCount: true },
+    { kind: 'capplus', letType: MOTOTRBO_CAPPLUS_CONTACT_TYPE, hdrType: MOTOTRBO_CAPPLUS_UCL_HDR, hasCount: true },
+    { kind: 'phone', letType: MOTOTRBO_PHONE_CONTACT_TYPE, hdrType: MOTOTRBO_PHONE_UCL_HDR, hasCount: false },
   ];
   const letTypeByHdr = new Map<number, number>(kinds.map((k) => [k.hdrType, k.letType]));
+  const hasCountByHdr = new Map<number, boolean>(kinds.map((k) => [k.hdrType, k.hasCount]));
   const newLets: MototrboItem[] = [];
   const headByHdrType = new Map<number, number | null>();
   const countByHdrType = new Map<number, number>();
@@ -1034,7 +1057,10 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
   for (const k of kinds) {
     const existing = items.filter((it) => it.part === 0x80 && it.type === k.letType);
     const byId = new Map<number, Uint8Array>(); for (const it of existing) byId.set(it.id, it.data);
-    const template = existing.length ? existing[0].data : null;
+    // A new phone contact with no existing let to clone gets a blank 52-byte let (listEntrySize 46 + 6 prefix)
+    // with the 0x0001 marker @[4:6]; encodeContactLet then fills name + number. Other kinds have no safe
+    // synthetic layout (trailing system refs), so they still need a template of their own kind.
+    const template = existing.length ? existing[0].data : (k.kind === 'phone' ? blankPhoneLet() : null);
     const desired = contacts.filter((c) => c.kind === k.kind);
     // allocate ids: keep existing ids in place; fresh ids = max+1.. for new (itemId < 0) contacts
     const usedIds = existing.map((it) => it.id);
@@ -1056,14 +1082,16 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
   const letTypes = new Set(kinds.map((k) => k.letType));
   const kept = items.filter((it) => !(it.part === 0x80 && letTypes.has(it.type)))
     .map((it) => {
-      if (it.part === 0x80 && headByHdrType.has(it.type) && it.data.length >= 16) {
+      if (it.part === 0x80 && headByHdrType.has(it.type) && it.data.length >= 12) {
         const d = Uint8Array.prototype.slice.call(it.data);
         const head = headByHdrType.get(it.type)!;
         const letType = letTypeByHdr.get(it.type)!;
         if (head === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; }
         else { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (head >> 8) & 0xff; d[11] = head & 0xff; }
-        const cnt = countByHdrType.get(it.type)!;
-        d[12] = cnt & 0xff; d[13] = (cnt >>> 8) & 0xff; d[14] = (cnt >>> 16) & 0xff; d[15] = (cnt >>> 24) & 0xff;  // u32 LE
+        if (hasCountByHdr.get(it.type) && d.length >= 16) {  // phone header has no count field (headerDataAreaSize=0)
+          const cnt = countByHdrType.get(it.type)!;
+          d[12] = cnt & 0xff; d[13] = (cnt >>> 8) & 0xff; d[14] = (cnt >>> 16) & 0xff; d[15] = (cnt >>> 24) & 0xff;  // u32 LE
+        }
         return { ...it, data: d };
       }
       return it;

@@ -45,6 +45,7 @@ import {
   MOTOTRBO_QCII_CONTACT_TYPE,
   MOTOTRBO_CAPPLUS_CONTACT_TYPE,
   MOTOTRBO_PHONE_CONTACT_TYPE,
+  MOTOTRBO_PHONE_UCL_HDR,
   MOTOTRBO_DIGITAL_UCL_HDR,
   MOTOTRBO_ANALOG_UCL_HDR,
   MOTOTRBO_QCII_UCL_HDR,
@@ -609,6 +610,43 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const phParsed = trboContactsFromItems([{ part: 0x80, type: MOTOTRBO_PHONE_CONTACT_TYPE, id: 0, data: phLet }]).find((c) => c.kind === 'phone')! as any;
   check('MOTOTRBO phone contact parse: Name "Call1", Number "5551234" (Bch @field+2)',
     phParsed && phParsed.name === 'Call1' && phParsed.phoneNumber === '5551234');
+  // Phone WRITE path. Header = UCL_GLB_PHONE_NUMBER_DLH (type 0x004C): 12-byte DLH, head ref @[8:12], NO
+  // count field (headerDataAreaSize=0). phHdr mirrors his real radio's 0x004C item byte layout.
+  const phHdr = (headId: number | null) => { const d = new Uint8Array(12); d[0] = 0; d[1] = 1;
+    if (headId !== null) { d[8] = (MOTOTRBO_PHONE_CONTACT_TYPE >> 8) & 0xff; d[9] = MOTOTRBO_PHONE_CONTACT_TYPE & 0xff; d[10] = (headId >> 8) & 0xff; d[11] = headId & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_PHONE_UCL_HDR, id: 0, data: d }; };
+  const phItems = [phHdr(0), { part: 0x80, type: MOTOTRBO_PHONE_CONTACT_TYPE, id: 0, data: phLet }];
+  // (1) no-op rebuild → the let AND the 12-byte header come back byte-identical (unchanged phone list).
+  const phNoop = trboRebuildContactList(phItems, [{ itemId: 0, kind: 'phone', name: 'Call1', callId: 0, callType: 0, phoneNumber: '5551234' }]);
+  const phLet0 = phNoop.items.find((it) => it.type === MOTOTRBO_PHONE_CONTACT_TYPE && it.id === 0)!;
+  const phHdr0 = phNoop.items.find((it) => it.type === MOTOTRBO_PHONE_UCL_HDR && it.id === 0)!;
+  check('MOTOTRBO phone no-op: let byte-identical (52 B)', phLet0.data.length === 52 && phLet0.data.every((b, i) => b === phLet[i]));
+  check('MOTOTRBO phone no-op: 12-byte header byte-identical, no count written',
+    phHdr0.data.length === 12 && phHdr0.data[8] === 0x0f && phHdr0.data[9] === 0x89 && phHdr0.data[10] === 0 && phHdr0.data[11] === 0);
+  // (2) field edit: rename + renumber → re-parse matches; byte0 (PU_OTCF, unbound) preserved.
+  const phEdit = trboRebuildContactList(phItems, [{ itemId: 0, kind: 'phone', name: 'DISPATCH', callId: 0, callType: 0, phoneNumber: '18005551212' }]);
+  const phEditLet = phEdit.items.find((it) => it.type === MOTOTRBO_PHONE_CONTACT_TYPE && it.id === 0)!;
+  const phReparsed = trboContactsFromItems([phEditLet]).find((c) => c.kind === 'phone')! as any;
+  check('MOTOTRBO phone edit round-trips: Name "DISPATCH", Number "18005551212", byte0 preserved',
+    phReparsed.name === 'DISPATCH' && phReparsed.phoneNumber === '18005551212' && phEditLet.data[6] === phLet[6]);
+  // (3) add a 2nd phone: head stays let 0, let 0's NTLLISH now points to the new let (id 1), new let is tail.
+  const phAdd = trboRebuildContactList(phItems, [
+    { itemId: 0, kind: 'phone', name: 'Call1', callId: 0, callType: 0, phoneNumber: '5551234' },
+    { itemId: -1, kind: 'phone', name: 'NewPh', callId: 0, callType: 0, phoneNumber: '999' }]);
+  const phAddHdr = phAdd.items.find((it) => it.type === MOTOTRBO_PHONE_UCL_HDR)!;
+  const phAdd0 = phAdd.items.find((it) => it.type === MOTOTRBO_PHONE_CONTACT_TYPE && it.id === 0)!;
+  const phAdd1 = phAdd.items.find((it) => it.type === MOTOTRBO_PHONE_CONTACT_TYPE && it.id === 1)!;
+  check('MOTOTRBO phone add: header head = let 0; let 0 → let 1; new let is tail; new number "999" parses',
+    ((phAddHdr.data[10] << 8) | phAddHdr.data[11]) === 0
+    && ((phAdd0.data[0] << 8) | phAdd0.data[1]) === MOTOTRBO_PHONE_CONTACT_TYPE && ((phAdd0.data[2] << 8) | phAdd0.data[3]) === 1
+    && phAdd1.data[0] === 0 && phAdd1.data[1] === 0 && phAdd1.data[2] === 0 && phAdd1.data[3] === 0
+    && (trboContactsFromItems([phAdd1]).find((c) => c.kind === 'phone') as any).phoneNumber === '999');
+  // (4) delete the only phone → header head cleared to None (0).
+  const phDel = trboRebuildContactList(phItems, []);
+  const phDelHdr = phDel.items.find((it) => it.type === MOTOTRBO_PHONE_UCL_HDR)!;
+  check('MOTOTRBO phone delete-all: header head ref cleared to 0 (empty list)',
+    phDelHdr.data[8] === 0 && phDelHdr.data[9] === 0 && phDelHdr.data[10] === 0 && phDelHdr.data[11] === 0
+    && !phDel.items.some((it) => it.type === MOTOTRBO_PHONE_CONTACT_TYPE));
 
   // Quik-Call II contact (QCII_UCL_DLL, let type 0x0F9D): field byte0 b0 CALLFORMAT / b1 STRIPPLDPL,
   // QU_RVRTPERS i32 @field+2, QU_TONEATXFRE/QU_TONEBTXFRE u16 @field+6/+8 (Hz×10), QU_QCIISYS i32 @field+42.

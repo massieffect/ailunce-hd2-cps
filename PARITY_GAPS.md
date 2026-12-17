@@ -547,17 +547,25 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   double-click detail modal (superset). Driven on the sample → digital `SIMPLEX | 99 | Regular`, Cap+ `Cap Plus 1 | 8 |
 >   Regular | ☑`, matching the OEM. `HEADS` generalized to variable column count; `_all` (legacy, no typed filter) keeps
 >   a generic Type|ID pair so mixed kinds stay aligned.
-> - **Phone contacts (`UCL_GLB_PHONE_NUMBER_LIST`) now PARSED (2026-12-17, read-only).** IMG_0407 (Contacts ▸ Phone) =
->   **Name | Number**, and his own codeplug HAS a phone contact ("Call1" / "1"), so "no fixture → not parsed" was the
->   recurring deflection. The field layout is fully in the decrypted CPLayout: let type **3977 (0x0F89)**, `PU_OTCF`
->   @field0 b0, **`PHNUCLELL_CALLID` Bch @field+2** (11 bytes = 22 nibbles, same Bch codec as the phone System access
->   codes), **`PHNUCLELL_CALLALIAS` UTF-16 BE @field+14**. Built in BOTH paths: live (`contactsFromItems`, new
->   `MOTOTRBO_PHONE_CONTACT_TYPE`) decodes the Bch number; `.ctb` (`ctb.ts`, element `UCL_GLB_PHONE_NUMBER_DLL_TYPE`)
->   reads the stored digit string directly. Rendered in the Phone sub-node (Name | Number). **Read-only** — Add/Delete
->   stay gated (the phone list isn't in the writable contact chains; a write diff passes the phone ISH items through
->   untouched, so nothing is lost). Verify anchor locks the byte layout (`Call1` / `5551234`); the sample's phone list is
->   empty so it shows "No Phone contacts" there (correct), and a live read of HIS radio (which has one) validates the
->   byte path. The `.ctb` XML path is the proven one (same chain-walk machinery as the other UCL lists).
+> - **Phone contacts (`UCL_GLB_PHONE_NUMBER_LIST`) FULLY EDITABLE + WRITABLE (2026-12-17) — gap CLOSED.** IMG_0407
+>   (Contacts ▸ Phone) = **Name | Number**, and his own codeplug HAS a phone contact ("Call1" / "1"), so "no fixture →
+>   not parsed" was the recurring deflection. Field layout is fully in the decrypted CPLayout
+>   (`UCL_GLB_PHONE_NUMBER_LIST_TYPE`, Type **76/0x004C**): let type **3977 (0x0F89)**, `listEntrySize` 46 → let 52 B;
+>   **`PHNUCLELL_CALLID` Bch @field+2** (Size 11 / StringLength 22 / Terminator 0x70, same Bch codec as the phone-System
+>   access codes), **`PHNUCLELL_CALLALIAS` UTF-16 BE @field+14** (Size 32 / StringLength 16). Byte 0 (`PU_OTCF`) is NOT
+>   bound by the OEM Phone screen → preserved untouched. **The header is a 12-byte DLH with `headerDataAreaSize=0` — head
+>   ref @[8:12], NO running-count field** (unlike the digital/analog UCL headers). Built in BOTH paths (parse) + the
+>   WRITE path: `encodeContactLet` gained a `phone` branch (name @+14, number via `bchEncodePhone(num,11,22)`);
+>   `rebuildContactList` gained phone to its `kinds` table with `hasCount:false` (so the header rewrite writes the head
+>   ref but skips the absent count) + a `blankPhoneLet()` so Add works even when the list is empty. The Phone grid Number
+>   cell is now an editable input (digits + `* # P`, sanitized), and Add/Delete are wired like the other contact kinds.
+>   Integrity: the dynamic-size DBSL already includes let type 3977, so add/delete recompute `0x000a` correctly (his real
+>   42-ch codeplug — which HAS the one phone entry — hits 9818 exactly). **Byte-proven:** a no-op rebuild of HIS real
+>   52-byte phone let + 12-byte header round-trips **byte-identical** (validated offline against his radio backup); 6
+>   `npm run verify` anchors (parse, no-op let/header, field-edit round-trip, add chain-thread, delete-all head-clear).
+>   Driven on device (sample .ctb has no phone entry → Add creates an editable Name/Number row, 0 console errors). The
+>   `.ctb` XML path uses the same chain machinery as the other UCL lists. Write-to-radio needs a live read (a `.ctb`
+>   import has no ISH base, same posture as the other structural edits).
 > - **Digital Signaling "Remote Monitor Duration (sec)" was MISSING — now added + byte-validated (2026-12-17).**
 >   OEM IMG_0387 (Signaling Systems ▸ Digital) binds FOUR fields: Radio Disable Decode / Remote Monitor Decode /
 >   Emergency Remote Monitor Decode / **Remote Monitor Duration (sec) = 10**. Massi's DIGSIG screen had the three

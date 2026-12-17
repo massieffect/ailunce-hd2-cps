@@ -125,9 +125,15 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   Talkaround) READ-ONLY (edited in the Channel editor, same as the OEM); editable controls stay membership+order.
   **One Touch Access columns reordered to OEM order** (# | Mode | Call | Call Type | Text Message, IMG_0381).
   **Phone System "Pause Duration (ms)" added** (`CS_DTMFPTM` Byte @21, byte×20 ms; was wrongly excluded — the OEM
-  DTMF section IMG_0397 binds it; audit the SCREEN not the report/help field list). Honest remaining: Phone
-  **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) aren't parsed as entries (no fixture — the sample's phone list is empty),
-  so that sub-node shows "No Phone contacts"; the Signaling "Digital/Analog" node is KEPT (holds real editable fields;
+  DTMF section IMG_0397 binds it; audit the SCREEN not the report/help field list). **Phone contacts
+  (`UCL_GLB_PHONE_NUMBER_LIST`, Type 76/0x004C → let 3977/0x0F89) now FULLY EDITABLE + WRITABLE 2026-12-17** — Name
+  (`PHNUCLELL_CALLALIAS` UTF-16 @+14) + dial Number (`PHNUCLELL_CALLID` Bch @+2, StringLength 22); byte-0 `PU_OTCF`
+  unbound→preserved. The phone DLH is a bare 12-byte header (`headerDataAreaSize=0`, head ref @[8:12], NO count), so
+  `rebuildContactList` carries a per-kind `hasCount` flag (phone=false) + a `blankPhoneLet()` for Add-from-empty;
+  `encodeContactLet` has a `phone` branch (`bchEncodePhone(num,11,22)`). Grid Number cell editable + Add/Delete wired
+  like the other kinds. No-op rebuild of HIS real 52-byte let + 12-byte header is **byte-identical** (offline-proven vs
+  his radio backup); 6 verify anchors; driven on device (0 errors). DBSL already counts let 3977 so add/delete recompute
+  the dynamic size. The Signaling "Digital/Analog" node is KEPT (holds real editable fields;
   dropping it would orphan them). All driven on device vs the sample .ctb, 0 errors. Beta is an
   owner call; the chrome gaps that kept it Beta are now closed. Full status:
   `PARITY_GAPS.md`.** Native

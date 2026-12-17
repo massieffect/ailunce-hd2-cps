@@ -2879,7 +2879,7 @@ const TRBO_PHONEGW_OPTS: [number, string][] = [
   [4, 'Slot 1 (Preconfigured) & Slot 2'], [5, 'Slot 1 & Slot 2 (Preconfigured)'],
 ];
 interface TrboMemoryUsage { total: number; used: number; free: number; categories: Array<{ desc: string; bytes: number }>; }
-interface TrboDeviceInfo { model?: string; modelType?: string; radioType?: string; displayType?: string; fwVersion?: string; fwId?: string; serial?: string; flashcode?: string; maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>; tanapa?: string; modelNumber?: string; freqRange?: string; codeplugVersion?: string; lastProgrammed?: string; programSource?: string; bootloaderVersion?: string; memoryUsage?: TrboMemoryUsage; }
+interface TrboDeviceInfo { model?: string; modelType?: string; radioType?: string; displayType?: string; fwVersion?: string; fwId?: string; serial?: string; flashcode?: string; maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>; tanapa?: string; modelNumber?: string; freqRange?: string; codeplugVersion?: string; lastProgrammed?: string; programSource?: string; bootloaderVersion?: string; memoryUsage?: TrboMemoryUsage; deviceFeatures?: Array<{ name: string; label: string; status: string; header: boolean }>; }
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string; deviceInfo?: TrboDeviceInfo } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
   trboLastInfo = info ? { model: info.model, channelCount: info.channelCount, radioName: info.radioName, radioId: info.radioId, language: info.language, deviceInfo: info.deviceInfo } : null;
@@ -2887,24 +2887,28 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
   const w = 'display:inline-block;width:170px';
   const row = (k: string, v: string | number | undefined | null, show = true) =>
     show && v != null && v !== '' ? `<div class="frow"><b style="${w}">${k}</b>${esc(String(v))}</div>` : '';
-  // Device Features table — mirrors the OEM "Device Information ▸ Device Features" entitlement list. These are
-  // the radio's purchased licenses; the OEM shows/grays feature screens based on them, and Massi does the same.
-  const f = d?.features;
-  const feat = (name: string, on: boolean | undefined) =>
-    `<tr><td>${esc(name)}</td><td class="num">${on == null ? '—' : on ? '✓ Enabled' : '— Not licensed'}</td></tr>`;
-  const featTable = f ? `
-    <div class="trbo-secbar" style="margin-top:16px">Device Features</div>
-    <div class="gridwrap" style="max-width:420px"><table class="grid"><thead><tr><th>Feature</th><th>Status</th></tr></thead><tbody>
-      ${feat('Conventional', f.conventional)}
-      ${feat('Trunking (LTR / Capacity Plus)', f.ltr)}
-      ${feat('Enhanced Privacy', f.enhancedPrivacy)}
-      ${feat('Privacy', f.privacy)}
-      ${feat('GPS', f.gps)}
-      ${feat('One Touch', f.oneTouch)}
-      ${feat('Analog MDC / DTMF', f.dtmf)}
-      ${feat('Option Board', f.optionBoard)}
-      ${feat('20 kHz Bandwidth', f.bw20kHz)}
-    </tbody></table></div>` : '';
+  // Device Features table — the OEM "Device Information ▸ Device Features" Codeplug Feature Set (IMG_0438): the
+  // radio's licensed entitlements, read from the CFS_ nodes in the codeplug. Row order, labels and status
+  // strings are OEM ground truth (DetailedReport.xsl order + RFResourceRepository.dll resource strings);
+  // CFS_DIGITAL / CFS_NEPTUNE are group headers with their features indented beneath (see mototrbo_tables.ts).
+  // CFS lives in the feature partition, which is present in a .ctb file but NOT in the live App_Partition read,
+  // so on a live read we show an honest note instead of an approximation.
+  const df = d?.deviceFeatures;
+  let featTable = '';
+  if (df && df.length) {
+    const rows = df.map((x) => x.header
+      ? `<tr class="trbo-feat-hdr"><td><b>${esc(x.label)}</b></td><td class="num">${esc(x.status)}</td></tr>`
+      : `<tr><td style="padding-left:22px">${esc(x.label)}</td><td class="num">${esc(x.status)}</td></tr>`).join('');
+    featTable = `
+      <div class="trbo-secbar" style="margin-top:16px">Device Features</div>
+      <div class="gridwrap" style="max-width:460px"><table class="grid"><thead><tr><th>Feature</th><th>Status</th></tr></thead><tbody>
+        ${rows}
+      </tbody></table></div>`;
+  } else if (d) {
+    featTable = `
+      <div class="trbo-secbar" style="margin-top:16px">Device Features</div>
+      <div class="muted" style="max-width:460px;font-size:12px;padding:4px 2px">The Codeplug Feature Set (licensed entitlements) is stored in the radio's feature partition, which is included when you open a <b>.ctb</b> codeplug file. It is not part of the live codeplug read, so it is shown only on file import.</div>`;
+  }
   // Codeplug Memory Usage — mirrors the OEM "Device Information ▸ Codeplug Memory Usage" (IMG_0430): a pie
   // plus a Description | Percentage | Size (bytes) table. Computed live from the real items read off the radio
   // (main.ts). On a .ctb import there are no raw ISH item byte sizes (the .ctb is XML), so the panel is omitted.

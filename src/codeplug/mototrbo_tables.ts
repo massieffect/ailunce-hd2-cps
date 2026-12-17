@@ -572,3 +572,80 @@ export const BUTTON_ENUMS: Record<string, [number, string][]> = {
   CBP_ACCY2DOTBTNSHORT: [[128, "Backlight Auto On/Off"], [129, "Monitor"], [130, "Repeater/Talkaround"], [131, "Scan On/Off"], [133, "Nuisance Delete"], [134, "Keypad Lock"], [135, "Unassigned"], [140, "TX Interrupt Remote Dekey"], [141, "Privacy On/Off"], [143, "Text Message"], [144, "Remote Monitor"], [145, "Radio Check"], [146, "Radio Enable"], [147, "Radio Disable"], [148, "Contacts"], [149, "Zone Selection"], [151, "Manual Dial For Private"], [157, "Radio Name"], [160, "One Touch Access 1"], [161, "One Touch Access 2"], [162, "One Touch Access 3"], [163, "One Touch Access 4"], [164, "One Touch Access 5"], [165, "One Touch Access 6"], [167, "Option Board Feature 1"], [168, "Option Board Feature 2"], [169, "Option Board Feature 3"], [170, "Option Board Feature 4"], [171, "Option Board Feature 5"], [172, "Option Board Feature 6"], [189, "Telemetry Button 1"], [190, "Telemetry Button 2"], [191, "Telemetry Button 3"], [193, "All Alert Tones On/Off"], [152, "VOX On/Off"], [175, "Radio/Accessory Speaker"], [198, "Phone Call"], [153, "Phone Manual Dial"], [206, "Toggle AF Suppressor"], [132, "High/Low Power"], [155, "Zone Toggle"], [199, "Phone Exit"], [192, "Battery Indicator"]],
   CBP_ACCY2DOTBTNLONG: [[128, "Backlight Auto On/Off"], [129, "Monitor"], [130, "Repeater/Talkaround"], [131, "Scan On/Off"], [133, "Nuisance Delete"], [134, "Keypad Lock"], [135, "Unassigned"], [140, "TX Interrupt Remote Dekey"], [141, "Privacy On/Off"], [143, "Text Message"], [144, "Remote Monitor"], [145, "Radio Check"], [146, "Radio Enable"], [147, "Radio Disable"], [148, "Contacts"], [149, "Zone Selection"], [151, "Manual Dial For Private"], [157, "Radio Name"], [160, "One Touch Access 1"], [161, "One Touch Access 2"], [162, "One Touch Access 3"], [163, "One Touch Access 4"], [164, "One Touch Access 5"], [165, "One Touch Access 6"], [167, "Option Board Feature 1"], [168, "Option Board Feature 2"], [169, "Option Board Feature 3"], [170, "Option Board Feature 4"], [171, "Option Board Feature 5"], [172, "Option Board Feature 6"], [176, "Permanent Monitor"], [189, "Telemetry Button 1"], [190, "Telemetry Button 2"], [191, "Telemetry Button 3"], [193, "All Alert Tones On/Off"], [152, "VOX On/Off"], [175, "Radio/Accessory Speaker"], [198, "Phone Call"], [153, "Phone Manual Dial"], [206, "Toggle AF Suppressor"], [132, "High/Low Power"], [155, "Zone Toggle"], [199, "Phone Exit"], [192, "Battery Indicator"]],
 };
+
+// ── Device Information ▸ Device Features (the OEM "Codeplug Feature Set" / licensed entitlement table) ──
+// Ground truth, NOT guessed: the row order is the OEM report's DetailedReport.xsl CFS_ROW sequence; the
+// per-node labels and the status strings are the exact resource strings extracted from the OEM
+// RFResourceRepository.dll (.NET .resources: GUI_LOOK(nodeName) and GUI_LOOK(value)). Each CFS node carries an
+// Applicable attribute in the codeplug; the OEM shows a row only when Applicable != 'NA' (so a conventional
+// XPR 6550 shows exactly: Digital → IP Site Connect / Capacity Plus - Single Site / Enhanced Privacy /
+// Transmit Interrupt / Capacity Plus - Multi-Site, then Connect Plus → Connect Plus Mandown — matches IMG_0438).
+// Value → status: FREE = "Free", CFS_DISABLED = "Available for Purchase", CFS_ENABLED = "Purchased".
+// CFS_DIGITAL and CFS_NEPTUNE render as group headers; the rest indent beneath the most recent header.
+export const CFS_FEATURE_ORDER: string[] = [
+  "CFS_DIGITAL", "CFS_IPSITECON", "CFS_CAPPLUS", "CFS_ENHPRIVACY", "CFS_TRANSINT", "CFS_DMM",
+  "CFS_ENHGPS", "CFS_MTRTOPHNFWCVT", "CFS_5TONE", "CFS_25KHZ", "CFS_DGTLPHNPTC", "CFS_GPSEN",
+  "CFS_OTAP", "CFS_LCP", "CFS_LCPEXTENDED", "CFS_GPSPRIORITYOVERVOICE", "CFS_OTAR", "CFS_BTDATASERVICE",
+  "CFS_DGTEMGR", "CFS_RDIHBT", "CFS_BTPERMANENTDISCOVERABLEMODE", "CFS_AESPRIVACY", "CFS_NEPTUNE",
+  "CFS_RMTMNT", "CFS_CONNECT_PLUS_MANDOWN", "CFS_PDT", "CFS_RAS", "CFS_WIRELINEVANDDL1",
+  "CFS_WIRELINEVANDDL2", "CFS_DIGITALVOTING", "CFS_SATELLITERECEIVER", "CFS_ATEXCSAMANDOWN",
+  "CFS_KEEPALIVE", "CFS_EOB", "CFS_EOT", "CFS_CBFREQUENCY", "CFS_MULTIBUTTONPTT", "CFS_TTS",
+  "CFS_TMSMAXSEND280", "CFS_INDOORLOCATION", "CFS_AUTHRADIODISABLE", "CFS_WIFI",
+  "CFS_NOISESUPPRESSORFORSINCPLUS", "CFS_TRANSMITINHIBIT", "CFS_BLUETOOTH", "CFS_ATPTT",
+  "CFS_THIRDPTYDMRLNKCTL", "CFS_DIGITALAUDIO", "CFS_SINGLEFREQUENCYREPEATER", "CFS_MUTEMODE",
+  "CFS_RXAUDIOLEVELING", "CFS_RESPONSEINHIBIT", "CFS_DIGITALBACKHUALFEATURE",
+];
+// Group-header nodes (rendered flush-left; subsequent features indent under the current header).
+export const CFS_GROUP_HEADERS = new Set<string>(["CFS_DIGITAL", "CFS_NEPTUNE"]);
+// Node name → display label (verbatim from RFResourceRepository.dll).
+export const CFS_LABELS: Record<string, string> = {
+  CFS_DIGITAL: "Digital", CFS_IPSITECON: "IP Site Connect", CFS_CAPPLUS: "Capacity Plus - Single Site",
+  CFS_ENHPRIVACY: "Enhanced Privacy", CFS_TRANSINT: "Transmit Interrupt", CFS_DMM: "Dynamic Mixed Mode",
+  CFS_ENHGPS: "Enhanced GNSS", CFS_MTRTOPHNFWCVT: "Convert to 3600 Trunking", CFS_5TONE: "5 Tone",
+  CFS_25KHZ: "20/25 kHz", CFS_DGTLPHNPTC: "Digital Phone Patch", CFS_GPSEN: "GNSS",
+  CFS_OTAP: "Over-the-Air Programming", CFS_LCP: "Capacity Plus - Multi-Site",
+  CFS_LCPEXTENDED: "Capacity Plus - Multi-Site Extended", CFS_GPSPRIORITYOVERVOICE: "GNSS Priority over Voice",
+  CFS_OTAR: "OTAR", CFS_BTDATASERVICE: "Data Services via Bluetooth", CFS_DGTEMGR: "Digital Emergency",
+  CFS_RDIHBT: "Radio Inhibit", CFS_BTPERMANENTDISCOVERABLEMODE: "Bluetooth Permanent Discoverable",
+  CFS_AESPRIVACY: "AES", CFS_NEPTUNE: "Connect Plus", CFS_RMTMNT: "Remote Monitor",
+  CFS_CONNECT_PLUS_MANDOWN: "Connect Plus Mandown", CFS_PDT: "PDT Option Board",
+  CFS_RAS: "Restricted Access to System", CFS_WIRELINEVANDDL1: "Wireline Voice and Data Link 1",
+  CFS_WIRELINEVANDDL2: "Wireline Voice and Data Link 2", CFS_DIGITALVOTING: "Digital Voting",
+  CFS_SATELLITERECEIVER: "Satellite Receiver", CFS_ATEXCSAMANDOWN: "Radio Mandown",
+  CFS_KEEPALIVE: "Radio Keep Alive", CFS_EOB: "Enhanced Option Board", CFS_EOT: "End Of Train",
+  CFS_CBFREQUENCY: "CB Frequency", CFS_MULTIBUTTONPTT: "Multi Button PTT", CFS_TTS: "Text To Speech",
+  CFS_TMSMAXSEND280: "Extended Text Messages", CFS_INDOORLOCATION: "Indoor Location Tracking",
+  CFS_AUTHRADIODISABLE: "Authenticated Radio Disable & Remote Monitor", CFS_WIFI: "Wi-Fi",
+  CFS_NOISESUPPRESSORFORSINCPLUS: "Enhanced Noise Suppressor", CFS_TRANSMITINHIBIT: "Transmit Inhibit",
+  CFS_BLUETOOTH: "Bluetooth", CFS_ATPTT: "Bluetooth Accessory Commands",
+  CFS_THIRDPTYDMRLNKCTL: "Broadcast Channel", CFS_DIGITALAUDIO: "Digital Audio",
+  CFS_SINGLEFREQUENCYREPEATER: "Extended Range Direct Mode", CFS_MUTEMODE: "Mute Mode",
+  CFS_RXAUDIOLEVELING: "RX Audio Leveling", CFS_RESPONSEINHIBIT: "Response Inhibit",
+  CFS_DIGITALBACKHUALFEATURE: "MOTOTRBO Link",
+};
+// Codeplug value token → status display string (verbatim from the DLL resources).
+export const CFS_STATUS_LABELS: Record<string, string> = {
+  FREE: "Free", CFS_FREE: "Free",
+  CFS_DISABLED: "Available for Purchase", DISABLED: "Available for Purchase",
+  CFS_ENABLED: "Purchased", ENABLED: "Purchased", PURCHASED: "Purchased",
+};
+export interface TrboDeviceFeature { name: string; label: string; status: string; header: boolean; }
+// Pure builder: given the codeplug's CFS nodes, produce the OEM Device Features rows (applicable-only, in order).
+export function buildDeviceFeatures(
+  nodes: Array<{ name: string; value: string; applicable: string }>,
+): TrboDeviceFeature[] {
+  const by = new Map(nodes.map((n) => [n.name, n]));
+  const out: TrboDeviceFeature[] = [];
+  for (const name of CFS_FEATURE_ORDER) {
+    const n = by.get(name);
+    if (!n) continue;                       // node absent from this codeplug
+    if ((n.applicable || "").toUpperCase() === "NA") continue;  // OEM hides NA rows
+    out.push({
+      name,
+      label: CFS_LABELS[name] ?? name,
+      status: CFS_STATUS_LABELS[n.value] ?? n.value,
+      header: CFS_GROUP_HEADERS.has(name),
+    });
+  }
+  return out;
+}

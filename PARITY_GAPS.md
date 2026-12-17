@@ -599,17 +599,28 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   sub-screen** (the nav 0409 confirms QCII/Sys1 is standalone; its emergency is handled by the Digital Emergency /
 >   Cap+ ESS nodes) — and the Matrix CPLayout has zero QCIISYS_ emergency fields + his real QCII item is 48 bytes with
 >   no emergency storage, so there is no QCII-emergency gap.
-> - **⚠️ REMAINING GAP (keeps Beta): Device Information ▸ "Device Features" entitlement table does NOT match the OEM.**
->   IMG_0438 shows the OEM list under "Digital": **IP Site Connect / Capacity Plus – Single Site / Enhanced Privacy /
->   Transmit Interrupt / Capacity Plus – Multi-Site**, plus **Connect Plus / Connect Plus Mandown**. Massi's table
->   (`renderTrboInfo`) instead shows a different taxonomy read from raw `FD_*` flags (Conventional / Trunking (LTR) /
->   Enhanced Privacy / Privacy / GPS / One Touch / Analog MDC-DTMF / Option Board / 20 kHz BW). The OEM's feature
->   names are **flashcode-license-derived** (`FD_FLSHCODECHAR`, e.g. `500008-000488-2`) through Motorola's proprietary
->   license-decode map — the sample codeplug has **no** `FD_IPSITECONNECT` / `FD_CAPPLUS*` / `FD_TXINTERRUPT` /
->   `FD_CONNECTPLUS*` flags to read, so matching the OEM list exactly needs that decode map, which we do not have.
->   Per "never guess entitlement" (this burned the Cap+ nav-graying before, since reverted), this is left honest and
->   unfaked. Low value (read-only info; every *programmable* screen is 1:1), but it is a real screen-level divergence,
->   so MOTOTRBO stays Beta. Everything else in the 60-screenshot audit is covered.
+> - **✅ CLOSED 2026-12-17: Device Information ▸ "Device Features" entitlement table now matches the OEM 1:1.**
+>   My earlier conclusion here — "the OEM names are flashcode-license-derived through a proprietary decode map we do
+>   not have" — was **WRONG** (a deflection; the owner's "IS IT 1:1? IF NOT KEEP GOING" push forced the re-mine).
+>   The table is NOT derived from `FD_*` flags at all: it is the **Codeplug Feature Set**, driven by the `CFS_` nodes
+>   that the codeplug stores plainly in the `LTD_CFS_CMP_TYPE` block (each `<CFS_X Applicable="..">VALUE</CFS_X>`).
+>   Ground truth, all on disk (no proprietary decode, nothing guessed):
+>   - **Row order** = the OEM report `reports/DetailedReport.xsl` `CFS_ROW` sequence.
+>   - **Labels** = the exact strings in `RFResourceRepository.dll` (parsed its .NET `.resources`: `GUI_LOOK(nodeName)`),
+>     e.g. `CFS_IPSITECON`→"IP Site Connect", `CFS_LCP`→"Capacity Plus - Multi-Site", `CFS_NEPTUNE`→"Connect Plus".
+>   - **Status** = the same DLL resources (`GUI_LOOK(value)`): `FREE`→"Free", `CFS_DISABLED`→"Available for Purchase",
+>     `CFS_ENABLED`→"Purchased".
+>   - **Which rows show** = the OEM rule `Applicable != 'NA'`. After that filter the sample XPR6550's enabled nodes,
+>     in report order, are EXACTLY IMG_0438: Digital → IP Site Connect / Capacity Plus - Single Site / Enhanced Privacy
+>     / Transmit Interrupt / Capacity Plus - Multi-Site, then Connect Plus → Connect Plus Mandown. `CFS_DIGITAL` and
+>     `CFS_NEPTUNE` render as group headers (matching the screen's indentation).
+>   Implemented: `CFS_FEATURE_ORDER`/`CFS_LABELS`/`CFS_STATUS_LABELS`/`buildDeviceFeatures()` in
+>   `mototrbo_tables.ts`; parsed in `ctb.ts` (`deviceInfo.deviceFeatures`); rendered in `renderTrboInfo`
+>   (replaces the wrong FD_-flag taxonomy). 8 `npm run verify` anchors (order, NA-exclusion, headers, labels, status,
+>   CFS_ENABLED→Purchased, empty→no-rows). Driven on device vs the sample `.ctb`: 8 rows byte-for-label-exact, 0
+>   console errors. **CFS lives in the feature partition, which is in a `.ctb` file but NOT in the live App_Partition
+>   read**, so the table shows on `.ctb` import and shows an **honest note** on a live read (same honesty posture as
+>   the live-only Codeplug Memory Usage pie — inverse direction). This was the last documented screen-level divergence.
 > - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
 >   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
 >   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.

@@ -111,6 +111,7 @@ import {
   MOTOTRBO_PHONE_TYPE,
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
+import { buildDeviceFeatures, CFS_FEATURE_ORDER, CFS_LABELS } from '../codeplug/mototrbo_tables.js';
 
 const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -1652,6 +1653,40 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const p0 = pkEd.find((i) => i.type === MOTOTRBO_PGK_TYPE && i.id === 0)!;
   check('NK edit: mode in bits1:0 (other bits preserved), ref@4',
     p0.data[0] === (0xf0 | 1) && ((p0.data[4] << 24 | p0.data[5] << 16 | p0.data[6] << 8 | p0.data[7]) >>> 0) === 0x0fbe0007);
+}
+
+{
+  console.log('\nMOTOTRBO Device Features (Codeplug Feature Set / CFS_ entitlements):');
+  // The OEM Device Information ▸ Device Features table (IMG_0438): CFS_ nodes rendered applicable-only, in
+  // report order, with OEM DLL labels + status strings. Models the sample XPR6550 (conventional) codeplug.
+  const mk = (name: string, value: string, applicable: string) => ({ name, value, applicable });
+  // A conventional XPR6550's CFS set (verbatim from the decrypted Sample_XPR6550 .ctb).
+  const sample = [
+    mk('CFS_DIGITAL', 'FREE', 'Enabled'), mk('CFS_IPSITECON', 'FREE', 'Enabled'),
+    mk('CFS_CAPPLUS', 'FREE', 'Enabled'), mk('CFS_ENHPRIVACY', 'FREE', 'Enabled'),
+    mk('CFS_TRANSINT', 'FREE', 'Enabled'), mk('CFS_DMM', 'CFS_DISABLED', 'NA'),
+    mk('CFS_LCP', 'FREE', 'Enabled'), mk('CFS_NEPTUNE', 'CFS_DISABLED', 'Enabled'),
+    mk('CFS_CONNECT_PLUS_MANDOWN', 'CFS_DISABLED', 'Enabled'), mk('CFS_PDT', 'CFS_DISABLED', 'NA'),
+    mk('CFS_DIGITALVOTING', 'CFS_DISABLED', 'NA'),
+  ];
+  const df = buildDeviceFeatures(sample);
+  check('DevFeat: NA rows excluded (8 applicable of 11)', df.length === 8);
+  check('DevFeat: order = Digital→IPSC/CapSS/EnhPriv/TxInt/CapMS, Connect Plus→Mandown',
+    df.map((x) => x.name).join(',') ===
+    'CFS_DIGITAL,CFS_IPSITECON,CFS_CAPPLUS,CFS_ENHPRIVACY,CFS_TRANSINT,CFS_LCP,CFS_NEPTUNE,CFS_CONNECT_PLUS_MANDOWN');
+  check('DevFeat: CFS_DIGITAL + CFS_NEPTUNE are the only group headers',
+    df.filter((x) => x.header).map((x) => x.name).join(',') === 'CFS_DIGITAL,CFS_NEPTUNE');
+  check('DevFeat: labels from OEM DLL (IP Site Connect / Capacity Plus - Multi-Site)',
+    df.find((x) => x.name === 'CFS_IPSITECON')!.label === 'IP Site Connect' &&
+    df.find((x) => x.name === 'CFS_LCP')!.label === 'Capacity Plus - Multi-Site');
+  check('DevFeat: status FREE→"Free", CFS_DISABLED→"Available for Purchase"',
+    df.find((x) => x.name === 'CFS_IPSITECON')!.status === 'Free' &&
+    df.find((x) => x.name === 'CFS_CONNECT_PLUS_MANDOWN')!.status === 'Available for Purchase');
+  check('DevFeat: CFS_ENABLED token → "Purchased"',
+    buildDeviceFeatures([mk('CFS_IPSITECON', 'CFS_ENABLED', 'Enabled')])[0].status === 'Purchased');
+  check('DevFeat: every ordered CFS node has an OEM label',
+    CFS_FEATURE_ORDER.every((n) => typeof CFS_LABELS[n] === 'string' && CFS_LABELS[n].length > 0));
+  check('DevFeat: empty codeplug → no rows (honest live-read posture)', buildDeviceFeatures([]).length === 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

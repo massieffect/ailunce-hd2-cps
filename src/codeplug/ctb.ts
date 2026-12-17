@@ -21,7 +21,7 @@ import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE,
   MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_SITES_HDR_TYPE } from './mototrbo.js';
-import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
+import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS, CFS_FEATURE_ORDER, buildDeviceFeatures } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
   ok: boolean; error?: string;
@@ -741,7 +741,20 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       return (y && mo && d) ? `20${y}-${mo}-${d}` : ''; })(),  // RS_ORGPROGDATE components (YY/MM/DD)
     programSource: g(cs, 'RS_ORGPROGSOURCE') ?? '',  // e.g. DEPOTTOOL / CPS
     bootloaderVersion: g(cs, 'CS_BLVER') ?? '',
-    // Device Features table — the licensed capabilities the OEM shows under Device Information.
+    // Device Features table (OEM "Codeplug Feature Set") — read the CFS_ nodes (value + Applicable attr) from the
+    // LTD_CFS_CMP_TYPE block and build the exact OEM rows (applicable-only, in report order, DLL labels/status).
+    // This is the real entitlement list the OEM shows under Device Information ▸ Device Features (IMG_0438);
+    // it replaces the earlier FD_-flag approximation. Only present on a .ctb file (CFS lives in the feature
+    // partition the live App_Partition read does not fetch — the renderer shows an honest note on a live read).
+    deviceFeatures: buildDeviceFeatures(
+      CFS_FEATURE_ORDER.map((name) => {
+        const m = cs.match(new RegExp('<' + name + '\\b([^>]*)>([^<]*)</' + name + '>'));
+        if (!m) return null;
+        const appl = (m[1].match(/Applicable="([^"]*)"/) || [, ''])[1] as string;
+        return { name, value: m[2], applicable: appl };
+      }).filter((x): x is { name: string; value: string; applicable: string } => x != null),
+    ),
+    // (Legacy FD_-flag approximation kept only so the unused trboFeatures global stays typed; not rendered.)
     features: {
       conventional: fdBool('FD_CONVCAPBL'),
       ltr: fdBool('FD_LTRCAPBL'),                     // LTR trunking (Cap+ family on first-gen)

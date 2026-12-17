@@ -3461,7 +3461,28 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     sec.innerHTML = `<div class="trbo-title">Buttons</div><p class="muted" style="text-align:center;margin-top:14px">Read the radio or open a .ctb to load the button assignments.</p>`;
     return;
   }
-  const rows = settings.map((f) => fieldRow(f.label, trboFieldControlHtml(f))).join('');
+  // OEM Buttons page layout (IMG_0380): Top (the 2 press-duration timers) → Radio Buttons section
+  // (Orange/Side 1-3/Front P1-P2 × Short|Long) → Accessory Buttons section (Orange/No Dot/1-Dot/2-Dot ×
+  // Short|Long). All controls bind by data-sf (position-independent), so this split is pure presentation.
+  const byName = new Map(settings.map((f) => [f.name, f] as const));
+  const ctl = (name: string) => { const f = byName.get(name); return f ? trboFieldControlHtml(f) : '<span class="muted">—</span>'; };
+  const RADIO_BTNS: [string, string, string][] = [
+    ['Orange Button', 'CBP_TOPBTNSHORT', 'CBP_TOPBTNLONG'],
+    ['Side Button 1', 'CBP_S1BTNSHORT', 'CBP_S1BTNLONG'],
+    ['Side Button 2', 'CBP_S2BTNSHORT', 'CBP_S2BTNLONG'],
+    ['Side Button 3', 'CBP_S3BTNSHORT', 'CBP_S3BTNLONG'],
+    ['Front Button 1', 'CBP_F1BTNSHORT', 'CBP_F1BTNLONG'],
+    ['Front Button 2', 'CBP_F2BTNSHORT', 'CBP_F2BTNLONG'],
+  ];
+  const ACCY_BTNS: [string, string, string][] = [
+    ['Orange Button', 'CBP_ACCYORGBTNSHORT', 'CBP_ACCYORGBTNLONG'],
+    ['No Dot Button', 'CBP_ACCYNODOTBTNSHORT', 'CBP_ACCYNODOTBTNLONG'],
+    ['1-Dot Button', 'CBP_ACCY1DOTBTNSHORT', 'CBP_ACCY1DOTBTNLONG'],
+    ['2-Dot Button', 'CBP_ACCY2DOTBTNSHORT', 'CBP_ACCY2DOTBTNLONG'],
+  ];
+  const btnTable = (btns: [string, string, string][]) =>
+    `<div class="gridwrap"><table class="grid trbo-btntable"><thead><tr><th>Button</th><th>Short Press</th><th>Long Press</th></tr></thead><tbody>${btns.map(([lab, s, l]) => `<tr><td>${lab}</td><td>${ctl(s)}</td><td>${ctl(l)}</td></tr>`).join('')}</tbody></table></div>`;
+  const durRows = ['RC_EMSHRTKEYDUR', 'RC_LONGKEYDUR'].map((n) => { const f = byName.get(n); return f ? fieldRow(f.label, trboFieldControlHtml(f)) : ''; }).join('');
   // Shared option lists: digital contacts + quick-text, same ref encoding the OEM/telemetry use.
   const dcRefOf = (c: { itemId: number }) => ((0x0fbe << 16) | (c.itemId & 0xffff)) >>> 0;
   const callOpts = ([[0, 'None']] as [number, string][]).concat(trboContacts.filter((c) => c.kind === 'digital').map((c) => [dcRefOf(c), c.name || '#' + c.itemId] as [number, string]));
@@ -3485,9 +3506,13 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     <td><select class="nk-in" data-i="${i}" data-f="mode">${opts(NK_MODE, k.mode)}</select></td>
     <td><select class="nk-in" data-i="${i}" data-f="contactRef">${opts(callOpts, k.contactRef >>> 0)}</select></td></tr>`).join('');
   sec.innerHTML = `<div class="trbo-title">Buttons</div>
-    <div class="trbo-anchors"><a href="#btn-sec">Top</a><a href="#btn-sec">Buttons</a><a href="#btn-ot">One Touch Access</a><a href="#btn-nk">Number Key Quick Contact Access</a></div>
-    <div class="trbo-secbar" id="btn-sec">Buttons</div>
-    <div class="trbo-form">${rows}</div>
+    <div class="trbo-anchors"><a href="#btn-top">Top</a><a href="#btn-radio">Radio Buttons</a><a href="#btn-accy">Accessory Buttons</a><a href="#btn-ot">One Touch Access</a><a href="#btn-nk">Number Key Quick Contact Access</a></div>
+    <div class="trbo-secbar" id="btn-top">Buttons</div>
+    <div class="trbo-form">${durRows}</div>
+    <div class="trbo-secbar" id="btn-radio" style="margin-top:14px">Radio Buttons</div>
+    ${btnTable(RADIO_BTNS)}
+    <div class="trbo-secbar" id="btn-accy" style="margin-top:14px">Accessory Buttons</div>
+    ${btnTable(ACCY_BTNS)}
     <div class="trbo-secbar" id="btn-ot" style="margin-top:14px">One Touch Access</div>
     <div class="gridwrap"><table class="grid"><thead><tr><th class="num">#</th><th>Call Mode</th><th>Call Type</th><th>Call List</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
     <div class="trbo-secbar" id="btn-nk" style="margin-top:14px">Number Key Quick Contact Access</div>

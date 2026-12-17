@@ -94,7 +94,10 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   HW (no populated Cap+ codeplug exists) — the encoders are byte-proven against his real data + the DMR sample, same
   safety bar as the shipped scan editor. Parse: item path (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`,
   `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays Beta** pending a clean full screen-by-screen pass. Remaining chrome
-  (low value): Reports node, global Basic/Expert toggle, Buttons radio-vs-accessory sub-split. Full status:
+  (low value, NOT missing programmable fields): Reports node (read-only export), global Basic/Expert toggle (view
+  filter — Massi shows the full superset), Clone (needs a 2nd radio — HW-blocked), Device Info Codeplug/Language-Pack
+  Memory Usage (computed read-only stat, OEM byte-accounting not RE'd). **Buttons radio-vs-accessory split DONE
+  2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380). Full status:
   `PARITY_GAPS.md`.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the

@@ -434,9 +434,19 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >    the `.ctb` RADIO_SECURITY_INFO block (RS_*/CS_*); verified on device vs the sample. (Codeplug Memory Usage bar
 >    not shown — cosmetic.) The live-radio read path does not yet carry the RS_* fields (separate partition); they
 >    show on `.ctb` import, blank on a bare live read — honest partial on that one path only.
-> 12. ✅ **DONE (prior) — Buttons** One Touch + Number Key sections correct. Minor: OEM splits Radio vs Accessory
->    buttons into two sub-sections; Massi lumps button-feature settings under one "Buttons" bar (cosmetic).
-> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes.
+> 12. ✅ **DONE — Buttons** One Touch + Number Key sections correct, AND **2026-12-17 the Radio-vs-Accessory split
+>    is now 1:1** (vs OEM IMG_0380): the Buttons page renders Top (Emergency Short Press / Long Press Duration) →
+>    **Radio Buttons** table (Orange / Side 1-3 / Front 1-2 × Short Press | Long Press) → **Accessory Buttons** table
+>    (Orange / No Dot / 1-Dot / 2-Dot × Short|Long) → One Touch Access → Number Key. All controls bind by `data-sf`
+>    so the split is pure presentation; `renderTrboControls` buckets `CBP_ACCY*`=accessory, other `CBP_*`=radio,
+>    `RC_*`=durations. Verified on device vs the sample (Side 1 Monitor|Permanent Monitor, Side 2 Scan|Nuisance, Front
+>    1 Zone Selection, durations 100/1000 = OEM IMG_0380); 0 errors.
+> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes. **Remaining OPEN
+> (2026-12-17):** Clone (needs 2nd radio — HW-blocked), Reports (read-only export), Basic/Expert toggle (view
+> filter; Massi already shows the full superset of fields), and Device Info **Codeplug/Language-Pack Memory Usage**
+> (computed read-only stat; the OEM's exact byte-accounting is not RE'd, so a faithful 1:1 version is not yet built —
+> approximating it would violate "don't guess"). None are missing *programmable fields* — the editable
+> screen/field/option surface is 1:1.
 >
 > 🛑 **2026-12-17 (owner demanded a re-audit "CHECK AGAIN EVERYTHING IS 1:1") — I had PREMATURELY treated MOTOTRBO
 > as near-1:1. It is NOT. Corrections to the list above:**

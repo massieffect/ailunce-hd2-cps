@@ -483,9 +483,18 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   alias/siteId/voice/data/rxgrp refs round-trip). Editable renderer: Roam/Voice/Data = per-list name input +
 >   Available|Members dual list (click a row to move it) + roam RSSI input + add/delete list; Sites = per-row Site ID
 >   / alias inputs + Voice/Data/RX-group dropdowns (refs into the Cap+ Voice/Data lists + RX group lists) + add/delete
->   site. Add/delete WHOLE lists is gated on a live radio read (`trboFileMode`) — a `.ctb` import has no ISH base to
->   thread the member chain (same posture as new scan/RX lists + the `.rdt` import); member edits still display on an
->   import. Dynamic-size integrity (`mototrbo_integrity.ts`) already covers these list types (DBSL 4010/4009, 4007/4006,
+>   site. **Voice adds the OEM `IDs` third column** (fixed 8 slot-pairs 1-2…15-16, IMG_0424). Add/delete WHOLE lists
+>   is gated on a live radio read (`trboFileMode`) — a `.ctb` import has no ISH base to thread the member chain (same
+>   posture as new scan/RX lists + the `.rdt` import); member edits still display on an import.
+>   **FIELD-BY-FIELD AUDITED 2026-12-17 vs the OEM CPS screenshots** (`~/Desktop/MOTOROLA CPS IMAGES/`): IMG_0421 Roam
+>   List = Available|Members dual-list + RSSI Threshold (dBm) ONLY — the `ST_SRCH` struct's extra `SSP_PR1MEM/PR2MEM/
+>   DSGTXMEM/TLKSCNEN/PLLOCKCHMARKEN` fields are **NOT bound by the OEM page** (Basic View), so excluding them is
+>   correct per THE RULE (don't add struct fields the CPS UI never binds); IMG_0424 Voice = Available|Members|IDs(8);
+>   IMG_0426 Data = Available|Members; IMG_0428 Sites = Site ID/Alias/Voice List/Data List/RX Group List + Add/Delete.
+>   The OEM tree confirms Scan/Roam/Capacity Plus{Voice,Data,Sites} are top-level nodes (siblings of Channels), which
+>   Massi mirrors. **Result: Cap+/Roam screens are field-complete 1:1 for OEM Basic View.** (Interaction differs —
+>   Massi uses click-to-move + ✕ vs the OEM's Add>>/<<Remove buttons, and puts the list name in an inline field vs
+>   the OEM tree-node rename — both match Massi's own scan/RX convention; same capability, no missing field.) Dynamic-size integrity (`mototrbo_integrity.ts`) already covers these list types (DBSL 4010/4009, 4007/4006,
 >   4005/4004, 3969/3968 + ASSC pairings), so count changes recompute `0x000a` correctly. ⚠️ His radio is conventional,
 >   so a POPULATED Cap+ write has not yet been exercised on HW — the encoders are byte-proven against his real data +
 >   the DMR sample, same safety bar as the shipped scan editor. Parse: live-radio item path

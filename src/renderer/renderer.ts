@@ -3540,7 +3540,10 @@ function trboChListCfg(kind: TrboChKind): { body: string; lists: typeof trboRoam
   if (kind === 'capData') return { body: 'capDataBody', lists: trboCapData, members: trboCdMembers, hasRssi: false, slot: false, filter: (c) => (c.channelType ?? 0) >= 2, addLabel: 'Data list', defName: 'Data List' };
   return { body: 'roamBody', lists: trboRoam, members: trboRmMembers, hasRssi: true, slot: false, filter: (c) => (c.channelType ?? 0) >= 1, addLabel: 'roam list', defName: 'Roam List' };
 }
-// One list's Available | Members dual list. Rows carry data-attrs; a delegated handler on the body wires them.
+// One list's Available | Members dual list, mirroring the OEM editor. Rows carry data-attrs; a delegated
+// handler on the body wires them. `slot` adds the OEM Capacity Plus Voice **IDs** column — a fixed third
+// column listing the 8 repeater slot-pairs (1-2 … 15-16), always shown regardless of member count (exactly
+// as the OEM Voice list page draws it, IMG_0424).
 function trboDualListHtml(li: number, members: number[], filter: (c: any) => boolean, slot: boolean): string {
   const memberIds = new Set(members.map((r) => r & 0xffff));
   const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId) && filter(c));
@@ -3548,11 +3551,15 @@ function trboDualListHtml(li: number, members: number[], filter: (c: any) => boo
     ? avail.map((c) => `<div class="dl-row dl-click" data-ll-add="${li}:${(c as any).itemId}" title="Add to list">${esc((c as any).name) || '(unnamed)'}</div>`).join('')
     : '<div class="dl-empty">No channels</div>';
   const memRows = members.length
-    ? members.map((r, i) => `<div class="dl-row dl-click" data-ll-rem="${li}:${i}" title="Remove from list">${slot ? `<span class="dl-id">${i * 2 + 1}-${i * 2 + 2}</span>` : ''}${trboChName(r)} <span class="dl-x">✕</span></div>`).join('')
+    ? members.map((r, i) => `<div class="dl-row dl-click" data-ll-rem="${li}:${i}" title="Remove from list">${trboChName(r)} <span class="dl-x">✕</span></div>`).join('')
     : '<div class="dl-empty">No channels in this list</div>';
-  return `<div class="trbo-dual">
+  const idsCol = slot
+    ? `<div class="dl-col dl-idscol"><div class="dl-head">IDs</div><div class="dl-body">${Array.from({ length: 8 }, (_, i) => `<div class="dl-row dl-idrow">${i * 2 + 1}-${i * 2 + 2}</div>`).join('')}</div></div>`
+    : '';
+  return `<div class="trbo-dual${slot ? ' trbo-dual3' : ''}">
     <div class="dl-col"><div class="dl-head">Available</div><div class="dl-body">${availRows}</div></div>
     <div class="dl-col"><div class="dl-head">Members</div><div class="dl-body">${memRows}</div></div>
+    ${idsCol}
   </div>`;
 }
 function renderTrboChLists(kind: TrboChKind): void {

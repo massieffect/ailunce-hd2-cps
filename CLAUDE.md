@@ -79,7 +79,12 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   **byte-validated against his real codeplug** (9/9 offline, plus 13 `npm run verify` anchors: roam/voice/site
   no-op byte-identical, member add→remove byte-identical, roam RSSI signed-byte, site-row refs round-trip). Editable
   renderer: Roam/Voice/Data = per-list name + Available|Members dual list (click a row to move) + roam RSSI input +
-  add/delete list; Sites = per-row Site ID / alias inputs + Voice/Data/RX-group dropdowns + add/delete site. Member
+  add/delete list; Voice adds the OEM **IDs** third column (fixed 8 slot-pairs 1-2…15-16); Sites = per-row Site ID /
+  alias inputs + Voice/Data/RX-group dropdowns + add/delete site. **Field-by-field audited 2026-12-17 vs the OEM
+  CPS screenshots** (IMG_0421 Roam = members + RSSI Threshold ONLY — the extra `SSP_PR1/PR2/DSGTX/TLKSCN` struct
+  fields are NOT bound by the OEM page, correctly excluded; IMG_0424 Voice = Available|Members|IDs; IMG_0426 Data =
+  Available|Members; IMG_0428 Sites = Site ID/Alias/Voice/Data/RX + Add/Delete): **field-complete 1:1 for OEM Basic
+  View.** Member
   add/delete + whole-list add/delete persist via the `listEdits.{roam,capVoice,capData,capSites}` payload (same
   `trboListsDirty` flag as scan/RX). Add/delete WHOLE lists is gated on a live radio read (`trboFileMode`) — a `.ctb`
   import has no ISH base to thread the member chain (same posture as new scan/RX lists + the `.rdt` import); member

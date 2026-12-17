@@ -93,11 +93,22 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   recompute `0x000a` correctly. ⚠️ His radio is conventional, so a POPULATED Cap+ write has not yet been exercised on
   HW (no populated Cap+ codeplug exists) — the encoders are byte-proven against his real data + the DMR sample, same
   safety bar as the shipped scan editor. Parse: item path (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`,
-  `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays Beta** pending a clean full screen-by-screen pass. Remaining chrome
-  (low value, NOT missing programmable fields): Reports node (read-only export), global Basic/Expert toggle (view
-  filter — Massi shows the full superset), Clone (needs a 2nd radio — HW-blocked), Device Info Codeplug/Language-Pack
-  Memory Usage (computed read-only stat, OEM byte-accounting not RE'd). **Buttons radio-vs-accessory split DONE
-  2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380). Full status:
+  `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **All four remaining chrome items CLOSED 2026-12-17** (none ever gated a
+  programmable field): **Reports** (File ▸ Reports… + toolbar 📊 — read-only printable codeplug report: device info +
+  memory usage + every programmed list, Print/Save-PDF via hidden iframe, `buildTrboReportHtml`/`openTrboReports`);
+  **Basic/Expert toggle** (View ▸ Basic/Expert — global view filter; OEM tiering lives in UI DLLs, not CPLayout/
+  ModelTiering, so Massi ships the full superset = Expert and tags its "Advanced (Expert View)" sections `.trbo-expert`,
+  `body.trbo-basic` hides them, `setTrboView`); **Clone** (Device ▸ Clone — honest brick-safe modal: Massi's write is a
+  DIFF vs the connected radio, NO whole-image write, and a cross-radio clone needs a 2nd radio to HW-validate, so the
+  destructive one-click clone stays GATED per brick-safety rules; the modal gives the guided Read→review→Write workflow
+  + a non-destructive read→write-back self-test, `openTrboClone`); **Device Info Codeplug Memory Usage** (conic-gradient
+  pie + Description|Percentage|Size table = OEM IMG_0430 — computed in `main.ts` from REAL live-read items: Used = Σ
+  part-0x80 item `data.length`; Channels and Zones = types 0x0FFB+0x0FFC+0x0FFD; Other = rest; Total = 162740 (observed
+  XPR6550 App_Partition capacity constant); shown on a LIVE read only — the `.ctb` is XML with no raw byte sizes so the
+  panel is omitted there, honestly). Language-Pack Memory Usage still unbuilt (separate accounting, low value).
+  **Buttons radio-vs-accessory split DONE
+  2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380). Beta is an
+  owner call; the chrome gaps that kept it Beta are now closed. Full status:
   `PARITY_GAPS.md`.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the

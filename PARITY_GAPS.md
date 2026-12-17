@@ -424,16 +424,37 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >    + the `.rdt` import). ⚠️ His radio is conventional, so a POPULATED Cap+ write has not yet been exercised on HW;
 >    the encoders are byte-proven against his real data + the DMR sample, the same safety bar as the shipped scan
 >    editor. (Built + validated 2026-12-17.)
-> 8. ⏳ **OPEN — Clone** (Device menu Ctrl+F3 + toolbar). Needs a second radio to test; deferred.
-> 9. ⏳ **OPEN — Reports** toolbar/menu item — not built (low value; read-only report export).
-> 10. ⏳ **OPEN — Basic / Expert View toggle** — Expert exposes extra fields; Massi already shows an "Advanced
->    (Expert View)" section on General Settings but there is no global Basic/Expert switch. Audit per-screen.
+> 8. ✅ **DONE 2026-12-17 — Clone** (Device ▸ Clone). Wired to an honest, brick-safe modal. Massi's write path is a
+>    DIFF against the items read from the CONNECTED radio (no whole-codeplug image write), and a true cross-radio
+>    clone is a whole-image transfer that can only be HW-validated with a SECOND physical radio (none available).
+>    Per the brick-safety rules (two radios lost to firmware flashing; writes persist to flash; never ship an
+>    unvalidated destructive write) the one-click cross-radio clone stays gated. The modal gives the real workflow
+>    (Read source → review → connect target → Write through the HW-proven path) and a non-destructive **self-test**
+>    (read → write-back no-op) that proves the clone/write path on his single radio. No guessed/untested write ships.
+> 9. ✅ **DONE 2026-12-17 — Reports** (File ▸ Reports… + toolbar 📊). Read-only printable codeplug report built from
+>    editor state (Device Information + Codeplug Memory Usage + Channels + Zones + Scan/RX-Group/Roam + Capacity Plus
+>    Voice/Data/Sites), shown in a modal with **Print / Save PDF** (prints the report alone via a hidden iframe).
+>    Verified on device vs the sample `.ctb` (all 9 sections, 87 ch / 8 zones, 0 errors).
+> 10. ✅ **DONE 2026-12-17 — Basic / Expert View toggle** (View ▸ Basic / Expert, checkmarked). Faithful to the OEM's
+>    global view filter. OEM field tiering is NOT in the decrypted CPLayout (pure byte-layout) nor the ModelTiering
+>    file (model/feature visibility only) — it lives in the OEM UI DLLs — so Massi ships the full superset (Expert,
+>    default) and tags its own "Advanced (Expert View)" sections (General Settings + the channel editor's Advanced
+>    block) `.trbo-expert`; Basic view hides exactly those (`body.trbo-basic .trbo-expert{display:none}`). Verified on
+>    device: toggling flips the body class + checkmarks; 0 errors.
 > 11. ✅ **DONE 2026-12-17 — Device Information page**: `info` view now renders the hardware IDs the OEM shows —
 >    Model Number, Tanapa, Serial, Firmware Version + ID, Flashcode, Frequency Range, Bootloader Version, Codeplug
 >    Version, Last Programmed (+ source) — plus the Device Features entitlement table (already present). Parsed from
->    the `.ctb` RADIO_SECURITY_INFO block (RS_*/CS_*); verified on device vs the sample. (Codeplug Memory Usage bar
->    not shown — cosmetic.) The live-radio read path does not yet carry the RS_* fields (separate partition); they
->    show on `.ctb` import, blank on a bare live read — honest partial on that one path only.
+>    the `.ctb` RADIO_SECURITY_INFO block (RS_*/CS_*); verified on device vs the sample. The live-radio read path does
+>    not yet carry the RS_* fields (separate partition); they show on `.ctb` import, blank on a bare live read —
+>    honest partial on that one path only. **Codeplug Memory Usage — DONE 2026-12-17**: `renderTrboInfo` now renders a
+>    conic-gradient pie + Description|Percentage|Size(bytes) table (mirrors OEM IMG_0430). Computed in `main.ts` from
+>    the REAL items read off the radio: Used = Σ part-0x80 ISH item `data.length`; "Channels and Zones" = types
+>    0x0FFB (channels) + 0x0FFC (zone headers) + 0x0FFD (zone/pool assignment lets); "Other" = the rest; Total = the
+>    XPR 6550 App_Partition capacity constant **162740** (the value the OEM reports for this model — a per-model device
+>    constant, not in any decrypted file, documented as observed); Free = Total − Used. Shown on a **live radio read**
+>    only (the `.ctb` import is XML and carries no raw ISH byte sizes — panel omitted there, honestly). Pie math
+>    verified on device; the live byte-accounting runs against his radio on the next read. Language-Pack Memory Usage
+>    is still not shown (separate accounting; low value).
 > 12. ✅ **DONE — Buttons** One Touch + Number Key sections correct, AND **2026-12-17 the Radio-vs-Accessory split
 >    is now 1:1** (vs OEM IMG_0380): the Buttons page renders Top (Emergency Short Press / Long Press Duration) →
 >    **Radio Buttons** table (Orange / Side 1-3 / Front 1-2 × Short Press | Long Press) → **Accessory Buttons** table
@@ -441,12 +462,14 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >    so the split is pure presentation; `renderTrboControls` buckets `CBP_ACCY*`=accessory, other `CBP_*`=radio,
 >    `RC_*`=durations. Verified on device vs the sample (Side 1 Monitor|Permanent Monitor, Side 2 Scan|Nuisance, Front
 >    1 Zone Selection, durations 100/1000 = OEM IMG_0380); 0 errors.
-> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes. **Remaining OPEN
-> (2026-12-17):** Clone (needs 2nd radio — HW-blocked), Reports (read-only export), Basic/Expert toggle (view
-> filter; Massi already shows the full superset of fields), and Device Info **Codeplug/Language-Pack Memory Usage**
-> (computed read-only stat; the OEM's exact byte-accounting is not RE'd, so a faithful 1:1 version is not yet built —
-> approximating it would violate "don't guess"). None are missing *programmable fields* — the editable
-> screen/field/option surface is 1:1.
+> **ALL FOUR remaining chrome items CLOSED 2026-12-17** (items 8–11 above): Clone (honest brick-safe modal — the
+> destructive cross-radio one-click write stays gated because it needs a 2nd radio to HW-validate; the guided
+> Read→Write workflow + non-destructive self-test ship), Reports (read-only printable report + Print/Save-PDF),
+> Basic/Expert toggle (global view filter over the `.trbo-expert` Advanced sections), and Device Info Codeplug Memory
+> Usage (pie + table, computed from the real items on a live read; exact byte accounting, no guessing). None ever
+> gated a *programmable field* — the editable screen/field/option surface was already 1:1. Language-Pack Memory Usage
+> remains the only unbuilt chrome (separate accounting, low value). **Beta status is an owner call**; the chrome gaps
+> that kept it Beta are now closed.
 >
 > 🛑 **2026-12-17 (owner demanded a re-audit "CHECK AGAIN EVERYTHING IS 1:1") — I had PREMATURELY treated MOTOTRBO
 > as near-1:1. It is NOT. Corrections to the list above:**

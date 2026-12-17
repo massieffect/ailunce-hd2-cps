@@ -106,6 +106,13 @@
     .trbo-listblock { max-width: 760px; margin: 0 auto 22px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
     .trbo-listblock:last-child { border-bottom: none; }
     .dl-empty { padding: 14px 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    /* Device Information · Codeplug Memory Usage (pie + table, mirrors OEM) */
+    .mu-wrap { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; }
+    .mu-pie { width: 150px; height: 150px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 1px var(--border) inset; }
+    .mu-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 7px; vertical-align: baseline; }
+    .mu-total td { border-top: 2px solid var(--border); }
+    /* View ▸ Basic hides the Expert-only (Advanced) sections; Expert (default) shows the full superset. */
+    body.trbo-basic .trbo-expert { display: none !important; }
     .trbo-sitetable { margin: 0 auto 6px; border-collapse: collapse; max-width: 720px; width: 100%; }
     .trbo-sitetable th { color: var(--muted); font-weight: 600; font-size: 13px; padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--border); }
     .trbo-sitetable td { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--border); }
@@ -361,7 +368,7 @@
       <div class="mitem disabled">Save<span class="mkey">⌘S</span></div>
       <div class="mitem disabled">Save As…</div>
       <div class="msep"></div>
-      <div class="mitem disabled">Reports…</div>
+      <div class="mitem" data-act="trboReports">Reports…</div>
       <div class="msep"></div>
       <div class="mitem disabled">Radio Management…</div>
       <div class="msep"></div>
@@ -392,15 +399,15 @@
       <div class="mitem disabled"><span class="mcheck">✓</span>Status Bar</div>
       <div class="mitem disabled"><span class="mcheck"> </span>Help Pane</div>
       <div class="msep"></div>
-      <div class="mitem disabled"><span class="mcheck">✓</span>Basic</div>
-      <div class="mitem disabled"><span class="mcheck"> </span>Expert</div>
+      <div class="mitem" data-act="trboViewBasic"><span class="mcheck" id="trboBasicCheck"> </span>Basic</div>
+      <div class="mitem" data-act="trboViewExpert"><span class="mcheck" id="trboExpertCheck">✓</span>Expert</div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Device</div><div class="menu-drop">
       <div class="mitem disabled">Bluetooth</div>
       <div class="msep"></div>
       <div class="mitem" data-act="read">Read<span class="mkey">⌘R</span></div>
       <div class="mitem" data-act="write">Write<span class="mkey">⌘W</span></div>
-      <div class="mitem disabled">Clone</div>
+      <div class="mitem" data-act="trboClone">Clone</div>
       <div class="msep"></div>
       <div class="mitem disabled">Load Language Pack</div>
       <div class="mitem disabled">Delete Language Pack</div>
@@ -439,7 +446,7 @@
     <button class="tbtn" data-act="open" title="Open">📂</button>
     <button class="tbtn" disabled title="Save">💾</button>
     <span class="tbsep"></span>
-    <button class="tbtn" disabled title="Reports">📊</button>
+    <button class="tbtn" data-act="trboReports" title="Reports">📊</button>
     <span class="tbsep"></span>
     <button class="tbtn" disabled title="Delete">🗑</button>
     <span class="tbsep"></span>

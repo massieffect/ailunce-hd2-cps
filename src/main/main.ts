@@ -617,9 +617,26 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const blk = findPasswordBlock(items);
       const password = blk ? quickRecover(blk.salt, blk.hash) : null;
       prog('done', 4, 4);
+      // Codeplug Memory Usage (OEM Device Information ▸ Codeplug Memory Usage, IMG_0430). Used = sum of the
+      // App-partition (part 0x80) ISH item data bytes read from the radio; "Channels and Zones" = channel
+      // records (0x0FFB) + zone headers (0x0FFC) + zone/pool assignment lets (0x0FFD); "Other" = the rest.
+      // Total = the XPR 6550 App_Partition codeplug capacity (162740 bytes, the value the OEM CPS reports for
+      // this model). Computed from the real items read, so it reflects the radio's actual occupancy.
+      const CPLG_CAPACITY = 162740;
+      const p80 = (items as Array<{ part: number; type: number; data: Uint8Array }>).filter((it) => it.part === 0x80);
+      const chZoneSet = new Set([0x0ffb, 0x0ffc, 0x0ffd]);
+      const usedTotal = p80.reduce((a, it) => a + it.data.length, 0);
+      const usedChZone = p80.filter((it) => chZoneSet.has(it.type)).reduce((a, it) => a + it.data.length, 0);
+      const memFree = Math.max(0, CPLG_CAPACITY - usedTotal);
+      const memoryUsage = { total: CPLG_CAPACITY, used: usedTotal, free: memFree, categories: [
+        { desc: 'Free', bytes: memFree },
+        { desc: 'Channels and Zones', bytes: usedChZone },
+        { desc: 'Other', bytes: Math.max(0, usedTotal - usedChZone) },
+      ] };
       return {
         ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans,
         password: password ?? radioCfg?.cpsPassword ?? null,
+        deviceInfo: { memoryUsage },
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, callFormat: c.callFormat, stripTones: c.stripTones, toneA: c.toneA, toneB: c.toneB, qciiSysRef: c.qciiSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone })),
         mdcSystems: mdcSystemsFromItems(items as any),

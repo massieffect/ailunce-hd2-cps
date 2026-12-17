@@ -112,8 +112,14 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   screenshot-driven re-audit): the nav now splits Contacts → MDC/Quik-Call II/Digital/Capacity Plus/Phone and RX
   Group Lists → Digital/Capacity Plus (= OEM IMG_0385/0401), each a filtered view of the existing editor
   (`data-ctkind`/`data-rxkind` + `trboCtFilter`/`trboRxFilter`/`wireTrboTypedNav`, per-kind headers). **Capacity Plus
-  RX groups now parsed** (`CAPPLUS_RX_TG_LIST`, hdr 4001/let 4000, `capRxGroupsFromItems` + ctb.ts) — READ-ONLY,
-  kept separate from the writable Digital RX path (its write isn't HW-proven). **View ▸ Help Pane toggle wired**
+  RX groups fully EDITABLE + WRITABLE (2026-12-17)** (`CAPPLUS_RX_TG_LIST`, hdr 4001/let 4000,
+  `capRxGroupsFromItems` + ctb.ts) — screen = OEM IMG_0413 (editable name + Available|Members dual-list +
+  add/delete whole list). Same proven list machinery as the Digital RX / Cap+ Voice-Data path
+  (`applyListEdits`/`applyListName`/`rebuildListMembers`); members are Capacity Plus UCL contacts (ref type
+  0x0FA2, **Group = CAPPLUS_CTYPES value 1, NOT 2**); integrity already covers 4001/4000 (ASSC-paired); 5 new
+  `npm run verify` anchors (no-op/add/remove byte-identical, 0x0FA2 ref, rename). Same safety bar as Cap+
+  Voice/Data — a POPULATED Cap+ write is not HW-exercised on his conventional radio, but the encoder is identical
+  to the HW-proven digital-RX path. **View ▸ Help Pane toggle wired**
   (`toggleTrboHelp`; the OEM context-help dock was built but the menu toggle was dead). Honest remaining: Phone
   **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) aren't parsed as entries (no fixture — the sample's phone list is empty),
   so that sub-node shows "No Phone contacts"; the Signaling "Digital/Analog" node is KEPT (holds real editable fields;

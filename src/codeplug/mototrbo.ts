@@ -40,6 +40,7 @@ export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list heade
 export const MOTOTRBO_RXGROUP_LET_TYPE = 0x0fb4;   // RX_TG_LIST_DLL (list let): RX group member contact
 export const MOTOTRBO_CAP_RXGROUP_HDR_TYPE = 0x0fa1; // CAPPLUS_RX_TG_LIST_DLH (4001): Capacity Plus RX group list
 export const MOTOTRBO_CAP_RXGROUP_LET_TYPE = 0x0fa0; // CAPPLUS_RX_TG_LIST_DLL (4000): Cap+ RX group member contact
+export const MOTOTRBO_CAP_RXGROUP_LET_LEN = 10;       // 6-byte prefix + CAPPLUS_RXTG_UCLCOMP i32 ref (same shape as digital RX let)
 // Capacity Plus / Roam lists (decrypted Matrix CPLayout, 2026-12-17). Type numbers from the CPLListBlock
 // defs: LCP_STLST (Sites) 3969/3968, TRUNK_PER (Cap+ Voice) 4007/4006, DATA_REVERT (Cap+ Data) 4005/4004.
 // Site-row ref types: VCLSTIT→4007 (0x0FA7), DTLSTIT→4005 (0x0FA5), RXGRPLSTIT→4001 (0x0FA1). Validated
@@ -1425,8 +1426,11 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
   return out;
 }
 // Capacity Plus RX group lists (CAPPLUS_RX_TG_LIST_DLH 0x0FA1 header + 0x0FA0 lets). Same list shape as the
-// digital RX group; members are Capacity Plus UCL contacts. Parsed READ-ONLY (display) — kept separate from the
-// writable digital RX groups so it never routes through the digital-RX write path (its write isn't HW-proven).
+// digital RX group; members are Capacity Plus UCL contacts (ref type 0x0FA2). Writable via the SAME proven list
+// machinery as the digital RX / scan / Cap+ Voice-Data lists (rebuildListMembers / applyListEdits / applyListName),
+// with its own CAPPLUS member contact type; integrity (0x000a dynamic size) already covers 4001/4000 (ASSC-paired).
+// Same safety bar as the Cap+ Voice/Data editors — byte-validated offline + a POPULATED Cap+ write has no HW on a
+// conventional radio, but the encoder is identical to the HW-proven digital-RX path.
 export function capRxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
   const out: MototrboRxGroup[] = [];
   for (const it of items) {

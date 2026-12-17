@@ -482,10 +482,16 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   `data-rxkind`), each a filtered view of the existing editor (`trboCtFilter`/`trboRxFilter`, `wireTrboTypedNav`),
 >   with per-kind grid headers + titles. Verified against the sample: MDC 1 / QCII 1 / Digital 13 / Cap+ 1 / Phone 0;
 >   RX Digital 1 / RX Cap+ 1. Contact kinds were already parsed; the typed tree is pure UI over them.
-> - **Capacity Plus RX groups now parsed (`CAPPLUS_RX_TG_LIST`, header type 4001 / let 4000) — READ-ONLY.** The sample
->   has one ("List1"); Massi showed nothing under RX ▸ Capacity Plus before. New `capRxGroupsFromItems` (live) +
->   `ctb.ts` parse; kept SEPARATE from the writable Digital RX path (its write isn't HW-proven), rendered read-only
->   (name + members). Validated on the sample (List1, 0 members).
+> - **Capacity Plus RX groups — fully EDITABLE + WRITABLE (2026-12-17).** (`CAPPLUS_RX_TG_LIST`, header type 4001 /
+>   let 4000.) The OEM renders RX ▸ Capacity Plus as the SAME editable dual-list as RX ▸ Digital (IMG_0413:
+>   Available | Add/Remove | Members), so Massi does too — editable name + member dual-list + add/delete whole list.
+>   Write reuses the proven `applyListEdits`/`applyListName`/`rebuildListMembers` machinery with the Cap+ member
+>   contact type (0x0FA2); **Cap+ Group = CAPPLUS_CTYPES value 1, not 2** (the digital CALL_TYPES Group value), so the
+>   member pool filters `kind==='capplus' && callType===1`. Integrity already covers 4001/4000 (ASSC-paired); 5 new
+>   `npm run verify` anchors (no-op/add/remove byte-identical, 0x0FA2 ref, rename). Same safety bar as the Cap+
+>   Voice/Data editors: byte-validated offline, but a POPULATED Cap+ write is not HW-exercised on his conventional
+>   radio. Driven on the sample (List1, add/remove member → Write dirty), 0 errors. (Was read-only; made editable to
+>   match the OEM screen + the Cap+ Voice/Data decision.)
 > - **Remaining honest limitation:** Phone **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) are not parsed as entries — the
 >   sample's Phone list is empty (header only), so there's no fixture to validate a parser; the Phone sub-node exists
 >   and shows "No Phone contacts" (correct for his data + the sample). The Signaling "Digital/Analog" node is KEPT (it

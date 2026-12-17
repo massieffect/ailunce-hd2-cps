@@ -23,12 +23,14 @@ import {
   encodeContactLet as trboEncodeContactLet,
   scanListsFromItems as trboScanListsFromItems,
   rxGroupsFromItems as trboRxGroupsFromItems,
+  capRxGroupsFromItems as trboCapRxGroupsFromItems,
   rebuildListMembers as trboRebuildListMembers,
   applyListEdits as trboApplyListEdits,
   applyListName as trboApplyListName,
   applyScanHeaderRefs as trboApplyScanHeaderRefs,
   MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN,
   MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN,
+  MOTOTRBO_CAP_RXGROUP_HDR_TYPE, MOTOTRBO_CAP_RXGROUP_LET_TYPE, MOTOTRBO_CAP_RXGROUP_LET_LEN,
   roamListsFromItems as trboRoamFromItems,
   capVoiceListsFromItems as trboCapVoiceFromItems,
   capSitesListsFromItems as trboCapSitesFromItems,
@@ -715,6 +717,22 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const newH = addL.filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).find((it) => it.id === 1)!;
   check('MOTOTRBO list add: fresh header id 1, empty FTLLISH, named', newH && newH.data[8] === 0 && newH.data[9] === 0 && newH.data[10] === 0 && newH.data[11] === 0 && trboRxGroupsFromItems(addL).find((g) => g.itemId === 1)!.name === 'RG2');
   check('MOTOTRBO list delete: removing all headers leaves none', trboApplyListEdits(items, MOTOTRBO_RXGROUP_HDR_TYPE, 0, []).filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).length === 0);
+
+  // CAPACITY PLUS RX GROUP (CAPPLUS_RX_TG_LIST 0x0FA1/0x0FA0): same machinery; member ref = Cap+ UCL contact 0x0FA2.
+  const capRgHdr = (id: number, name: string) => {
+    const d = new Uint8Array(44); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 4; d[4] = 0; d[5] = 0x10; d[6] = 0; d[7] = 1;
+    for (let i = 0; i < name.length; i++) { d[12 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_CAP_RXGROUP_HDR_TYPE, id, data: d };
+  };
+  const capItems = [capRgHdr(0, 'CRG1')];
+  const CRGT = [MOTOTRBO_CAP_RXGROUP_HDR_TYPE, MOTOTRBO_CAP_RXGROUP_LET_TYPE];
+  check('MOTOTRBO cap-rxgroup empty no-op byte-identical', sig(trboRebuildListMembers(capItems, MOTOTRBO_CAP_RXGROUP_HDR_TYPE, MOTOTRBO_CAP_RXGROUP_LET_TYPE, MOTOTRBO_CAP_RXGROUP_LET_LEN, MOTOTRBO_CAPPLUS_CONTACT_TYPE, new Map()), CRGT) === sig(capItems, CRGT));
+  const crgAdd = trboRebuildListMembers(capItems, MOTOTRBO_CAP_RXGROUP_HDR_TYPE, MOTOTRBO_CAP_RXGROUP_LET_TYPE, MOTOTRBO_CAP_RXGROUP_LET_LEN, MOTOTRBO_CAPPLUS_CONTACT_TYPE, new Map([[0, [9]]]));
+  const crgLet = crgAdd.find((it) => it.type === MOTOTRBO_CAP_RXGROUP_LET_TYPE)!;
+  check('MOTOTRBO cap-rxgroup add: 10-byte let, ref = 0x0FA2 Cap+ contact', crgLet.data.length === 10 && ((crgLet.data[6] << 8) | crgLet.data[7]) === MOTOTRBO_CAPPLUS_CONTACT_TYPE && ((crgLet.data[8] << 8) | crgLet.data[9]) === 9);
+  check('MOTOTRBO cap-rxgroup add parses back 1 member', trboCapRxGroupsFromItems(crgAdd).find((g) => g.itemId === 0)!.memberRefs.length === 1);
+  check('MOTOTRBO cap-rxgroup add→remove byte-identical', sig(trboRebuildListMembers(crgAdd, MOTOTRBO_CAP_RXGROUP_HDR_TYPE, MOTOTRBO_CAP_RXGROUP_LET_TYPE, MOTOTRBO_CAP_RXGROUP_LET_LEN, MOTOTRBO_CAPPLUS_CONTACT_TYPE, new Map([[0, []]])), CRGT) === sig(capItems, CRGT));
+  check('MOTOTRBO cap-rxgroup rename @+0', trboCapRxGroupsFromItems(trboApplyListName(capItems, MOTOTRBO_CAP_RXGROUP_HDR_TYPE, 0, 0, 'NEWCRG'))[0].name === 'NEWCRG');
 }
 
 // ── MOTOTRBO Roam (ST_SRCH) + Capacity Plus Voice/Data + Sites member/record editing ──

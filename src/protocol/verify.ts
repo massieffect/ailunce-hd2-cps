@@ -207,7 +207,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
     r[0x68] = 0x0f; r[0x69] = 0xaa; r[0x6a] = 0x00; r[0x6b] = 0x03;  // roam ref 0x0FAA id 3
     const c = parseTrboChannel(r, 1, 0);
-    check('MOTOTRBO roam list ref parses from @0x68 (0x0FAA id 3)', (c.roamListRef >>> 0) === (((0x0faa << 16) | 3) >>> 0));
+    check('MOTOTRBO roam list ref parses from @0x68 (0x0FAA id 3)', ((c.roamListRef ?? 0) >>> 0) === (((0x0faa << 16) | 3) >>> 0));
     check('MOTOTRBO roam list ref round-trips byte-identical', encodeTrboChannel(c).every((b, i) => b === r[i]));
     const e = encodeTrboChannel({ ...c, roamListRef: 0 });
     check('MOTOTRBO roam list ref edit 3→None touches only bytes 0x68..0x6b', e.every((b, i) => (i >= 0x68 && i <= 0x6b) || b === r[i]) && e[0x68] === 0 && e[0x6b] === 0);
@@ -1054,15 +1054,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
 {
   const ds = new Uint8Array(60);
   ds[0] = 0x05;   // EMRMOT(b0)=1, RMOTDEC(b1)=0, (b2 set = unrelated, must be preserved)
+  ds[1] = 2;      // RMOTTXTMR = Remote Monitor Duration (sec) @1, index encoding: display = min+raw*step = 10+2*10 = 30
   ds[3] = 0x0a;   // RDDIS(b1)=1
   ds[50] = 0x36;  // TXSYNCWAKETOT bits3..0 = 6 → 125 + 6*25 = 275 ms
   ds[52] = 0x13;  // TXWAKEMSGLMT bits5..3 = 2 → literal (step1, min1>0) = 2 (its default)
   const items = [{ part: 0x80, type: MOTOTRBO_DIGSIG_TYPE, id: 0, data: ds }];
   const s = trboDigSigFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
-  check('MOTOTRBO DigSig exposes 5 fields', s.length === 5);
+  check('MOTOTRBO DigSig exposes 6 fields', s.length === 6);
   check('MOTOTRBO DigSig Remote Monitor = 0', val('DSS_RMOTDECEN') === 0);
   check('MOTOTRBO DigSig Emergency Remote Monitor = 1', val('DSS_EMRMOTEN') === 1);
+  check('MOTOTRBO DigSig Remote Monitor Duration raw 2 → 30 sec (min10+2*10)', val('DSS_RMOTTXTMR') === 30);
   check('MOTOTRBO DigSig Radio Disable = 1', val('DSS_RDDISDECEN') === 1);
   check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 275 ms', val('DSS_TXSYNCWAKETOT') === 275);
   check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 2 (step1 literal)', val('DSS_TXWAKEMSGLMT') === 2);
@@ -1073,6 +1075,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const out = trboApplyDigSig(items as any, { DSS_RMOTDECEN: 1 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
   check('MOTOTRBO DigSig Remote Monitor on sets off0 bit1 only',
     out[0] === (ds[0] | 0x02) && out.every((b, i) => i === 0 || b === ds[i]));
+  // edit Remote Monitor Duration → 60 sec: raw = (60-10)/10 = 5, touches only byte 1
+  const outDur = trboApplyDigSig(items as any, { DSS_RMOTTXTMR: 60 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
+  check('MOTOTRBO DigSig Remote Monitor Duration 60 sec writes raw 5 to byte 1 only',
+    outDur[1] === 5 && outDur.every((b, i) => i === 1 || b === ds[i]));
 }
 
 // ── MOTOTRBO Digital Emergency: DIGITAL_ESS_CMP_TYPE (0xFB6) — his real 40-byte block ──

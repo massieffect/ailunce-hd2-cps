@@ -558,6 +558,20 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   untouched, so nothing is lost). Verify anchor locks the byte layout (`Call1` / `5551234`); the sample's phone list is
 >   empty so it shows "No Phone contacts" there (correct), and a live read of HIS radio (which has one) validates the
 >   byte path. The `.ctb` XML path is the proven one (same chain-walk machinery as the other UCL lists).
+> - **Digital Signaling "Remote Monitor Duration (sec)" was MISSING — now added + byte-validated (2026-12-17).**
+>   OEM IMG_0387 (Signaling Systems ▸ Digital) binds FOUR fields: Radio Disable Decode / Remote Monitor Decode /
+>   Emergency Remote Monitor Decode / **Remote Monitor Duration (sec) = 10**. Massi's DIGSIG screen had the three
+>   decodes + the two TX-wakeup timers but NOT the Duration. A 2026-12-14 audit had explicitly dismissed it as "zero
+>   entries in the Matrix CPLayout, not a gap" — but that grepped the **help-node alias `DSS_RMOTDUR`**; the field is
+>   actually stored as **`DSS_RMOTTXTMR`** (`CPLIntField` in block `DIGITAL_SIG_SYS` 0xFBD, `ByteOffset=1`, BitSize 8 =
+>   whole byte), and his model's sample `.ctb` has it (`<DSS_RMOTTXTMR>10</DSS_RMOTTXTMR>`). Added to `DIGSIG_FIELDS`
+>   with the proven **index encoding** (`display = min + raw*step`; help range min 10 / max 120 / increment 10 sec,
+>   same model as `DSS_TXSYNCWAKETOT`) — the sample's decoded 10 = minimum = raw index 0; it is NOT the step-1-literal
+>   exception (step is 10). Both the live (`digSigFromItems`/`applyDigSig`) and `.ctb` (`settingsFromXml`, element name
+>   `DSS_RMOTTXTMR`) paths pick it up. Driven on device → the Digital Signaling screen now shows all 6 fields incl.
+>   "Remote Monitor Duration (sec)". 2 verify anchors (raw 2 → 30 sec; edit 60 sec → raw 5 @byte1 only). **Lesson:
+>   grep the CPLayout by the XML element name, not the help-pane alias — the help node `DSS_RMOTDUR` and the stored
+>   field `DSS_RMOTTXTMR` are different strings for the same field, and the mismatch hid a real gap for 3 days.**
 > - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
 >   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
 >   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.
@@ -802,7 +816,8 @@ Method: the authoritative channel layout is the CPLayout block **CNV_PER_CMP_TYP
 > - **NOT real gaps on his Matrix portable (reclassified — do NOT build):**
 >   - **Accessories/GPIO** (`AC_GPIO1*`/`AC_GPIO3*`/`AC_DBDURATION`): the GPIO block is `GCAI_MAP_CONNECTOR_CMP_TYPE` (ISH type 108) and the companion `ACCESSORY_CONNECTOR_CMP_TYPE` (type 109). His real codeplug's type-108/109 items contain only a repeating sentinel pattern (`d3 4d 34 …`) — NOT the flat CPLayout layout — so these connector blocks are not materially programmed on the handheld portable. (I fully resolved the GPIO offsets, the exact a_MATRIX **portable option subset** via `MinimalOptions.xml` + the per-option `ValueList`/`ValueListIsVisible` tiering — 27 opts pin-1 / 35 pin-3, repeater/wireline/mobile functions correctly hidden — and all OEM labels; the work is archived in scratchpad `audit/gpio_fs_subset.py` if a connector-equipped Matrix variant ever needs it. But on HIS radio it is not a gap.)
 >   - ⚠️ **LATENT: the EXISTING Accessories screen** (`ACCY_FIELDS`, reads type 109) decodes his real codeplug to **out-of-range values** (Cable Type raw **125**, accessory mic-gain raw **197**). Flag for review — the Accessories screen may itself be over-exposed / reading a block that is sentinel on his portable. (Flagged, not changed — out of scope of this build.)
->   - **Noise Suppressor** (`RC_NOISESUPPRESSOR`), **Remote Monitor Duration** (`DSS_RMOTDUR`), **ARS Radio ID** (`NETSET_ARSRADIOID`), **TMS Radio ID** (`NETSET_TMSRADIOID`), **Forward to PC** (`NETSET_PCFWFLGPLUS`), **Voice Only** (`SURC_VOICEONLY`): **zero entries in the Matrix App_Partition CPLayout** (present only in the newer Paradise/Phoenix CPLayouts). Not stored on his first-gen Matrix radio → not editable → not gaps.
+>   - **Noise Suppressor** (`RC_NOISESUPPRESSOR`), **ARS Radio ID** (`NETSET_ARSRADIOID`), **TMS Radio ID** (`NETSET_TMSRADIOID`), **Forward to PC** (`NETSET_PCFWFLGPLUS`), **Voice Only** (`SURC_VOICEONLY`): **zero entries in the Matrix App_Partition CPLayout** (present only in the newer Paradise/Phoenix CPLayouts). Not stored on his first-gen Matrix radio → not editable → not gaps.
+>   - ⚠️ **CORRECTION 2026-12-17 — Remote Monitor Duration was a FALSE NEGATIVE here, it IS a real gap (now closed).** This line searched the **help-node alias `DSS_RMOTDUR`** and found zero CPLayout entries. But the field is actually **stored** under the element name **`DSS_RMOTTXTMR`** — a `CPLIntField` in the Matrix App_Partition CPLayout block `DIGITAL_SIG_SYS` (0xFBD), `ByteOffset=1`, BitSize 8 (whole byte) — and his model's sample codeplug has it (`<DSS_RMOTTXTMR>10</DSS_RMOTTXTMR>`). Grepping by the help alias instead of the XML element name is what hid it. See the 2026-12-17 closure block below.
 > - **Net result:** every field gap that is real on his XPR6550 is now BUILT + byte-validated. The remaining 1:1
 >   item is the **OEM ribbon** (b, owner-requested) and the structural-write HW-proof (c). Lesson reinforced:
 >   `ExistInModels` AND field-visibility both OVER-report — the authoritative "is this editable on HIS radio"

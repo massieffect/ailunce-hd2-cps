@@ -328,6 +328,9 @@ export const SCAN_FIELDS: typeof GENSET_FIELDS = [
 export const DIGSIG_FIELDS: typeof GENSET_FIELDS = [
   { name: "DSS_RMOTDECEN", label: "Remote Monitor Encode/Decode", off: 0, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
   { name: "DSS_EMRMOTEN", label: "Emergency Remote Monitor Decode", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  // Remote Monitor Duration (sec): CPLayout DSS_RMOTTXTMR Byte @1 (BitOffset 7 / BitSize 8 = whole byte);
+  // raw byte = seconds (sample = 10). Help DSS_RMOTDUR: min 10 / max 120 / increment 10. OEM IMG_0387 Digital section.
+  { name: "DSS_RMOTTXTMR", label: "Remote Monitor Duration (sec)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 10, step: 10, max: 120, blk: 0xfbd },
   { name: "DSS_RDDISDECEN", label: "Radio Disable Encode/Decode", off: 3, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
   { name: "DSS_TXSYNCWAKETOT", label: "TX Sync Wakeup Time Out Timer (ms)", off: 50, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 125, step: 25, max: 375, blk: 0xfbd },
   { name: "DSS_TXWAKEMSGLMT", label: "TX Wakeup Message Limit", off: 52, bit: 5, width: 3, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 4, blk: 0xfbd },

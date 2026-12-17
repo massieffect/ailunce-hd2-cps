@@ -1472,6 +1472,7 @@ function runMenuAction(act: string) {
     case 'trboToggleToolbar': { trboToolbarVisible = !trboToolbarVisible; const tt = document.getElementById('trboToolbar'); if (tt) tt.style.display = trboToolbarVisible ? '' : 'none'; const ck = document.getElementById('trboTbCheck'); if (ck) ck.textContent = trboToolbarVisible ? '✓' : ' '; break; }
     case 'trboViewBasic': setTrboView('basic'); break;
     case 'trboViewExpert': setTrboView('expert'); break;
+    case 'trboToggleHelp': toggleTrboHelp(); break;
     case 'trboReports': openTrboReports(); break;
     case 'trboClone': openTrboClone(); break;
     case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
@@ -3937,10 +3938,15 @@ function showTrboHelp(key: string): void {
   const body = document.getElementById('trboHelpBody');
   if (body) body.innerHTML = renderTrboHelpTopic(key);
 }
+let trboHelpOn = false;
 function setTrboHelpVisible(on: boolean): void {
+  trboHelpOn = on;
   document.body.classList.toggle('trbo-help-on', on);
+  const ck = document.getElementById('trboHelpCheck'); if (ck) ck.textContent = on ? '✓' : ' ';
   if (on) void loadTrboHelp();
 }
+// View ▸ Help Pane — the OEM's show/hide toggle for the bottom context-help dock.
+function toggleTrboHelp(): void { setTrboHelpVisible(!trboHelpOn); }
 let trboHelpDockInit = false;
 function initTrboHelpDock(): void {
   if (trboHelpDockInit) return; trboHelpDockInit = true;

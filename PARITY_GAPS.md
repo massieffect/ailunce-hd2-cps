@@ -516,6 +516,26 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   `applyPhoneSystem`) and `.ctb` (`ctb.ts`) paths + 2 verify anchors. (This sample's `.ctb` omits the element → it
 >   imports 0; a live radio read carries the real raw byte, which is why his codeplug shows 4000.) The Phone System
 >   screen is now 1:1 with the OEM (8 fields). **Lesson: audit against the CPS SCREEN, not the report/help field list.**
+> - **Channel ROAM-list assignment was MISSING — now editable (2026-12-17).** The channel stores TWO scan refs:
+>   `CP_SCANPERSLISTIT` @0x0C (Scan 4081, already parsed) AND **`CP_STSRCHLSTIT` @0x68 (Roam / ST_SRCH 4010)** —
+>   Massi never parsed/wrote the roam ref, and the channel editor's single "Scan/Roam List" dropdown (OEM IMG_0429)
+>   offered ONLY scan lists. So a digital channel could not be assigned a Roam list. Fixed: parse/encode
+>   `roamListRef` @0x68 (+ `capVoiceRef` @0x6C / `capDataRef` @0x70 / `siteListRef` @0x7C read-only for the wide grid),
+>   both the live and `.ctb` paths; the "Scan/Roam List" dropdown (`trboScanRoamRefOpts` + `scanRoamRef` apply) now
+>   lists scan AND roam lists and routes the pick to the right ref (mutually exclusive). Added `roamListRef` to the
+>   main.ts channel-edit allowlist; verify anchor locks @0x68 (parse + round-trip + edit-isolation). Driven on the DMR
+>   sample → the dropdown shows `None | Richmond (Scan) | DMRVA (Roam)`. No-op stays byte-identical. Offsets from the
+>   decrypted Matrix CPLayout `CP_STSRCHLSTIT`/`CP_TRUNKCHANLISTIT`/`CP_DATAREVCHANLISTIT`/`CP_LCPSTLSTIT`.
+> - **Channel Pool / zone member grid widened to the OEM column set (2026-12-17).** IMG_0415 (zone) / IMG_0417
+>   (Channel Pool) show 11 columns: Channel Name | Channel Bandwidth (kHz) | Scan List | Scan/Roam List | Auto Scan |
+>   Color Code | Repeater/Time Slot | Allow Talkaround | Site List | Capacity Plus Voice List | Capacity Plus Data
+>   List. Massi showed only a 3-param subset (BW / CC·TS / Talkaround). Now the pool + zone grids render the full OEM
+>   column set READ-ONLY (`trboChWideCells` + `TRBO_ZONE_COLS`, refs resolved to list names via `trboRefName`) — every
+>   column is a channel field edited in the Channel editor (unchanged), so this is a presentation mirror, not new
+>   editable state. "Scan List" is the analog column, "Scan/Roam List" the digital column (one populated per type).
+>   Driven on device: digital channel row shows `BW 12.5 | Scan "" | Scan/Roam None | Auto — | CC 1 | TS 1 | TA — |
+>   Site None | Voice None | Data None`, matching the OEM. (RX/TX stay in the Channel List grid + editor, as the OEM
+>   does — the OEM wide grid has no freq column.)
 > - **Digital + Capacity Plus contact grid columns corrected to the OEM (2026-12-17).** IMG_0403 (Contacts ▸ Digital)
 >   shows **Contact Name | Call ID | Route Type**; IMG_0405 (Contacts ▸ Capacity Plus) shows **Contact Name | Call ID |
 >   Route Type | Call Receive Tone** (both in Basic view). Massi showed `Contact Name | Call Type | Call ID` for both —

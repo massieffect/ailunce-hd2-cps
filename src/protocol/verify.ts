@@ -202,6 +202,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO unedited record round-trips byte-identical',
     back.length === rec.length && back.every((b, i) => b === rec[i]));
 
+  // Roam list ref (CP_STSRCHLSTIT @0x68, i32 [type][id]) — the OEM "Scan/Roam List" field is scan OR roam.
+  {
+    const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+    r[0x68] = 0x0f; r[0x69] = 0xaa; r[0x6a] = 0x00; r[0x6b] = 0x03;  // roam ref 0x0FAA id 3
+    const c = parseTrboChannel(r, 1, 0);
+    check('MOTOTRBO roam list ref parses from @0x68 (0x0FAA id 3)', (c.roamListRef >>> 0) === (((0x0faa << 16) | 3) >>> 0));
+    check('MOTOTRBO roam list ref round-trips byte-identical', encodeTrboChannel(c).every((b, i) => b === r[i]));
+    const e = encodeTrboChannel({ ...c, roamListRef: 0 });
+    check('MOTOTRBO roam list ref edit 3→None touches only bytes 0x68..0x6b', e.every((b, i) => (i >= 0x68 && i <= 0x6b) || b === r[i]) && e[0x68] === 0 && e[0x6b] === 0);
+  }
+
   // admit-criteria bit fix (CPLayout bits 3..2, not 4..3): byte0 = 0x58 → "Channel Free" (2),
   // and editing admit must NOT clobber the Busy LED bit (bit4).
   {

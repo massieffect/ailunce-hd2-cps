@@ -2547,6 +2547,35 @@ function select(i: number) {
 // Channels are fully editable in-memory; writing back to the radio over the ISH link is the next
 // step (RE'd but not yet hardware-proven, so the ⬆ Write path stays supervised — see renderTrboInfo).
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
+// Resolve a channel list ref ([type][id], 0 = None) to the target list's name via its array (keyed by itemId).
+function trboRefName(ref: any, arr: Array<{ itemId: number; name?: string }>): string {
+  const r = (ref ?? 0) >>> 0; if (!r) return 'None';
+  const id = r & 0xffff; const x = arr.find((a) => a.itemId === id);
+  return x ? (x.name || '#' + id) : '#' + id;
+}
+// OEM Channel Pool / zone member wide grid (IMG_0415 / IMG_0417) — the data columns after Channel Name.
+const TRBO_ZONE_COLS = ['Channel', 'Channel Bandwidth (kHz)', 'Scan List', 'Scan/Roam List', 'Auto Scan', 'Color Code', 'Repeater/Time Slot', 'Allow Talkaround', 'Site List', 'Capacity Plus Voice List', 'Capacity Plus Data List'];
+// Read-only cells for columns 2..11 of the OEM wide grid (every one a channel field, edited in the Channel editor).
+function trboChWideCells(c: any): string {
+  if (!c) return TRBO_ZONE_COLS.slice(1).map(() => '<td class="muted">—</td>').join('');
+  const dig = trboIsDigitalCh(c.channelType);
+  const bw = dig ? '12.5' : (TRBO_BW[c.bandwidth] ?? '—');
+  // "Scan List" is the analog column; "Scan/Roam List" is the digital column (scan OR roam). One populated per type.
+  const scanCol = dig ? '' : ((c.scanListRef >>> 0) ? trboRefName(c.scanListRef, trboScanLists) : 'None');
+  const scanRoamCol = dig ? ((c.roamListRef >>> 0) ? trboRefName(c.roamListRef, trboRoam) : ((c.scanListRef >>> 0) ? trboRefName(c.scanListRef, trboScanLists) : 'None')) : '';
+  const cc = dig ? String(c.colorCode ?? 0) : '—';
+  const ts = dig ? String((c.timeslot ?? 0) + 1) : '—';
+  return `<td class="num muted">${bw}</td>`
+    + `<td class="muted">${esc(scanCol)}</td>`
+    + `<td class="muted">${esc(scanRoamCol)}</td>`
+    + `<td class="muted" style="text-align:center">${c.autoScan ? '✓' : '—'}</td>`
+    + `<td class="num muted">${cc}</td>`
+    + `<td class="num muted">${ts}</td>`
+    + `<td class="muted" style="text-align:center">${c.talkaround ? '✓' : '—'}</td>`
+    + `<td class="muted">${esc(trboRefName(c.siteListRef, trboCapSites))}</td>`
+    + `<td class="muted">${esc(trboRefName(c.capVoiceRef, trboCapVoice))}</td>`
+    + `<td class="muted">${esc(trboRefName(c.capDataRef, trboCapData))}</td>`;
+}
 let trboChannels: Array<Record<string, any>> = [];
 let trboContacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }> = [];
 let trboMdcSystems: Array<{ itemId: number; name: string }> = [];
@@ -2793,6 +2822,18 @@ function trboScanListRefOpts(c: Record<string, any>): [number, string][] {
   if (cur && !list.some(([v]) => v === cur)) list.push([cur, '#' + (cur & 0xffff)]);
   return list;
 }
+// Digital channel "Scan/Roam List" (OEM IMG_0429) = scan OR roam. A conventional channel stores TWO refs —
+// CP_SCANPERSLISTIT (scan 0xFF1) and CP_STSRCHLSTIT (roam 0xFAA) — mutually exclusive; the single OEM dropdown
+// lists both. Value = the full [type][id] ref; trboApplyField('scanRoamRef') routes it to scanListRef/roamListRef.
+function trboScanRoamRefOpts(c: Record<string, any>): [number, string][] {
+  const list: [number, string][] = [[0, 'None']];
+  for (const s of trboScanLists) list.push([(((0x0ff1 << 16) | s.itemId) >>> 0), `${s.name || '#' + s.itemId} (Scan)`]);
+  for (const r of trboRoam) list.push([(((0x0faa << 16) | r.itemId) >>> 0), `${r.name || '#' + r.itemId} (Roam)`]);
+  const cur = (((c.roamListRef ? c.roamListRef : c.scanListRef) ?? 0) >>> 0);
+  if (cur && !list.some(([v]) => v === cur)) list.push([cur, '#' + (cur & 0xffff)]);
+  return list;
+}
+function trboScanRoamCur(c: Record<string, any>): number { return (((c.roamListRef ? c.roamListRef : c.scanListRef) ?? 0) >>> 0); }
 // Emergency / Phone systems are singletons with no enumerable list on a_MATRIX — show None, plus the
 // current ref if one is assigned (preserved on write; the sample has none, so it reads "None").
 function trboEmSysRefOpts(c: Record<string, any>): [number, string][] {
@@ -3008,10 +3049,12 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   const detail = document.getElementById('zndetail'); if (!detail) return;
   if (firstRow) firstRow.classList.add('sel');
   detail.classList.remove('empty');
+  const wideHead = `<th class="num">#</th>` + TRBO_ZONE_COLS.map((x) => `<th>${esc(x)}</th>`).join('');
   if (z.isPool) {
-    const rows = (z.channelNumbers ?? []).map((n) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${n}</td><td>${esc(c?.name || '(unnamed)')}</td><td class="num">${c?.rxMHz ? c.rxMHz.toFixed(5) : ''}</td></tr>`; }).join('');
-    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— master channel pool (all channels)</span></div>
-      <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="placeholder">No channels.</td></tr>'}</tbody></table>`;
+    // Channel Pool = the OEM wide grid (IMG_0417): every channel param column, read-only (edited in the Channel editor).
+    const rows = (z.channelNumbers ?? []).map((n) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${n}</td><td>${esc(c?.name || '(unnamed)')}</td>${trboChWideCells(c)}</tr>`; }).join('');
+    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— master channel pool (all channels) · channel parameters are read-only here — edit in the Channel editor</span></div>
+      <div style="overflow-x:auto"><table class="grid"><thead><tr>${wideHead}</tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_COLS.length + 1}" class="placeholder">No channels.</td></tr>`}</tbody></table></div>`;
     return;
   }
   const isNew = z.itemId < 0;  // added this session, not yet written to the radio
@@ -3037,12 +3080,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   // editable controls in this grid are membership + order, matching the OEM "Drag channels to desired position".
   const rows = members.map((recId, i) => {
     const c = trboChByRec(recId);
-    const dig = c ? trboIsDigitalCh(c.channelType) : false;
-    const bw = dig ? '12.5' : (c ? (TRBO_BW[c.bandwidth] ?? '—') : '—');
-    const ccts = dig && c ? `CC${esc(String(c.colorCode))}/TS${esc(String((c.timeslot ?? 0) + 1))}` : '—';
-    const ta = c?.talkaround ? '✓' : '—';
-    return `<tr><td class="num">${trboRecDisplayNum(recId)}</td><td>${esc(c?.name || '(unnamed)')}</td><td class="num">${c?.rxMHz ? c.rxMHz.toFixed(5) : ''}</td>
-      <td class="num muted">${bw}</td><td class="muted">${ccts}</td><td class="muted" style="text-align:center">${ta}</td>
+    return `<tr><td class="num">${trboRecDisplayNum(recId)}</td><td>${esc(c?.name || '(unnamed)')}</td>${trboChWideCells(c)}
       <td style="white-space:nowrap">
         <button class="mini" data-zmove="up" data-zi="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
         <button class="mini" data-zmove="down" data-zi="${i}" ${i === members.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
@@ -3055,7 +3093,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
     .map((c, idx) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
   detail.innerHTML = nameField +
     `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s) · drag order with ↑↓ · channel parameters are read-only here — edit in the Channel editor</span></div>
-     <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th><th class="num">BW (kHz)</th><th>CC/TS</th><th>TA</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="placeholder">No channels in this zone.</td></tr>'}</tbody></table>
+     <div style="overflow-x:auto"><table class="grid"><thead><tr>${wideHead}<th></th></tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_COLS.length + 2}" class="placeholder">No channels in this zone.</td></tr>`}</tbody></table></div>
      <div class="frow" style="margin-top:8px;gap:6px">
        <select id="znAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already in zone</option>'}</select>
        <button id="znAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add to zone</button>
@@ -4210,7 +4248,7 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
       ${fieldRow('PL for Data', chk('plReqData', c.plReqData))}
       ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
       ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
-      ${fieldRow('Scan/Roam List', `<select data-tf="scanListRef">${opts(trboScanListRefOpts(c), (c.scanListRef ?? 0) >>> 0)}</select>`)}
+      ${fieldRow('Scan/Roam List', `<select data-tf="scanRoamRef">${opts(trboScanRoamRefOpts(c), trboScanRoamCur(c))}</select>`)}
       ${fieldRow('Enhanced GPS', chk('enhancedGps', c.enhancedGps))}
     </div>
 
@@ -4345,6 +4383,12 @@ function trboApplyField(c: Record<string, any>, el: HTMLElement): void {
   const v = (el as HTMLInputElement | HTMLSelectElement).value;
   if (f === 'name') c[f] = v;
   else if (f === 'rxMHz' || f === 'txMHz' || f === 'rxToneHz' || f === 'txToneHz') c[f] = parseFloat(v) || 0;
+  else if (f === 'scanRoamRef') {
+    // OEM "Scan/Roam List" = scan OR roam; route the full [type][id] ref to the right field, clear the other.
+    const ref = (parseInt(v, 10) || 0) >>> 0; const type = (ref >>> 16) & 0xffff;
+    if (type === 0x0faa) { c.roamListRef = ref; c.scanListRef = 0; }
+    else { c.scanListRef = ref; c.roamListRef = 0; }
+  }
   else c[f] = parseInt(v, 10) || 0;
 }
 function trboMarkChEdited(c: Record<string, any>): void {

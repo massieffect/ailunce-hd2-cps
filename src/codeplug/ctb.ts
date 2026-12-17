@@ -19,7 +19,8 @@
 // reports "not configured", like the radio link.
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE } from './mototrbo.js';
+import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE,
+  MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_SITES_HDR_TYPE } from './mototrbo.js';
 import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
@@ -480,6 +481,15 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const scanType = g(body, 'CP_SCANPERSLISTITTYPE') ?? 'NONE';
     const scanId = gi(body, 'CP_SCANPERSLISTITID');
     const scanListRef = scanType.includes('SCAN') ? ((MOTOTRBO_SCAN_HDR_TYPE << 16 | scanId) >>> 0) : 0;
+    // Roam list (CP_STSRCHLSTIT → 0xFAA ST_SRCH) + Cap+ Voice/Data/Site refs (read-only in Massi; grid display).
+    const roamType = g(body, 'CP_STSRCHLSTITTYPE') ?? 'NONE';
+    const roamListRef = roamType.includes('SRCH') ? ((MOTOTRBO_ROAM_HDR_TYPE << 16 | gi(body, 'CP_STSRCHLSTITID')) >>> 0) : 0;
+    const voiceType = g(body, 'CP_TRUNKCHANLISTITTYPE') ?? 'NONE';
+    const capVoiceRef = voiceType !== 'NONE' ? ((MOTOTRBO_VOICE_HDR_TYPE << 16 | gi(body, 'CP_TRUNKCHANLISTITID')) >>> 0) : 0;
+    const dataType = g(body, 'CP_DATAREVCHANLISTITTYPE') ?? 'NONE';
+    const capDataRef = dataType !== 'NONE' ? ((MOTOTRBO_DATA_HDR_TYPE << 16 | gi(body, 'CP_DATAREVCHANLISTITID')) >>> 0) : 0;
+    const siteType = g(body, 'CP_LCPSTLSTITTYPE') ?? 'NONE';
+    const siteListRef = siteType !== 'NONE' ? ((MOTOTRBO_SITES_HDR_TYPE << 16 | gi(body, 'CP_LCPSTLSTITID')) >>> 0) : 0;
     const emType = g(body, 'CP_EMSYSITTYPE') ?? 'NONE';
     const emSysRef = emType !== 'NONE' ? (gi(body, 'CP_EMSYSITID') >>> 0) : 0;
     const phType = g(body, 'CP_PHONESYSITTYPE') ?? 'NONE';
@@ -500,7 +510,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       rxDplInvert: g(body, 'CP_RXDPLINV') === '1', txDplInvert: g(body, 'CP_TXDPLINV') === '1',
       colorCode: gi(body, 'CP_COLORCODE'), timeslot: mapTok(SLOT_MAP, g(body, 'CP_SLTASSGMNT'), 0, `channel "${name}" slot`),
       contactRef, contactName, groupListRef, groupListName,
-      scanListRef, emSysRef, phoneSysRef, privacyAliasRef,
+      scanListRef, roamListRef, capVoiceRef, capDataRef, siteListRef, emSysRef, phoneSysRef, privacyAliasRef,
       enhancedGps: g(body, 'CP_SCHGPSEN') === '1',
       // Entitlement-gated features (exposed in Massi — no entitlement gating).
       ipSiteConnect: g(body, 'CP_MLTSTPSNLTIND') === '1',

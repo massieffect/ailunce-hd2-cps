@@ -159,7 +159,11 @@ const F = {
   compUdpHeader:{ off: 0x09, kind: 'bits', bits: [7, 1] },   // CP_TXCOMPUDPIPHEADEN "Compressed UDP Data Header" (1-bit on Matrix: None/MSI)
   // Per-channel list references + the Enhanced GPS toggle. Only fields the a_MORPHEUS CPS report emits are
   // exposed (CP_ARSEN / CP_ALLSYSCALLEN / CP_TOTWRN are internal on this radio — absent from the report).
-  scanListRef:  { off: 0x0c, kind: 'i32' },                  // CP_SCANPERSLISTIT — Scan/Roam List ref (IshType 0x0FF1 SCAN_PER_DLH), 0 = None
+  scanListRef:  { off: 0x0c, kind: 'i32' },                  // CP_SCANPERSLISTIT — Scan List ref (IshType 0x0FF1 SCAN_PER_DLH 4081), 0 = None
+  roamListRef:  { off: 0x68, kind: 'i32' },                  // CP_STSRCHLSTIT — Roam list ref (IshType 0x0FAA ST_SRCH_DLH 4010), 0 = None. The OEM "Scan/Roam List" field is scan OR roam.
+  capVoiceRef:  { off: 0x6c, kind: 'i32' },                  // CP_TRUNKCHANLISTIT — Capacity Plus Voice List ref (0x0FA7 TRUNK_PER 4007), 0 = None (read-only in Massi; grid display)
+  capDataRef:   { off: 0x70, kind: 'i32' },                  // CP_DATAREVCHANLISTIT — Capacity Plus Data List ref (0x0FA5 DATA_REVERT 4005), 0 = None (read-only; grid display)
+  siteListRef:  { off: 0x7c, kind: 'i32' },                  // CP_LCPSTLSTIT — Capacity Plus Site List ref (0x0F81 LCP_STLST 3969), 0 = None (read-only; grid display)
   emSysRef:     { off: 0x1c, kind: 'i32' },                  // CP_EMSYSIT — Emergency System ref, 0 = None
   phoneSysRef:  { off: 0x78, kind: 'i32' },                  // CP_PHONESYSIT — Phone System ref, 0 = None
   privacyAliasRef: { off: 0x64, kind: 'i32' },               // CP_ENHCPRVCYIT — Enhanced Privacy key ref (0x0FAB ENHPRI), 0 = None
@@ -230,7 +234,11 @@ export interface MototrboChannel {
   timeslot: number;      // 0 = slot 1, 1 = slot 2
   contactRef: number;    // CP_UKPPERS @0x36 — TX Contact (0xFBE digital contact), 0 = None
   groupListRef: number;  // CP_TGLISTIT @0x20 — RX Group List (0xFB5), 0 = None
-  scanListRef: number;   // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1), 0 = None
+  scanListRef: number;   // CP_SCANPERSLISTIT @0x0C — Scan List (0xFF1 scan 4081), 0 = None
+  roamListRef?: number;  // CP_STSRCHLSTIT @0x68 — Roam list (0xFAA ST_SRCH 4010), 0 = None. OEM "Scan/Roam List" = scan OR roam.
+  capVoiceRef?: number;  // CP_TRUNKCHANLISTIT @0x6C — Capacity Plus Voice List (0xFA7 4007), 0 = None (read-only)
+  capDataRef?: number;   // CP_DATAREVCHANLISTIT @0x70 — Capacity Plus Data List (0xFA5 4005), 0 = None (read-only)
+  siteListRef?: number;  // CP_LCPSTLSTIT @0x7C — Capacity Plus Site List (0xF81 3969), 0 = None (read-only)
   emSysRef: number;      // CP_EMSYSIT @0x1C — Emergency System, 0 = None
   phoneSysRef: number;   // CP_PHONESYSIT @0x78 — Phone System, 0 = None
   privacyAliasRef: number; // CP_ENHCPRVCYIT @0x64 — Enhanced Privacy key (0x0FAB ENHPRI), 0 = None
@@ -355,7 +363,11 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     timeslot: rdBits(raw, F.timeslot),
     contactRef: rdU32(raw, F.contactRef.off),      // CP_UKPPERS @0x36 — TX Contact (0xFBE digital contact)
     groupListRef: rdU32(raw, F.groupListRef.off),  // CP_TGLISTIT @0x20 — RX Group List (0xFB5)
-    scanListRef: rdU32(raw, F.scanListRef.off),    // CP_SCANPERSLISTIT @0x0C — Scan/Roam List (0xFF1)
+    scanListRef: rdU32(raw, F.scanListRef.off),    // CP_SCANPERSLISTIT @0x0C — Scan List (0xFF1)
+    roamListRef: rdU32(raw, F.roamListRef.off),    // CP_STSRCHLSTIT @0x68 — Roam list (0xFAA ST_SRCH)
+    capVoiceRef: rdU32(raw, F.capVoiceRef.off),    // CP_TRUNKCHANLISTIT @0x6C — Cap+ Voice List (read-only)
+    capDataRef: rdU32(raw, F.capDataRef.off),      // CP_DATAREVCHANLISTIT @0x70 — Cap+ Data List (read-only)
+    siteListRef: rdU32(raw, F.siteListRef.off),    // CP_LCPSTLSTIT @0x7C — Cap+ Site List (read-only)
     emSysRef: rdU32(raw, F.emSysRef.off),          // CP_EMSYSIT @0x1C — Emergency System
     phoneSysRef: rdU32(raw, F.phoneSysRef.off),    // CP_PHONESYSIT @0x78 — Phone System
     privacyAliasRef: rdU32(raw, F.privacyAliasRef.off), // CP_ENHCPRVCYIT @0x64 — Enhanced Privacy key (0x0FAB)
@@ -464,6 +476,8 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.contactRef.off, (ch.contactRef ?? 0) >>> 0);
   wrU32(out, F.groupListRef.off, (ch.groupListRef ?? 0) >>> 0);
   wrU32(out, F.scanListRef.off, (ch.scanListRef ?? 0) >>> 0);
+  wrU32(out, F.roamListRef.off, (ch.roamListRef ?? 0) >>> 0);  // CP_STSRCHLSTIT — Roam list (editable via the Scan/Roam List dropdown)
+  // Cap+ Voice/Data/Site refs are read-only in Massi — preserved in raw (writing the parsed value would be a no-op).
   wrU32(out, F.emSysRef.off, (ch.emSysRef ?? 0) >>> 0);
   wrU32(out, F.phoneSysRef.off, (ch.phoneSysRef ?? 0) >>> 0);
   wrU32(out, F.privacyAliasRef.off, (ch.privacyAliasRef ?? 0) >>> 0);

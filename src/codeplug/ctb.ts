@@ -215,6 +215,11 @@ function g(block: string, tag: string): string | null {
 function gi(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseInt(v, 10); return Number.isFinite(n) ? n : dflt; }
 function gf(block: string, tag: string, dflt = 0): number { const v = g(block, tag); const n = v == null ? NaN : parseFloat(v); return Number.isFinite(n) ? n : dflt; }
 function listId(openAttrs: string): number { const m = openAttrs.match(/ListID="(\d+)"/); return m ? parseInt(m[1], 10) : 0; }
+// A list MEMBER (a "let") is identified by ListLetID — the id that other records reference it by (e.g. a
+// channel's CP_UKPPERSID → a contact's ListLetID). In a .ctb the member's ListID is the *list's* id (0 for the
+// single global contact list), so contacts MUST be keyed by ListLetID or every ref collides at id 0. (The live
+// ISH path already uses real let ids; this only matters for the .ctb file importer.)
+function listLetId(openAttrs: string): number { const m = openAttrs.match(/ListLetID="(\d+)"/); return m ? parseInt(m[1], 10) : listId(openAttrs); }
 function attrNum(openAttrs: string, name: string): number { const m = openAttrs.match(new RegExp(name + '="(\\d+)"')); return m ? parseInt(m[1], 10) : 0; }
 const isTail = (t: string | null) => !t || t === 'NULL' || t === 'NONE' || t === '';
 // Walk one DLH→DLL FTLLISH/NTLLISH member chain and return each let's `memberTag` value in order.
@@ -262,7 +267,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const contacts: Array<Record<string, any>> = [];
   const digById = new Map<number, string>();
   for (const { attrs, body } of elements(xml, 'DIGITAL_UCL_DLL_TYPE')) {
-    const id = listId(attrs);
+    const id = listLetId(attrs);
     const name = g(body, 'DU_CALLALIAS') ?? '';
     const callType = mapTok(CALLTYPE_MAP, g(body, 'DU_CALLTYPE'), 2, `digital contact "${name}" call type`);
     contacts.push({ itemId: id, kind: 'digital', name, callId: gi(body, 'DU_CALLLSTID'), callType,
@@ -308,7 +313,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       key: (g(body, 'ENHPRI_PKEY') ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(), name: g(body, 'ENHPRI_PKEYALIAS') ?? '' });
   }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
-    const id = listId(attrs);
+    const id = listLetId(attrs);
     const anName = g(body, 'AU_CALLALIAS') ?? '';
     // AU_CALLLSTID is the MDC ANI id, stored as a hex string (e.g. "E001"). AU_CALLTYPE = the MDC call type.
     // AU_MDCSYS → MDC System ref (0x0FCC<<16 | id) when the type is set (not NONE), else 0.
@@ -323,7 +328,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       mdcSysRef: mdcType && mdcType !== 'NONE' ? (((0x0fcc << 16) | gi(body, 'AU_MDCSYSID')) >>> 0) : 0 });
   }
   for (const { attrs, body } of elements(xml, 'QCII_UCL_DLL_TYPE')) {
-    const id = listId(attrs);
+    const id = listLetId(attrs);
     const quName = g(body, 'QU_CALLENTRYALIAS') ?? '';
     // QU_RVRTPERS (Revert Channel): NONE → 0, SELECTED → 0x0000ffff, else channel ref (0x0FFB<<16 | id).
     const rvType = g(body, 'QU_RVRTPERSTYPE');
@@ -344,7 +349,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // minus Revert: Call ID (3-byte DMR id), read-only Call Type, Route Type, Call Receive Tone, Ring Style, Text
   // Message Alert Tone, Contact Name. Connection Type (CAPPLUSUCL_CONNECTTYPE) is OMITTED (virtual, ungroundable).
   for (const { attrs, body } of elements(xml, 'CAPACITY_PLUS_UCL_DLL_TYPE')) {
-    const id = listId(attrs);
+    const id = listLetId(attrs);
     const cpName = g(body, 'CAPPLUSUCL_CALLALIAS') ?? '';
     contacts.push({ itemId: id, kind: 'capplus', name: cpName, callId: gi(body, 'CAPPLUSUCL_CALLLSTID'),
       callType: mapTok(CAPPLUSUCL_CALLTYPE_MAP, g(body, 'CAPPLUSUCL_CALLTYPE'), 1, `Cap+ contact "${cpName}" call type`),

@@ -621,6 +621,17 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   console errors. **CFS lives in the feature partition, which is in a `.ctb` file but NOT in the live App_Partition
 >   read**, so the table shows on `.ctb` import and shows an **honest note** on a live read (same honesty posture as
 >   the live-only Codeplug Memory Usage pie — inverse direction). This was the last documented screen-level divergence.
+> - **✅ FIXED 2026-12-17: `.ctb` import gave every contact itemId 0 → channel "Contact Name" + RX-group members
+>   showed `#19`/`#13` instead of the talkgroup name.** Root cause: `ctb.ts` keyed contacts on `listId()` = the
+>   `ListID` XML attribute, but in a `.ctb` a list MEMBER's `ListID` is the *list's* id (0 for the single global
+>   contact list) — the id other records reference is **`ListLetID`** (e.g. a channel's `CP_UKPPERSID` → a contact's
+>   `ListLetID`). Every contact collided at id 0, so the Contact Name dropdown had identical option values (unusable)
+>   and no channel/RX-group ref resolved. Fix: new `listLetId()` helper; digital/analog/QCII/Cap+ contacts now key on
+>   `ListLetID` (components/lists — MDC/QCII systems, privacy keys, scan/RX/zone headers — stay on `ListID`, which is
+>   correct and non-zero, e.g. privacy "Secure A" always resolved). Verified on device vs the DMR sample: Contact Name
+>   = "TAC B", Privacy Alias = "Secure A", RX group "Monitor All" member = "WV STATEWIDE · 3154". 2 verify anchors.
+>   **Live-radio path was unaffected (it uses real ISH let ids); this was `.ctb`-file-import only.** The old synthetic
+>   test missed it because its lone contact had no `ListLetID` and the channel referenced id 0.
 > - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
 >   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
 >   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.

@@ -1656,6 +1656,28 @@ console.log('\nMOTOTRBO channel codec round-trip:');
 }
 
 {
+  console.log('\nMOTOTRBO .ctb contact id = ListLetID (channel/RX-group ref resolution):');
+  // In a .ctb the contact's ListID is the LIST's id (0 for the single global contact list); the id other
+  // records reference it by is ListLetID. Keying contacts on ListID collides every contact at 0 → a channel's
+  // CP_UKPPERSID shows "#19" instead of the talkgroup name. This guards the ListLetID fix.
+  const xml = '<LTD_CODEPLUG VERSION="13.01.03">'
+    + '<DIGITAL_UCL_DLL_TYPE ListID="0" ListLetID="14"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>3151</DU_CALLLSTID><DU_CALLALIAS>VA STATEWIDE</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
+    + '<DIGITAL_UCL_DLL_TYPE ListID="0" ListLetID="19"><DU_CALLTYPE>GRPCALL</DU_CALLTYPE><DU_CALLLSTID>27502</DU_CALLLSTID><DU_CALLALIAS>TAC B</DU_CALLALIAS></DIGITAL_UCL_DLL_TYPE>'
+    + '<CNV_PER_CMP_TYPE ListID="0"><CP_CNVPERSALIAS>ChA</CP_CNVPERSALIAS><CP_PERSTYPE>DGTLCONV6PT25</CP_PERSTYPE>'
+    + '<CP_RXFREQ>403.025000</CP_RXFREQ><CP_TXFREQ>403.025000</CP_TXFREQ>'
+    + '<CP_UKPPERSTYPE>DIGITAL_UCL_DLL_TYPE</CP_UKPPERSTYPE><CP_UKPPERSID>19</CP_UKPPERSID></CNV_PER_CMP_TYPE>'
+    + '</LTD_CODEPLUG>';
+  const r = parseCtbCodeplug(xml);
+  const digs = ((r.contacts ?? []) as any[]).filter((c) => c.kind === 'digital');
+  check('CTB contacts keyed by ListLetID (14 & 19, not colliding at 0)',
+    digs.length === 2 && digs.some((c) => c.itemId === 14 && c.name === 'VA STATEWIDE')
+    && digs.some((c) => c.itemId === 19 && c.name === 'TAC B'));
+  const ch = ((r.channels ?? []) as any[])[0];
+  check('CTB channel TX contact resolves by ListLetID (name "TAC B", not "#19")',
+    !!ch && ch.contactName === 'TAC B' && ch.contactRef === (((0x0fbe << 16) | 19) >>> 0));
+}
+
+{
   console.log('\nMOTOTRBO Device Features (Codeplug Feature Set / CFS_ entitlements):');
   // The OEM Device Information ▸ Device Features table (IMG_0438): CFS_ nodes rendered applicable-only, in
   // report order, with OEM DLL labels + status strings. Models the sample XPR6550 (conventional) codeplug.

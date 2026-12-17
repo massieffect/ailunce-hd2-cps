@@ -29,6 +29,15 @@ import {
   applyScanHeaderRefs as trboApplyScanHeaderRefs,
   MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN,
   MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN,
+  roamListsFromItems as trboRoamFromItems,
+  capVoiceListsFromItems as trboCapVoiceFromItems,
+  capSitesListsFromItems as trboCapSitesFromItems,
+  applyRoamHeader as trboApplyRoamHeader,
+  applySiteListHeader as trboApplySiteListHeader,
+  rebuildSiteList as trboRebuildSiteList,
+  MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN,
+  MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN,
+  MOTOTRBO_SITES_HDR_TYPE, MOTOTRBO_SITES_LET_TYPE,
   MOTOTRBO_DIGITAL_CONTACT_TYPE,
   MOTOTRBO_ANALOG_CONTACT_TYPE,
   MOTOTRBO_QCII_CONTACT_TYPE,
@@ -706,6 +715,64 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const newH = addL.filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).find((it) => it.id === 1)!;
   check('MOTOTRBO list add: fresh header id 1, empty FTLLISH, named', newH && newH.data[8] === 0 && newH.data[9] === 0 && newH.data[10] === 0 && newH.data[11] === 0 && trboRxGroupsFromItems(addL).find((g) => g.itemId === 1)!.name === 'RG2');
   check('MOTOTRBO list delete: removing all headers leaves none', trboApplyListEdits(items, MOTOTRBO_RXGROUP_HDR_TYPE, 0, []).filter((it) => it.type === MOTOTRBO_RXGROUP_HDR_TYPE).length === 0);
+}
+
+// ── MOTOTRBO Roam (ST_SRCH) + Capacity Plus Voice/Data + Sites member/record editing ──
+// Same list machinery as scan/RX-group lists; these guard the Roam/Cap+ editable screens (Phase 34).
+{
+  console.log('\nMOTOTRBO Roam (ST_SRCH 0x0FAA) + Capacity Plus Voice (0x0FA7) + Sites (0x0F81) editing:');
+  // Roam header: name SSP_SCANLISTALIAS @ +20, RSSI SSP_RSSITHRFORROAM @ +54 (signed byte). Empty FTLLISH.
+  const roamHdr = (id: number, name: string) => {
+    const d = new Uint8Array(80); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 6;
+    for (let i = 0; i < name.length; i++) { d[12 + 20 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + 20 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_ROAM_HDR_TYPE, id, data: d };
+  };
+  // Voice header: alias TP_TRUNKPERALIAS @ +0.
+  const voiceHdr = (id: number, name: string) => {
+    const d = new Uint8Array(68); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 6;
+    for (let i = 0; i < name.length; i++) { d[12 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_VOICE_HDR_TYPE, id, data: d };
+  };
+  // Site-list header: alias LCPSTLST_ALIAS @ +0, RSSI LCPSTLST_GDSRRITHSHD @ +33.
+  const sitesHdr = (id: number, name: string) => {
+    const d = new Uint8Array(80); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 6;
+    for (let i = 0; i < name.length; i++) { d[12 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_SITES_HDR_TYPE, id, data: d };
+  };
+  const chRec = (id: number) => ({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id, data: new Uint8Array(MOTOTRBO_CHANNEL_LEN) });
+  const items = [roamHdr(0, 'RM1'), voiceHdr(0, 'V1'), sitesHdr(0, 'S1'), chRec(5), chRec(7)];
+  const sig = (a: any[], types: number[]) => a.filter((it) => it.part === 0x80 && types.includes(it.type)).map((it) => `${it.type}:${it.id}:${Array.from(it.data as Uint8Array).join(',')}`).sort().join('|');
+
+  // ROAM member editing + RSSI + rename
+  const RMT = [MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE];
+  check('MOTOTRBO roam empty no-op byte-identical', sig(trboRebuildListMembers(items, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map()), RMT) === sig(items, RMT));
+  const rmAdd = trboRebuildListMembers(items, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, [5, 7]]]));
+  const rmLets = rmAdd.filter((it) => it.type === MOTOTRBO_ROAM_LET_TYPE);
+  check('MOTOTRBO roam add 2: lets of 12 bytes, ref = channel 0x0FFB', rmLets.length === 2 && rmLets.every((l) => l.data.length === 12) && ((rmLets[0].data[6] << 8) | rmLets[0].data[7]) === MOTOTRBO_CHANNEL_TYPE);
+  check('MOTOTRBO roam add parses back 2 members', trboRoamFromItems(rmAdd).find((l) => l.itemId === 0)!.memberRefs.length === 2);
+  check('MOTOTRBO roam add→remove byte-identical', sig(trboRebuildListMembers(rmAdd, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, []]])), RMT) === sig(items, RMT));
+  const rmRssi = trboApplyRoamHeader(items, 0, -100);
+  check('MOTOTRBO roam RSSI −100 → signed byte 0x9c @ hdr+54, parses back', rmRssi.find((it) => it.type === MOTOTRBO_ROAM_HDR_TYPE)!.data[12 + 54] === 0x9c && ((): boolean => { const r = trboRoamFromItems(rmRssi)[0].rssiRaw; return (r > 127 ? r - 256 : r) === -100; })());
+  check('MOTOTRBO roam rename @+20', trboRoamFromItems(trboApplyListName(items, MOTOTRBO_ROAM_HDR_TYPE, 0, 20, 'NEWRM'))[0].name === 'NEWRM');
+
+  // VOICE member editing
+  const VCT = [MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE];
+  check('MOTOTRBO cap-voice empty no-op byte-identical', sig(trboRebuildListMembers(items, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map()), VCT) === sig(items, VCT));
+  const vcAdd = trboRebuildListMembers(items, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, [5]]]));
+  check('MOTOTRBO cap-voice add parses back 1 member (ref = channel)', trboCapVoiceFromItems(vcAdd).find((l) => l.itemId === 0)!.memberRefs.length === 1 && ((vcAdd.find((it) => it.type === MOTOTRBO_VOICE_LET_TYPE)!.data[6] << 8) | vcAdd.find((it) => it.type === MOTOTRBO_VOICE_LET_TYPE)!.data[7]) === MOTOTRBO_CHANNEL_TYPE);
+  check('MOTOTRBO cap-voice add→remove byte-identical', sig(trboRebuildListMembers(vcAdd, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, []]])), VCT) === sig(items, VCT));
+
+  // SITES: header name + RSSI, then a full site-row let rebuild
+  const SIT = [MOTOTRBO_SITES_HDR_TYPE, MOTOTRBO_SITES_LET_TYPE];
+  check('MOTOTRBO sites empty no-op byte-identical', sig(trboRebuildSiteList(items, new Map()), SIT) === sig(items, SIT));
+  const shHdr = trboApplySiteListHeader(items, 0, 'HUB', -108);
+  check('MOTOTRBO site-list header name + RSSI −108 @ hdr+33', trboCapSitesFromItems(shHdr)[0].name === 'HUB' && shHdr.find((it) => it.type === MOTOTRBO_SITES_HDR_TYPE)!.data[12 + 33] === (-108 & 0xff));
+  const siAdd = trboRebuildSiteList(items, new Map([[0, [{ letId: -1, name: 'Site1', siteId: 3, voiceRef: 0x12, dataRef: 0x34, rxGroupRef: 0x56 }]]]));
+  const siLet = siAdd.find((it) => it.type === MOTOTRBO_SITES_LET_TYPE)!;
+  check('MOTOTRBO site add: 52-byte let', siLet && siLet.data.length === 52);
+  const siParsed = trboCapSitesFromItems(siAdd)[0].sites[0];
+  check('MOTOTRBO site add parses back (alias/siteId/voice/data/rxgrp refs)', siParsed.name === 'Site1' && siParsed.siteId === 3 && (siParsed.voiceRef & 0xffff) === 0x12 && (siParsed.dataRef & 0xffff) === 0x34 && (siParsed.rxGroupRef & 0xffff) === 0x56);
+  check('MOTOTRBO site add→remove byte-identical', sig(trboRebuildSiteList(siAdd, new Map([[0, []]])), SIT) === sig(items, SIT));
 }
 
 // ── MOTOTRBO Network (NETSET 0x0072) round-trip ──

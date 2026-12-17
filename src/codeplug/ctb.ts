@@ -408,8 +408,12 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       const sb = el.body;
       const refName = (typeTag: string, idTag: string, by: Map<number, string>) =>
         (g(sb, typeTag) ?? 'NONE') === 'NONE' ? '' : (by.get(gi(sb, idTag)) ?? `#${gi(sb, idTag)}`);
+      const refId = (typeTag: string, idTag: string) => (g(sb, typeTag) ?? 'NONE') === 'NONE' ? 0 : gi(sb, idTag);
       siteRows.push({
         itemId: attrNum(el.attrs, 'ListLetID'), name: g(sb, 'LCPSTLST_SITEALIAS') ?? '', siteId: gi(sb, 'LCPSTLST_SITEID'),
+        voiceRef: refId('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID'),
+        dataRef: refId('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID'),
+        rxGroupRef: refId('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID'),
         voiceName: refName('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID', voiceById),
         dataName: refName('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID', dataById),
         rxGroupName: refName('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID', rxGroupById),

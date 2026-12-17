@@ -73,12 +73,24 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   4009/0x0FA9), NOT SCAN_PER** — scan and roam are distinct objects (channel refs `CP_SCANPERSLISTIT`→scan 4081
   vs `CP_SCNROAMLISTIT`→roam `ST_SRCH`); a 2026-12-17 fix corrected roam from wrongly parsing 4081 (it had shown
   the SCAN list under Roam). Available columns are channel-kind-filtered (roam=digital, Cap+=Cap+ channels).
-  Cap+/Roam editors are **DISPLAY-ONLY (write GATED)** — his radio is conventional so every
-  trunking list is the empty OEM default, no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO
-  writes persist to flash (same gating posture as `.rdt` import / V1 boot-logo). Parse: item path
-  (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`, `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays
-  Beta** (display-complete, not write-complete for trunking). Remaining chrome (low value): Reports node, global
-  Basic/Expert toggle, Buttons radio-vs-accessory sub-split. Full status: `PARITY_GAPS.md`.** Native
+  Cap+/Roam editors are **FULLY EDITABLE + WRITABLE (2026-12-17)** — the write path reuses the SAME
+  HW-proven list machinery as scan/RX-group lists (`applyListEdits`/`applyListName`/`rebuildListMembers` +
+  `rebuildSiteList`/`applyRoamHeader`/`applySiteListHeader`), with offsets mined from the decrypted CPLayout and
+  **byte-validated against his real codeplug** (9/9 offline, plus 13 `npm run verify` anchors: roam/voice/site
+  no-op byte-identical, member add→remove byte-identical, roam RSSI signed-byte, site-row refs round-trip). Editable
+  renderer: Roam/Voice/Data = per-list name + Available|Members dual list (click a row to move) + roam RSSI input +
+  add/delete list; Sites = per-row Site ID / alias inputs + Voice/Data/RX-group dropdowns + add/delete site. Member
+  add/delete + whole-list add/delete persist via the `listEdits.{roam,capVoice,capData,capSites}` payload (same
+  `trboListsDirty` flag as scan/RX). Add/delete WHOLE lists is gated on a live radio read (`trboFileMode`) — a `.ctb`
+  import has no ISH base to thread the member chain (same posture as new scan/RX lists + the `.rdt` import); member
+  edits on an import still display. Dynamic-size integrity (`mototrbo_integrity.ts`) already covers the Cap+/roam
+  list types (DBSL 4010/4009, 4007/4006, 4005/4004, 3969/3968 with ASSC pairings), so member/site count changes
+  recompute `0x000a` correctly. ⚠️ His radio is conventional, so a POPULATED Cap+ write has not yet been exercised on
+  HW (no populated Cap+ codeplug exists) — the encoders are byte-proven against his real data + the DMR sample, same
+  safety bar as the shipped scan editor. Parse: item path (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`,
+  `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays Beta** pending a clean full screen-by-screen pass. Remaining chrome
+  (low value): Reports node, global Basic/Expert toggle, Buttons radio-vs-accessory sub-split. Full status:
+  `PARITY_GAPS.md`.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the
   preserved raw so untouched bytes stay byte-identical. **Read + field-edit write + structural (add/delete)

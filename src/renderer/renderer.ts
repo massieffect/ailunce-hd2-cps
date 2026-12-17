@@ -191,7 +191,7 @@ declare global {
         oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
         quickText?: string[]; importGaps?: string[] }>;
       autoloadCtb(): Promise<{ path: string; view?: string }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1365,7 +1365,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) it.textContent = trbo ? 'Device Information' : 'Radio Information'; }
   setTrboHelpVisible(trbo);                                            // OEM-style context-help dock, MOTOTRBO only
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
@@ -1925,6 +1925,7 @@ async function openAnytoneFile(): Promise<void> {
 // `.ctb` file open). `source:'file'` keeps Write/Save disabled — a file import carries no live ISH base
 // to merge a radio write against (matching the Anytone `.rdt` posture).
 function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): void {
+  trboFileMode = source === 'file';   // set before any render so add/delete gating (Cap+/Roam) is correct
   trboChannels = (r.channels ?? []) as Array<Record<string, any>>;
   trboContacts = (r.contacts ?? []) as any[];
   trboMdcSystems = ((r as any).mdcSystems ?? []) as Array<{ itemId: number; name: string }>;
@@ -1978,6 +1979,12 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboCapData = ((r as any).capData ?? []) as any[];
   trboCapSites = ((r as any).capSites ?? []) as any[];
   trboRoam = ((r as any).roam ?? []) as any[];
+  // Seed the editable member/RSSI stores from the parsed refs (channel refs → channel itemIds, like scan lists).
+  trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1;
+  for (const l of trboCapVoice) trboCvMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff);
+  for (const l of trboCapData) trboCdMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff);
+  for (const l of trboRoam) { trboRmMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff); trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108); }
+  for (const l of trboCapSites) trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : -108;
   for (const d of [trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits])
     for (const k of Object.keys(d)) delete d[k];
   for (const by of [trboQciiEditsBy, trboMdcSysEditsBy]) for (const k of Object.keys(by)) delete by[+k];
@@ -2402,12 +2409,20 @@ const trboQciiEditsBy: Record<number, Record<string, number | string>> = {};
 const trboMdcSysEditsBy: Record<number, Record<string, number | string>> = {};
 let trboPhone: TrboSettingRow[] = [];
 const trboPhoneEdits: Record<string, number | string> = {};
-// Capacity Plus Voice/Data channel lists + Sites table + Roam view (display-only; write gated — no Cap+
-// codeplug exists to HW-validate a populated write, and MOTOTRBO writes persist to flash).
-let trboCapVoice: Array<{ itemId: number; name: string; memberCount: number; memberRefs?: number[] }> = [];
-let trboCapData: Array<{ itemId: number; name: string; memberCount: number; memberRefs?: number[] }> = [];
-let trboCapSites: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ itemId: number; name: string; siteId: number; voiceName: string; dataName: string; rxGroupName: string }> }> = [];
-let trboRoam: Array<{ itemId: number; name: string; memberCount: number; memberRefs?: number[]; rssi?: number; rssiRaw?: number }> = [];
+// Capacity Plus Voice/Data channel lists + Sites table + Roam lists — fully editable. Write path reuses the
+// same HW-proven list machinery as scan/RX-group lists (applyListEdits/applyListName/rebuildListMembers +
+// rebuildSiteList), byte-validated against his real codeplug. Member arrays are keyed by list itemId (a new,
+// unwritten list uses a negative placeholder id, like scan/RX groups) and hold channel/list itemIds.
+let trboCapVoice: Array<{ itemId: number; name: string; memberCount?: number; memberRefs?: number[] }> = [];
+let trboCapData: Array<{ itemId: number; name: string; memberCount?: number; memberRefs?: number[] }> = [];
+let trboCapSites: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ itemId: number; name: string; siteId: number; voiceRef?: number; dataRef?: number; rxGroupRef?: number; voiceName?: string; dataName?: string; rxGroupName?: string }> }> = [];
+let trboRoam: Array<{ itemId: number; name: string; memberCount?: number; memberRefs?: number[]; rssi?: number; rssiRaw?: number }> = [];
+let trboCvMembers: Record<number, number[]> = {};   // capVoice list itemId -> channel itemIds
+let trboCdMembers: Record<number, number[]> = {};   // capData list itemId -> channel itemIds
+let trboRmMembers: Record<number, number[]> = {};   // roam list itemId -> channel itemIds
+let trboRmRssi: Record<number, number> = {};        // roam/site list itemId -> RSSI threshold (dBm)
+let trboNewCapSeq = -1;                              // negative placeholder ids for newly added lists/sites
+let trboFileMode = false;                            // true when the current codeplug came from a .ctb file (no live ISH base → add/delete gated, like .rdt)
 const trboSettingsEdits: Record<string, number | string> = {};
 let trboDirty = false;
 let trboSelIdx = -1;   // selected MOTOTRBO channel row (for add/dup/delete)
@@ -3513,64 +3528,103 @@ function trboChName(ref: number): string {
   const c = trboChannels.find((x) => (x as any).itemId === id);
   return c ? (esc((c as any).name) || `#${id}`) : `#${id}`;
 }
-// A read-only Available | Members dual-list, matching the OEM list editors. `members` = channel refs.
-// `chFilter` restricts the Available column to the channel kinds the OEM allows in this list (e.g. roam =
-// digital only; Capacity Plus = Cap+ channels), matching the vendor's "can contain only …" rules.
-function trboDualListHtml(members: number[], extraCol?: (i: number) => string, chFilter?: (c: any) => boolean): string {
+// ── Editable channel-list editors (Roam / Capacity Plus Voice / Capacity Plus Data) ──────────────────────
+// All three share the same shape: a list of lists, each with an editable name + an Available|Members dual
+// list (click a row to move it), plus Roam's RSSI threshold. The write path reuses the same HW-proven list
+// machinery as scan/RX-group lists (applyListEdits/applyListName/rebuildListMembers), byte-validated against
+// his real codeplug. Add/delete whole lists is gated on a live radio read (a .ctb import has no ISH base to
+// thread the member chain — same posture as new scan/RX-group lists and the .rdt import).
+type TrboChKind = 'roam' | 'capVoice' | 'capData';
+function trboChListCfg(kind: TrboChKind): { body: string; lists: typeof trboRoam; members: Record<number, number[]>; hasRssi: boolean; slot: boolean; filter: (c: any) => boolean; addLabel: string; defName: string } {
+  if (kind === 'capVoice') return { body: 'capVoiceBody', lists: trboCapVoice, members: trboCvMembers, hasRssi: false, slot: true, filter: (c) => (c.channelType ?? 0) >= 2, addLabel: 'Voice list', defName: 'Voice List' };
+  if (kind === 'capData') return { body: 'capDataBody', lists: trboCapData, members: trboCdMembers, hasRssi: false, slot: false, filter: (c) => (c.channelType ?? 0) >= 2, addLabel: 'Data list', defName: 'Data List' };
+  return { body: 'roamBody', lists: trboRoam, members: trboRmMembers, hasRssi: true, slot: false, filter: (c) => (c.channelType ?? 0) >= 1, addLabel: 'roam list', defName: 'Roam List' };
+}
+// One list's Available | Members dual list. Rows carry data-attrs; a delegated handler on the body wires them.
+function trboDualListHtml(li: number, members: number[], filter: (c: any) => boolean, slot: boolean): string {
   const memberIds = new Set(members.map((r) => r & 0xffff));
-  const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId) && (!chFilter || chFilter(c)));
-  const availRows = avail.length ? avail.map((c) => `<div class="dl-row">${esc((c as any).name) || '(unnamed)'}</div>`).join('') : '<div class="dl-empty">No channels</div>';
+  const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId) && filter(c));
+  const availRows = avail.length
+    ? avail.map((c) => `<div class="dl-row dl-click" data-ll-add="${li}:${(c as any).itemId}" title="Add to list">${esc((c as any).name) || '(unnamed)'}</div>`).join('')
+    : '<div class="dl-empty">No channels</div>';
   const memRows = members.length
-    ? members.map((r, i) => `<div class="dl-row">${extraCol ? `<span class="dl-id">${extraCol(i)}</span>` : ''}${trboChName(r)}</div>`).join('')
+    ? members.map((r, i) => `<div class="dl-row dl-click" data-ll-rem="${li}:${i}" title="Remove from list">${slot ? `<span class="dl-id">${i * 2 + 1}-${i * 2 + 2}</span>` : ''}${trboChName(r)} <span class="dl-x">✕</span></div>`).join('')
     : '<div class="dl-empty">No channels in this list</div>';
   return `<div class="trbo-dual">
     <div class="dl-col"><div class="dl-head">Available</div><div class="dl-body">${availRows}</div></div>
     <div class="dl-col"><div class="dl-head">Members</div><div class="dl-body">${memRows}</div></div>
   </div>`;
 }
-const CAP_DISPLAY_NOTE = 'Display-only: this radio is conventional, so the Capacity Plus/Roam lists are the OEM default (empty). Editing is gated until a Capacity Plus codeplug exists to verify a populated write (MOTOTRBO writes persist to flash).';
+function renderTrboChLists(kind: TrboChKind): void {
+  const cfg = trboChListCfg(kind);
+  const body = document.getElementById(cfg.body); if (!body) return;
+  const addBtn = trboFileMode ? '' : `<div class="frow" style="margin-bottom:10px"><button class="mini" data-ll-newlist="1">＋ Add ${cfg.addLabel}</button></div>`;
+  if (!cfg.lists.length) {
+    body.innerHTML = addBtn + `<div class="placeholder">No ${cfg.addLabel}s. ${trboFileMode ? 'This codeplug has none.' : 'Add one, or Read the radio / open a codeplug.'}</div>`;
+  } else {
+    body.innerHTML = addBtn + cfg.lists.map((l, li) => {
+      const members = cfg.members[l.itemId] ?? (cfg.members[l.itemId] = []);
+      const newNote = l.itemId < 0 ? ' <span class="muted">new (write, then Read to add members)</span>' : '';
+      const rssiRow = cfg.hasRssi ? `<label class="trbo-rssi">RSSI Threshold (dBm) <input type="number" data-ll-rssi="${li}" min="-130" max="-60" value="${trboRmRssi[l.itemId] ?? -108}" style="width:80px"></label>` : '';
+      const del = trboFileMode ? '' : `<button class="mini" data-ll-del="${li}" title="Delete list">✕ Delete</button>`;
+      const dual = l.itemId < 0 ? '<div class="placeholder" style="margin:6px 0">Write this list to the radio and Read again, then add channels.</div>' : trboDualListHtml(li, members, cfg.filter, cfg.slot);
+      return `<div class="trbo-listblock"><div class="frow" style="gap:8px;align-items:center;margin-bottom:6px"><b>Name</b><input type="text" maxlength="16" data-ll-name="${li}" value="${esc(l.name)}" style="width:200px">${newNote}<span style="flex:1"></span>${del}</div>${rssiRow}${dual}</div>`;
+    }).join('');
+  }
+  // Delegated wiring.
+  body.querySelectorAll<HTMLInputElement>('[data-ll-name]').forEach((inp) => inp.oninput = () => { const li = Number(inp.dataset.llName); cfg.lists[li].name = inp.value; trboDirtyLists(); });
+  body.querySelectorAll<HTMLInputElement>('[data-ll-rssi]').forEach((inp) => inp.onchange = () => { const li = Number(inp.dataset.llRssi); trboRmRssi[cfg.lists[li].itemId] = parseInt(inp.value, 10) || -108; trboDirtyLists(); });
+  body.querySelectorAll<HTMLElement>('[data-ll-add]').forEach((el) => el.onclick = () => { const [li, ch] = el.dataset.llAdd!.split(':').map(Number); const l = cfg.lists[li]; (cfg.members[l.itemId] ??= []).push(ch); trboDirtyLists(); renderTrboChLists(kind); });
+  body.querySelectorAll<HTMLElement>('[data-ll-rem]').forEach((el) => el.onclick = () => { const [li, i] = el.dataset.llRem!.split(':').map(Number); (cfg.members[cfg.lists[li].itemId] ?? []).splice(i, 1); trboDirtyLists(); renderTrboChLists(kind); });
+  body.querySelectorAll<HTMLElement>('[data-ll-del]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.llDel); const l = cfg.lists[li]; delete cfg.members[l.itemId]; delete trboRmRssi[l.itemId]; cfg.lists.splice(li, 1); trboDirtyLists(); renderTrboChLists(kind); });
+  const nb = body.querySelector<HTMLElement>('[data-ll-newlist]');
+  if (nb) nb.onclick = () => { const id = trboNewCapSeq--; cfg.lists.push({ itemId: id, name: `${cfg.defName}${cfg.lists.length + 1}` }); cfg.members[id] = []; if (cfg.hasRssi) trboRmRssi[id] = -108; trboDirtyLists(); renderTrboChLists(kind); };
+}
+function renderTrboCapVoice(): void { renderTrboChLists('capVoice'); }
+function renderTrboCapData(): void { renderTrboChLists('capData'); }
+function renderTrboRoam(): void { renderTrboChLists('roam'); }
 
+// ── Editable Capacity Plus Sites table ───────────────────────────────────────────────────────────────────
+// Each site row = Site ID + alias + Voice/Data/RX-group dropdowns (refs into the Cap+ Voice/Data lists and the
+// RX group lists). Writes via rebuildSiteList (full-record let rebuild), byte-validated. Add/delete sites is
+// gated on a live read (needs the ISH base to thread the site-let chain).
 function renderTrboCapSites(): void {
   const body = document.getElementById('capSitesBody'); if (!body) return;
-  if (!trboCapSites.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Capacity Plus sites.</div>'; return; }
-  body.innerHTML = trboCapSites.map((l) => {
+  const addListBtn = trboFileMode ? '' : `<div class="frow" style="margin-bottom:10px"><button class="mini" data-cs-newlist="1">＋ Add site list</button></div>`;
+  if (!trboCapSites.length) { body.innerHTML = addListBtn + `<div class="placeholder">No site lists. ${trboFileMode ? 'This codeplug has none.' : 'Add one, or Read the radio / open a codeplug.'}</div>`; wireTrboSites(body); return; }
+  const refOpts = (sel: number, src: Array<{ itemId: number; name: string }>) =>
+    `<option value="0"${!sel ? ' selected' : ''}>None</option>` + src.map((x) => `<option value="${x.itemId}"${x.itemId === sel ? ' selected' : ''}>${esc(x.name) || '(unnamed)'}</option>`).join('');
+  body.innerHTML = addListBtn + trboCapSites.map((l, li) => {
+    const del = trboFileMode ? '' : `<button class="mini" data-cs-del="${li}" title="Delete list">✕ Delete</button>`;
+    const addSite = trboFileMode ? '' : `<div class="frow" style="margin-top:6px"><button class="mini" data-cs-addsite="${li}">＋ Add site</button></div>`;
     const rows = l.sites.length
-      ? l.sites.map((s) => `<tr><td>${s.siteId}</td><td>${esc(s.name) || '(unnamed)'}</td><td>${s.voiceName || 'None'}</td><td>${s.dataName || 'None'}</td><td>${s.rxGroupName || 'None'}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="dl-empty">No sites in this list</td></tr>';
-    return `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>
-      <table class="trbo-sitetable"><thead><tr><th>Site ID</th><th>Site Alias</th><th>Voice List</th><th>Data List</th><th>RX Group List</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }).join('') + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
+      ? l.sites.map((s, si) => `<tr>
+          <td><input type="number" min="1" max="255" data-cs-siteid="${li}:${si}" value="${s.siteId}" style="width:60px"></td>
+          <td><input type="text" maxlength="16" data-cs-name="${li}:${si}" value="${esc(s.name)}" style="width:150px"></td>
+          <td><select data-cs-voice="${li}:${si}">${refOpts(s.voiceRef ?? 0, trboCapVoice)}</select></td>
+          <td><select data-cs-data="${li}:${si}">${refOpts(s.dataRef ?? 0, trboCapData)}</select></td>
+          <td><select data-cs-rx="${li}:${si}">${refOpts(s.rxGroupRef ?? 0, trboRxGroups as any)}</select></td>
+          ${trboFileMode ? '' : `<td><button class="mini" data-cs-delsite="${li}:${si}" title="Remove site">✕</button></td>`}
+        </tr>`).join('')
+      : `<tr><td colspan="${trboFileMode ? 5 : 6}" class="dl-empty">No sites in this list</td></tr>`;
+    return `<div class="trbo-listblock"><div class="frow" style="gap:8px;align-items:center;margin-bottom:6px"><b>Name</b><input type="text" maxlength="16" data-cs-listname="${li}" value="${esc(l.name)}" style="width:200px"><span style="flex:1"></span>${del}</div>
+      <table class="trbo-sitetable"><thead><tr><th>Site ID</th><th>Site Alias</th><th>Voice List</th><th>Data List</th><th>RX Group List</th>${trboFileMode ? '' : '<th></th>'}</tr></thead><tbody>${rows}</tbody></table>${addSite}</div>`;
+  }).join('');
+  wireTrboSites(body);
 }
-function renderTrboCapVoice(): void {
-  const body = document.getElementById('capVoiceBody'); if (!body) return;
-  if (!trboCapVoice.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Voice lists.</div>'; return; }
-  // OEM shows each voice slot as an ID pair 1-2, 3-4, … 15-16 (two timeslots per repeater).
-  const slotPair = (i: number) => `${i * 2 + 1}-${i * 2 + 2}`;
-  const capCh = (c: any) => (c.channelType ?? 0) >= 2;   // Capacity Plus channels only
-  body.innerHTML = trboCapVoice.map((l) =>
-    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [], slotPair, capCh)}`).join('')
-    + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
-}
-function renderTrboCapData(): void {
-  const body = document.getElementById('capDataBody'); if (!body) return;
-  if (!trboCapData.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Data lists.</div>'; return; }
-  const capCh = (c: any) => (c.channelType ?? 0) >= 2;   // Capacity Plus channels only
-  body.innerHTML = trboCapData.map((l) =>
-    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [], undefined, capCh)}`).join('')
-    + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
-}
-function renderTrboRoam(): void {
-  const body = document.getElementById('roamBody'); if (!body) return;
-  if (!trboRoam.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Roam lists.</div>'; return; }
-  // RSSI: the .ctb path carries the signed dBm directly (l.rssi); the live path gives a raw byte — decode as
-  // signed int8, and fall back to the OEM default (−108) when unset (0). Roam lists hold only digital channels.
-  const digitalCh = (c: any) => (c.channelType ?? 0) >= 1;
-  body.innerHTML = trboRoam.map((l) => {
-    const rssi = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108);
-    return `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>
-      ${trboDualListHtml(l.memberRefs ?? [], undefined, digitalCh)}
-      <div class="trbo-rssi">RSSI Threshold (dBm): <b>${rssi}</b></div>`;
-  }).join('') + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
+function wireTrboSites(body: HTMLElement): void {
+  const two = (el: HTMLElement, key: string) => el.dataset[key]!.split(':').map(Number) as [number, number];
+  body.querySelectorAll<HTMLInputElement>('[data-cs-listname]').forEach((inp) => inp.oninput = () => { trboCapSites[Number(inp.dataset.csListname)].name = inp.value; trboDirtyLists(); });
+  body.querySelectorAll<HTMLInputElement>('[data-cs-siteid]').forEach((inp) => inp.onchange = () => { const [li, si] = two(inp, 'csSiteid'); trboCapSites[li].sites[si].siteId = Math.max(1, Math.min(255, parseInt(inp.value, 10) || 1)); trboDirtyLists(); });
+  body.querySelectorAll<HTMLInputElement>('[data-cs-name]').forEach((inp) => inp.oninput = () => { const [li, si] = two(inp, 'csName'); trboCapSites[li].sites[si].name = inp.value; trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-voice]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csVoice'); trboCapSites[li].sites[si].voiceRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-data]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csData'); trboCapSites[li].sites[si].dataRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-rx]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csRx'); trboCapSites[li].sites[si].rxGroupRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
+  body.querySelectorAll<HTMLElement>('[data-cs-delsite]').forEach((el) => el.onclick = () => { const [li, si] = two(el, 'csDelsite'); trboCapSites[li].sites.splice(si, 1); trboDirtyLists(); renderTrboCapSites(); });
+  body.querySelectorAll<HTMLElement>('[data-cs-addsite]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.csAddsite); const l = trboCapSites[li]; l.sites.push({ itemId: trboNewCapSeq--, name: `Site${l.sites.length + 1}`, siteId: l.sites.length + 1, voiceRef: 0, dataRef: 0, rxGroupRef: 0 }); trboDirtyLists(); renderTrboCapSites(); });
+  body.querySelectorAll<HTMLElement>('[data-cs-del]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.csDel); delete trboRmRssi[trboCapSites[li].itemId]; trboCapSites.splice(li, 1); trboDirtyLists(); renderTrboCapSites(); });
+  const nb = body.querySelector<HTMLElement>('[data-cs-newlist]');
+  if (nb) nb.onclick = () => { const id = trboNewCapSeq--; trboCapSites.push({ itemId: id, name: `Site List${trboCapSites.length + 1}`, rssi: -108, sites: [] }); trboRmRssi[id] = -108; trboDirtyLists(); renderTrboCapSites(); };
 }
 
 function renderTrboQcii(): void {
@@ -5021,6 +5075,14 @@ $('write').onclick = async () => {
       scanLists: trboScanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberChannelIds: trboScMembers[s.itemId] ?? [],
         priority1: trboScPri[s.itemId]?.p1 ?? -1, priority2: trboScPri[s.itemId]?.p2 ?? -1, designatedTx: trboScPri[s.itemId]?.dtx ?? -1,
         plType: s.plType, talkback: s.talkback, channelMarker: s.channelMarker, signalingHoldMs: s.signalingHoldMs, prioritySampleMs: s.prioritySampleMs })),
+      // Roam / Capacity Plus Voice / Data / Sites — same list machinery (applyListEdits/applyListName/
+      // rebuildListMembers + rebuildSiteList), byte-validated against his real codeplug.
+      roam: trboRoam.map((l) => ({ itemId: l.itemId, name: l.name, memberChannelIds: trboRmMembers[l.itemId] ?? [], rssi: trboRmRssi[l.itemId] ?? -108 })),
+      capVoice: trboCapVoice.map((l) => ({ itemId: l.itemId, name: l.name, memberChannelIds: trboCvMembers[l.itemId] ?? [] })),
+      capData: trboCapData.map((l) => ({ itemId: l.itemId, name: l.name, memberChannelIds: trboCdMembers[l.itemId] ?? [] })),
+      capSites: trboCapSites.map((l) => ({ itemId: l.itemId, name: l.name, rssi: trboRmRssi[l.itemId] ?? -108,
+        sites: l.sites.map((s) => ({ letId: s.itemId, name: s.name, siteId: s.siteId,
+          voiceRef: (s.voiceRef ?? 0) < 0 ? 0 : (s.voiceRef ?? 0), dataRef: (s.dataRef ?? 0) < 0 ? 0 : (s.dataRef ?? 0), rxGroupRef: (s.rxGroupRef ?? 0) < 0 ? 0 : (s.rxGroupRef ?? 0) })) })),
     } : undefined;
     // Contact edits (field edits + add/delete, both kinds). Sent whenever contacts are dirty; a no-op
     // when nothing changed (every existing contact kept → byte-identical).

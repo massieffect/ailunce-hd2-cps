@@ -403,15 +403,27 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > 6. ✅ **DONE — Channel Pool node added** under Channels (nav `data-view="chanpool"`): jumps to the Zone List and
 >    auto-selects the `isPool` master pool (holds unassigned channels). Verified on-device (empty on the sample —
 >    all 87 ch are zone-assigned, which is correct).
-> 7. ✅ **DONE 2026-12-17 (display-only, write-gated) — Roam List + Capacity Plus Voice/Data/Sites screens built**
->    from the decrypted CPLayout + validated on device (see the "DONE" block below). Was a real gap (my earlier
->    "data-blocked" deferral was wrong). The radio IS entitled (Device Information ▸ Device Features, IMG_0430: Capacity Plus
->    Single-Site AND Multi-Site = "Free") and the OEM CPS **renders these editors for the SAME conventional sample**
->    — Roam/List1 and Cap+ Voice/Data List1 + Sites as the Available/Members dual-list (IMG_0413) and a Sites table.
->    Showing the existing `List1`/`Site1` scaffolding editably is NOT speculative — it mirrors exactly what the OEM
->    draws for this file; the byte layout is RE-able from the same decoded XML (`CAPACITY_PLUS_UCL_DLL`,
->    `LCP_STLST_DLL`, `CP_SCNROAMLISTIT`, `SSP_RSSITHRFORROAM`). My "SPECULATIVE / data-blocked" call confused
->    "sample holds only defaults" with "cannot render the editor". BUILD the dual-list editors. (Re-audit 2026-12-17.)
+> 7. ✅ **DONE 2026-12-17 — Roam List + Capacity Plus Voice/Data/Sites screens FULLY EDITABLE + WRITABLE.**
+>    Built from the decrypted CPLayout, byte-validated against his real codeplug + the DMR sample, and validated on
+>    device. The radio IS entitled (Device Information ▸ Device Features, IMG_0430: Capacity Plus Single-Site AND
+>    Multi-Site = "Free") and the OEM CPS renders these editors for the SAME conventional sample — Roam/List1 and
+>    Cap+ Voice/Data List1 + Sites as the Available/Members dual-list (IMG_0413) and a Sites table.
+>    **Editable UI:** Roam/Voice/Data = per-list name + Available|Members dual list (click a row to move) + (roam)
+>    RSSI threshold input + add/delete list; Sites = per-row Site ID / alias text + Voice/Data/RX-group dropdowns +
+>    add/delete site. Dirty edits flow through `listEdits.{roam,capVoice,capData,capSites}` → the SAME HW-proven
+>    write machinery as scan/RX-group lists (`applyListEdits`/`applyListName`/`rebuildListMembers` +
+>    `rebuildSiteList`/`applyRoamHeader`/`applySiteListHeader`). Offsets mined from the decoded XML
+>    (`CAPACITY_PLUS_UCL_DLL`, `LCP_STLST_DLL`, `CP_SCNROAMLISTIT`, `SSP_RSSITHRFORROAM`) and byte-validated:
+>    9/9 offline against his real codeplug + 13 `npm run verify` anchors (roam/voice/site no-op byte-identical,
+>    member add→remove byte-identical, roam RSSI signed-byte, site-row refs round-trip). On-device (DMR sample
+>    `.ctb`): Roam "DMRVA" RSSI −108 with 86 digital Available, click-to-add moves a channel to Members and dirties
+>    Write; Voice/Data "List1"; Sites row Site1/List1 (= OEM IMG_0428) with populated dropdowns; 0 console/page errors.
+>    Dynamic-size integrity (`mototrbo_integrity.ts`) already covers these list types (DBSL + ASSC pairings), so
+>    member/site count changes recompute `0x000a` correctly. Add/delete WHOLE lists is gated on a live radio read
+>    (`trboFileMode`) — a `.ctb` import has no ISH base to thread the member chain (same posture as new scan/RX lists
+>    + the `.rdt` import). ⚠️ His radio is conventional, so a POPULATED Cap+ write has not yet been exercised on HW;
+>    the encoders are byte-proven against his real data + the DMR sample, the same safety bar as the shipped scan
+>    editor. (Built + validated 2026-12-17.)
 > 8. ⏳ **OPEN — Clone** (Device menu Ctrl+F3 + toolbar). Needs a second radio to test; deferred.
 > 9. ⏳ **OPEN — Reports** toolbar/menu item — not built (low value; read-only report export).
 > 10. ⏳ **OPEN — Basic / Expert View toggle** — Expert exposes extra fields; Massi already shows an "Advanced
@@ -461,33 +473,48 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   Pin#9 Unassigned/High/✓, Pin#12 Unassigned/Low/✓ — EXACTLY matching OEM IMG_0379. Verified on device
 >   (correct values, per-pin Feature lists, 0 errors). Portable pin map: Pin #4=GPIO1, #5=GPIO2 (hidden), #9=GPIO3,
 >   #12=GPIO4.
-> - ✅ **DONE 2026-12-17 — Roam List + Cap+ Voice/Data/Sites screens + Device Info extra fields.** Built from the
->   decrypted CPLayout ground truth, display-only (write GATED — his radio is conventional, so every Cap+/roam list
->   is the empty default "List1"; no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO writes
->   persist to flash — same gating posture as the `.rdt` import and the V1 boot-logo). Parse: live-radio item path
+> - ✅ **DONE 2026-12-17 — Roam List + Cap+ Voice/Data/Sites screens + Device Info extra fields; now FULLY
+>   EDITABLE + WRITABLE** (owner: "FIGURE IT OUT … MUST HAVE 1:1"). Built from the
+>   decrypted CPLayout ground truth. **Write path reuses the SAME HW-proven list machinery as scan/RX-group lists**
+>   (`applyListEdits`/`applyListName`/`rebuildListMembers` + `rebuildSiteList`/`applyRoamHeader`/`applySiteListHeader`),
+>   wired in `main.ts radio:mototrboWrite` under `listEdits.{roam,capVoice,capData,capSites}` and the renderer's
+>   `trboListsDirty` flag. Byte-validated: 9/9 offline vs his real codeplug + **13 `npm run verify` anchors**
+>   (roam/voice/site no-op byte-identical, member add→remove byte-identical, roam RSSI signed-byte @hdr+54, site-row
+>   alias/siteId/voice/data/rxgrp refs round-trip). Editable renderer: Roam/Voice/Data = per-list name input +
+>   Available|Members dual list (click a row to move it) + roam RSSI input + add/delete list; Sites = per-row Site ID
+>   / alias inputs + Voice/Data/RX-group dropdowns (refs into the Cap+ Voice/Data lists + RX group lists) + add/delete
+>   site. Add/delete WHOLE lists is gated on a live radio read (`trboFileMode`) — a `.ctb` import has no ISH base to
+>   thread the member chain (same posture as new scan/RX lists + the `.rdt` import); member edits still display on an
+>   import. Dynamic-size integrity (`mototrbo_integrity.ts`) already covers these list types (DBSL 4010/4009, 4007/4006,
+>   4005/4004, 3969/3968 + ASSC pairings), so count changes recompute `0x000a` correctly. ⚠️ His radio is conventional,
+>   so a POPULATED Cap+ write has not yet been exercised on HW — the encoders are byte-proven against his real data +
+>   the DMR sample, same safety bar as the shipped scan editor. Parse: live-radio item path
 >   in `mototrbo.ts` (`capSitesListsFromItems`/`capVoiceListsFromItems`/`capDataListsFromItems`/`roamListsFromItems`,
 >   type nums 3969/3968 Sites · 4007/4006 Voice · 4005/4004 Data · **4010/4009 Roam (`ST_SRCH` — its OWN ISH
 >   type, NOT SCAN_PER)**, offsets `LCPSTLST_SITEALIAS@0 /
 >   VCLSTIT@32 / DTLSTIT@36 / SITEID@40 / RXGRPLSTIT@42`; roam `SSP_SCANLISTALIAS@20 / SSP_RSSITHRFORROAM@54`),
->   and the `.ctb` XML path in `ctb.ts`. Render in
->   `renderer.ts` (`renderTrboCap{Sites,Voice,Data}`/`renderTrboRoam` filling the existing nav view sections; Sites
->   table = Site ID/Alias/Voice List/Data List/RX Group List, Voice/Data = Available|Members dual-list, Roam adds
->   RSSI Threshold). The Available column is filtered to the channel kinds the OEM allows (roam = digital only;
+>   and the `.ctb` XML path in `ctb.ts`. Editable render in
+>   `renderer.ts` (`renderTrboChLists('roam'|'capVoice'|'capData')` + `renderTrboCapSites`/`wireTrboSites`; Sites
+>   table = editable Site ID/Alias inputs + Voice/Data/RX-group dropdowns, Voice/Data = Available|Members dual-list
+>   with click-to-move, Roam adds an RSSI Threshold input). The Available column is filtered to the channel kinds the OEM allows (roam = digital only;
 >   Cap+ Voice/Data = Capacity Plus channels). **🐛 FIXED 2026-12-17 (owner: "it has DMR and is NOT 1:1"):** roam
 >   was wrongly parsing SCAN_PER (4081), so the SCAN list showed up under the Roam node. Roam/scan are DISTINCT
 >   ISH objects (channel ref `CP_SCANPERSLISTIT`→scan 4081 vs `CP_SCNROAMLISTIT`→roam `ST_SRCH` 4010). Now roam
 >   parses `ST_SRCH_DLH_TYPE`. **Re-validated on the DMR sample .ctb:** Roam now shows the REAL roam list
 >   **"DMRVA"** (RSSI −108, 0 members — matches the file's `ST_SRCH_DLL count = 0`), 86 digital-only Available
 >   channels; the scan list "Richmond" stays correctly under Scan (0 member DLLs in the file). 0 console errors.
->   **Validated on device vs the OEM sample (N4HDF .ctb):** Sites row = `[1, Site1, List1, None,
->   None]` (== OEM IMG_0428), Voice/Data = "List1" + 0 Cap+ Available/0 Members, Roam = "DMRVA" + RSSI
->   −108; 0 console errors. Also byte-validated offline vs his live-radio backup (site row decodes identically).
+>   **Validated on device vs the OEM sample (N4HDF .ctb), editable UI driven:** Sites row = `[1, Site1, List1,
+>   None, None]` (== OEM IMG_0428) with editable siteId/alias + populated Voice/Data/RX dropdowns; Voice/Data =
+>   "List1"; Roam = "DMRVA" RSSI −108 with 86 digital Available — clicking an Available channel moves it to Members
+>   and dirties Write (dirty tracking works); 0 console/page errors. Also byte-validated offline vs his live-radio
+>   backup (site row + no-op lists decode/re-encode identically).
 >   Device Info extras (`ctb.ts` deviceInfo + `renderTrboInfo`): Tanapa (RS_TANAPANUM), Model Number (RS_MODELNUM),
 >   Frequency Range (RS_BANDFREQRGN+RS_BANDSEL), Bootloader (CS_BLVER), Codeplug Version (RS_SECVERS), Last
 >   Programmed (RS_ORGPROG* → YYYY-MM-DD + source). Verified on device from the sample. ⚠️ Roam RSSI **byte**
 >   encoding (live path @54) is still unverified (his byte=0/unset); the `.ctb` carries the signed dBm directly, so
 >   the file path is exact and the live path shows the −108 default until a roam-populated radio confirms the scale.
->   Beta STAYS (display-complete, not write-complete for trunking).
+>   Beta STAYS pending a clean full screen-by-screen pass (write path byte-proven; a POPULATED Cap+ write not yet
+>   exercised on HW because his radio is conventional).
 >
 > 🔑 **HOW THE CPLAYOUT WAS DECRYPTED (method, for next session — keys are LOCAL-ONLY, NEVER committed):** the
 > OEM CPS metadata `*.xml.rm` resources are **AES-256-CBC** encrypted (`Motorola.Common.CommonLib.

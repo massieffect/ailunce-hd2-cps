@@ -1054,6 +1054,10 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
 // contact headers) — the chain length is the count.
 export const MOTOTRBO_SCAN_LET_LEN = 12;     // 6 prefix + LEDSZ 6
 export const MOTOTRBO_RXGROUP_LET_LEN = 10;  // 6 prefix + LEDSZ 4
+export const MOTOTRBO_ROAM_LET_LEN = 12;     // ST_SRCH_DLL: 6 prefix + LEDSZ 6 (channel ref member)
+export const MOTOTRBO_VOICE_LET_LEN = 12;    // TRUNK_PER_DLL: 6 prefix + LEDSZ 6 (channel ref member)
+export const MOTOTRBO_DATA_LET_LEN = 12;     // DATA_REVERT_PER_DLL: 6 prefix + LEDSZ 6 (channel ref member)
+export const MOTOTRBO_SITES_LET_LEN = 52;    // LCP_STLST_DLL: 6 prefix + LEDSZ 46 (full site record)
 
 /** Trace a list's member-let chain from its header FTLLISH head id, following NTLLISH @ let[0:4]. */
 function traceListChain(items: MototrboItem[], letType: number, headLetId: number): number[] {
@@ -1199,6 +1203,95 @@ export function applyListName(items: MototrboItem[], hdrType: number, itemId: nu
   });
 }
 
+/** Roam list header (ST_SRCH_DLH): set the RSSI Threshold (SSP_RSSITHRFORROAM @ hdr+54, signed int8 dBm). */
+export function applyRoamHeader(items: MototrboItem[], itemId: number, rssi: number): MototrboItem[] {
+  return items.map((it) => {
+    if (it.part === 0x80 && it.type === MOTOTRBO_ROAM_HDR_TYPE && it.id === itemId && it.data.length >= LIST_HDR_PREFIX + 55) {
+      const d = Uint8Array.prototype.slice.call(it.data);
+      d[LIST_HDR_PREFIX + 54] = ((rssi | 0) & 0xff);   // store signed byte (two's complement)
+      return { ...it, data: d };
+    }
+    return it;
+  });
+}
+
+// ── Capacity Plus Sites (LCP_STLST): header name + RSSI, and the full site-row let chain ──
+// Site row (LCP_STLST_DLL, 52 B = 6 prefix + 46 field area): LCPSTLST_SITEALIAS @6 (32 B UTF-16 BE),
+// LCPSTLST_VCLSTIT @38 (u32 ref → voice 0x0FA7), LCPSTLST_DTLSTIT @42 (u32 ref → data 0x0FA5),
+// LCPSTLST_SITEID @46 (byte), LCPSTLST_RXGRPLSTIT @48 (u32 ref → RX group 0x0FB5). Refs = 0 for None.
+export interface MototrboSiteRow { letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number; }
+/** Site list header: LCPSTLST_ALIAS @ hdr+0 (32 B name), LCPSTLST_GDSRRITHSHD @ hdr+33 (signed int8 RSSI). */
+export function applySiteListHeader(items: MototrboItem[], itemId: number, name: string, rssi: number): MototrboItem[] {
+  return items.map((it) => {
+    if (it.part === 0x80 && it.type === MOTOTRBO_SITES_HDR_TYPE && it.id === itemId && it.data.length >= LIST_HDR_PREFIX + 34) {
+      const d = Uint8Array.prototype.slice.call(it.data); const b = LIST_HDR_PREFIX;
+      for (let i = 0; i < 32; i++) d[b + i] = 0;
+      const nm = (name || '').slice(0, 16);
+      for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[b + i * 2] = (c >> 8) & 0xff; d[b + i * 2 + 1] = c & 0xff; }
+      d[b + 33] = ((rssi | 0) & 0xff);
+      return { ...it, data: d };
+    }
+    return it;
+  });
+}
+/** Build one 52-byte site let: [next:4][0x0001][alias 32][voiceRef 4][dataRef 4][siteId 1][pad 1][rxGroupRef 4]. */
+function buildSiteLet(nextLetId: number | null, row: MototrboSiteRow): Uint8Array {
+  const d = new Uint8Array(MOTOTRBO_SITES_LET_LEN);
+  if (nextLetId !== null) { d[0] = (MOTOTRBO_SITES_LET_TYPE >> 8) & 0xff; d[1] = MOTOTRBO_SITES_LET_TYPE & 0xff; d[2] = (nextLetId >> 8) & 0xff; d[3] = nextLetId & 0xff; }
+  d[4] = 0; d[5] = 1;  // LLEQ marker 0x0001
+  const b = LIST_LET_PREFIX;
+  const nm = (row.name || '').slice(0, 16);
+  for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[b + i * 2] = (c >> 8) & 0xff; d[b + i * 2 + 1] = c & 0xff; }
+  const wr = (off: number, ref: number) => { d[b + off] = (ref >>> 24) & 0xff; d[b + off + 1] = (ref >>> 16) & 0xff; d[b + off + 2] = (ref >>> 8) & 0xff; d[b + off + 3] = ref & 0xff; };
+  wr(32, row.voiceRef >>> 0); wr(36, row.dataRef >>> 0); d[b + 40] = row.siteId & 0xff; wr(42, row.rxGroupRef >>> 0);
+  return d;
+}
+/** Rebuild each site list's 0x0F80 let chain from the desired site rows (mirrors rebuildListMembers; reuses
+ *  let ids in chain order, frees surplus, allocates new ids for added rows, re-threads NTLLISH + header head). */
+export function rebuildSiteList(items: MototrboItem[], membership: Map<number, MototrboSiteRow[]>): MototrboItem[] {
+  const letType = MOTOTRBO_SITES_LET_TYPE, hdrType = MOTOTRBO_SITES_HDR_TYPE;
+  const allLetIds = items.filter((it) => it.part === 0x80 && it.type === letType).map((it) => it.id);
+  let nextFree = (allLetIds.length ? Math.max(...allLetIds) : -1) + 1;
+  const freeList: number[] = [];
+  const allocId = () => (freeList.length ? freeList.sort((a, b) => a - b).shift()! : nextFree++);
+  const headers = items.filter((it) => it.part === 0x80 && it.type === hdrType && it.data.length >= ZONE_HDR_HEAD_OFF + 4);
+  const headByHdr = new Map<number, number | null>();
+  const perHdr = new Map<number, Array<{ id: number; row: MototrboSiteRow }>>();
+  for (const h of headers) {
+    const headId = (h.data[ZONE_HDR_HEAD_OFF + 2] << 8) | h.data[ZONE_HDR_HEAD_OFF + 3];
+    const hasChain = ((h.data[ZONE_HDR_HEAD_OFF] << 8) | h.data[ZONE_HDR_HEAD_OFF + 1]) === letType;
+    const origIds = hasChain ? traceListChain(items, letType, headId) : [];
+    const rows = membership.get(h.id);
+    if (!rows) continue;   // untouched list: leave its lets as-is
+    const reuse = Math.min(rows.length, origIds.length);
+    for (let i = reuse; i < origIds.length; i++) freeList.push(origIds[i]);
+    perHdr.set(h.id, rows.map((row, i) => ({ id: i < origIds.length ? origIds[i] : -1, row })));
+  }
+  for (const [, rows] of perHdr) for (const r of rows) if (r.id < 0) r.id = allocId();
+  const newLets: MototrboItem[] = [];
+  const touched = new Set(perHdr.keys());
+  for (const [hId, rows] of perHdr) {
+    headByHdr.set(hId, rows.length ? rows[0].id : null);
+    rows.forEach((r, i) => newLets.push({ part: 0x80, type: letType, id: r.id, data: buildSiteLet(i < rows.length - 1 ? rows[i + 1].id : null, r.row) }));
+  }
+  // keep lets of untouched lists; drop lets of touched lists (they're re-emitted)
+  const touchedLetIds = new Set<number>();
+  for (const h of headers) if (touched.has(h.id)) {
+    const headId = (h.data[ZONE_HDR_HEAD_OFF + 2] << 8) | h.data[ZONE_HDR_HEAD_OFF + 3];
+    if (((h.data[ZONE_HDR_HEAD_OFF] << 8) | h.data[ZONE_HDR_HEAD_OFF + 1]) === letType) for (const id of traceListChain(items, letType, headId)) touchedLetIds.add(id);
+  }
+  const kept = items.filter((it) => !(it.part === 0x80 && it.type === letType && touchedLetIds.has(it.id))).map((it) => {
+    if (it.part === 0x80 && it.type === hdrType && headByHdr.has(it.id)) {
+      const nh = headByHdr.get(it.id)!; const d = Uint8Array.prototype.slice.call(it.data);
+      if (nh === null) { d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 0; }
+      else { d[8] = (letType >> 8) & 0xff; d[9] = letType & 0xff; d[10] = (nh >> 8) & 0xff; d[11] = nh & 0xff; }
+      return { ...it, data: d };
+    }
+    return it;
+  });
+  return [...kept, ...newLets];
+}
+
 // ── Zones (ZN_PER_ASGN list headers) ──
 // Zone header item `data` = a 12-byte list-header prefix then the 36-byte header field area
 // (ZP_ZONEALIAS @0 = 32-byte UTF-16 BE name, ZP_ZONETYPE @32, ZP_ZI @34 = u16 zone index). The
@@ -1337,7 +1430,7 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
 // LCPSTLST_SITEID @40 (u8), LCPSTLST_RXGRPLSTIT @42 (i32 ref → RX group list). Offsets validated against
 // his real codeplug (Site ID 1 / "Site1" / Voice "List1" / Data None / RX None = OEM IMG_0428).
 export interface MototrboCapSite { itemId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number; }
-export interface MototrboCapSiteList { itemId: number; name: string; sites: MototrboCapSite[]; }
+export interface MototrboCapSiteList { itemId: number; name: string; rssiRaw: number; sites: MototrboCapSite[]; }
 export function capSitesListsFromItems(items: MototrboItem[]): MototrboCapSiteList[] {
   const out: MototrboCapSiteList[] = [];
   for (const it of items) {
@@ -1359,7 +1452,7 @@ export function capSitesListsFromItems(items: MototrboItem[]): MototrboCapSiteLi
         });
       }
     }
-    out.push({ itemId: it.id, name: rdU16Z(d, b, 32), sites });
+    out.push({ itemId: it.id, name: rdU16Z(d, b, 32), rssiRaw: d[b + 33], sites });
   }
   return out;
 }

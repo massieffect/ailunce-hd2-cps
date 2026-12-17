@@ -662,8 +662,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
           return {
             capVoice: capVoice.map((v) => ({ itemId: v.itemId, name: v.name, memberCount: v.memberRefs.length, memberRefs: v.memberRefs })),
             capData: capData.map((v) => ({ itemId: v.itemId, name: v.name, memberCount: v.memberRefs.length, memberRefs: v.memberRefs })),
-            capSites: capSites.map((l) => ({ itemId: l.itemId, name: l.name, sites: l.sites.map((s) => ({
+            capSites: capSites.map((l) => ({ itemId: l.itemId, name: l.name, rssi: l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw, sites: l.sites.map((s) => ({
               itemId: s.itemId, name: s.name, siteId: s.siteId,
+              voiceRef: s.voiceRef & 0xffff, dataRef: s.dataRef & 0xffff, rxGroupRef: s.rxGroupRef & 0xffff,
               voiceName: refName(s.voiceRef, voiceById), dataName: refName(s.dataRef, dataById), rxGroupName: refName(s.rxGroupRef, rxGroupById),
             })) })),
             roam: roamListsFromItems(items as any).map((r) => ({ itemId: r.itemId, name: r.name, memberCount: r.memberRefs.length, memberRefs: r.memberRefs, rssiRaw: r.rssiRaw })),
@@ -682,13 +683,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyCapPlusSystem, applyQciiSystem, applyMdcSystem, applyPhoneSystem, applyTelemetry, applyPrivacyKeys, applyQuickText, applyOneTouch, applyProgramKeys, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyCapPlusSystem, applyQciiSystem, applyMdcSystem, applyPhoneSystem, applyTelemetry, applyPrivacyKeys, applyQuickText, applyOneTouch, applyProgramKeys, applyRoamHeader, applySiteListHeader, rebuildSiteList, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_DATA_LET_TYPE, MOTOTRBO_DATA_LET_LEN, MOTOTRBO_SITES_HDR_TYPE, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const { applyDynamicSize: applyTrboDynamicSize } = await import('../codeplug/mototrbo_integrity.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
@@ -791,6 +792,40 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       }
       const mem = new Map(listEdits.scanLists.filter((s) => s.itemId >= 0).map((s) => [s.itemId, s.memberChannelIds] as const));
       work = rebuildListMembers(work, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_CHANNEL_TYPE, mem);
+    }
+    // Roam lists (ST_SRCH): name + RSSI threshold + member channels. Same proven DLL-rebuild machinery.
+    if (listEdits?.roam?.length) {
+      work = applyListEdits(work, MOTOTRBO_ROAM_HDR_TYPE, 20, listEdits.roam.map((l) => ({ itemId: l.itemId, name: l.name })));
+      for (const l of listEdits.roam) if (l.itemId >= 0) {
+        work = applyListName(work, MOTOTRBO_ROAM_HDR_TYPE, l.itemId, 20, l.name);
+        if (l.rssi != null) work = applyRoamHeader(work, l.itemId, l.rssi);
+      }
+      const mem = new Map(listEdits.roam.filter((l) => l.itemId >= 0).map((l) => [l.itemId, l.memberChannelIds] as const));
+      work = rebuildListMembers(work, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_CHANNEL_TYPE, mem);
+    }
+    // Capacity Plus Voice lists (TRUNK_PER): name + member channels.
+    if (listEdits?.capVoice?.length) {
+      work = applyListEdits(work, MOTOTRBO_VOICE_HDR_TYPE, 0, listEdits.capVoice.map((l) => ({ itemId: l.itemId, name: l.name })));
+      for (const l of listEdits.capVoice) if (l.itemId >= 0) work = applyListName(work, MOTOTRBO_VOICE_HDR_TYPE, l.itemId, 0, l.name);
+      const mem = new Map(listEdits.capVoice.filter((l) => l.itemId >= 0).map((l) => [l.itemId, l.memberChannelIds] as const));
+      work = rebuildListMembers(work, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE, MOTOTRBO_VOICE_LET_LEN, MOTOTRBO_CHANNEL_TYPE, mem);
+    }
+    // Capacity Plus Data lists (DATA_REVERT): name + member channels.
+    if (listEdits?.capData?.length) {
+      work = applyListEdits(work, MOTOTRBO_DATA_HDR_TYPE, 0, listEdits.capData.map((l) => ({ itemId: l.itemId, name: l.name })));
+      for (const l of listEdits.capData) if (l.itemId >= 0) work = applyListName(work, MOTOTRBO_DATA_HDR_TYPE, l.itemId, 0, l.name);
+      const mem = new Map(listEdits.capData.filter((l) => l.itemId >= 0).map((l) => [l.itemId, l.memberChannelIds] as const));
+      work = rebuildListMembers(work, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_DATA_LET_TYPE, MOTOTRBO_DATA_LET_LEN, MOTOTRBO_CHANNEL_TYPE, mem);
+    }
+    // Capacity Plus Sites (LCP_STLST): header name + RSSI, then the full site-row let chain.
+    if (listEdits?.capSites?.length) {
+      work = applyListEdits(work, MOTOTRBO_SITES_HDR_TYPE, 0, listEdits.capSites.map((l) => ({ itemId: l.itemId, name: l.name })));
+      for (const l of listEdits.capSites) if (l.itemId >= 0) work = applySiteListHeader(work, l.itemId, l.name, l.rssi ?? -108);
+      const siteMap = new Map(listEdits.capSites.filter((l) => l.itemId >= 0).map((l) => [l.itemId, l.sites.map((s) => ({
+        letId: s.letId, name: s.name, siteId: s.siteId,
+        voiceRef: s.voiceRef >>> 0, dataRef: s.dataRef >>> 0, rxGroupRef: s.rxGroupRef >>> 0,
+      }))] as const));
+      work = rebuildSiteList(work, siteMap);
     }
     let newItems = rebuildChannelList(work, mergedChannels as any);
     // Zone↔channel assignment edits (reorder / add / remove a channel within a zone): rebuild every

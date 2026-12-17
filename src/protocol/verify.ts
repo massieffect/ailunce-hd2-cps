@@ -872,6 +872,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   radcfg[20] = 25;
   // RC_TXHGHPWR1 @128 u16 raw=385 → 38.5 W
   radcfg[128] = (385 >> 8) & 0xff; radcfg[129] = 385 & 0xff;
+  // Analog Sel-Call block @301/302 = his REAL IMG_0387 codeplug: byte301=0x58 → Call Alert(b6)=1 /
+  // Sel Call Encode(b4)=1 / Sel Call Tone(b5)=0=Always / Hang Time(b3:0)=8→4000 ms; byte302=10 → Auto Reset 10 s.
+  radcfg[301] = 0x58; radcfg[302] = 10;
   const surc = new Uint8Array(20);  surc[11] = 5;            // SURC_TXTMSGALTTNDUR raw 5 → 5 min
   const txt = new Uint8Array(8);    txt[2] = 16;             // CTMSG_SCANPREAMBLEDUR raw 16 → 960 ms
   const pswd = new Uint8Array(12);                            // PSWD string "1111" UTF-16BE
@@ -896,6 +899,16 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO GenSet PSWD_PSWDDATA reads "1111" (PSWD block)', val('PSWD_PSWDDATA') === '1111');
   check('MOTOTRBO GenSet GPS_GPSEN reads on (GPS block)', val('GPS_GPSEN') === 1);
   check('MOTOTRBO GenSet CR_MONTYPE reads 1=Silent (CNV_RAD byte0 bit4)', val('CR_MONTYPE') === 1);
+  // Analog Sel-Call (OEM IMG_0387) — byte-exact vs his real codeplug
+  check('MOTOTRBO GenSet RC_QCIICALLALERTENCODE reads on (byte301 b6)', val('RC_QCIICALLALERTENCODE') === 1);
+  check('MOTOTRBO GenSet RC_QCIISELCALLENCODE reads on (byte301 b4)', val('RC_QCIISELCALLENCODE') === 1);
+  check('MOTOTRBO GenSet RC_QCIIBASICSELCALL reads 0=Always (byte301 b5, his real codeplug)', val('RC_QCIIBASICSELCALL') === 0);
+  check('MOTOTRBO GenSet RC_SECAHTTIMER raw 8 → 4000 ms (byte301 b3:0)', val('RC_SECAHTTIMER') === 4000);
+  check('MOTOTRBO GenSet RC_QCIIAUTORESETTIMER reads 10 sec (byte302)', val('RC_QCIIAUTORESETTIMER') === 10);
+  // edit Sel Call Tone Always(0) → Pre(1): sets byte301 b5 only
+  const wSct = trboApplySettings(items as any, { RC_QCIIBASICSELCALL: 1 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+  check('MOTOTRBO GenSet RC_QCIIBASICSELCALL Pre sets byte301 b5 only',
+    wSct[301] === (radcfg[301] | 0x20) && wSct.every((b, i) => i === 301 || b === radcfg[i]));
   // Talk Permit Tone composite: RC_TPTEN(byte1 b5) + RC_ANLGTPTEN(byte254 b1). radcfg starts 0 → None.
   check('MOTOTRBO GenSet RC_GUITPT composite reads 0 (None) when both bits clear', val('RC_GUITPT') === 0);
   // write 3 (Analog and Digital) → sets BOTH bits, reads back 3

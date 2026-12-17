@@ -572,6 +572,23 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   "Remote Monitor Duration (sec)". 2 verify anchors (raw 2 → 30 sec; edit 60 sec → raw 5 @byte1 only). **Lesson:
 >   grep the CPLayout by the XML element name, not the help-pane alias — the help node `DSS_RMOTDUR` and the stored
 >   field `DSS_RMOTTXTMR` are different strings for the same field, and the mismatch hid a real gap for 3 days.**
+> - **Analog Signaling "Sel Call Tone" was MISSING — now added + byte-validated (2026-12-17).** OEM IMG_0387
+>   (Signaling Systems ▸ Analog) shows FIVE fields: Call Alert Encode / Sel Call Encode / **Sel Call Tone [Always ▼]**
+>   / Sel Call Hang Time (ms) / Auto Reset Timer (sec). Massi had the other four but NOT Sel Call Tone — a prior note
+>   had called `RC_QCIIBASICSELCALL` "ModelTiering-hidden for a_MATRIX, so correctly omitted," which the actual CPS
+>   screen of HIS radio contradicts (another ModelTiering over-exclusion, like the Phone Pause Duration miss). Added
+>   `RC_QCIIBASICSELCALL` to `GENSET_FIELDS` as a List @**byte301 bit5** (RAD_CFG 0x000A), Lov **0=Always / 1=Pre**
+>   (help order; "defines when the Radio ID is sent during a Selective Call"). **Polarity byte-validated against his
+>   REAL radio read** (today's `trbo_backup`, which IS the IMG_0387 codeplug): RAD_CFG byte301=0x58 → Call Alert b6=1 /
+>   Sel Call Encode b4=1 / **Sel Call Tone b5=0 = "Always"** (matching the screenshot) / Hang Time b3:0=8 → 4000 ms,
+>   byte302=10 → Auto Reset 10 s — every adjacent field matches IMG_0387 exactly, confirming the offset + the 0=Always
+>   mapping are right (NOT guessed). Both paths: live (`radioSettingsFromItems`/`applyRadioSettings`) + `.ctb`
+>   (`SETTINGS_ENUM_TOKENS` ALWAYS→0/PRE→1) + renderer Lov. 7 verify anchors (the 5 analog fields read byte-exact +
+>   Pre edit sets b5 only + no-op byte-identical). Driven on device: General Settings shows `Sel Call Tone` as a
+>   dropdown `Always | Pre`, value 0 = "Always". (Massi groups these RAD_CFG analog fields on General Settings, per the
+>   one-canonical-nav rule; the OEM puts them on Signaling ▸ Analog — same fields, Massi's grouping.) **Lesson
+>   (again): the OEM SCREEN of his radio beats any ModelTiering/report inference — and when enum polarity is unknown,
+>   read it off his real codeplug at a state the screenshot pins, don't guess.**
 > - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
 >   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
 >   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.

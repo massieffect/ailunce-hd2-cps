@@ -74,6 +74,8 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   // Monitor Type — 1-bit field; codes are the renderer's option-list positions (OEM _Lov leaves them null).
   CR_MONTYPE: { OPENSQUELCH: 0, SILENT: 1 },
   RC_PRVCYSVCTP: { NONE: 0, BASICPRVCY: 1, ENHPRVCY: 2 },
+  // Sel Call Tone (RC_QCIIBASICSELCALL_Lov): ALWAYS=0 / PRE=1 (byte-validated vs his real RAD_CFG bit5=0="Always").
+  RC_QCIIBASICSELCALL: { ALWAYS: 0, PRE: 1 },
   // 3rd-party cable mode: base codes + the OEM FRONT/REAR dual-connector aliases (REARIP/REARNONIP mobile-only).
   ACCY_3RDPPCBLMD: { MOTOSTR: 0, DEFAULT: 0, IP: 1, NONIP: 2, TELEMETRY: 3, GENERIC: 4, MBPTT: 5, FRONTIP: 1, FRONTNONIP: 2, REARIP: 16, REARNONIP: 32 },
   // GPIO Physical Pins (block 0x6c). FS token→code from the Matrix AC_GPIOnFS_Lov; AL from AC_GPIOnAL_Lov.

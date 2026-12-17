@@ -262,12 +262,19 @@ export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bi
   // here (PRIVACY_SERVICE 0x73 / ENHPRI 0xFAB expose 0 editable fields in the metadata).
   { name: "RC_PRVCYSVCTP", label: "Privacy Type", off: 3, bit: 1, width: 2, size: 1, type: "Byte", ftype: "List", lov: "RC_PRVCYSVCTP_Lov" },
   // Quik-Call II / Sel-Call radio-wide behaviour (RAD_CFG). The QCII/Sel-Call SYSTEM block (3998) is
-  // NEO/Morpheus-only (not shown on a_MATRIX), but these 4 RAD_CFG fields ARE a_MATRIX-visible
-  // (ModelTiering) AND rendered (report+help) on his XPR 6550. Validated vs his block (all = defaults:
-  // Call Alert/Sel Call Encode on, Hang Time 4000 ms, Auto Reset 10 s). RC_QCIIBASICSELCALL is
-  // ModelTiering-hidden for a_MATRIX, so correctly omitted.
+  // NEO/Morpheus-only (not shown on a_MATRIX), but these 5 RAD_CFG fields ARE a_MATRIX-visible AND
+  // rendered on his XPR 6550 (OEM IMG_0387 Signaling Systems > Analog section). Validated byte-exact vs
+  // his real RAD_CFG (= the IMG_0387 codeplug): byte301=0x58 → Call Alert on / Sel Call Encode on /
+  // Sel Call Tone bit5=0=Always / Hang Time 4000 ms; byte302=10 → Auto Reset 10 s. (Massi groups these
+  // RAD_CFG analog fields on the General Settings screen, per the one-canonical-nav rule.)
+  // ⚠️ CORRECTION 2026-12-17: RC_QCIIBASICSELCALL "Sel Call Tone" was previously called "ModelTiering-
+  // hidden for a_MATRIX, so correctly omitted" — WRONG. IMG_0387 shows it on his radio as a dropdown
+  // (Always/Pre). The ModelTiering inference lost to the actual CPS screen (THE MAIN RULE).
   { name: "RC_QCIICALLALERTENCODE", label: "Call Alert Encode", off: 301, bit: 6, width: 1, size: 1, type: "Byte", ftype: "Bool" },
   { name: "RC_QCIISELCALLENCODE", label: "Sel Call Encode", off: 301, bit: 4, width: 1, size: 1, type: "Byte", ftype: "Bool" },
+  // Sel Call Tone (RC_QCIIBASICSELCALL @301 bit5): Lov 0=Always / 1=Pre (help order; his real bit5=0 reads
+  // "Always", matching IMG_0387). Defines when the Radio ID is sent during a Selective Call.
+  { name: "RC_QCIIBASICSELCALL", label: "Sel Call Tone", off: 301, bit: 5, width: 1, size: 1, type: "Byte", ftype: "List", lov: "RC_QCIIBASICSELCALL_Lov" },
   { name: "RC_SECAHTTIMER", label: "Sel Call Hang Time (ms)", off: 301, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 0, step: 500, max: 7000 },
   { name: "RC_QCIIAUTORESETTIMER", label: "Auto Reset Timer (sec)", off: 302, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 0, step: 1, max: 255 },
 ];

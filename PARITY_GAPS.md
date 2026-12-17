@@ -492,6 +492,15 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   Voice/Data editors: byte-validated offline, but a POPULATED Cap+ write is not HW-exercised on his conventional
 >   radio. Driven on the sample (List1, add/remove member → Write dirty), 0 errors. (Was read-only; made editable to
 >   match the OEM screen + the Cap+ Voice/Data decision.)
+> - **Zone grid enriched to mirror the OEM per-position columns (2026-12-17).** The OEM zone view (IMG_0415) is a wide
+>   grid: Position | Channel Name | Channel Bandwidth | Scan List | Scan/Roam List | Auto Scan | Color Code |
+>   Repeater/Time Slot | Allow Talkaround | Site List | Cap+ Voice/Data List. Every one of those columns is a CHANNEL
+>   field, 100% editable in Massi's Channel editor (IMG_0429, audited complete). Massi's zone view showed only
+>   # | Channel | RX; it now adds the most-used params inline as READ-ONLY (BW kHz, CC/TS, Talkaround) with a caption
+>   that channel params are edited in the Channel editor (same as the OEM: a row opens the channel). The editable
+>   controls stay membership + order ("Drag channels to desired position"). Driven on the sample, 0 errors. (Full
+>   inline editing of all 12 columns per position would just duplicate the Channel editor; field coverage is already
+>   complete, so this is a presentation mirror, not a missing capability.)
 > - **Remaining honest limitation:** Phone **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) are not parsed as entries — the
 >   sample's Phone list is empty (header only), so there's no fixture to validate a parser; the Phone sub-node exists
 >   and shows "No Phone contacts" (correct for his data + the sample). The Signaling "Digital/Analog" node is KEPT (it

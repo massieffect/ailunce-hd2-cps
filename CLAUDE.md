@@ -120,7 +120,11 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   `npm run verify` anchors (no-op/add/remove byte-identical, 0x0FA2 ref, rename). Same safety bar as Cap+
   Voice/Data — a POPULATED Cap+ write is not HW-exercised on his conventional radio, but the encoder is identical
   to the HW-proven digital-RX path. **View ▸ Help Pane toggle wired**
-  (`toggleTrboHelp`; the OEM context-help dock was built but the menu toggle was dead). Honest remaining: Phone
+  (`toggleTrboHelp`; the OEM context-help dock was built but the menu toggle was dead). **Zone grid enriched to
+  mirror OEM IMG_0415** — the zone member table now shows per-position channel params inline (BW kHz / CC·TS /
+  Talkaround) READ-ONLY (edited in the Channel editor, same as the OEM); editable controls stay membership+order.
+  **One Touch Access columns reordered to OEM order** (# | Mode | Call | Call Type | Text Message, IMG_0381).
+  Honest remaining: Phone
   **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) aren't parsed as entries (no fixture — the sample's phone list is empty),
   so that sub-node shows "No Phone contacts"; the Signaling "Digital/Analog" node is KEPT (holds real editable fields;
   dropping it would orphan them). All driven on device vs the sample .ctb, 0 errors. Beta is an

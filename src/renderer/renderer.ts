@@ -3032,9 +3032,17 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
     return;
   }
   const members = trboZoneMembers[z.itemId] ?? [];
+  // Mirror the OEM zone grid (IMG_0415): per-position channel params shown inline. Channel params are READ-ONLY
+  // here (muted) — they are edited in the Channel editor, same as the OEM (double-click a row → channel); the
+  // editable controls in this grid are membership + order, matching the OEM "Drag channels to desired position".
   const rows = members.map((recId, i) => {
     const c = trboChByRec(recId);
+    const dig = c ? trboIsDigitalCh(c.channelType) : false;
+    const bw = dig ? '12.5' : (c ? (TRBO_BW[c.bandwidth] ?? '—') : '—');
+    const ccts = dig && c ? `CC${esc(String(c.colorCode))}/TS${esc(String((c.timeslot ?? 0) + 1))}` : '—';
+    const ta = c?.talkaround ? '✓' : '—';
     return `<tr><td class="num">${trboRecDisplayNum(recId)}</td><td>${esc(c?.name || '(unnamed)')}</td><td class="num">${c?.rxMHz ? c.rxMHz.toFixed(5) : ''}</td>
+      <td class="num muted">${bw}</td><td class="muted">${ccts}</td><td class="muted" style="text-align:center">${ta}</td>
       <td style="white-space:nowrap">
         <button class="mini" data-zmove="up" data-zi="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
         <button class="mini" data-zmove="down" data-zi="${i}" ${i === members.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
@@ -3046,8 +3054,8 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   const addOpts = trboChannels.filter((c) => !inZone.has(c.itemId))
     .map((c, idx) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
   detail.innerHTML = nameField +
-    `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s)</span></div>
-     <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="placeholder">No channels in this zone.</td></tr>'}</tbody></table>
+    `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s) · drag order with ↑↓ · channel parameters are read-only here — edit in the Channel editor</span></div>
+     <table class="grid"><thead><tr><th class="num">#</th><th>Channel</th><th class="num">RX (MHz)</th><th class="num">BW (kHz)</th><th>CC/TS</th><th>TA</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="placeholder">No channels in this zone.</td></tr>'}</tbody></table>
      <div class="frow" style="margin-top:8px;gap:6px">
        <select id="znAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already in zone</option>'}</select>
        <button id="znAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add to zone</button>

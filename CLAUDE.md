@@ -68,8 +68,12 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   Physical Pins table (HW-validated); and **2026-12-17 Roam List + Capacity Plus Voice/Data/Sites screens +
   Device Information extras (Tanapa/Model Number/Freq Range/Bootloader/Codeplug Version/Last Programmed)** — all
   built from the decrypted Matrix CPLayout ground truth and verified on device vs the OEM sample `.ctb` (Sites
-  row `[1, Site1, List1, None, None]` == OEM IMG_0428; Voice/Data Available|Members dual-lists; Roam "Richmond" +
-  RSSI −108; 0 errors). Cap+/Roam editors are **DISPLAY-ONLY (write GATED)** — his radio is conventional so every
+  row `[1, Site1, List1, None, None]` == OEM IMG_0428; Voice/Data Available|Members dual-lists; Roam = the real
+  roam list "DMRVA" + RSSI −108; 0 errors). **Roam = `ST_SRCH` (its OWN ISH type, header 4010/0x0FAA + let
+  4009/0x0FA9), NOT SCAN_PER** — scan and roam are distinct objects (channel refs `CP_SCANPERSLISTIT`→scan 4081
+  vs `CP_SCNROAMLISTIT`→roam `ST_SRCH`); a 2026-12-17 fix corrected roam from wrongly parsing 4081 (it had shown
+  the SCAN list under Roam). Available columns are channel-kind-filtered (roam=digital, Cap+=Cap+ channels).
+  Cap+/Roam editors are **DISPLAY-ONLY (write GATED)** — his radio is conventional so every
   trunking list is the empty OEM default, no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO
   writes persist to flash (same gating posture as `.rdt` import / V1 boot-logo). Parse: item path
   (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`, `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays

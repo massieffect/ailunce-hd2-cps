@@ -419,13 +419,14 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     capSites.push({ itemId: id, name: g(body, 'LCPSTLST_ALIAS') ?? '', rssi: gi(body, 'LCPSTLST_GDSRRITHSHD', -108), sites: siteRows });
   }
 
-  // ── Roam lists (the roam view of the SCAN_PER scan lists) ──
-  // Same records as the scan lists; the roam screen adds the RSSI Threshold (SSP_RSSITHRFORROAM, default −108).
+  // ── Roam lists (ST_SRCH_DLH — their OWN ISH item, NOT the scan lists) ──
+  // Distinct from SCAN_PER scan lists: a roam list uses the SSP_* field family + an RSSI Threshold
+  // (SSP_RSSITHRFORROAM, signed dBm, default −108). Members = digital IPSC channels via the ST_SRCH_DLL chain.
   const roam: Array<Record<string, any>> = [];
-  for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE')) {
+  for (const { attrs, body } of elements(xml, 'ST_SRCH_DLH_TYPE')) {
     const id = listId(attrs);
-    const memberRefs = walkChain(xml, 'SCAN_PER_DLL_TYPE', 'SP_CNVPERCOMPID', id, gi(body, 'SCAN_PER_DLH_TYPE_FTLLISHID'), g(body, 'SCAN_PER_DLH_TYPE_FTLLISHTYPE'));
-    roam.push({ itemId: id, name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '',
+    const memberRefs = walkChain(xml, 'ST_SRCH_DLL_TYPE', 'SSP_CNVPERCOMPID', id, gi(body, 'ST_SRCH_DLH_TYPE_FTLLISHID'), g(body, 'ST_SRCH_DLH_TYPE_FTLLISHTYPE'));
+    roam.push({ itemId: id, name: g(body, 'SSP_SCANLISTALIAS') ?? '',
       memberCount: memberRefs.length, memberRefs, rssi: gi(body, 'SSP_RSSITHRFORROAM', -108) });
   }
 

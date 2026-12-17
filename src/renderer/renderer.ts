@@ -3514,9 +3514,11 @@ function trboChName(ref: number): string {
   return c ? (esc((c as any).name) || `#${id}`) : `#${id}`;
 }
 // A read-only Available | Members dual-list, matching the OEM list editors. `members` = channel refs.
-function trboDualListHtml(members: number[], extraCol?: (i: number) => string): string {
+// `chFilter` restricts the Available column to the channel kinds the OEM allows in this list (e.g. roam =
+// digital only; Capacity Plus = Cap+ channels), matching the vendor's "can contain only …" rules.
+function trboDualListHtml(members: number[], extraCol?: (i: number) => string, chFilter?: (c: any) => boolean): string {
   const memberIds = new Set(members.map((r) => r & 0xffff));
-  const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId));
+  const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId) && (!chFilter || chFilter(c)));
   const availRows = avail.length ? avail.map((c) => `<div class="dl-row">${esc((c as any).name) || '(unnamed)'}</div>`).join('') : '<div class="dl-empty">No channels</div>';
   const memRows = members.length
     ? members.map((r, i) => `<div class="dl-row">${extraCol ? `<span class="dl-id">${extraCol(i)}</span>` : ''}${trboChName(r)}</div>`).join('')
@@ -3544,24 +3546,29 @@ function renderTrboCapVoice(): void {
   if (!trboCapVoice.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Voice lists.</div>'; return; }
   // OEM shows each voice slot as an ID pair 1-2, 3-4, … 15-16 (two timeslots per repeater).
   const slotPair = (i: number) => `${i * 2 + 1}-${i * 2 + 2}`;
+  const capCh = (c: any) => (c.channelType ?? 0) >= 2;   // Capacity Plus channels only
   body.innerHTML = trboCapVoice.map((l) =>
-    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [], slotPair)}`).join('')
+    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [], slotPair, capCh)}`).join('')
     + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
 }
 function renderTrboCapData(): void {
   const body = document.getElementById('capDataBody'); if (!body) return;
   if (!trboCapData.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Data lists.</div>'; return; }
+  const capCh = (c: any) => (c.channelType ?? 0) >= 2;   // Capacity Plus channels only
   body.innerHTML = trboCapData.map((l) =>
-    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [])}`).join('')
+    `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>${trboDualListHtml(l.memberRefs ?? [], undefined, capCh)}`).join('')
     + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
 }
 function renderTrboRoam(): void {
   const body = document.getElementById('roamBody'); if (!body) return;
   if (!trboRoam.length) { body.innerHTML = '<div class="placeholder">Read the radio or open a codeplug to list Roam lists.</div>'; return; }
+  // RSSI: the .ctb path carries the signed dBm directly (l.rssi); the live path gives a raw byte — decode as
+  // signed int8, and fall back to the OEM default (−108) when unset (0). Roam lists hold only digital channels.
+  const digitalCh = (c: any) => (c.channelType ?? 0) >= 1;
   body.innerHTML = trboRoam.map((l) => {
-    const rssi = l.rssi ?? -108;   // .ctb carries the signed dBm directly; live byte decode is unverified → default
+    const rssi = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108);
     return `<div class="trbo-listname">${esc(l.name) || '(unnamed list)'}</div>
-      ${trboDualListHtml(l.memberRefs ?? [])}
+      ${trboDualListHtml(l.memberRefs ?? [], undefined, digitalCh)}
       <div class="trbo-rssi">RSSI Threshold (dBm): <b>${rssi}</b></div>`;
   }).join('') + `<p class="muted trbo-caphint">${CAP_DISPLAY_NOTE}</p>`;
 }

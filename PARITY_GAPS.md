@@ -466,12 +466,21 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   is the empty default "List1"; no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO writes
 >   persist to flash — same gating posture as the `.rdt` import and the V1 boot-logo). Parse: live-radio item path
 >   in `mototrbo.ts` (`capSitesListsFromItems`/`capVoiceListsFromItems`/`capDataListsFromItems`/`roamListsFromItems`,
->   type nums 3969/3968 Sites · 4007/4006 Voice · 4005/4004 Data · 4081 roam, offsets `LCPSTLST_SITEALIAS@0 /
->   VCLSTIT@32 / DTLSTIT@36 / SITEID@40 / RXGRPLSTIT@42`), and the `.ctb` XML path in `ctb.ts`. Render in
+>   type nums 3969/3968 Sites · 4007/4006 Voice · 4005/4004 Data · **4010/4009 Roam (`ST_SRCH` — its OWN ISH
+>   type, NOT SCAN_PER)**, offsets `LCPSTLST_SITEALIAS@0 /
+>   VCLSTIT@32 / DTLSTIT@36 / SITEID@40 / RXGRPLSTIT@42`; roam `SSP_SCANLISTALIAS@20 / SSP_RSSITHRFORROAM@54`),
+>   and the `.ctb` XML path in `ctb.ts`. Render in
 >   `renderer.ts` (`renderTrboCap{Sites,Voice,Data}`/`renderTrboRoam` filling the existing nav view sections; Sites
 >   table = Site ID/Alias/Voice List/Data List/RX Group List, Voice/Data = Available|Members dual-list, Roam adds
->   RSSI Threshold). **Validated on device vs the OEM sample (N4HDF .ctb):** Sites row = `[1, Site1, List1, None,
->   None]` (== OEM IMG_0428), Voice/Data = "List1" + 87 Available/0 Members, Roam = real list "Richmond" + RSSI
+>   RSSI Threshold). The Available column is filtered to the channel kinds the OEM allows (roam = digital only;
+>   Cap+ Voice/Data = Capacity Plus channels). **🐛 FIXED 2026-12-17 (owner: "it has DMR and is NOT 1:1"):** roam
+>   was wrongly parsing SCAN_PER (4081), so the SCAN list showed up under the Roam node. Roam/scan are DISTINCT
+>   ISH objects (channel ref `CP_SCANPERSLISTIT`→scan 4081 vs `CP_SCNROAMLISTIT`→roam `ST_SRCH` 4010). Now roam
+>   parses `ST_SRCH_DLH_TYPE`. **Re-validated on the DMR sample .ctb:** Roam now shows the REAL roam list
+>   **"DMRVA"** (RSSI −108, 0 members — matches the file's `ST_SRCH_DLL count = 0`), 86 digital-only Available
+>   channels; the scan list "Richmond" stays correctly under Scan (0 member DLLs in the file). 0 console errors.
+>   **Validated on device vs the OEM sample (N4HDF .ctb):** Sites row = `[1, Site1, List1, None,
+>   None]` (== OEM IMG_0428), Voice/Data = "List1" + 0 Cap+ Available/0 Members, Roam = "DMRVA" + RSSI
 >   −108; 0 console errors. Also byte-validated offline vs his live-radio backup (site row decodes identically).
 >   Device Info extras (`ctb.ts` deviceInfo + `renderTrboInfo`): Tanapa (RS_TANAPANUM), Model Number (RS_MODELNUM),
 >   Frequency Range (RS_BANDFREQRGN+RS_BANDSEL), Bootloader (CS_BLVER), Codeplug Version (RS_SECVERS), Last

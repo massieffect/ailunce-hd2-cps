@@ -48,6 +48,12 @@ export const MOTOTRBO_VOICE_HDR_TYPE = 0x0fa7;     // TRUNK_PER_LIST_DLH (Cap+ V
 export const MOTOTRBO_VOICE_LET_TYPE = 0x0fa6;     // TRUNK_PER_LIST_DLL
 export const MOTOTRBO_DATA_HDR_TYPE  = 0x0fa5;     // DATA_REVERT_PER_LIST_DLH (Cap+ Data channel list)
 export const MOTOTRBO_DATA_LET_TYPE  = 0x0fa4;     // DATA_REVERT_PER_LIST_DLL
+// Roam lists are their OWN ISH type ST_SRCH_LIST ("Site Search"), NOT SCAN_PER. Header ST_SRCH_DLH 4010
+// (0x0FAA) + member let ST_SRCH_DLL 4009 (0x0FA9). Carries the SSP_* field family (SSP_SCANLISTALIAS@20,
+// SSP_RSSITHRFORROAM@54, member SSP_CNVPERCOMP). A channel's Roam List ref (CP_SCNROAMLISTIT) → 4010; its
+// Scan List ref (CP_SCANPERSLISTIT) → SCAN_PER 4081. So scan and roam are DISTINCT list objects.
+export const MOTOTRBO_ROAM_HDR_TYPE  = 0x0faa;     // ST_SRCH_DLH (Roam list header)
+export const MOTOTRBO_ROAM_LET_TYPE  = 0x0fa9;     // ST_SRCH_DLL (Roam member channel)
 
 // ── ISH list serialization (decrypted vendor CPLayout CPLListBlock) ──
 // Every list item's `data` = a fixed PREFIX then the block's field area. The header item (…_DLH)
@@ -1383,22 +1389,23 @@ function capChListsFromItems(items: MototrboItem[], hdrType: number, letType: nu
 export function capVoiceListsFromItems(items: MototrboItem[]): MototrboCapChList[] { return capChListsFromItems(items, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE); }
 export function capDataListsFromItems(items: MototrboItem[]): MototrboCapChList[] { return capChListsFromItems(items, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_DATA_LET_TYPE); }
 
-// ── Roam lists (SCAN_PER_DLH 0x0FF1 — the roam view of the same scan-list record) ──
-// A SCAN_PER list carries both scan fields (SP_*) and a roam-field overlay (SSP_*). The roam view's members
-// are the same member-let chain (SSP_CNVPERCOMP @0 == SP_CNVPERCOMP @0) and SSP_RSSITHRFORROAM @54 holds
-// the roam RSSI threshold. ⚠️ On his conventional radio @54 = 0 (unset) and no roam-populated codeplug
-// exists, so the RSSI byte encoding is NOT yet validated — the editor shows the OEM default (−108 dBm)
-// when unset and marks it read-only until a roam codeplug confirms the scale.
+// ── Roam lists (ST_SRCH_DLH 0x0FAA header + ST_SRCH_DLL 0x0FA9 member lets) ──
+// A roam list is its OWN ISH item (NOT a scan list). Header (after 12-byte prefix): SSP_SCANLISTALIAS @20
+// (32-byte UTF-16 BE name), SSP_RSSITHRFORROAM @54 (signed-dBm byte, OEM default −108). Members = the let
+// chain, each let's channel ref @ let+LIST_LET_PREFIX (SSP_CNVPERCOMP → CNV_PER). Roam lists hold only
+// digital IP-Site-Connect channels (per the OEM help). ⚠️ Neither his conventional radio nor the DMR sample
+// carries any ST_SRCH item, so the RSSI byte scale is not yet validated against populated data; decode as a
+// signed int8 and fall back to the −108 default when unset (0).
 export interface MototrboRoamList { itemId: number; name: string; memberRefs: number[]; rssiRaw: number; }
 export function roamListsFromItems(items: MototrboItem[]): MototrboRoamList[] {
   const out: MototrboRoamList[] = [];
   for (const it of items) {
-    if (it.part !== 0x80 || it.type !== MOTOTRBO_SCAN_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 55) continue;
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_ROAM_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 55) continue;
     const d = it.data; const b = LIST_HDR_PREFIX;
     const memberRefs: number[] = [];
-    if (((d[8] << 8) | d[9]) === MOTOTRBO_SCAN_LET_TYPE) {
-      for (const letId of traceListChain(items, MOTOTRBO_SCAN_LET_TYPE, (d[10] << 8) | d[11])) {
-        const le = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_SCAN_LET_TYPE && x.id === letId);
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_ROAM_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_ROAM_LET_TYPE, (d[10] << 8) | d[11])) {
+        const le = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_ROAM_LET_TYPE && x.id === letId);
         if (le && le.data.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(le.data, LIST_LET_PREFIX));
       }
     }

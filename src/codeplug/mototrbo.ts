@@ -29,6 +29,7 @@ export const MOTOTRBO_DIGITAL_CONTACT_TYPE = 0x0fbe; // DIGITAL_UCL_DLL (list le
 export const MOTOTRBO_ANALOG_CONTACT_TYPE = 0x0fbf;  // ANALOG_UCL_DLL (list let)
 export const MOTOTRBO_QCII_CONTACT_TYPE = 0x0f9d;    // QCII_UCL_DLL (list let) — Quik-Call II contacts (listEntrySize 46)
 export const MOTOTRBO_CAPPLUS_CONTACT_TYPE = 0x0fa2;  // CAPACITY_PLUS_UCL_DLL (list let) — Capacity Plus Calls (listEntrySize 42)
+export const MOTOTRBO_PHONE_CONTACT_TYPE = 0x0f89;   // UCL_GLB_PHONE_NUMBER_DLL (list let, type 3977) — Phone contacts (Name | Number)
 export const MOTOTRBO_MDC_SYS_TYPE = 0x0fcc;         // MDC_SYS_CMP (analog MDC signaling system): alias UTF-16 BE @20
 export const MOTOTRBO_DIGITAL_UCL_HDR = 0x0060;      // DIGITAL_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
 export const MOTOTRBO_ANALOG_UCL_HDR = 0x005f;       // ANALOG_UCL_DLH (header): head ref @[8:12], count @[12] u32 LE
@@ -821,8 +822,9 @@ export const CONTACT_CALL_TYPE: Record<number, string> = { 1: 'Private', 2: 'Gro
 
 export interface MototrboContact {
   itemId: number;
-  kind: 'digital' | 'analog' | 'qcii' | 'capplus';
+  kind: 'digital' | 'analog' | 'qcii' | 'capplus' | 'phone';
   name: string;
+  phoneNumber?: string; // phone only — PHNUCLELL_CALLID (Bch-decoded dial string), shown read-only in the Phone grid
   callId: number;    // digital: DMR ID; analog: MDC ANI id (hex)
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
@@ -905,6 +907,14 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
         txMsgAlertTone: (d[LIST_LET_PREFIX] >> 5) & 1,        // CAPPLUSUCL_TXTMSGALTTNTP b5
         callRxTone: ((d[LIST_LET_PREFIX] >> 4) & 1) === 1,    // CAPPLUSUCL_CALLPRCDTNEN b4
         ringType: d.length > LIST_LET_PREFIX + 38 ? (d[LIST_LET_PREFIX + 38] & 0x0f) : 0 }); // CAPPLUSUCL_RINGTYPE b3 w4
+    } else if (it.type === MOTOTRBO_PHONE_CONTACT_TYPE && it.data.length >= LIST_LET_PREFIX + 14) {
+      // Phone contact (UCL_GLB_PHONE_NUMBER_DLL, OEM "Contacts ▸ Phone" = Name | Number). Field layout from the
+      // decrypted Matrix CPLayout: PU_OTCF @field0 b0, PHNUCLELL_CALLID Bch @field+2 (11 bytes = 22 nibbles),
+      // PHNUCLELL_CALLALIAS UTF-16 BE @field+14 (32 bytes). Read-only display — the sample's phone list is empty
+      // so the byte path is validated against his radio on a live read; the .ctb (XML) path is the proven one.
+      const d = it.data;
+      out.push({ itemId: it.id, kind: 'phone', name: rdLetStrBE(d, 14, 32), callId: 0, callType: 0,
+        phoneNumber: bchDecodePhone(d, LIST_LET_PREFIX + 2, 11) });
     }
   }
   return out;

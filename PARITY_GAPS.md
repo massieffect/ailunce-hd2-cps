@@ -516,11 +516,31 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   `applyPhoneSystem`) and `.ctb` (`ctb.ts`) paths + 2 verify anchors. (This sample's `.ctb` omits the element → it
 >   imports 0; a live radio read carries the real raw byte, which is why his codeplug shows 4000.) The Phone System
 >   screen is now 1:1 with the OEM (8 fields). **Lesson: audit against the CPS SCREEN, not the report/help field list.**
-> - **Remaining honest limitation:** Phone **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) are not parsed as entries — the
->   sample's Phone list is empty (header only), so there's no fixture to validate a parser; the Phone sub-node exists
->   and shows "No Phone contacts" (correct for his data + the sample). The Signaling "Digital/Analog" node is KEPT (it
->   holds real editable radio-wide digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an
->   extra node). Both noted, not hidden.
+> - **Digital + Capacity Plus contact grid columns corrected to the OEM (2026-12-17).** IMG_0403 (Contacts ▸ Digital)
+>   shows **Contact Name | Call ID | Route Type**; IMG_0405 (Contacts ▸ Capacity Plus) shows **Contact Name | Call ID |
+>   Route Type | Call Receive Tone** (both in Basic view). Massi showed `Contact Name | Call Type | Call ID` for both —
+>   wrong columns. Fixed the `digital`/`capplus` grid headers + the (renamed) `dataCells` to render Call ID (decimal
+>   DMR ID, editable) + a **Route Type** dropdown (`DU_ROUTETYPE`/`CAPPLUSUCL_ROUTETYPE`, bits 7-6 @field byte0) +, for
+>   Cap+, a **Call Receive Tone** checkbox (`CAPPLUSUCL_CALLPRCDTNEN`, bit4). Grounded in the decrypted Matrix CPLayout
+>   `DU_*`/`CAPPLUSUCL_*` `CPLField` list. `routeType`/`callRxTone` were already parsed + encoded byte-validated, so the
+>   inline edits round-trip. Call Type (`DU_CALLTYPE`, bits 2-0) is NOT an OEM grid column — it stays editable in the
+>   double-click detail modal (superset). Driven on the sample → digital `SIMPLEX | 99 | Regular`, Cap+ `Cap Plus 1 | 8 |
+>   Regular | ☑`, matching the OEM. `HEADS` generalized to variable column count; `_all` (legacy, no typed filter) keeps
+>   a generic Type|ID pair so mixed kinds stay aligned.
+> - **Phone contacts (`UCL_GLB_PHONE_NUMBER_LIST`) now PARSED (2026-12-17, read-only).** IMG_0407 (Contacts ▸ Phone) =
+>   **Name | Number**, and his own codeplug HAS a phone contact ("Call1" / "1"), so "no fixture → not parsed" was the
+>   recurring deflection. The field layout is fully in the decrypted CPLayout: let type **3977 (0x0F89)**, `PU_OTCF`
+>   @field0 b0, **`PHNUCLELL_CALLID` Bch @field+2** (11 bytes = 22 nibbles, same Bch codec as the phone System access
+>   codes), **`PHNUCLELL_CALLALIAS` UTF-16 BE @field+14**. Built in BOTH paths: live (`contactsFromItems`, new
+>   `MOTOTRBO_PHONE_CONTACT_TYPE`) decodes the Bch number; `.ctb` (`ctb.ts`, element `UCL_GLB_PHONE_NUMBER_DLL_TYPE`)
+>   reads the stored digit string directly. Rendered in the Phone sub-node (Name | Number). **Read-only** — Add/Delete
+>   stay gated (the phone list isn't in the writable contact chains; a write diff passes the phone ISH items through
+>   untouched, so nothing is lost). Verify anchor locks the byte layout (`Call1` / `5551234`); the sample's phone list is
+>   empty so it shows "No Phone contacts" there (correct), and a live read of HIS radio (which has one) validates the
+>   byte path. The `.ctb` XML path is the proven one (same chain-walk machinery as the other UCL lists).
+> - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
+>   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
+>   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.
 >
 > 🛑 **2026-12-17 (owner demanded a re-audit "CHECK AGAIN EVERYTHING IS 1:1") — I had PREMATURELY treated MOTOTRBO
 > as near-1:1. It is NOT. Corrections to the list above:**

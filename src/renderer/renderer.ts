@@ -3083,31 +3083,35 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
 function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; toneA?: number; toneB?: number; phoneNumber?: string; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): void {
   const rows = document.getElementById('ctRows'); if (!rows) return;
   // MOTOTRBO native call type: 0 = All Call, 1 = Private Call, 2 = Group Call (CONTACT_CALL_TYPE).
-  const ctOpts = [[1, 'Private Call'], [2, 'Group Call'], [0, 'All Call']] as const;
   // The OEM tree splits Contacts into typed sub-nodes (MDC/Quik-Call II/Digital/Capacity Plus/Phone); the
   // nav sub-node sets trboCtFilter. Show that kind only (null = legacy, show all). Rows keep their ORIGINAL
   // trboContacts index in data-ci so the edit/delete handlers address the right record.
   const flt = trboIsMode() ? trboCtFilter : null;
   const KIND_LABEL: Record<string, string> = { analog: 'MDC', qcii: 'Quik Call II', digital: 'Digital', capplus: 'Capacity Plus', phone: 'Phone' };
   const shown = flt ? contacts.map((c, i) => [c, i] as const).filter(([c]) => c.kind === flt) : contacts.map((c, i) => [c, i] as const);
-  // Per-kind grid header (4 columns), matching the OEM typed grids.
-  const HEADS: Record<string, [string, string, string]> = {
+  // Per-kind grid header — EXACTLY the columns the OEM typed grids show (audited vs IMG_0399/0403/0405/0407):
+  //   MDC = Contact Name | Call ID (Hex) | MDC System        Digital = Contact Name | Call ID | Route Type
+  //   Cap+ = Contact Name | Call ID | Route Type | Call Receive Tone    Phone = Name | Number
+  // Call Type (Group/Private/All) is NOT an OEM grid column for digital/Cap+ (it's edited in the detail modal).
+  const HEADS: Record<string, string[]> = {
     analog: ['Contact Name', 'Call ID (Hex)', 'MDC System'], qcii: ['Contact Name', 'Tone A (Hz)', 'Tone B (Hz)'],
-    digital: ['Contact Name', 'Call Type', 'Call ID'], capplus: ['Contact Name', 'Call Type', 'Call ID'],
-    phone: ['Contact Name', 'Phone Number', ''], _all: ['Contact Name', 'Type', 'ID'],
+    digital: ['Contact Name', 'Call ID', 'Route Type'], capplus: ['Contact Name', 'Call ID', 'Route Type', 'Call Receive Tone'],
+    phone: ['Name', 'Number'], _all: ['Contact Name', 'Type', 'ID'],
   };
   const h = HEADS[flt ?? '_all'];
   const thead = rows.closest('table')?.querySelector('thead tr');
-  if (thead) thead.innerHTML = `<th class="num">#</th><th>${esc(h[0])}</th><th>${esc(h[1])}</th><th>${esc(h[2])}</th>`;
+  if (thead) thead.innerHTML = `<th class="num">#</th>` + h.map((x) => `<th>${esc(x)}</th>`).join('');
   const title = rows.closest('section')?.querySelector('h2');
   if (title && trboIsMode()) title.textContent = flt ? `Contacts ▸ ${KIND_LABEL[flt]}` : 'Contacts';
   const idHex = (v: number) => (v & 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  const col34 = (c: typeof contacts[number]) => {
-    if (c.kind === 'digital') return `<td><select class="tc-ctype">${ctOpts.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>`
-      + `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>`;
+  const routeSel = (cur: number, max3: boolean) => `<td><select class="tc-route">${Object.entries(CT_ROUTE).filter(([v]) => !max3 || Number(v) <= 2).map(([v, l]) => `<option value="${v}"${Number(v) === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>`;
+  const dataCells = (c: typeof contacts[number]) => {
+    // Legacy unfiltered (_all) view: generic Type | ID so mixed kinds stay column-aligned (2 data cols).
+    if (!flt) return `<td><span class="muted">${esc(KIND_LABEL[c.kind] ?? c.kind)}</span></td><td class="num"><span class="muted">${c.callId || '—'}</span></td>`;
+    if (c.kind === 'digital') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, false);
+    if (c.kind === 'capplus') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, true) + `<td><input type="checkbox" class="tc-rxtone"${c.callRxTone ? ' checked' : ''}></td>`;
     if (c.kind === 'qcii') return `<td class="num"><span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)}</span></td><td class="num"><span class="muted">${((c.toneB ?? 0) / 10).toFixed(1)}</span></td>`;
-    if (c.kind === 'capplus') return `<td><span class="muted">Cap+ ${esc(CAPPLUS_CTYPES[c.callType ?? 1] ?? '')}</span></td><td class="num">${c.callId ? `<span class="muted">${c.callId}</span>` : '<span class="muted">—</span>'}</td>`;
-    if (c.kind === 'phone') return `<td><span class="muted">${esc(c.phoneNumber ?? '—')}</span></td><td></td>`;
+    if (c.kind === 'phone') return `<td><span class="muted">${esc(c.phoneNumber ?? '—')}</span></td>`;
     // MDC (analog) grid = OEM IMG_0399 columns: Call ID (Hex) | MDC System (name). Call Type stays in the detail editor.
     const mdcName = ((): string => { const ref = (c.mdcSysRef ?? 0) >>> 0; if (!ref) return '—'; const s = trboMdcSystems.find((x) => (((0x0fcc << 16) | x.itemId) >>> 0) === ref); return esc(s?.name || '#' + (ref & 0xffff)); })();
     return `<td class="num">${c.callId ? `<span class="muted">${idHex(c.callId)}</span>` : '<span class="muted">—</span>'}</td><td><span class="muted">${mdcName}</span></td>`;
@@ -3116,8 +3120,8 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     ? shown.map(([c, i], n) => `<tr data-ci="${i}"${i === trboContactSel ? ' class="sel"' : ''}>
         <td class="num">${n + 1}</td>
         <td><input type="text" class="tc-name" maxlength="16" value="${esc(c.name)}" style="width:170px"></td>
-        ${col34(c)}</tr>`).join('')
-    : `<tr><td colspan="4" class="placeholder">${flt === 'phone' ? 'No Phone contacts in this codeplug.' : flt ? `No ${KIND_LABEL[flt]} contacts — click + Add.` : 'Read the radio to list contacts.'}</td></tr>`;
+        ${dataCells(c)}</tr>`).join('')
+    : `<tr><td colspan="${h.length + 1}" class="placeholder">${flt === 'phone' ? 'No Phone contacts in this codeplug.' : flt ? `No ${KIND_LABEL[flt]} contacts — click + Add.` : 'Read the radio to list contacts.'}</td></tr>`;
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => {
     const c = contacts[parseInt(tr.dataset.ci!, 10)];
     const mark = () => { trboContactsDirty = true; ($('write') as HTMLButtonElement).disabled = false; };
@@ -3130,6 +3134,8 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     tr.querySelector<HTMLInputElement>('.tc-name')?.addEventListener('input', (e) => { c.name = (e.target as HTMLInputElement).value; mark(); });
     tr.querySelector<HTMLSelectElement>('.tc-ctype')?.addEventListener('change', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); mark(); });
     tr.querySelector<HTMLInputElement>('.tc-id')?.addEventListener('input', (e) => { c.callId = parseInt((e.target as HTMLInputElement).value, 10) || 0; mark(); });
+    tr.querySelector<HTMLSelectElement>('.tc-route')?.addEventListener('change', (e) => { c.routeType = parseInt((e.target as HTMLSelectElement).value, 10); mark(); });
+    tr.querySelector<HTMLInputElement>('.tc-rxtone')?.addEventListener('change', (e) => { c.callRxTone = (e.target as HTMLInputElement).checked; mark(); });
     // Double-click a contact row → detail modal. Digital: Ring Style / Route Type / Call Receive Tone /
     // Text Message Alert Tone. Analog (MDC): Call Type / Call ID (Hex) / MDC System.
     tr.addEventListener('dblclick', (ev) => { if ((ev.target as HTMLElement).tagName === 'INPUT') return; openCtModal(parseInt(tr.dataset.ci!, 10)); });
@@ -5958,6 +5964,7 @@ $('ct-file').addEventListener('change', async (e) => {
 $('ct-del').onclick = () => {
   if (trboIsMode()) {
     const i = trboContactSel; const c = trboContacts[i]; if (!c) return;
+    if (c.kind === 'phone') { setStatus('idle', 'Phone contacts are read-only in Massi (shown to match the OEM) — delete isn’t wired.'); return; }
     if (!confirm(`Delete contact "${c.name || '(unnamed)'}"?\n\nAny channel whose TX contact is this contact will have it cleared.`)) return;
     trboContacts.splice(i, 1); trboContactSel = -1;
     ($<HTMLButtonElement>('ct-del')).disabled = true; trboContactsDirty = true;

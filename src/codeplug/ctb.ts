@@ -350,6 +350,14 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       callRxTone: g(body, 'CAPPLUSUCL_CALLPRCDTNEN') === '1',
       txMsgAlertTone: g(body, 'CAPPLUSUCL_TXTMSGALTTNTP') === 'REPETITIVE' ? 1 : 0 });
   }
+  // Phone contacts (UCL_GLB_PHONE_NUMBER_DLL) — OEM "Contacts ▸ Phone" node: Name | Number (IMG_0407). The
+  // `.ctb` stores the dial string as the decoded digit string (same as the phone System access codes), so
+  // read it straight — no Bch decode on this path. Read-only display (kept out of the writable contact chains).
+  for (const { attrs, body } of elements(xml, 'UCL_GLB_PHONE_NUMBER_DLL_TYPE')) {
+    const id = listId(attrs);
+    contacts.push({ itemId: id, kind: 'phone', name: g(body, 'PHNUCLELL_CALLALIAS') ?? '', callId: 0, callType: 0,
+      phoneNumber: g(body, 'PHNUCLELL_CALLID') ?? '' });
+  }
 
   // ── RX group lists + scan lists (names + members, via the FTLLISH/NTLLISH chain walk) ──
   const rxGroups: Array<Record<string, any>> = [];

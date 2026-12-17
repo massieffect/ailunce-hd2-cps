@@ -44,6 +44,7 @@ import {
   MOTOTRBO_ANALOG_CONTACT_TYPE,
   MOTOTRBO_QCII_CONTACT_TYPE,
   MOTOTRBO_CAPPLUS_CONTACT_TYPE,
+  MOTOTRBO_PHONE_CONTACT_TYPE,
   MOTOTRBO_DIGITAL_UCL_HDR,
   MOTOTRBO_ANALOG_UCL_HDR,
   MOTOTRBO_QCII_UCL_HDR,
@@ -586,6 +587,16 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     ((anNew.data[12] << 8) | anNew.data[13]) === 0xf123 && (anNew.data[6] & 0x07) === 2 && ((anNew.data[48] << 8) | anNew.data[49]) === 0x0fcc);
   check('MOTOTRBO analog add: AU_RVRTPERS Selected (0x0000ffff) written @ field+2 (data[8:11])',
     anNew.data[8] === 0 && anNew.data[9] === 0 && anNew.data[10] === 0xff && anNew.data[11] === 0xff);
+
+  // Phone contact (UCL_GLB_PHONE_NUMBER_DLL, OEM "Contacts ▸ Phone" = Name | Number). PHNUCLELL_CALLID Bch
+  // @field+2 (data[8..18], 11 bytes), PHNUCLELL_CALLALIAS UTF-16 BE @field+14 (data[20..]). Read-only parse.
+  const phLet = new Uint8Array(52); phLet[4] = 0; phLet[5] = 1;
+  phLet[8] = 0x55; phLet[9] = 0x51; phLet[10] = 0x23; phLet[11] = 0x4f;  // Bch "5551234" + 'F' terminator
+  for (let i = 12; i < 19; i++) phLet[i] = 0xff;
+  for (let i = 0; i < 5; i++) phLet[20 + i * 2 + 1] = 'Call1'.charCodeAt(i);  // name "Call1" UTF-16 BE @ field+14
+  const phParsed = trboContactsFromItems([{ part: 0x80, type: MOTOTRBO_PHONE_CONTACT_TYPE, id: 0, data: phLet }]).find((c) => c.kind === 'phone')! as any;
+  check('MOTOTRBO phone contact parse: Name "Call1", Number "5551234" (Bch @field+2)',
+    phParsed && phParsed.name === 'Call1' && phParsed.phoneNumber === '5551234');
 
   // Quik-Call II contact (QCII_UCL_DLL, let type 0x0F9D): field byte0 b0 CALLFORMAT / b1 STRIPPLDPL,
   // QU_RVRTPERS i32 @field+2, QU_TONEATXFRE/QU_TONEBTXFRE u16 @field+6/+8 (Hz×10), QU_QCIISYS i32 @field+42.

@@ -3776,11 +3776,12 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
   const NK_MODE: [number, string][] = [[0, 'None'], [1, 'Digital'], [2, 'Capacity Plus'], [3, 'Phone']];
   // One Touch Access (slots 1–6) — EDITABLE selects bound to trboOneTouchEdit.
   if (!trboOneTouchEdit.length) trboOneTouchEdit = (trboOneTouch.length ? trboOneTouch : Array.from({ length: 6 }, (_, i) => ({ slot: i + 1, callMode: 0, callType: 0, contactRef: 0, textRef: 0 }))).map((s) => ({ ...s }));
+  // Column order matches the OEM Buttons ▸ One Touch Access grid exactly: # | Mode | Call | Call Type | Text Message.
   const otRows = trboOneTouchEdit.map((s, i) => `<tr>
     <td class="num">${s.slot}</td>
     <td><select class="ot-in" data-i="${i}" data-f="callMode">${opts(OT_MODE, s.callMode)}</select></td>
-    <td><select class="ot-in" data-i="${i}" data-f="callType">${opts(OT_TYPE, s.callType)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="contactRef">${opts(callOpts, s.contactRef >>> 0)}</select></td>
+    <td><select class="ot-in" data-i="${i}" data-f="callType">${opts(OT_TYPE, s.callType)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="textRef">${opts(textOpts, s.textRef >>> 0)}</select></td></tr>`).join('');
   // Number Key Quick Contact Access (number keys 0–9) — EDITABLE selects bound to trboProgramKeyEdit.
   if (!trboProgramKeyEdit.length) trboProgramKeyEdit = (trboProgramKeys.length ? trboProgramKeys : Array.from({ length: 10 }, (_, i) => ({ key: i, mode: 0, contactRef: 0 }))).map((k) => ({ ...k }));
@@ -3797,7 +3798,7 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     <div class="trbo-secbar" id="btn-accy" style="margin-top:14px">Accessory Buttons</div>
     ${btnTable(ACCY_BTNS)}
     <div class="trbo-secbar" id="btn-ot" style="margin-top:14px">One Touch Access</div>
-    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">#</th><th>Call Mode</th><th>Call Type</th><th>Call List</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
+    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">One Touch Access</th><th>Mode</th><th>Call</th><th>Call Type</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
     <div class="trbo-secbar" id="btn-nk" style="margin-top:14px">Number Key Quick Contact Access</div>
     <div class="gridwrap"><table class="grid"><thead><tr><th class="num">Number Key</th><th>Mode</th><th>Call</th></tr></thead><tbody>${nkRows}</tbody></table></div>`;
   trboBindSettings(sec, settings, trboControlEdits);

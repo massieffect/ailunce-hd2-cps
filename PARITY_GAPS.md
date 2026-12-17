@@ -365,6 +365,27 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > (c) **channel-modal per-field help** not wired (modal controls use app-internal `data-tf` names, not OEM field
 > keys — needs a tf→OEM-key map); (d) privacy-key HW write unexercised.
 >
+> 🔬 **2026-12-17 (later) — FULL 27-SCREEN EXPERT-VIEW AUDIT (owner's IMG_0443–0469, the radio-wide + Signaling**
+> screens in **Expert View**, driven against his real XPR6550 serial 037TPGH815, fw R01.12.17). Result: only TWO
+> gaps across all 27 screens.
+> 1. **Security → "Restricted Access to System" (RAS) — BUILT this pass (read-only display).** The OEM Security
+>    page (IMG_0456) has a 2nd section after Privacy: RAS, with Add/Delete + a Key Alias/Key Value table. RAS is an
+>    **Available-for-Purchase** feature (`CFS_RAS = CFS_DISABLED`, `Applicable="NA"` on his radio and on every
+>    codeplug we have; it is NOT in the Device Features list), so the table is empty. Massi now renders the RAS
+>    section on the Security screen (`renderTrboSecurity`) mirroring the OEM: Key Alias/Key Value table + disabled
+>    Add/Delete + an honest "Available for Purchase / read-only" note. Parser = `rasKeysFromItems`
+>    (`mototrbo.ts`, type **0x0F7C** RASDATA_CMP, keyId@0 · 56-bit key@1 · UTF-16 alias@8, offsets from the
+>    decrypted Matrix CPLayout RASDATA_CMP_TYPE IshType 3964) + `.ctb` parse (`ctb.ts` RASDATA_CMP_TYPE). WRITE is
+>    intentionally NOT built — RAS is unlicensed and there is no populated RAS codeplug anywhere to byte-validate a
+>    write against (same posture as Basic Privacy Key). Build+typecheck+verify all green.
+> 2. **Device Information → "Language Pack Memory Usage" pie/table — still unbuilt (cosmetic).** His Device Info
+>    (IMG_0448) shows a 2nd pie (Free / Español es-co / Français fr-fr). Massi builds only the Codeplug Memory pie.
+>    Read-only accounting, no programmable field behind it — low value, left for later.
+> Everything else on all 27 Expert screens is 1:1: General Settings (all 8 sub-sections), Device Info (model/
+> features/codeplug-memory), Accessories+GPIO, Buttons (radio/accessory/one-touch/number-key), Text Messages,
+> Telemetry, Menu (all sub-sections), Network (incl. CAI Network + Max TX PDU Size — a previously-flagged gap now
+> CONFIRMED closed), Signaling Systems (MDC, Quik-Call II, Digital Emergency, Capacity Plus Emergency, Phone).
+>
 > 🔬 **2026-12-17 — FULL 60-IMAGE OEM AUDIT COMPLETE (read every OEM CPS screenshot IMG_0379–0438, fine-tooth).**
 > The owner-caught "Other (Massi editors)" junk node was the tip of a NAV-STRUCTURE divergence. Ground-truth OEM
 > tree (root `XPR 6550` → **Device Information** page): General Settings · Accessories · Buttons · Text Messages ·

@@ -559,7 +559,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, capRxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, rasKeysFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -644,6 +644,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
         qciiSystems: qciiSystemsFromItems(items as any),
         telemetry: telemetryFromItems(items as any),
         privacyKeys: privacyKeysFromItems(items as any),
+        rasKeys: rasKeysFromItems(items as any),
         zones: zones.map((z) => ({ itemId: z.itemId, name: z.name, zoneIndex: z.zoneIndex, zoneType: z.zoneType, isPool: z.isPool, channelNumbers: z.channelNumbers })),
         scanLists: scanLists.map((s) => ({ itemId: s.itemId, name: s.name, memberCount: s.memberRefs.length,
           priority1: s.priority1Ref, priority2: s.priority2Ref, designatedTx: s.designatedTxRef, memberRefs: s.memberRefs,

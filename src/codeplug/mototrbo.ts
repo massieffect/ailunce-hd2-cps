@@ -1667,6 +1667,28 @@ export function applyPrivacyKeys(items: MototrboItem[], keys: MototrboPrivacyEdi
   return out;
 }
 
+// ── Restricted Access to System (RAS) key table (RASDATA_CMP, type 0x0F7C) ──
+// OEM Security page section 2 (IMG_0456). Offsets from the decrypted Matrix CPLayout
+// RASDATA_CMP_TYPE (IshType 3964): RASDATA_RASKEY UInt64 @1 size 7 (56-bit key),
+// RASDATA_RASALIAS Unicode @8 StringLength 16. Byte 0 = key id (mirrors ENHPRI byte-0).
+// READ-ONLY in Massi: RAS is an Available-for-Purchase feature (CFS_RAS = CFS_DISABLED,
+// Applicable="NA" on this XPR6550 and every codeplug we have), so there is no populated RAS
+// table anywhere to byte-validate a write against. Parsing is grounded in the CPLayout offsets
+// (non-destructive); the write path is intentionally not built (same posture as Basic Privacy Key).
+export const MOTOTRBO_RASDATA_TYPE = 0x0f7c;
+export const MOTOTRBO_RASDATA_LEN = 40; // RASALIAS ends at 8 + 32
+export interface MototrboRasKey { itemId: number; keyId: number; key: string; name: string; redacted?: boolean; }
+export function rasKeysFromItems(items: MototrboItem[]): MototrboRasKey[] {
+  const out: MototrboRasKey[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_RASDATA_TYPE || it.data.length < 8) continue;
+    const key = Array.from(it.data.slice(1, 8)).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const redacted = it.data.slice(1, 8).every((b) => b === 0); // radio redacts key value on read (like ENHPRI)
+    out.push({ itemId: it.id, keyId: it.data[0], key, name: rdU16Z(it.data, 8, MOTOTRBO_RASDATA_LEN - 8), redacted });
+  }
+  return out;
+}
+
 // ── General Settings (RAD_CFG 0x000A, data-driven from GENSET_FIELDS) ──
 // Generic bit/int/string read + write over the radio-config item, so every CPS General Settings
 // field round-trips byte-identical and edits touch only their own bits. Labels/offsets come from

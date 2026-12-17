@@ -41,6 +41,7 @@ export interface CtbImportResult {
   qciiSystems?: Array<Record<string, any>>;
   telemetry?: Array<Record<string, any>>;
   privacyKeys?: Array<Record<string, any>>;
+  rasKeys?: Array<Record<string, any>>;
   settings?: Array<Record<string, any>>; accessories?: Array<Record<string, any>>; scan?: Array<Record<string, any>>;
   digSig?: Array<Record<string, any>>; digEmer?: Array<Record<string, any>>; capPlusSystem?: Array<Record<string, any>>; qciiSystem?: Array<Record<string, any>>; mdcSystem?: Array<Record<string, any>>; menu?: Array<Record<string, any>>;
   // Per-system lists (XPR6550 allows multiple MDC / Quik-Call II systems). Each entry = { itemId, name, settings }.
@@ -311,6 +312,13 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'ENHPRI_CMP_TYPE')) {
     privacyKeys.push({ itemId: listId(attrs), keyId: gi(body, 'ENHPRI_PKEYID'),
       key: (g(body, 'ENHPRI_PKEY') ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(), name: g(body, 'ENHPRI_PKEYALIAS') ?? '' });
+  }
+  // Restricted Access to System key table (RASDATA_CMP, type 0x0F7C). Read-only display — RAS is an
+  // Available-for-Purchase feature (Applicable="NA" on our codeplugs), so the list is normally empty.
+  const rasKeys: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'RASDATA_CMP_TYPE')) {
+    rasKeys.push({ itemId: listId(attrs), keyId: gi(body, 'RASDATA_RASKEYID'),
+      key: (g(body, 'RASDATA_RASKEY') ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(), name: g(body, 'RASDATA_RASALIAS') ?? '' });
   }
   for (const { attrs, body } of elements(xml, 'ANALOG_UCL_DLL_TYPE')) {
     const id = listLetId(attrs);
@@ -778,7 +786,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language, deviceInfo,
-    channels, contacts, zones, scanLists, rxGroups, capRxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
+    channels, contacts, zones, scanLists, rxGroups, capRxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys, rasKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, mdcSystemList, qciiSystemList, menu, network,
     controlButtons, phone,
     capVoice, capData, capSites, roam,

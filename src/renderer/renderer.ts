@@ -1385,7 +1385,7 @@ function applyRadioModel() {
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
-  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
+  if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) it.textContent = trbo ? 'Device Information' : 'Radio Information'; }
   setTrboHelpVisible(trbo);                                            // OEM-style context-help dock, MOTOTRBO only
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
@@ -2146,6 +2146,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboTelemetryDirty = false;
   renderTrboTelemetry(trboTelemetry);
   trboPrivacyKeys = ((r as any).privacyKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
+  trboRasKeys = ((r as any).rasKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
   trboPrivacyEdit = trboPrivacyKeys.map((k) => ({ ...k }));  // working copy for the Security screen
   trboPrivacyDirty = false; trboPrivacySel = -1;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
@@ -2583,6 +2584,8 @@ let trboQciiSystems: Array<{ itemId: number; name: string }> = [];
 let trboTelemetry: Array<{ itemId: number; feature: string; desc: string; ioConfig: number; mode: number; pulseMs: number; targetVio: number; channelRef: number; callRef: number; textRef: number }> = [];
 let trboTelemetryDirty = false;
 let trboPrivacyKeys: Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }> = [];
+// Restricted Access to System (RAS) key table — READ-ONLY display (RAS is Available-for-Purchase; see renderTrboSecurity).
+let trboRasKeys: Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }> = [];
 // Security screen: working copy of the Enhanced-Privacy (ARC4) key table + its dirty flag + selected row.
 let trboPrivacyEdit: Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }> = [];
 let trboPrivacyDirty = false;
@@ -4147,7 +4150,7 @@ function trboPrivacyTypeCur(): number {
 }
 function renderTrboSecurity(): void {
   const sec = document.getElementById('view-trbo-security'); if (!sec) return;
-  const loaded = trboSettings.length > 0 || trboPrivacyKeys.length > 0 || trboPrivacyEdit.length > 0;
+  const loaded = trboSettings.length > 0 || trboPrivacyKeys.length > 0 || trboPrivacyEdit.length > 0 || trboRasKeys.length > 0;
   if (!loaded) {
     sec.innerHTML = `<div class="trbo-title">Security</div><p class="muted" style="text-align:center;margin-top:14px">Read the radio or open a .ctb to load Privacy settings.</p>`;
     return;
@@ -4160,8 +4163,11 @@ function renderTrboSecurity(): void {
       <td><input type="text" maxlength="16" data-pk="name" data-help="ENHPRI_PKEYALIAS" value="${esc(k.name)}"${dis}></td>
       <td><input type="text" data-pk="key" data-help="ENHPRI_PKEY" spellcheck="false" maxlength="10" value="${k.redacted ? '' : esc(k.key)}" placeholder="${k.redacted ? 'Ø (hidden by radio)' : ''}"${dis}></td>
       <td><button class="x" data-pdel="${i}" title="Delete this key"${dis}>✕</button></td></tr>`).join('');
+  const rasRows = trboRasKeys.map((k) => `<tr>
+      <td>${esc(k.name || '')}</td>
+      <td>${k.redacted ? '<span class="muted">Ø (hidden by radio)</span>' : esc(k.key || '')}</td></tr>`).join('');
   sec.innerHTML = `<div class="trbo-title">Security</div>
-    <div class="trbo-anchors"><a href="#sec-Privacy">Top</a><a href="#sec-Privacy">Privacy</a></div>
+    <div class="trbo-anchors"><a href="#sec-Privacy">Top</a><a href="#sec-Privacy">Privacy</a><a href="#sec-RAS">Restricted Access to System</a></div>
     <div class="trbo-secbar" id="sec-Privacy">Privacy</div>
     <div class="trbo-form">
       <label>Privacy Type</label>
@@ -4177,7 +4183,17 @@ function renderTrboSecurity(): void {
       <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th><th style="width:34px"></th></tr></thead>
       <tbody id="secKeyRows">${rows || `<tr><td colspan="4" class="placeholder">${enh ? 'No Enhanced Privacy keys — click Add.' : 'Set Privacy Type to Enhanced to add ARC4 keys.'}</td></tr>`}</tbody>
     </table>
-    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (up to 10 hex digits). For security the radio does not return key values on read, so existing keys show <b>Ø</b> — leave a value blank to keep the key on the radio, or type a new value to change it. Up to 16 keys. Basic Privacy Key reads blank on all radios and its write byte is not yet mapped in Massi.</p>`;
+    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (up to 10 hex digits). For security the radio does not return key values on read, so existing keys show <b>Ø</b> — leave a value blank to keep the key on the radio, or type a new value to change it. Up to 16 keys. Basic Privacy Key reads blank on all radios and its write byte is not yet mapped in Massi.</p>
+    <div class="trbo-secbar" id="sec-RAS" style="margin-top:28px">Restricted Access to System</div>
+    <div style="text-align:center;margin:14px 0 10px">
+      <button id="secRasAdd" disabled>Add</button>
+      <button id="secRasDel" disabled>Delete</button>
+    </div>
+    <table class="grid" id="secRasTable" style="max-width:620px;margin:0 auto">
+      <thead><tr><th data-help="RASDATA_RASALIAS">Key Alias</th><th data-help="RASDATA_RASKEY">Key Value</th></tr></thead>
+      <tbody>${rasRows || `<tr><td colspan="2" class="placeholder">No Restricted Access keys.</td></tr>`}</tbody>
+    </table>
+    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Restricted Access to System (RAS) is an <b>Available&nbsp;for&nbsp;Purchase</b> feature — it is not enabled on this radio (<code>CFS_RAS = Disabled</code>), so the key list is empty. Massi shows this section to mirror the OEM Security page and displays any RAS keys read from the codeplug (key values are redacted by the radio, shown as <b>Ø</b>); editing is read-only because there is no licensed RAS codeplug to validate a write against.</p>`;
 
   const typeSel = document.getElementById('secPrivType') as HTMLSelectElement | null;
   typeSel?.addEventListener('change', () => {

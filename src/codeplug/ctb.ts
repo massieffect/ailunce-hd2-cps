@@ -674,6 +674,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_DGTDUR'), min: 40, max: 6400, step: 20 },
       { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_ITDGTDL'), min: 40, max: 6400, step: 20 },
       { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_INITDL'), min: 0, max: 5100, step: 20 },
+      { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: gi(xml, 'CS_DTMFPTM'), min: 0, max: 5100, step: 20 },
     ];
 
   // ── Network (NETSET): IPs are a clean dotted-quad element; ports/ids are u8/u16; one enum ──

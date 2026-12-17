@@ -1884,8 +1884,9 @@ export function applyMdcSystem(items: MototrboItem[], edits: Record<string, numb
  *  system. ModelTiering: every field gated `CFS_DIGITAL $$ a_MATRIX` (both true for his XPR 6550),
  *  so the screen IS shown on his model. The CPS renders exactly the 7 fields that appear in its
  *  report XSL + help (System Name, Gateway ID, Access/Deaccess Code, TX Tone Duration, TX Tone
- *  Interval, Pretime); the 4 ModelTiering-visible-but-not-rendered fields (Pause Duration + the 3
- *  internal DTPSYS_* with token-only ui_names) are correctly excluded.
+ *  Interval, Pretime) PLUS Pause Duration (CS_DTMFPTM @21) — the OEM DTMF section renders Pause
+ *  Duration too (IMG_0397), so the earlier "excluded" note was WRONG and it is now shown/editable.
+ *  The 3 internal DTPSYS_* fields (token-only ui_names, not on the CPS screen) stay excluded.
  *  Access/Deaccess Code use the CPS's `Bch` (packed DTMF-digit) encoding — his are EMPTY
  *  (0x0F 0xFF…) and the Bch codec is IL-compiled (PhoneDigitStringConverter), so the non-empty
  *  digit map can't be validated here. Those two are exposed READ-ONLY ("(not set)" when empty)
@@ -1937,6 +1938,9 @@ export function phoneSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
     { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 0)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 2)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: d[20] * 20, min: 0, max: 5100, step: 20 },
+    // CS_DTMFPTM "Pause Duration (ms)" — Byte @21 (CPLayout), same byte×20 scale as Pretime. The OEM Phone
+    // System DTMF section renders it (IMG_0397, default 4000 ms = byte 200); it was wrongly excluded before.
+    { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: d[21] * 20, min: 0, max: 5100, step: 20 },
   ];
 }
 export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
@@ -1952,6 +1956,7 @@ export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, nu
       else if (name === 'DVSLELL_DGTDUR') wrU16(d, 0, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_ITDGTDL') wrU16(d, 2, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_INITDL') d[20] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
+      else if (name === 'CS_DTMFPTM') d[21] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
       else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; }
       else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; }
     }

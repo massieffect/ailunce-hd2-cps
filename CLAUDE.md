@@ -124,7 +124,8 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   mirror OEM IMG_0415** — the zone member table now shows per-position channel params inline (BW kHz / CC·TS /
   Talkaround) READ-ONLY (edited in the Channel editor, same as the OEM); editable controls stay membership+order.
   **One Touch Access columns reordered to OEM order** (# | Mode | Call | Call Type | Text Message, IMG_0381).
-  Honest remaining: Phone
+  **Phone System "Pause Duration (ms)" added** (`CS_DTMFPTM` Byte @21, byte×20 ms; was wrongly excluded — the OEM
+  DTMF section IMG_0397 binds it; audit the SCREEN not the report/help field list). Honest remaining: Phone
   **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) aren't parsed as entries (no fixture — the sample's phone list is empty),
   so that sub-node shows "No Phone contacts"; the Signaling "Digital/Analog" node is KEPT (holds real editable fields;
   dropping it would orphan them). All driven on device vs the sample .ctb, 0 errors. Beta is an

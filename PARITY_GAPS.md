@@ -501,6 +501,15 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   controls stay membership + order ("Drag channels to desired position"). Driven on the sample, 0 errors. (Full
 >   inline editing of all 12 columns per position would just duplicate the Channel editor; field coverage is already
 >   complete, so this is a presentation mirror, not a missing capability.)
+> - **Phone System "Pause Duration (ms)" was MISSING — now added (2026-12-17).** IMG_0397 (Signaling ▸ Phone ▸ Sys1)
+>   shows the DTMF section with FOUR fields: Pretime / TX Tone Duration / TX Tone Interval / **Pause Duration**. Massi
+>   rendered only the first three — a prior note wrongly called Pause Duration "correctly excluded" (it was reasoned
+>   from the report XSL + help, but the actual CPS SCREEN binds it). Mapped to **`CS_DTMFPTM` Byte @21** in the phone
+>   block (from the decrypted CPLayout `CPLField` list — it sits between Pretime @20 and System Name @22), same
+>   byte×20 ms scale as Pretime (OEM default 4000 ms = byte 200). Added to both the live (`phoneSystemFromItems`/
+>   `applyPhoneSystem`) and `.ctb` (`ctb.ts`) paths + 2 verify anchors. (This sample's `.ctb` omits the element → it
+>   imports 0; a live radio read carries the real raw byte, which is why his codeplug shows 4000.) The Phone System
+>   screen is now 1:1 with the OEM (8 fields). **Lesson: audit against the CPS SCREEN, not the report/help field list.**
 > - **Remaining honest limitation:** Phone **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) are not parsed as entries — the
 >   sample's Phone list is empty (header only), so there's no fixture to validate a parser; the Phone sub-node exists
 >   and shows "No Phone contacts" (correct for his data + the sample). The Signaling "Digital/Analog" node is KEPT (it

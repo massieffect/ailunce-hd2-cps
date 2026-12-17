@@ -1261,11 +1261,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   for (let i = 5; i < 15; i++) ph[i] = 0xff; ph[5] = 0x0f; ph[10] = 0x0f;  // Deacc(off5)+Acc(off10) = 0F FF… = "0" (Bch)
   ph[19] = 0x01;  // Gateway ID = 1 (BE u32 off16)
   ph[20] = 25;    // Pretime raw 25 → 500 ms
+  ph[21] = 200;   // Pause Duration raw 200 → 200*20 = 4000 ms (CS_DTMFPTM @21, OEM default)
   const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) ph[22 + i * 2 + 1] = nm.charCodeAt(i);
   const items = [{ part: 0x80, type: MOTOTRBO_PHONE_TYPE, id: 0, data: ph }];
   const s = trboPhoneFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
-  check('MOTOTRBO Phone exposes 7 CPS fields', s.length === 7);
+  check('MOTOTRBO Phone exposes 8 CPS fields (incl Pause Duration)', s.length === 8);
   check('MOTOTRBO Phone System Name = Sys1', val('CS_CNVSYSALIAS') === 'Sys1');
   check('MOTOTRBO Phone Gateway ID = 1', val('DTPSYS_PGID') === 1);
   // 0F FF FF FF FF = Bch "0" (a single DTMF digit), NOT empty (empty = FF FF FF FF FF)
@@ -1275,6 +1276,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Phone TX Tone Duration raw 5 → 140 ms', val('DVSLELL_DGTDUR') === 140);
   check('MOTOTRBO Phone TX Tone Interval raw 3 → 100 ms', val('DVSLELL_ITDGTDL') === 100);
   check('MOTOTRBO Phone Pretime raw 25 → 500 ms', val('DVSLELL_INITDL') === 500);
+  check('MOTOTRBO Phone Pause Duration raw 200 → 4000 ms', val('CS_DTMFPTM') === 4000);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyPhone(items as any, noop).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
   check('MOTOTRBO Phone no-op apply byte-identical (codes re-encode exactly)', applied.every((b, i) => b === ph[i]));
@@ -1412,9 +1414,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && cb('RC_EMSHRTKEYDUR').value === 100 && cb('RC_LONGKEYDUR').value === 1000);
   // Phone: 7 fields, logical values direct (no Bch/scale), `_REPEATER` sibling not picked up
   const ph = (n: string) => (r.phone!.find((x) => (x as any).name === n) as any);
-  check('CTB phone system (7 fields, logical values)',
-    r.phone!.length === 7 && ph('CS_CNVSYSALIAS').value === 'Sys1' && ph('DTPSYS_PGID').value === 1
+  check('CTB phone system (8 fields incl Pause Duration, logical values)',
+    r.phone!.length === 8 && ph('CS_CNVSYSALIAS').value === 'Sys1' && ph('DTPSYS_PGID').value === 1
     && ph('DVSLELL_DGTDUR').value === 100 && ph('DVSLELL_ITDGTDL').value === 60 && ph('DVSLELL_INITDL').value === 500
+    && ph('CS_DTMFPTM').value === 0  // this sample's .ctb omits CS_DTMFPTM → imports 0 (live-read raw byte carries the real value)
     && ph('DTMFCLELL_ACCCODE').value === '0');
   // newly-mapped settings enums must resolve (renderer-grounded codes), not land in importGaps
   const findSetting = (n: string) => [r.settings!, r.accessories!, r.scan!, r.digSig!, r.digEmer!, r.menu!]

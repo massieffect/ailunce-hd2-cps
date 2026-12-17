@@ -589,6 +589,27 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   one-canonical-nav rule; the OEM puts them on Signaling ▸ Analog — same fields, Massi's grouping.) **Lesson
 >   (again): the OEM SCREEN of his radio beats any ModelTiering/report inference — and when enum polarity is unknown,
 >   read it off his real codeplug at a state the screenshot pins, don't guess.**
+> - **Full 60-screenshot audit COMPLETED 2026-12-17** (every `det_IMG_0381..0438` crop viewed field-by-field).
+>   Confirmed-covered screens with NO gap: MDC System (0389), QCII System tones + Code dropdowns (0391), Digital
+>   Emergency / DESS (0393), Capacity Plus ESS (0395 — has the Contact ref + Number of Retries + Hot Mic), MDC/typed
+>   Contacts grids (0399/0401/0403/0405/0407), full nav tree (0409 — Signaling{MDC·QCII·DigEmer·Cap+Emer·Phone},
+>   Contacts{MDC·QCII·Digital·Cap+·Phone}, RX Group Lists{Digital·Cap+}, Channels), Digital RX Group dual-list (0411),
+>   Scan List editor w/ Priority 1/2 + Talkback + PL Type + TX Designated (0419), Roam (0421), Cap+ Voice/Data/Sites
+>   (0423/0425/0427), channel editor (0429), Device Info top fields (0431/0433/0438). **QCII System has NO emergency
+>   sub-screen** (the nav 0409 confirms QCII/Sys1 is standalone; its emergency is handled by the Digital Emergency /
+>   Cap+ ESS nodes) — and the Matrix CPLayout has zero QCIISYS_ emergency fields + his real QCII item is 48 bytes with
+>   no emergency storage, so there is no QCII-emergency gap.
+> - **⚠️ REMAINING GAP (keeps Beta): Device Information ▸ "Device Features" entitlement table does NOT match the OEM.**
+>   IMG_0438 shows the OEM list under "Digital": **IP Site Connect / Capacity Plus – Single Site / Enhanced Privacy /
+>   Transmit Interrupt / Capacity Plus – Multi-Site**, plus **Connect Plus / Connect Plus Mandown**. Massi's table
+>   (`renderTrboInfo`) instead shows a different taxonomy read from raw `FD_*` flags (Conventional / Trunking (LTR) /
+>   Enhanced Privacy / Privacy / GPS / One Touch / Analog MDC-DTMF / Option Board / 20 kHz BW). The OEM's feature
+>   names are **flashcode-license-derived** (`FD_FLSHCODECHAR`, e.g. `500008-000488-2`) through Motorola's proprietary
+>   license-decode map — the sample codeplug has **no** `FD_IPSITECONNECT` / `FD_CAPPLUS*` / `FD_TXINTERRUPT` /
+>   `FD_CONNECTPLUS*` flags to read, so matching the OEM list exactly needs that decode map, which we do not have.
+>   Per "never guess entitlement" (this burned the Cap+ nav-graying before, since reverted), this is left honest and
+>   unfaked. Low value (read-only info; every *programmable* screen is 1:1), but it is a real screen-level divergence,
+>   so MOTOTRBO stays Beta. Everything else in the 60-screenshot audit is covered.
 > - **Remaining honest limitation:** The Signaling "Digital/Analog" node is KEPT (it holds real editable radio-wide
 >   digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an extra node). Phone-contact
 >   WRITE (add/delete/edit) is not built (read-only display, as above). Both noted, not hidden.

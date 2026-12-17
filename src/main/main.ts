@@ -559,7 +559,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -649,6 +649,26 @@ ipcMain.handle('radio:mototrboRead', async () => {
         qciiSystemList: qciiSystemsFromItems(items as any).map((s) => ({ itemId: s.itemId, name: s.name, settings: qciiSystemFromItems(items as any, s.itemId) })),
         mdcSystemList: mdcSystemsFromItems(items as any).map((s) => ({ itemId: s.itemId, name: s.name, settings: mdcSystemFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name })), s.itemId) })),
         phone: phoneSystemFromItems(items as any),
+        // Capacity Plus Voice/Data channel lists + Sites table, and the Roam view of the scan lists.
+        // Display-only (write gated): his conventional radio carries the empty default "List1" of each,
+        // which is exactly what the OEM shows for this codeplug. Resolve the site row's list refs to names.
+        ...(() => {
+          const capVoice = capVoiceListsFromItems(items as any);
+          const capData = capDataListsFromItems(items as any);
+          const capSites = capSitesListsFromItems(items as any);
+          const voiceById = new Map(capVoice.map((v) => [v.itemId, v.name] as const));
+          const dataById = new Map(capData.map((v) => [v.itemId, v.name] as const));
+          const refName = (ref: number, by: Map<number, string>) => ref === 0 ? '' : (by.get(ref & 0xffff) ?? `#${ref & 0xffff}`);
+          return {
+            capVoice: capVoice.map((v) => ({ itemId: v.itemId, name: v.name, memberCount: v.memberRefs.length, memberRefs: v.memberRefs })),
+            capData: capData.map((v) => ({ itemId: v.itemId, name: v.name, memberCount: v.memberRefs.length, memberRefs: v.memberRefs })),
+            capSites: capSites.map((l) => ({ itemId: l.itemId, name: l.name, sites: l.sites.map((s) => ({
+              itemId: s.itemId, name: s.name, siteId: s.siteId,
+              voiceName: refName(s.voiceRef, voiceById), dataName: refName(s.dataRef, dataById), rxGroupName: refName(s.rxGroupRef, rxGroupById),
+            })) })),
+            roam: roamListsFromItems(items as any).map((r) => ({ itemId: r.itemId, name: r.name, memberCount: r.memberRefs.length, memberRefs: r.memberRefs, rssiRaw: r.rssiRaw })),
+          };
+        })(),
       };
     } finally {
       try { await link.close(); } catch { /* ignore */ }

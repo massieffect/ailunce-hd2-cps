@@ -38,6 +38,16 @@ export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header)
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
 export const MOTOTRBO_RXGROUP_LET_TYPE = 0x0fb4;   // RX_TG_LIST_DLL (list let): RX group member contact
+// Capacity Plus / Roam lists (decrypted Matrix CPLayout, 2026-12-17). Type numbers from the CPLListBlock
+// defs: LCP_STLST (Sites) 3969/3968, TRUNK_PER (Cap+ Voice) 4007/4006, DATA_REVERT (Cap+ Data) 4005/4004.
+// Site-row ref types: VCLSTIT→4007 (0x0FA7), DTLSTIT→4005 (0x0FA5), RXGRPLSTIT→4001 (0x0FA1). Validated
+// against his real codeplug: site row decodes Site ID 1 / "Site1" / Voice "List1" / Data None / RX None.
+export const MOTOTRBO_SITES_HDR_TYPE = 0x0f81;     // LCP_STLST_DLH (Capacity Plus "Sites" list header)
+export const MOTOTRBO_SITES_LET_TYPE = 0x0f80;     // LCP_STLST_DLL (one site row)
+export const MOTOTRBO_VOICE_HDR_TYPE = 0x0fa7;     // TRUNK_PER_LIST_DLH (Cap+ Voice channel list)
+export const MOTOTRBO_VOICE_LET_TYPE = 0x0fa6;     // TRUNK_PER_LIST_DLL
+export const MOTOTRBO_DATA_HDR_TYPE  = 0x0fa5;     // DATA_REVERT_PER_LIST_DLH (Cap+ Data channel list)
+export const MOTOTRBO_DATA_LET_TYPE  = 0x0fa4;     // DATA_REVERT_PER_LIST_DLL
 
 // ── ISH list serialization (decrypted vendor CPLayout CPLListBlock) ──
 // Every list item's `data` = a fixed PREFIX then the block's field area. The header item (…_DLH)
@@ -1310,6 +1320,89 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
       }
     }
     out.push({ itemId: it.id, name, memberRefs });
+  }
+  return out;
+}
+
+// ── Capacity Plus "Sites" (LCP_STLST_DLH 0x0F81 header + LCP_STLST_DLL 0x0F80 site rows) ──
+// Header (after 12-byte prefix): LCPSTLST_ALIAS @0 (32-byte UTF-16 BE list name). Each site = one 0x0F80
+// let; let fields (after the 6-byte let prefix): LCPSTLST_SITEALIAS @0 (32B name), LCPSTLST_VCLSTIT @32
+// (i32 ref → TRUNK_PER voice list 0x0FA7), LCPSTLST_DTLSTIT @36 (i32 ref → DATA_REVERT data list 0x0FA5),
+// LCPSTLST_SITEID @40 (u8), LCPSTLST_RXGRPLSTIT @42 (i32 ref → RX group list). Offsets validated against
+// his real codeplug (Site ID 1 / "Site1" / Voice "List1" / Data None / RX None = OEM IMG_0428).
+export interface MototrboCapSite { itemId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number; }
+export interface MototrboCapSiteList { itemId: number; name: string; sites: MototrboCapSite[]; }
+export function capSitesListsFromItems(items: MototrboItem[]): MototrboCapSiteList[] {
+  const out: MototrboCapSiteList[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_SITES_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 1) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    const sites: MototrboCapSite[] = [];
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_SITES_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_SITES_LET_TYPE, (d[10] << 8) | d[11])) {
+        const le = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_SITES_LET_TYPE && x.id === letId);
+        if (!le || le.data.length < LIST_LET_PREFIX + 46) continue;
+        const ld = le.data; const lb = LIST_LET_PREFIX;
+        sites.push({
+          itemId: letId,
+          name: rdU16Z(ld, lb, 32),
+          voiceRef: rdU32(ld, lb + 32),
+          dataRef: rdU32(ld, lb + 36),
+          siteId: ld[lb + 40],
+          rxGroupRef: rdU32(ld, lb + 42),
+        });
+      }
+    }
+    out.push({ itemId: it.id, name: rdU16Z(d, b, 32), sites });
+  }
+  return out;
+}
+
+// ── Capacity Plus Voice / Data channel lists (TRUNK_PER 0x0FA7/0x0FA6, DATA_REVERT 0x0FA5/0x0FA4) ──
+// Header (after 12-byte prefix): list alias @0 (32-byte UTF-16 BE). Members = the let chain, each let's
+// channel ref @ let+LIST_LET_PREFIX (same convention proven for scan-list member lets). ⚠️ Member-ref
+// decode is UNVERIFIED against populated data — his radio + the only sample are conventional, so every
+// Cap+ list is the empty default "List1" (0 members), which is exactly what the OEM shows for this file.
+export interface MototrboCapChList { itemId: number; name: string; memberRefs: number[]; }
+function capChListsFromItems(items: MototrboItem[], hdrType: number, letType: number): MototrboCapChList[] {
+  const out: MototrboCapChList[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== hdrType || it.data.length < LIST_HDR_PREFIX + 1) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    const memberRefs: number[] = [];
+    if (((d[8] << 8) | d[9]) === letType) {
+      for (const letId of traceListChain(items, letType, (d[10] << 8) | d[11])) {
+        const le = items.find((x) => x.part === 0x80 && x.type === letType && x.id === letId);
+        if (le && le.data.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(le.data, LIST_LET_PREFIX));
+      }
+    }
+    out.push({ itemId: it.id, name: rdU16Z(d, b, 32), memberRefs });
+  }
+  return out;
+}
+export function capVoiceListsFromItems(items: MototrboItem[]): MototrboCapChList[] { return capChListsFromItems(items, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_VOICE_LET_TYPE); }
+export function capDataListsFromItems(items: MototrboItem[]): MototrboCapChList[] { return capChListsFromItems(items, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_DATA_LET_TYPE); }
+
+// ── Roam lists (SCAN_PER_DLH 0x0FF1 — the roam view of the same scan-list record) ──
+// A SCAN_PER list carries both scan fields (SP_*) and a roam-field overlay (SSP_*). The roam view's members
+// are the same member-let chain (SSP_CNVPERCOMP @0 == SP_CNVPERCOMP @0) and SSP_RSSITHRFORROAM @54 holds
+// the roam RSSI threshold. ⚠️ On his conventional radio @54 = 0 (unset) and no roam-populated codeplug
+// exists, so the RSSI byte encoding is NOT yet validated — the editor shows the OEM default (−108 dBm)
+// when unset and marks it read-only until a roam codeplug confirms the scale.
+export interface MototrboRoamList { itemId: number; name: string; memberRefs: number[]; rssiRaw: number; }
+export function roamListsFromItems(items: MototrboItem[]): MototrboRoamList[] {
+  const out: MototrboRoamList[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_SCAN_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 55) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    const memberRefs: number[] = [];
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_SCAN_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_SCAN_LET_TYPE, (d[10] << 8) | d[11])) {
+        const le = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_SCAN_LET_TYPE && x.id === letId);
+        if (le && le.data.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(le.data, LIST_LET_PREFIX));
+      }
+    }
+    out.push({ itemId: it.id, name: rdU16Z(d, b + 20, 32), memberRefs, rssiRaw: d[b + 54] });
   }
   return out;
 }

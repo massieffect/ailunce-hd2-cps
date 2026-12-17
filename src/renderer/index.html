@@ -73,6 +73,36 @@
     .trbo-anchors { display: flex; gap: 26px; justify-content: center; margin-bottom: 16px; }
     .trbo-anchors a { color: var(--accent); text-decoration: underline; font-size: 13px; cursor: pointer; }
     .trbo-secbar { background: #2f6fb0; color: #fff; font-weight: 700; text-align: center; padding: 6px; border-radius: 4px; margin: 18px auto 10px; max-width: 620px; }
+    /* OEM-style parallel RX | (Offset/Copy) | TX layout for analog channels (matches the Motorola CPS). */
+    .trbo-cols { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: start; max-width: 860px; margin: 0 auto; }
+    .trbo-colbar { background: #2f6fb0; color: #fff; font-weight: 700; text-align: center; padding: 6px; border-radius: 4px 4px 0 0; }
+    .trbo-colbox { border: 1px solid var(--line); border-top: none; border-radius: 0 0 4px 4px; padding: 12px 14px; }
+    .trbo-colbox .form2 { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 9px 10px; align-items: center; }
+    .trbo-colbox .form2 > label { text-align: right; color: var(--muted); font-size: 13px; }
+    .trbo-colbox .form2 input, .trbo-colbox .form2 select { width: 100%; }
+    .trbo-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; justify-content: center; padding-top: 42px; }
+    .trbo-mid input { width: 96px; text-align: center; }
+    .trbo-mid small { color: var(--muted); font-size: 12px; }
+    /* OEM "GPIO Physical Pins" table (Accessories screen). */
+    .trbo-pintable { margin: 10px auto 0; border-collapse: collapse; max-width: 620px; width: 100%; }
+    .trbo-pintable th { color: var(--muted); font-weight: 600; font-size: 13px; padding: 4px 10px; text-align: center; }
+    .trbo-pintable td { padding: 6px 10px; }
+    .trbo-pintable td.pin { text-align: right; color: var(--muted); white-space: nowrap; }
+    .trbo-pintable select { width: 100%; }
+    /* Capacity Plus / Roam list displays (read-only, OEM-matching) */
+    .trbo-listname { max-width: 620px; margin: 10px auto 6px; font-weight: 700; color: #fff; }
+    .trbo-dual { display: flex; gap: 14px; max-width: 620px; margin: 0 auto; }
+    .trbo-dual .dl-col { flex: 1; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .trbo-dual .dl-head { background: var(--panel2, #1b2330); color: var(--muted); font-weight: 600; font-size: 13px; text-align: center; padding: 5px; border-bottom: 1px solid var(--border); }
+    .trbo-dual .dl-body { min-height: 120px; max-height: 260px; overflow-y: auto; }
+    .trbo-dual .dl-row { padding: 4px 10px; font-size: 13px; border-bottom: 1px solid var(--border); }
+    .trbo-dual .dl-row .dl-id { display: inline-block; min-width: 42px; color: var(--muted); }
+    .dl-empty { padding: 14px 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .trbo-sitetable { margin: 0 auto 6px; border-collapse: collapse; max-width: 720px; width: 100%; }
+    .trbo-sitetable th { color: var(--muted); font-weight: 600; font-size: 13px; padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    .trbo-sitetable td { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--border); }
+    .trbo-rssi { max-width: 620px; margin: 12px auto 0; font-size: 13px; }
+    .trbo-caphint { max-width: 620px; margin: 16px auto 0; font-size: 12px; text-align: center; }
     .trbo-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 9px 16px; align-items: center; max-width: 620px; margin: 0 auto; }
     .trbo-form > label { text-align: right; color: var(--muted); font-size: 13px; }
     .trbo-form input[type=text], .trbo-form input[type=number], .trbo-form select { max-width: 240px; }
@@ -944,25 +974,25 @@
         <div class="trbo-title">Roam</div>
         <div class="trbo-anchors"><a href="#roam-sec">Top</a><a href="#roam-sec">Roam List</a></div>
         <div class="trbo-secbar" id="roam-sec">Roam List</div>
-        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a per-roam-list channel member list plus an <b>RSSI Threshold (dBm)</b>. Tracked as a parity gap.</p>
+        <div id="roamBody"><div class="placeholder">Read the radio or open a codeplug to list Roam lists.</div></div>
       </section>
       <section id="view-trbo-cap-voice" hidden>
         <div class="trbo-title">Voice</div>
         <div class="trbo-anchors"><a href="#capv-sec">Top</a><a href="#capv-sec">Voice List</a></div>
         <div class="trbo-secbar" id="capv-sec">Capacity Plus · Voice</div>
-        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a Capacity Plus <b>Voice</b> channel list (IDs 1-2…15-16). Tracked as a parity gap.</p>
+        <div id="capVoiceBody"><div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Voice lists.</div></div>
       </section>
       <section id="view-trbo-cap-data" hidden>
         <div class="trbo-title">Data</div>
         <div class="trbo-anchors"><a href="#capd-sec">Top</a><a href="#capd-sec">Data List</a></div>
         <div class="trbo-secbar" id="capd-sec">Capacity Plus · Data</div>
-        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a Capacity Plus <b>Data</b> channel list. Tracked as a parity gap.</p>
+        <div id="capDataBody"><div class="placeholder">Read the radio or open a codeplug to list Capacity Plus Data lists.</div></div>
       </section>
       <section id="view-trbo-cap-sites" hidden>
         <div class="trbo-title">Sites</div>
         <div class="trbo-anchors"><a href="#caps-sec">Top</a><a href="#caps-sec">Sites</a></div>
         <div class="trbo-secbar" id="caps-sec">Capacity Plus · Sites</div>
-        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a <b>Sites</b> table (Site ID | Site Alias | Voice List | Data List | RX Group List). Tracked as a parity gap.</p>
+        <div id="capSitesBody"><div class="placeholder">Read the radio or open a codeplug to list Capacity Plus sites.</div></div>
       </section>
 
       <section id="view-v1enc" hidden>

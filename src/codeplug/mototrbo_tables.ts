@@ -284,6 +284,19 @@ export const ACCY_FIELDS: typeof GENSET_FIELDS = [
   { name: "ACCY_3RDPPCBLMD", label: "Cable Type", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "ACCY_3RDPPCBLMD", blk: 0x6d },
   { name: "RC_EXTANLGFX", label: "Analog Accessory Mic Gain (dB)", off: 27, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
   { name: "RC_EXTDIGFX", label: "Digital Accessory Mic Gain (dB)", off: 29, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: -30, step: 1, max: 45 },
+  // GPIO Physical Pins — block GCAI_MAP_CONNECTOR_CMP_TYPE (Type 108 / 0x6c, Size 28), offsets straight from the
+  // decrypted Matrix CPLayout, HW-validated against his radio (item 108) and OEM IMG_0379. Portable pin map:
+  // Pin #4=GPIO1, Pin #9=GPIO3, Pin #12=GPIO4 (Pin #5=GPIO2 hidden in Basic View). Feature = per-pin enum; Active
+  // Level = Low/High (0/1); Debounce = bool. Rendered as the OEM "GPIO Physical Pins" table in the renderer.
+  { name: "AC_GPIO1FS", label: "Pin #4 Feature",      off: 6,  bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO1FS", blk: 0x6c },
+  { name: "AC_GPIO1AL", label: "Pin #4 Active Level", off: 7,  bit: 7, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_AL", blk: 0x6c },
+  { name: "AC_GPIO1DB", label: "Pin #4 Debounce",     off: 7,  bit: 6, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6c },
+  { name: "AC_GPIO3FS", label: "Pin #9 Feature",      off: 10, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO3FS", blk: 0x6c },
+  { name: "AC_GPIO3AL", label: "Pin #9 Active Level", off: 11, bit: 7, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_AL", blk: 0x6c },
+  { name: "AC_GPIO3DB", label: "Pin #9 Debounce",     off: 11, bit: 6, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6c },
+  { name: "AC_GPIO4FS", label: "Pin #12 Feature",      off: 12, bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO4FS", blk: 0x6c },
+  { name: "AC_GPIO4AL", label: "Pin #12 Active Level", off: 13, bit: 7, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_AL", blk: 0x6c },
+  { name: "AC_GPIO4DB", label: "Pin #12 Debounce",     off: 13, bit: 6, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6c },
 ];
 // ── Scan (radio-wide) screen (SCAN_RAD_CMP_TYPE 0x34, 12 bytes, singleton) ──
 // The radio-wide scan parameters (NOT per-scan-list). Fields + labels = FieldAttribute.PCR.Scan.xml

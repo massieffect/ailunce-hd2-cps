@@ -30,6 +30,8 @@ export interface CtbImportResult {
     model?: string; modelType?: string; radioType?: string; displayType?: string;
     fwVersion?: string; fwId?: string; serial?: string; flashcode?: string;
     maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>;
+    tanapa?: string; modelNumber?: string; freqRange?: string; codeplugVersion?: string;
+    lastProgrammed?: string; programSource?: string; bootloaderVersion?: string;
   };
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
@@ -46,6 +48,9 @@ export interface CtbImportResult {
   qciiSystemList?: Array<{ itemId: number; name: string; settings: Array<Record<string, any>> }>;
   network?: Array<Record<string, any>>;
   controlButtons?: Array<Record<string, any>>; phone?: Array<Record<string, any>>;
+  // Capacity Plus Voice/Data channel lists, the Sites table, and the Roam view of the scan lists.
+  capVoice?: Array<Record<string, any>>; capData?: Array<Record<string, any>>;
+  capSites?: Array<Record<string, any>>; roam?: Array<Record<string, any>>;
   importGaps?: string[];
 }
 
@@ -70,6 +75,11 @@ const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
   RC_PRVCYSVCTP: { NONE: 0, BASICPRVCY: 1, ENHPRVCY: 2 },
   // 3rd-party cable mode: base codes + the OEM FRONT/REAR dual-connector aliases (REARIP/REARNONIP mobile-only).
   ACCY_3RDPPCBLMD: { MOTOSTR: 0, DEFAULT: 0, IP: 1, NONIP: 2, TELEMETRY: 3, GENERIC: 4, MBPTT: 5, FRONTIP: 1, FRONTNONIP: 2, REARIP: 16, REARNONIP: 32 },
+  // GPIO Physical Pins (block 0x6c). FS token→code from the Matrix AC_GPIOnFS_Lov; AL from AC_GPIOnAL_Lov.
+  AC_GPIO1FS: { UNASSIGNED: 0, EXTMICPTT: 1, EXTPTT: 1, MBPTT: 38, TLMTRYVIO1: 41, TLMTRYVIO2: 42, TLMTRYVIO3: 43, GENERICINPUT1: 46, GENERICINPUT2: 47, GENERICINPUT3: 48, GENERICOUTPUT1: 52, GENERICOUTPUT2: 53, GENERICOUTPUT3: 54 },
+  AC_GPIO3FS: { UNASSIGNED: 0, TLMTRYVIO1: 41, TLMTRYVIO2: 42, TLMTRYVIO3: 43, GENERICINPUT1: 46, GENERICINPUT2: 47, GENERICINPUT3: 48, GENERICOUTPUT1: 52, GENERICOUTPUT2: 53, GENERICOUTPUT3: 54 },
+  AC_GPIO4FS: { UNASSIGNED: 0, EXTMICPTT: 1, EXTPTT: 1, MBPTT: 38, TLMTRYVIO1: 41, TLMTRYVIO2: 42, TLMTRYVIO3: 43, GENERICINPUT1: 46, GENERICINPUT2: 47, GENERICINPUT3: 48, GENERICOUTPUT1: 52, GENERICOUTPUT2: 53, GENERICOUTPUT3: 54 },
+  AC_GPIO1AL: { LOW: 0, HIGH: 1 }, AC_GPIO3AL: { LOW: 0, HIGH: 1 }, AC_GPIO4AL: { LOW: 0, HIGH: 1 },
   DESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
   DESS_EMALRTSEL: { EMERALRONLY: 0, EMERCALRANDCALL: 1, EMERCALRWITHVOICE: 2 },
   CAPPLUSESS_EMGCYALRMTYPE: { STR_DISABLED: 0, REGULAR: 1, SILENT: 2, SILENTWTHVCE: 3 },
@@ -363,6 +373,62 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   }
   const rxGroupById = new Map<number, string>(); for (const grp of rxGroups) rxGroupById.set(grp.itemId, grp.name);
 
+  // ── Capacity Plus Voice / Data channel lists (TRUNK_PER / DATA_REVERT) ──
+  // Each is a named channel list; members (channel refs) walk the FTLLISH/NTLLISH let chain. On a
+  // conventional codeplug these are the empty default "List1" (0 members), matching the OEM.
+  const capVoice: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'TRUNK_PER_LIST_DLH_TYPE')) {
+    const id = listId(attrs);
+    const memberRefs = walkChain(xml, 'TRUNK_PER_LIST_DLL_TYPE', 'TP_CNVPERCOMPID', id, gi(body, 'TRUNK_PER_LIST_DLH_TYPE_FTLLISHID'), g(body, 'TRUNK_PER_LIST_DLH_TYPE_FTLLISHTYPE'));
+    capVoice.push({ itemId: id, name: g(body, 'TP_TRUNKPERALIAS') ?? '', memberCount: memberRefs.length, memberRefs });
+  }
+  const capData: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'DATA_REVERT_PER_LIST_DLH_TYPE')) {
+    const id = listId(attrs);
+    const memberRefs = walkChain(xml, 'DATA_REVERT_PER_LIST_DLL_TYPE', 'DATAREVERT_CNVPERCOMPID', id, gi(body, 'DATA_REVERT_PER_LIST_DLH_TYPE_FTLLISHID'), g(body, 'DATA_REVERT_PER_LIST_DLH_TYPE_FTLLISHTYPE'));
+    capData.push({ itemId: id, name: g(body, 'DATAREVERT_TRUNKPERALIAS') ?? '', memberCount: memberRefs.length, memberRefs });
+  }
+  const voiceById = new Map<number, string>(); for (const v of capVoice) voiceById.set(v.itemId, v.name);
+  const dataById = new Map<number, string>(); for (const v of capData) dataById.set(v.itemId, v.name);
+
+  // ── Capacity Plus "Sites" (LCP_STLST_DLH header + LCP_STLST_DLL site rows) ──
+  // Each site row's Voice/Data/RX-Group refs are resolved to list names (TYPE='NONE' → None). The site
+  // list also carries the roam/site RSSI threshold (LCPSTLST_GDSRRITHSHD, signed dBm, default −108).
+  const capSites: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'LCP_STLST_DLH_TYPE')) {
+    const id = listId(attrs);
+    const siteRows: Array<Record<string, any>> = [];
+    // Collect this list's site let records (full records, not just a member id) in chain order.
+    const byLet = new Map<number, { attrs: string; body: string }>();
+    for (const el of elements(xml, 'LCP_STLST_DLL_TYPE')) if (attrNum(el.attrs, 'ListID') === id) byLet.set(attrNum(el.attrs, 'ListLetID'), el);
+    let cur = gi(body, 'LCP_STLST_DLH_TYPE_FTLLISHID'); let curType = g(body, 'LCP_STLST_DLH_TYPE_FTLLISHTYPE');
+    const seen = new Set<number>();
+    while (!isTail(curType) && !seen.has(cur)) {
+      seen.add(cur); const el = byLet.get(cur); if (!el) break;
+      const sb = el.body;
+      const refName = (typeTag: string, idTag: string, by: Map<number, string>) =>
+        (g(sb, typeTag) ?? 'NONE') === 'NONE' ? '' : (by.get(gi(sb, idTag)) ?? `#${gi(sb, idTag)}`);
+      siteRows.push({
+        itemId: attrNum(el.attrs, 'ListLetID'), name: g(sb, 'LCPSTLST_SITEALIAS') ?? '', siteId: gi(sb, 'LCPSTLST_SITEID'),
+        voiceName: refName('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID', voiceById),
+        dataName: refName('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID', dataById),
+        rxGroupName: refName('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID', rxGroupById),
+      });
+      cur = gi(sb, 'LCP_STLST_DLL_TYPE_NTLLISHID'); curType = g(sb, 'LCP_STLST_DLL_TYPE_NTLLISHTYPE');
+    }
+    capSites.push({ itemId: id, name: g(body, 'LCPSTLST_ALIAS') ?? '', rssi: gi(body, 'LCPSTLST_GDSRRITHSHD', -108), sites: siteRows });
+  }
+
+  // ── Roam lists (the roam view of the SCAN_PER scan lists) ──
+  // Same records as the scan lists; the roam screen adds the RSSI Threshold (SSP_RSSITHRFORROAM, default −108).
+  const roam: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE')) {
+    const id = listId(attrs);
+    const memberRefs = walkChain(xml, 'SCAN_PER_DLL_TYPE', 'SP_CNVPERCOMPID', id, gi(body, 'SCAN_PER_DLH_TYPE_FTLLISHID'), g(body, 'SCAN_PER_DLH_TYPE_FTLLISHTYPE'));
+    roam.push({ itemId: id, name: g(body, 'SP_SCANLISTALIAS') ?? g(body, 'SSP_SCANLISTALIAS') ?? '',
+      memberCount: memberRefs.length, memberRefs, rssi: gi(body, 'SSP_RSSITHRFORROAM', -108) });
+  }
+
   // ── channels (CNV_PER_CMP_TYPE) ──
   const channels: Array<Record<string, any>> = [];
   let num = 0;
@@ -629,6 +695,17 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     flashcode: g(cs, 'FD_FLSHCODECHAR') ?? '',       // the entitlement flashcode
     maxZoneChannels: gi(cs, 'FD_MAXZNCHQTY'),
     maxConvChannels: gi(cs, 'FD_MAXCONVPERQTY'),
+    // OEM Device Information extras (from the RADIO_SECURITY_INFO block, RS_*).
+    tanapa: g(cs, 'RS_TANAPANUM') ?? '',             // Tanapa (kit) number, e.g. PMUE2355BA
+    modelNumber: g(cs, 'RS_MODELNUM') ?? '',         // model number, e.g. H55QDH9LA1AN
+    freqRange: (() => { const r = g(cs, 'RS_BANDFREQRGN'); const band = g(cs, 'RS_BANDSEL');
+      if (!r) return ''; const [lo, hi] = r.split('-').map((x) => parseFloat(x));
+      return `${band ? band + ' ' : ''}${Number.isFinite(lo) ? lo.toFixed(3) : r}-${Number.isFinite(hi) ? hi.toFixed(3) : ''} MHz`; })(),
+    codeplugVersion: g(cs, 'RS_SECVERS') ?? '',      // codeplug/security version, e.g. 13.02.01
+    lastProgrammed: (() => { const y = g(cs, 'RS_ORGPROGYEAR'), mo = g(cs, 'RS_ORGPROGMONTH'), d = g(cs, 'RS_ORGPROGDAY');
+      return (y && mo && d) ? `20${y}-${mo}-${d}` : ''; })(),  // RS_ORGPROGDATE components (YY/MM/DD)
+    programSource: g(cs, 'RS_ORGPROGSOURCE') ?? '',  // e.g. DEPOTTOOL / CPS
+    bootloaderVersion: g(cs, 'CS_BLVER') ?? '',
     // Device Features table — the licensed capabilities the OEM shows under Device Information.
     features: {
       conventional: fdBool('FD_CONVCAPBL'),
@@ -651,6 +728,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, mdcSystemList, qciiSystemList, menu, network,
     controlButtons, phone,
+    capVoice, capData, capSites, roam,
     importGaps: gaps,
   };
 }

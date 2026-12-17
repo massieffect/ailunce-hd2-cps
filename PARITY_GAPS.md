@@ -392,37 +392,104 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >    `applyProgramKeys`(0x0F8C). 5+5 verify.ts anchors PASS.
 > 3. ✅ **DONE — Text Messages (Quick Text) EDITABLE** (inline inputs + ✕ delete + +Add), write-back via
 >    `applyQuickText`(0x0FBB). 5 verify.ts anchors PASS.
-> 4. ✅ **NOT A GAP — Accessories screen is built** (`renderTrboSettingScreen('view-accessories',…)`), populated
->    from the parsed `accessories` (ACCY_FIELDS) array — 4 editable fields on the sample. (The OEM "GPIO Physical
->    Pins" wording describes the same accessory-connector settings; Massi exposes them as the labelled fields the
->    `.ctb`/radio actually carries.) The static placeholder is only the pre-Read state.
+> 4. ❌ **GAP (my earlier "NOT A GAP" was WRONG) — Accessories must be a GPIO Physical Pins TABLE.** The real OEM
+>    Accessories screen (IMG_0379) is a per-pin table: **Pin #4 / Pin #9 / Pin #12**, columns **Feature / Active
+>    Level (Low/High) / Debounce (checkbox)** — NOT the flat 4-field "Accessory Settings" form Massi shows. The
+>    `GPIO Physical Pins` wording is literal, not a synonym for the flat fields. REBUILD as the pin table. (Being
+>    fixed in the re-audit pass 2026-12-17.)
 > 5. ⏳ **OPEN (presentation) — Contacts & RX Group Lists flattened** vs OEM per-signaling-type nesting
 >    (Contacts: MDC/Quik-Call II/Digital/Capacity Plus/Phone; RX: Digital/Capacity Plus). Functionally all
 >    contact kinds + RX lists are editable today; OEM splits them into sub-nodes. Deferred (reorg, not missing data).
 > 6. ✅ **DONE — Channel Pool node added** under Channels (nav `data-view="chanpool"`): jumps to the Zone List and
 >    auto-selects the `isPool` master pool (holds unassigned channels). Verified on-device (empty on the sample —
 >    all 87 ch are zone-assigned, which is correct).
-> 7. 🚧 **OPEN (data-blocked) — Roam List + Capacity Plus Voice/Data/Sites editors** are honest placeholders
->    (clearly labelled "Not yet built… tracked as a parity gap"). These are **commercial Capacity Plus / Linked
->    Capacity Plus trunking** lists (UCL voice lists, LCP site lists referencing TRUNK_PER lists, per-channel
->    roam refs + RSSI threshold). The decoded `.ctb` XML elements exist (`CAPACITY_PLUS_UCL_DLL`, `LCP_STLST_DLL`,
->    `CP_SCNROAMLISTIT`, `SSP_RSSITHRFORROAM`) but in the available sample (N4HDF — a CONVENTIONAL + IP Site
->    Connect codeplug) they hold only default scaffolding (`"List1"`, `"Site1"`). Building full editors and
->    calling them 1:1 would be SPECULATIVE + UNVERIFIABLE — forbidden by THE MAIN RULE. Needs a real Capacity
->    Plus codeplug (or the owner's OEM CPS rendering for this file) to RE + validate. The radio-wide **Scan** page
->    IS built (`renderTrboScan`, 3 fields on the sample) + Scan List editor exists.
+> 7. ✅ **DONE 2026-12-17 (display-only, write-gated) — Roam List + Capacity Plus Voice/Data/Sites screens built**
+>    from the decrypted CPLayout + validated on device (see the "DONE" block below). Was a real gap (my earlier
+>    "data-blocked" deferral was wrong). The radio IS entitled (Device Information ▸ Device Features, IMG_0430: Capacity Plus
+>    Single-Site AND Multi-Site = "Free") and the OEM CPS **renders these editors for the SAME conventional sample**
+>    — Roam/List1 and Cap+ Voice/Data List1 + Sites as the Available/Members dual-list (IMG_0413) and a Sites table.
+>    Showing the existing `List1`/`Site1` scaffolding editably is NOT speculative — it mirrors exactly what the OEM
+>    draws for this file; the byte layout is RE-able from the same decoded XML (`CAPACITY_PLUS_UCL_DLL`,
+>    `LCP_STLST_DLL`, `CP_SCNROAMLISTIT`, `SSP_RSSITHRFORROAM`). My "SPECULATIVE / data-blocked" call confused
+>    "sample holds only defaults" with "cannot render the editor". BUILD the dual-list editors. (Re-audit 2026-12-17.)
 > 8. ⏳ **OPEN — Clone** (Device menu Ctrl+F3 + toolbar). Needs a second radio to test; deferred.
 > 9. ⏳ **OPEN — Reports** toolbar/menu item — not built (low value; read-only report export).
 > 10. ⏳ **OPEN — Basic / Expert View toggle** — Expert exposes extra fields; Massi already shows an "Advanced
 >    (Expert View)" section on General Settings but there is no global Basic/Expert switch. Audit per-screen.
-> 11. ⏳ **PARTIAL — Device Information page**: Massi's `info` view renders (model / radio name / radio ID /
->    channel count / language / password) but NOT the hardware IDs the OEM shows (Tanapa/Serial/Firmware ID/Freq
->    Range/FW/Codeplug Version/Last Programmed) + Device Features entitlement table + Codeplug Memory Usage — those
->    bytes are NOT in the `.ctb` parse (they come from a live radio's RAD_APP_INFO/feature element). Partial by data.
+> 11. ✅ **DONE 2026-12-17 — Device Information page**: `info` view now renders the hardware IDs the OEM shows —
+>    Model Number, Tanapa, Serial, Firmware Version + ID, Flashcode, Frequency Range, Bootloader Version, Codeplug
+>    Version, Last Programmed (+ source) — plus the Device Features entitlement table (already present). Parsed from
+>    the `.ctb` RADIO_SECURITY_INFO block (RS_*/CS_*); verified on device vs the sample. (Codeplug Memory Usage bar
+>    not shown — cosmetic.) The live-radio read path does not yet carry the RS_* fields (separate partition); they
+>    show on `.ctb` import, blank on a bare live read — honest partial on that one path only.
 > 12. ✅ **DONE (prior) — Buttons** One Touch + Number Key sections correct. Minor: OEM splits Radio vs Accessory
 >    buttons into two sub-sections; Massi lumps button-feature settings under one "Buttons" bar (cosmetic).
-> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes. The substantive
-> remaining work is #7 (Capacity Plus / Roam trunking editors), which is DATA-BLOCKED on a real Cap+ codeplug.
+> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes.
+>
+> 🛑 **2026-12-17 (owner demanded a re-audit "CHECK AGAIN EVERYTHING IS 1:1") — I had PREMATURELY treated MOTOTRBO
+> as near-1:1. It is NOT. Corrections to the list above:**
+> - **The entitlement nav-graying I shipped (commit `b42aabf`, pushed) is WRONG and has been REVERTED.** The OEM
+>   shows Roam + Capacity Plus as NORMAL selectable nodes; `FD_LTRCAPBL` is NOT the Cap+ entitlement flag. This
+>   radio IS Cap+ entitled (Device Features: Cap+ Single-Site + Multi-Site = Free). `applyTrboNavGating()` is now a
+>   no-op that only clears any stale `.navdisabled`.
+> - **#4 Accessories** — real gap (GPIO Physical Pins table), was wrongly called "not a gap".
+> - **#7 Roam / Cap+ Voice-Data-Sites** — real gap (buildable, NOT data-blocked), was wrongly deferred.
+> - **Channel editor RX/TX** — OEM uses PARALLEL RX and TX columns (each: Frequency, Squelch Type, DPL Code (Octal),
+>   DPL Invert, TPL Freq (Hz), TPL Code, Signaling System), Top = Bandwidth/Scan List/Auto Scan/Allow Talkaround/RX
+>   Only, Offset+Copy between, VOX + Power below (IMG_0416). Massi's flat "Analog" tone block is a structural
+>   divergence — NEW gap found in re-audit.
+> These are being worked in the re-audit pass. Byte/structural write staying 1:1 does NOT make the UI 1:1.
+>
+> ✅ **DONE in this pass (2026-12-17):**
+> - Channel editor ANALOG = OEM parallel RX | Offset/Copy | TX columns (IMG_0416). Top = Channel Type/Name/
+>   Bandwidth/Scan List/Auto Scan/Allow Talkaround/RX Only; each column = Frequency, Squelch Type (CSQ/TPL/DPL),
+>   DPL Code (Octal), DPL Invert, TPL Frequency (Hz), TPL Code (standard Motorola PL letters, linked to the
+>   frequency), Signaling System; VOX + Power Level below; Expert-only fields in a collapsible "Advanced" section
+>   so nothing is lost. `trboAnalogChannelHtml()` in renderer.ts; verified on device (0 console errors, TPL
+>   100.0→"1Z"). Digital branch left as-is (no digital Basic-View screenshot captured → not restructured).
+> - Nav entitlement-graying reverted; docs + memory corrected (radio IS Cap+ capable).
+>
+> 🔓 **UNBLOCKED 2026-12-17 — the Matrix CPLayout offset table was RE-EXTRACTED this session** (see method
+> below). All the "blocked on offsets" items are now buildable from ground truth, not guesses.
+> - ✅ **DONE — Accessories GPIO Physical Pins table.** OEM "Top" = Massi's existing 4 fields (Volume Control /
+>   Cable Type / Mic gains) + the "GPIO Physical Pins" table (Pin #4/#9/#12 → Feature / Active Level / Debounce).
+>   Block `GCAI_MAP_CONNECTOR_CMP_TYPE` Type 108 (0x6c), Size 28. Offsets from the decrypted CPLayout, FS enum +
+>   AL (LOW=0/HIGH=1) from the Matrix `_Lov` classes, per-pin visible option subset from the OEM help (_PORT).
+>   Added to `ACCY_FIELDS` (blk 0x6c) so read/write go through the proven `applyAccessories` path; enum token→code
+>   in ctb.ts `SETTINGS_ENUM_TOKENS`; per-pin enums in `TRBO_SETTING_ENUMS`; custom OEM table in
+>   `renderTrboAccessories`. **HW-VALIDATED**: his live-radio backup item 108 decodes to Pin#4 Unassigned/Low/✓,
+>   Pin#9 Unassigned/High/✓, Pin#12 Unassigned/Low/✓ — EXACTLY matching OEM IMG_0379. Verified on device
+>   (correct values, per-pin Feature lists, 0 errors). Portable pin map: Pin #4=GPIO1, #5=GPIO2 (hidden), #9=GPIO3,
+>   #12=GPIO4.
+> - ✅ **DONE 2026-12-17 — Roam List + Cap+ Voice/Data/Sites screens + Device Info extra fields.** Built from the
+>   decrypted CPLayout ground truth, display-only (write GATED — his radio is conventional, so every Cap+/roam list
+>   is the empty default "List1"; no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO writes
+>   persist to flash — same gating posture as the `.rdt` import and the V1 boot-logo). Parse: live-radio item path
+>   in `mototrbo.ts` (`capSitesListsFromItems`/`capVoiceListsFromItems`/`capDataListsFromItems`/`roamListsFromItems`,
+>   type nums 3969/3968 Sites · 4007/4006 Voice · 4005/4004 Data · 4081 roam, offsets `LCPSTLST_SITEALIAS@0 /
+>   VCLSTIT@32 / DTLSTIT@36 / SITEID@40 / RXGRPLSTIT@42`), and the `.ctb` XML path in `ctb.ts`. Render in
+>   `renderer.ts` (`renderTrboCap{Sites,Voice,Data}`/`renderTrboRoam` filling the existing nav view sections; Sites
+>   table = Site ID/Alias/Voice List/Data List/RX Group List, Voice/Data = Available|Members dual-list, Roam adds
+>   RSSI Threshold). **Validated on device vs the OEM sample (N4HDF .ctb):** Sites row = `[1, Site1, List1, None,
+>   None]` (== OEM IMG_0428), Voice/Data = "List1" + 87 Available/0 Members, Roam = real list "Richmond" + RSSI
+>   −108; 0 console errors. Also byte-validated offline vs his live-radio backup (site row decodes identically).
+>   Device Info extras (`ctb.ts` deviceInfo + `renderTrboInfo`): Tanapa (RS_TANAPANUM), Model Number (RS_MODELNUM),
+>   Frequency Range (RS_BANDFREQRGN+RS_BANDSEL), Bootloader (CS_BLVER), Codeplug Version (RS_SECVERS), Last
+>   Programmed (RS_ORGPROG* → YYYY-MM-DD + source). Verified on device from the sample. ⚠️ Roam RSSI **byte**
+>   encoding (live path @54) is still unverified (his byte=0/unset); the `.ctb` carries the signed dBm directly, so
+>   the file path is exact and the live path shows the −108 default until a roam-populated radio confirms the scale.
+>   Beta STAYS (display-complete, not write-complete for trunking).
+>
+> 🔑 **HOW THE CPLAYOUT WAS DECRYPTED (method, for next session — keys are LOCAL-ONLY, NEVER committed):** the
+> OEM CPS metadata `*.xml.rm` resources are **AES-256-CBC** encrypted (`Motorola.Common.CommonLib.
+> MetaDataEnDecryptHelper.DecryptStreamToStream`, found via `EmbeddedResourceManager` → `CommonRepositoryManager`).
+> Tooling: `ilspycmd` (dotnet global tool; needs `DOTNET_ROOT=/opt/homebrew/Cellar/dotnet/<ver>/libexec`).
+> Steps: `ilspycmd --resource <name> -o <dir> <Assembly.dll>` to extract the `.rm`, then
+> `openssl enc -d -aes-256-cbc -K <keyhex> -iv <ivhex>` (key/iv = the known Motorola metadata keys, base64 in
+> `MetaDataEnDecryptHelper`; they are in the repo secret-scan blocklist — use only in scratchpad). Matrix layout =
+> `PCR.Metadata.IA.CompileData.CPLayout.Matrix.App_Partition.xml.rm`; enum code tables = classes in
+> `PCR.RadioFeatures.Consts.dll` (`<FIELD>_Lov`); per-model visible option subsets = OEM `help_en-us.xml`.
+> Ground-truth notes saved to scratchpad `moto_re/GPIO_GROUNDTRUTH.md`.
 >
 > ⚠️ **2026-12-16 — 1:1 GAP FOUND (write integrity), audit was INCOMPLETE on this dimension.** The coverage audit
 > verified fields, screens, and byte-identical round-trips, but did NOT verify that a Massi-WRITTEN codeplug is

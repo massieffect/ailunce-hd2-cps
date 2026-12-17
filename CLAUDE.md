@@ -61,8 +61,20 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ feature-complete; structural-write
   integrity PROVEN against the real OEM CPS 2026-12-17 (see below). Add-visibility fix OEM-CONFIRMED on HW
   2026-12-17 — a Massi-added channel now threads into the Channel-Pool chain and APPEARS in the OEM Channel
-  Pool, reads clean. Read / field-edit / delete / add are all 1:1 now; remaining is the owner Beta→Ready
-  call + the owner-requested OEM ribbon (PARITY_GAPS.md).** Native
+  Pool, reads clean. The codeplug read / field-edit / delete / add BYTE path is 1:1 and HW-proven. **⚠️ The UI
+  is NOT yet screen-for-screen 1:1 — stays Beta (re-audit 2026-12-17 found real coverage gaps; byte-write being
+  1:1 does NOT make the UI 1:1).** Done: channel ANALOG editor = OEM parallel RX|TX columns; the earlier
+  entitlement nav-graying was WRONG and is reverted (the radio IS Capacity Plus-capable); Accessories GPIO
+  Physical Pins table (HW-validated); and **2026-12-17 Roam List + Capacity Plus Voice/Data/Sites screens +
+  Device Information extras (Tanapa/Model Number/Freq Range/Bootloader/Codeplug Version/Last Programmed)** — all
+  built from the decrypted Matrix CPLayout ground truth and verified on device vs the OEM sample `.ctb` (Sites
+  row `[1, Site1, List1, None, None]` == OEM IMG_0428; Voice/Data Available|Members dual-lists; Roam "Richmond" +
+  RSSI −108; 0 errors). Cap+/Roam editors are **DISPLAY-ONLY (write GATED)** — his radio is conventional so every
+  trunking list is the empty OEM default, no populated Cap+ codeplug exists to HW-validate a write, and MOTOTRBO
+  writes persist to flash (same gating posture as `.rdt` import / V1 boot-logo). Parse: item path
+  (`cap{Sites,Voice,Data}ListsFromItems`/`roamListsFromItems`, `mototrbo.ts`) + `.ctb` XML (`ctb.ts`). **UI stays
+  Beta** (display-complete, not write-complete for trunking). Remaining chrome (low value): Reports node, global
+  Basic/Expert toggle, Buttons radio-vs-accessory sub-split. Full status: `PARITY_GAPS.md`.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the
   preserved raw so untouched bytes stay byte-identical. **Read + field-edit write + structural (add/delete)

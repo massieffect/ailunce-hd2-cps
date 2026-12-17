@@ -338,7 +338,92 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
-## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **✅ FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14): the last channel-screen gaps (7 fields — see the channel-screen audit block) are closed, every settings/list/system screen was closed + byte-validated 2026-12-14, structural write is HW-proven, and all 22 screens were re-driven on the real app from the OEM's own `Sample_XPR6550.ctb` (his exact model) with zero console/page errors and every screen populated. The ONLY remaining Beta item is the owner-facing badge relabel (Beta→Ready is an owner decision, as with HD2 V1).**
+## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
+> 🩹 **2026-12-17 — Security/Privacy screen + context-help dock + draggable splitter BUILT (owner-driven).**
+> The owner compared Massi to the real CPS and found whole missing pieces. Built this session:
+> - **Security screen** (new nav node under Digital, view `view-trbo-security`, `renderTrboSecurity`): 1:1 with the
+>   OEM Security page — Privacy Type dropdown (None/Basic/Enhanced = RC_PRVCYSVCTP, wired through the shared
+>   settings-edit path), Basic Privacy Key (number, disabled unless Basic), **Add/Delete + the Enhanced-Privacy
+>   (ARC4) key table (Key ID | Key Alias | Key Value)** — the "place to put the ARC4 keys." The table edits the
+>   `0x0FAB` ENHPRI items; write-back via new `applyPrivacyKeys` in `mototrbo.ts` (create/overwrite/delete flow
+>   through the existing structural-write + dynamic-size-integrity path; `MOTOTRBO_ENHPRI_LEN=40`).
+>   SECURITY/correctness: the radio **redacts key values on read** (returns zeros — OEM help `ENHPRI_PKEY`
+>   "shown as Ø"), so `privacyKeysFromItems` flags all-zero keys `redacted` and the UI shows "Ø"; a blank value
+>   on an existing key PRESERVES the radio's key bytes (a plain round-trip never wipes a key) — 6 new
+>   `verify.ts` anchors guard this (read/no-op byte-identical/redacted-preserve/add/delete). HW write NOT yet
+>   exercised (gated behind the usual show+confirm+backup Write).
+> - **Context-help dock** (`#trboHelpDock`, bottom of content, MOTOTRBO-only): shows the real OEM help text for
+>   whichever field is focused, on every field-screen. Driven off each control's `data-sf`/`data-help` key →
+>   OEM help topic. COPYRIGHT-SAFE: Massi ships NO Motorola prose — `src/codeplug/mototrbo_help.ts` is only a
+>   parser; main `mototrbo:help` reads the user's OWN installed `resources/help_en-us.xml` at runtime (candidate
+>   paths + `MASSI_MOTOTRBO_HELP_XML` env) and parses ~1800 field topics. If the CPS isn't installed the dock
+>   shows a one-line "install the CPS" note. (Same rule as never committing vendor binaries — the public repo
+>   redistributes none of Motorola's help text.)
+> - **Draggable splitter** (`#trboHelpSplit`): the OEM's movable form/help divider — drags `--trbo-help-h`.
+> STILL OPEN after this (do NOT call MOTOTRBO 1:1): (a) **Clone** toolbar action not built; (b) **Basic Privacy
+> Key** write byte not mapped (reads blank on all radios anyway — PRIVACY_SERVICE 0x73 offset unverified);
+> (c) **channel-modal per-field help** not wired (modal controls use app-internal `data-tf` names, not OEM field
+> keys — needs a tf→OEM-key map); (d) privacy-key HW write unexercised.
+>
+> 🔬 **2026-12-17 — FULL 60-IMAGE OEM AUDIT COMPLETE (read every OEM CPS screenshot IMG_0379–0438, fine-tooth).**
+> The owner-caught "Other (Massi editors)" junk node was the tip of a NAV-STRUCTURE divergence. Ground-truth OEM
+> tree (root `XPR 6550` → **Device Information** page): General Settings · Accessories · Buttons · Text Messages ·
+> Telemetry · Menu · Security · Network · ▸Signaling Systems{MDC·Quik-Call II·Digital Emergency·Capacity Plus
+> Emergency·Phone} · ▸Contacts{MDC·Quik-Call II·Digital·Capacity Plus·Phone} · ▸RX Group Lists{Digital·Capacity
+> Plus} · ▸Channels{zones→channels, + **Channel Pool**} · ▸Scan{Scan page + List1} · ▸Roam{List1} · ▸Capacity
+> Plus{Voice·Data·Sites}. There is **no** "Radio Information", "Program Key", "Digital Signaling", or "Other" node.
+> **FIXED 2026-12-17:** removed "Other (Massi editors)"; folded **One Touch Access** + **Number Key Quick Contact
+> Access** back onto the single **Buttons** page (OEM has them as sections of Buttons, not nodes); moved the
+> signaling-overview to a **Digital / Analog** child under Signaling Systems; renamed root nav to **Device
+> Information**. Nav order now matches the OEM tree. Typecheck/verify/build clean; verified on-device (sample .ctb
+> auto-loaded, nav screenshot).
+>
+> REMAINING MOTOTRBO GAPS the image audit confirmed — STATUS UPDATED 2026-12-17 (later session):
+> 1. ✅ **DONE — Channel editor is now a full OEM-style PAGE** (`Top | RX | TX` anchors), not a modal. Inline in
+>    the Channel List view: blue title bar, Top/RX/TX anchors, side-by-side RX then TX sections with an
+>    Offset(MHz)+Copy RX→TX helper, ◀ Channel List / ↑Prev / ↓Next, and LIVE auto-apply (OEM pages apply on
+>    change — no OK/Cancel). All 69 byte-validated `data-tf` controls carried over from the old modal (VOX,
+>    Power Level, RX Only, Allow Talkaround, separate RX/TX tone + signaling, DPL octal/invert, etc.). Verified
+>    on-device against the N4HDF sample (87 ch; name edit updates the title + enables ⬆ Write). `openTrboModal`
+>    kept its name but now renders the page; `trboChannelSectionsHtml()` + `trboToggleSections(root,ct)` +
+>    `trboApplyField()` in renderer.ts; `#trboChPage` container in index.html.
+> 2. ✅ **DONE — One Touch Access + Number Key Quick Contact Access are EDITABLE** on the Buttons page
+>    (Mode/Call Type/Call List/Text Message; number-key 0–9 Mode/Call), write-back via `applyOneTouch`(0x0FB1) +
+>    `applyProgramKeys`(0x0F8C). 5+5 verify.ts anchors PASS.
+> 3. ✅ **DONE — Text Messages (Quick Text) EDITABLE** (inline inputs + ✕ delete + +Add), write-back via
+>    `applyQuickText`(0x0FBB). 5 verify.ts anchors PASS.
+> 4. ✅ **NOT A GAP — Accessories screen is built** (`renderTrboSettingScreen('view-accessories',…)`), populated
+>    from the parsed `accessories` (ACCY_FIELDS) array — 4 editable fields on the sample. (The OEM "GPIO Physical
+>    Pins" wording describes the same accessory-connector settings; Massi exposes them as the labelled fields the
+>    `.ctb`/radio actually carries.) The static placeholder is only the pre-Read state.
+> 5. ⏳ **OPEN (presentation) — Contacts & RX Group Lists flattened** vs OEM per-signaling-type nesting
+>    (Contacts: MDC/Quik-Call II/Digital/Capacity Plus/Phone; RX: Digital/Capacity Plus). Functionally all
+>    contact kinds + RX lists are editable today; OEM splits them into sub-nodes. Deferred (reorg, not missing data).
+> 6. ✅ **DONE — Channel Pool node added** under Channels (nav `data-view="chanpool"`): jumps to the Zone List and
+>    auto-selects the `isPool` master pool (holds unassigned channels). Verified on-device (empty on the sample —
+>    all 87 ch are zone-assigned, which is correct).
+> 7. 🚧 **OPEN (data-blocked) — Roam List + Capacity Plus Voice/Data/Sites editors** are honest placeholders
+>    (clearly labelled "Not yet built… tracked as a parity gap"). These are **commercial Capacity Plus / Linked
+>    Capacity Plus trunking** lists (UCL voice lists, LCP site lists referencing TRUNK_PER lists, per-channel
+>    roam refs + RSSI threshold). The decoded `.ctb` XML elements exist (`CAPACITY_PLUS_UCL_DLL`, `LCP_STLST_DLL`,
+>    `CP_SCNROAMLISTIT`, `SSP_RSSITHRFORROAM`) but in the available sample (N4HDF — a CONVENTIONAL + IP Site
+>    Connect codeplug) they hold only default scaffolding (`"List1"`, `"Site1"`). Building full editors and
+>    calling them 1:1 would be SPECULATIVE + UNVERIFIABLE — forbidden by THE MAIN RULE. Needs a real Capacity
+>    Plus codeplug (or the owner's OEM CPS rendering for this file) to RE + validate. The radio-wide **Scan** page
+>    IS built (`renderTrboScan`, 3 fields on the sample) + Scan List editor exists.
+> 8. ⏳ **OPEN — Clone** (Device menu Ctrl+F3 + toolbar). Needs a second radio to test; deferred.
+> 9. ⏳ **OPEN — Reports** toolbar/menu item — not built (low value; read-only report export).
+> 10. ⏳ **OPEN — Basic / Expert View toggle** — Expert exposes extra fields; Massi already shows an "Advanced
+>    (Expert View)" section on General Settings but there is no global Basic/Expert switch. Audit per-screen.
+> 11. ⏳ **PARTIAL — Device Information page**: Massi's `info` view renders (model / radio name / radio ID /
+>    channel count / language / password) but NOT the hardware IDs the OEM shows (Tanapa/Serial/Firmware ID/Freq
+>    Range/FW/Codeplug Version/Last Programmed) + Device Features entitlement table + Codeplug Memory Usage — those
+>    bytes are NOT in the `.ctb` parse (they come from a live radio's RAD_APP_INFO/feature element). Partial by data.
+> 12. ✅ **DONE (prior) — Buttons** One Touch + Number Key sections correct. Minor: OEM splits Radio vs Accessory
+>    buttons into two sub-sections; Massi lumps button-feature settings under one "Buttons" bar (cosmetic).
+> Beta STAYS until the OPEN items are closed and a real screen-by-screen+chrome diff passes. The substantive
+> remaining work is #7 (Capacity Plus / Roam trunking editors), which is DATA-BLOCKED on a real Cap+ codeplug.
+>
 > ⚠️ **2026-12-16 — 1:1 GAP FOUND (write integrity), audit was INCOMPLETE on this dimension.** The coverage audit
 > verified fields, screens, and byte-identical round-trips, but did NOT verify that a Massi-WRITTEN codeplug is
 > accepted by the OEM Motorola CPS on a subsequent read. It is NOT: after a Massi write the OEM CPS reports the

@@ -26,6 +26,11 @@ export interface CtbImportResult {
   ok: boolean; error?: string;
   model?: string; channelCount?: number; password?: string | null;
   radioName?: string; radioId?: number; language?: string;
+  deviceInfo?: {
+    model?: string; modelType?: string; radioType?: string; displayType?: string;
+    fwVersion?: string; fwId?: string; serial?: string; flashcode?: string;
+    maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>;
+  };
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
   scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
@@ -159,7 +164,9 @@ const PWR_MAP: Record<string, number> = { LOWPWR: 0, HIGHPWR: 1 };
 const SLOT_MAP: Record<string, number> = { SLOT1: 0, SLOT2: 1 };
 // CP_TXINHXPLEN "Admit Criteria": ALWAYS + ONCHNNLFREE observed; the two tone-based tokens inferred from
 // the CP_*_Lov ordering and left to fall back+gap if a codeplug uses an unseen spelling.
-const ADMIT_MAP: Record<string, number> = { ALWAYS: 0, ONCRCTCC: 1, ONCRCTCCPL: 1, ONCHNNLFREE: 2, ONCLRCDFREE: 3 };
+// MTCHCLRCD = "Match Color Code" — the token this XPR6550 sample stores for digital "Color Code Free"
+// (same admit code as ONCLRCDFREE=3; it keys off a matching color code). Mapped so the sample loads clean.
+const ADMIT_MAP: Record<string, number> = { ALWAYS: 0, ONCRCTCC: 1, ONCRCTCCPL: 1, ONCHNNLFREE: 2, ONCLRCDFREE: 3, MTCHCLRCD: 3 };
 const SQ_MAP: Record<string, number> = { CSQ: 0, TPL: 1, CTCSS: 1, DPL: 2 };
 const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 2, MDCGPCALL: 2 };
 // One-touch "Mode" (OTC_CALLMODETYPE) token→code, from OTC_CALLMODETYPE_Lov. This is the SAME value
@@ -226,10 +233,15 @@ function* elements(xml: string, tag: string): Generator<{ attrs: string; body: s
 /** Parse the decoded `LTD_CODEPLUG` XML into the mototrboRead payload shape. */
 export function parseCtbCodeplug(xml: string): CtbImportResult {
   const gaps: string[] = [];
+  const gapSeen = new Set<string>();
   const mapTok = (map: Record<string, number>, tok: string | null, dflt: number, what: string): number => {
     if (tok == null || tok === '') return dflt;
     if (tok in map) return map[tok];
-    gaps.push(`${what}: "${tok}" not mapped (shown as default)`);
+    // Deduplicate by field+token so one unmapped value can't flood the UI with a per-channel warning.
+    // `what` is like `channel "TAC B" admit` → strip the quoted instance name to a generic field label.
+    const field = what.replace(/\s*"[^"]*"\s*/g, ' ').trim();
+    const key = `${field}|${tok}`;
+    if (!gapSeen.has(key)) { gapSeen.add(key); gaps.push(`${field}: "${tok}" not mapped (shown as default)`); }
     return dflt;
   };
 
@@ -601,9 +613,41 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const language = g(cs, 'RC_LANGSELECT') ?? '';
   const password = g(cs, 'RC_CPPASSWORD') || null;
 
+  // ── Device Information + feature entitlements (FEAT_DESCR_CMP_TYPE + CS_INFO_TYPE) ──
+  // This is EXACTLY what the OEM CPS reads to decide which feature screens to show vs. gray out:
+  // the radio's purchased-license capability flags. We expose them so Massi can gate Capacity Plus /
+  // Roam the same way (a conventional radio has no Cap+ entitlement → the OEM disables those nodes).
+  const fdBool = (n: string): boolean => (g(cs, n) ?? '0') === '1';
+  const deviceInfo = {
+    model: 'Motorola XPR 6550',
+    modelType: g(cs, 'FD_MODELTYPE') ?? '',          // MIDTIER / etc.
+    radioType: g(cs, 'FD_RADTYPE') ?? '',            // PORTABLE / MOBILE
+    displayType: g(cs, 'FD_DISPTYPE') ?? '',         // TWOLINEDISPLAY / …
+    fwVersion: g(cs, 'CS_FWVER') ?? '',
+    fwId: g(cs, 'CS_FWID') ?? '',
+    serial: g(cs, 'CS_PHYSICALSERIALNUM') ?? '',
+    flashcode: g(cs, 'FD_FLSHCODECHAR') ?? '',       // the entitlement flashcode
+    maxZoneChannels: gi(cs, 'FD_MAXZNCHQTY'),
+    maxConvChannels: gi(cs, 'FD_MAXCONVPERQTY'),
+    // Device Features table — the licensed capabilities the OEM shows under Device Information.
+    features: {
+      conventional: fdBool('FD_CONVCAPBL'),
+      ltr: fdBool('FD_LTRCAPBL'),                     // LTR trunking (Cap+ family on first-gen)
+      capPlus: fdBool('FD_LTRCAPBL'),                 // no separate Cap+ flag on first-gen; LTR entitlement gates trunking
+      enhancedPrivacy: fdBool('FD_ENHPRVCPB'),
+      privacy: fdBool('FD_PRVCPB'),
+      gps: fdBool('FD_GPSCPB'),
+      oneTouch: fdBool('FD_OTCAPBL'),
+      dtmf: fdBool('FD_DTMFCAPBL'),
+      optionBoard: fdBool('FD_OBCPB'),
+      bw20kHz: fdBool('FD_20KHZBWCPB'),
+      mdcConv: fdBool('FD_MDCCONV'),
+    },
+  };
+
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
-    radioName, radioId, language,
+    radioName, radioId, language, deviceInfo,
     channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, mdcSystemList, qciiSystemList, menu, network,
     controlButtons, phone,

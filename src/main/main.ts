@@ -530,6 +530,28 @@ ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]
 let lastTrboItems: Array<{ part: number; type: number; id: number; data: Uint8Array }> | null = null;
 let lastTrboChannels: any[] | null = null;
 
+// MOTOTRBO context help: parse the user's OWN installed OEM CPS help XML at runtime and hand the
+// renderer a {FIELDKEY: {title,description,options,notes}} map so the help dock shows 1:1 OEM text
+// on every screen. Massi ships NONE of Motorola's help prose (copyright — same rule as vendor
+// binaries); it reads the licensed copy on disk. Returns {found:false} when the CPS isn't installed.
+let trboHelpCache: { found: boolean; path: string | null; help: Record<string, unknown> } | null = null;
+ipcMain.handle('mototrbo:help', async () => {
+  if (trboHelpCache) return trboHelpCache;
+  try {
+    const { existsSync, readFileSync } = await import('node:fs');
+    const { parseMototrboHelp, oemHelpCandidates } = await import('../codeplug/mototrbo_help.js');
+    const envPath = process.env.MASSI_MOTOTRBO_HELP_XML;
+    const candidates = [envPath, ...oemHelpCandidates(os.homedir())].filter(Boolean) as string[];
+    const found = candidates.find((p) => { try { return existsSync(p); } catch { return false; } });
+    if (!found) { trboHelpCache = { found: false, path: null, help: {} }; return trboHelpCache; }
+    const help = parseMototrboHelp(readFileSync(found, 'utf8'));
+    trboHelpCache = { found: true, path: found, help };
+    return trboHelpCache;
+  } catch (err: any) {
+    return { found: false, path: null, help: {}, error: String(err?.message ?? err) };
+  }
+});
+
 ipcMain.handle('radio:mototrboRead', async () => {
   try {
     const { MototrboLink } = await import('./mototrbo_link.js');
@@ -640,13 +662,13 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
     const { MototrboRadio } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
-    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyCapPlusSystem, applyQciiSystem, applyMdcSystem, applyPhoneSystem, applyTelemetry, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
+    const { encodeChannelRecord, rebuildChannelList, rebuildZoneAssignments, applyZoneEdits, rebuildContactList, rebuildListMembers, applyListEdits, applyListName, applyScanHeaderRefs, blankChannelRecord, applyRadioSettings, applyNetwork, applyMenu, applyAccessories, applyControlButtons, applyScanSettings, applyDigSig, applyDigEmer, applyCapPlusSystem, applyQciiSystem, applyMdcSystem, applyPhoneSystem, applyTelemetry, applyPrivacyKeys, applyQuickText, applyOneTouch, applyProgramKeys, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_NETSET_TYPE, MOTOTRBO_MENU_TYPE } = await import('../codeplug/mototrbo.js');
     const { applyDynamicSize: applyTrboDynamicSize } = await import('../codeplug/mototrbo_integrity.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
@@ -706,6 +728,17 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (mdcSysEdits) for (const s of mdcSysEdits) if (s.edits && Object.keys(s.edits).length) work = applyMdcSystem(work, s.edits, s.itemId);
     if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
     if (telemetryEdits && telemetryEdits.length) work = applyTelemetry(work, telemetryEdits);
+    // Enhanced-Privacy (ARC4) key table (0x0FAB). Sent whenever the Security screen is dirty; when the
+    // table is unchanged this rebuilds byte-identical items (diff no-op). Add/delete of a key is a
+    // structural change (±one 0x0FAB item) and flows through the same confirm + integrity recompute.
+    if (privacyEdits) work = applyPrivacyKeys(work, privacyEdits as any);
+    // Text Messages (Quick Text, 0x0FBB): the full desired message list. Rebuilds the 0x0FBB item set
+    // (overwrite existing strings, add new cloned records, drop removed) — structural when count changes.
+    if (quickTextEdits) work = applyQuickText(work, quickTextEdits);
+    // Buttons page: One Touch Access (6 fixed slots) + Number Key Quick Contact (10 fixed keys). In-place
+    // field overwrites (no structural change); byte-identical when unchanged.
+    if (oneTouchEdits) work = applyOneTouch(work, oneTouchEdits);
+    if (programKeyEdits) work = applyProgramKeys(work, programKeyEdits);
     // Zone add / delete: apply the desired zone-header set BEFORE the chain rebuilds. New zones
     // (itemId < 0) get a fresh 0x0FFC id + empty chain; existing zones not listed are dropped, and
     // rebuildZoneAssignments then only re-threads chains for the zones that survive (a deleted zone's
@@ -1023,27 +1056,34 @@ ipcMain.handle('codeplug:openAnytoneRdt', async () => {
 // Open a Motorola `.ctb` codeplug FILE (read-only import) — decode AES-256/gzip → LTD_CODEPLUG XML →
 // the same payload shape radio:mototrboRead returns, so the editor populates unchanged. Write-from-file
 // is gated off (non-destructive import), matching the Anytone `.rdt` posture.
-ipcMain.handle('codeplug:openMototrboCtb', async () => {
-  const { dialog } = await import('electron');
-  const res = await dialog.showOpenDialog(win!, { title: 'Open MOTOTRBO codeplug', properties: ['openFile'], filters: [{ name: 'MOTOTRBO codeplug', extensions: ['ctb'] }, { name: 'All files', extensions: ['*'] }] });
-  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+ipcMain.handle('codeplug:openMototrboCtb', async (_e, ctbPath?: string) => {
+  let filePath = ctbPath;
+  if (!filePath) {
+    const { dialog } = await import('electron');
+    const res = await dialog.showOpenDialog(win!, { title: 'Open MOTOTRBO codeplug', properties: ['openFile'], filters: [{ name: 'MOTOTRBO codeplug', extensions: ['ctb'] }, { name: 'All files', extensions: ['*'] }] });
+    if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+    filePath = res.filePaths[0];
+  }
   const { loadCtbKeys, keysPath } = await import('./mototrbo_keys.js');
   const { decodeCtb, parseCtbCodeplug } = await import('../codeplug/ctb.js');
   const fs = await import('node:fs');
   const keys = loadCtbKeys();
   if (!keys) return { ok: false, error: `.ctb decode key not configured (add "ctbKey"/"ctbIv" to ${keysPath()})` };
   try {
-    const buf = fs.readFileSync(res.filePaths[0]);
+    const buf = fs.readFileSync(filePath);
     const xml = decodeCtb(buf, keys.key, keys.iv);
     const r = parseCtbCodeplug(xml);
     if (!r.ok) return r;
     // File imports don't carry the live ISH item set, so a subsequent radio WRITE has no base to merge
     // against — the renderer gates Write off for source:'file' (same as `.rdt`).
-    return { ...r, source: 'file', path: res.filePaths[0] };
+    return { ...r, source: 'file', path: filePath };
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
+// Dev/comparison convenience: a codeplug path in MASSI_AUTOLOAD_CTB is opened automatically on launch
+// (used to load a sample .ctb into the build so screens can be compared to the OEM CPS side by side).
+ipcMain.handle('app:autoloadCtb', async () => ({ path: process.env.MASSI_AUTOLOAD_CTB || '', view: process.env.MASSI_AUTOLOAD_VIEW || '' }));
 
 ipcMain.handle('radio:readAnytone', async () => {
   const hit = findRadioPort(await SerialPort.list());

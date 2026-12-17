@@ -193,6 +193,9 @@ export const CHANNEL_ENUMS: Record<string, TrboEnum[]> = {
 // blk = source ISH item type (default RAD_CFG_CMP_TYPE 0x0a). min/step: CPS value = min + raw*step
 // (FieldAttribute.PCR.GeneralSettings Min/Step; raw is the stored bitfield/int). Power (Numeric) step 0.1 W.
 export const GENSET_FIELDS: Array<{ name: string; label: string; off: number; bit: number; width: number; size: number; type: string; ftype: string; lov?: string; min?: number; step?: number; max?: number; blk?: number }> = [
+  // Top section (OEM General Settings): Radio Name (UTF-16 @0x82), Radio ID (u32 @0xa2), Site Search Timer.
+  { name: "RC_RADIONAME", label: "Radio Name", off: 130, bit: -1, width: -1, size: 32, type: "String", ftype: "String" },
+  { name: "RC_RADIOID", label: "Radio ID", off: 162, bit: -1, width: -1, size: 4, type: "UInt32", ftype: "Int", min: 1, step: 1, max: 16776415 },
   { name: "RC_DISENLED", label: "Disable All LEDs", off: 0, bit: 7, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DIGCFIENABLE", label: "Channel Free Indication Tone", off: 1, bit: 7, width: 1, size: 1, type: "Boolean", ftype: "Bool" },
   { name: "RC_DISABLEALLT", label: "Disable All Tones", off: 1, bit: 3, width: 1, size: 1, type: "Boolean", ftype: "Bool" },

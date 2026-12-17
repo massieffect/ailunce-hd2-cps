@@ -1343,14 +1343,55 @@ export function qciiSystemsFromItems(items: MototrboItem[]): MototrboMdcSystem[]
 // keyId @0 (byte), KEY @1..5 (5 bytes = 40 bits, raw hex), alias @6 (UTF-16 BE, component-offset
 // convention proven for MDC_SYS @20). Channel Privacy Alias (CP_ENHCPRVCYIT) refs these by 0x0FAB<<16|itemId.
 export const MOTOTRBO_ENHPRI_TYPE = 0x0fab;
-export interface MototrboPrivacyKey { itemId: number; keyId: number; key: string; name: string; }
+export const MOTOTRBO_ENHPRI_LEN = 40; // ENHPRI_CMP item size (integrity DBSL totalLen for type 0x0FAB)
+export interface MototrboPrivacyKey { itemId: number; keyId: number; key: string; name: string; redacted?: boolean; }
 export function privacyKeysFromItems(items: MototrboItem[]): MototrboPrivacyKey[] {
   const out: MototrboPrivacyKey[] = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ENHPRI_TYPE || it.data.length < 6) continue;
     const key = Array.from(it.data.slice(1, 6)).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    out.push({ itemId: it.id, keyId: it.data[0], key, name: rdU16Z(it.data, 6, 34) });
+    // The radio redacts the Key Value on read (returns all-zero). Flag an all-zero read key as
+    // redacted so the UI shows "Ø" (like the OEM) rather than a real 0000000000 key.
+    const redacted = it.data.slice(1, 6).every((b) => b === 0);
+    out.push({ itemId: it.id, keyId: it.data[0], key, name: rdU16Z(it.data, 6, MOTOTRBO_ENHPRI_LEN - 6), redacted });
   }
+  return out;
+}
+
+export interface MototrboPrivacyEdit { itemId: number; keyId: number; key: string; name: string; }
+/**
+ * Rebuild the Enhanced-Privacy (ARC4) key table (0x0FAB ENHPRI items) from the editor's desired set.
+ *  - itemId >= 0 → overwrite that key's record (base = the exact bytes read, so reserved bytes stay).
+ *  - itemId  < 0 → create a new record with a freshly allocated id (above all existing ENHPRI ids).
+ *  - existing 0x0FAB items whose id is NOT in the desired set are dropped (→ diffed as deletes).
+ * SECURITY: the radio redacts key VALUES on read (returns zeros — see OEM help ENHPRI_PKEY). So `key`
+ * is written ONLY when the user actually entered hex; a blank value on an EXISTING key preserves the
+ * record's key bytes (a plain round-trip never wipes a key). A NEW key with a blank value writes zeros
+ * (matching the OEM: the value must be set before cloning if the destination key should change).
+ */
+export function applyPrivacyKeys(items: MototrboItem[], keys: MototrboPrivacyEdit[]): MototrboItem[] {
+  const existing = new Map<number, MototrboItem>();
+  let maxId = 0;
+  for (const it of items) if (it.part === 0x80 && it.type === MOTOTRBO_ENHPRI_TYPE) { existing.set(it.id, it); if (it.id > maxId) maxId = it.id; }
+  let nextId = maxId + 1;
+  const rebuilt: MototrboItem[] = [];
+  for (const k of keys) {
+    const base = k.itemId >= 0 ? existing.get(k.itemId) : undefined;
+    const data = new Uint8Array(MOTOTRBO_ENHPRI_LEN);
+    if (base) data.set(base.data.subarray(0, MOTOTRBO_ENHPRI_LEN));
+    data[0] = k.keyId & 0xff;
+    const hex = (k.key || '').replace(/[^0-9a-fA-F]/g, '');
+    if (hex.length) {                                     // user entered a value → 40-bit (5-byte) ARC4 key
+      for (let i = 0; i < 5; i++) data[1 + i] = parseInt(hex.slice(i * 2, i * 2 + 2).padEnd(2, '0'), 16) || 0;
+    } else if (!base) {                                   // new key, no value → explicit zeros (set before clone)
+      for (let i = 1; i <= 5; i++) data[i] = 0;
+    }                                                     // existing + blank → key bytes preserved from base
+    wrU16Z(data, 6, MOTOTRBO_ENHPRI_LEN - 6, k.name || '');
+    const id = k.itemId >= 0 ? k.itemId : nextId++;
+    rebuilt.push({ part: 0x80, type: MOTOTRBO_ENHPRI_TYPE, id, data });
+  }
+  const out = items.filter((it) => !(it.part === 0x80 && it.type === MOTOTRBO_ENHPRI_TYPE));
+  out.push(...rebuilt);                                   // diff is keyed by type:id → order-independent
   return out;
 }
 
@@ -1782,6 +1823,18 @@ export function oneTouchFromItems(items: MototrboItem[]): MototrboOneTouch[] {
   }
   return out.sort((a, b) => a.slot - b.slot);
 }
+// One Touch Access write-back: 6 FIXED slots (ids 0..5), overwrite in place (byte-identical when unchanged).
+// d[0] packs callMode@bits5:3 + callType@bits2:0 (bits 7:6 preserved); contactRef@2 i32; textRef@6 i32.
+export function applyOneTouch(items: MototrboItem[], slots: MototrboOneTouch[]): MototrboItem[] {
+  const by = new Map(slots.map((s) => [s.slot - 1, s] as const));
+  return items.map((it) => {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_ONETOUCH_TYPE || !by.has(it.id) || it.data.length < 10) return it;
+    const s = by.get(it.id)!; const d = it.data.slice();
+    d[0] = (d[0] & 0xc0) | (((s.callMode & 0x07) << 3) | (s.callType & 0x07));
+    wrU32(d, 2, s.contactRef >>> 0); wrU32(d, 6, s.textRef >>> 0);
+    return { ...it, data: d };
+  });
+}
 
 // ── Program Key / Number-Key Quick Contact (CP_PGK_CMP_TYPE 0x0F8C, 10 keys 0-9, 8 bytes) ──
 // PGK_KYMDTY @0 b1.2 (0 None / 1 Digital / 2 Capacity Plus / 3 Phone); PGK_UCLITEM @4 i32 (contact ref).
@@ -1796,18 +1849,54 @@ export function programKeysFromItems(items: MototrboItem[]): MototrboProgramKey[
   }
   return out.sort((a, b) => a.key - b.key);
 }
+// Number Key Quick Contact write-back: 10 FIXED keys (ids 0..9), overwrite in place (byte-identical when
+// unchanged). d[0] bits1:0 = mode (0 None/1 Digital/2 Capacity Plus/3 Phone), other bits preserved; contactRef@4 i32.
+export function applyProgramKeys(items: MototrboItem[], keys: MototrboProgramKey[]): MototrboItem[] {
+  const by = new Map(keys.map((k) => [k.key, k] as const));
+  return items.map((it) => {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_PGK_TYPE || !by.has(it.id) || it.data.length < 8) return it;
+    const k = by.get(it.id)!; const d = it.data.slice();
+    d[0] = (d[0] & ~0x03) | (k.mode & 0x03);
+    wrU32(d, 4, k.contactRef >>> 0);
+    return { ...it, data: d };
+  });
+}
 
 // ── Quick Text messages (QCK_TXT_MSG list @ 0x0FBB) ──
 // QTMSG_QCKTXTMSG @6 String(280) UTF-16 BE (after the 12-byte list header prefix). His one slot is empty.
 export const MOTOTRBO_QUICKTEXT_TYPE = 0x0fbb;
+const QUICKTEXT_STR_BASE = LIST_HDR_PREFIX + 6; // 18 — QTMSG_QCKTXTMSG UTF-16 BE region
 export function quickTextFromItems(items: MototrboItem[]): string[] {
   const out: string[] = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_QUICKTEXT_TYPE || it.data.length < LIST_HDR_PREFIX + 8) continue;
-    const d = it.data; const base = LIST_HDR_PREFIX + 6; let s = '';
+    const d = it.data; const base = QUICKTEXT_STR_BASE; let s = '';
     for (let i = 0; i + 1 < 280 && base + i + 1 < d.length; i += 2) { const c = (d[base + i] << 8) | d[base + i + 1]; if (!c) break; s += String.fromCharCode(c); }
     out.push(s);
   }
+  return out;
+}
+// Write-back: each Quick Text message is its OWN independent 0x0FBB item (string @18 UTF-16 BE); they are
+// NOT a chained list, so the parser just iterates them — we can overwrite / add / drop by id with no pointer
+// fixups. Existing items keep their exact bytes (only the string region is rewritten); new messages clone an
+// existing item as the record template (header + length) and take a fresh id. The item-diff write path
+// (radio:mototrboWrite) turns this into create/overwrite/delete, and applyTrboDynamicSize fixes the size field.
+export function applyQuickText(items: MototrboItem[], messages: string[]): MototrboItem[] {
+  const QT = MOTOTRBO_QUICKTEXT_TYPE;
+  const existing = items.filter((it) => it.part === 0x80 && it.type === QT && it.data.length >= LIST_HDR_PREFIX + 8).sort((a, b) => a.id - b.id);
+  const out = items.filter((it) => !(it.part === 0x80 && it.type === QT));
+  const msgs = messages.map((m) => m ?? '').filter((m) => m.length > 0); // blank rows are dropped (OEM shows a trailing blank, it is not stored)
+  if (!msgs.length) return out;                 // all cleared
+  const template = existing[0]?.data;
+  if (!template) { for (const it of existing) out.push(it); return out; } // no record template → can't build new; keep originals untouched
+  let nextId = Math.max(-1, ...existing.map((e) => e.id)) + 1;
+  msgs.forEach((msg, i) => {
+    const base = existing[i] ? existing[i].data : template;
+    const data = base.slice();
+    const id = existing[i] ? existing[i].id : nextId++;
+    wrU16Z(data, QUICKTEXT_STR_BASE, data.length - QUICKTEXT_STR_BASE, msg);
+    out.push({ part: 0x80, type: QT, id, data });
+  });
   return out;
 }
 

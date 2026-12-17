@@ -47,7 +47,17 @@ import {
   blankChannelRecord as trboBlankChannelRecord,
   mhzToUnits as trboMhzToUnits,
   privacyKeysFromItems as trboPrivacyKeysFromItems,
+  applyPrivacyKeys as trboApplyPrivacyKeys,
+  quickTextFromItems as trboQuickTextFromItems,
+  applyQuickText as trboApplyQuickText,
+  oneTouchFromItems as trboOneTouchFromItems,
+  applyOneTouch as trboApplyOneTouch,
+  programKeysFromItems as trboProgramKeysFromItems,
+  applyProgramKeys as trboApplyProgramKeys,
+  MOTOTRBO_ONETOUCH_TYPE,
+  MOTOTRBO_PGK_TYPE,
   MOTOTRBO_ENHPRI_TYPE,
+  MOTOTRBO_ENHPRI_LEN,
   MOTOTRBO_CHANNEL_LEN,
   MOTOTRBO_CHANNEL_TYPE,
   MOTOTRBO_CHANNEL_PTR_TYPE,
@@ -1408,6 +1418,111 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     (cachedRef.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284) === 9818 &&   // cache untouched
     (shared.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284) === 9948 &&       // array has new value
     shared.find((i) => i.type === 10) !== sharedHdrBefore);                                 // object was swapped
+}
+
+// ── MOTOTRBO Enhanced-Privacy (ARC4) key table — applyPrivacyKeys round-trip ──
+{
+  console.log('\nMOTOTRBO Enhanced-Privacy key table (applyPrivacyKeys):');
+  const mkEnh = (id: number, keyId: number, keyHex: string, name: string) => {
+    const d = Buffer.alloc(MOTOTRBO_ENHPRI_LEN);
+    d[0] = keyId;
+    for (let i = 0; i < 5; i++) d[1 + i] = parseInt(keyHex.slice(i * 2, i * 2 + 2) || '0', 16);
+    for (let i = 0; i < name.length; i++) { const c = name.charCodeAt(i); d[6 + i * 2] = (c >> 8) & 0xff; d[6 + i * 2 + 1] = c & 0xff; }
+    return { part: 0x80, type: MOTOTRBO_ENHPRI_TYPE, id, data: d };
+  };
+  // Baseline codeplug: one other item + one existing ARC4 key with a real value.
+  const base = [{ part: 0x80, type: 10, id: 0, data: Buffer.alloc(300) }, mkEnh(5, 1, '1122334455', 'Key One')];
+  const readKeys = trboPrivacyKeysFromItems(base as any);
+  check('ENHPRI read: 1 key, value hex 1122334455, not redacted',
+    readKeys.length === 1 && readKeys[0].key === '1122334455' && readKeys[0].redacted === false && readKeys[0].name === 'Key One');
+
+  // No-op: feed the exact read back → the 0x0FAB item must be byte-identical (no spurious write).
+  const noop = trboApplyPrivacyKeys(base as any, readKeys.map((k) => ({ itemId: k.itemId, keyId: k.keyId, key: k.key, name: k.name })));
+  const noopEnh = noop.find((i) => i.type === MOTOTRBO_ENHPRI_TYPE)!;
+  check('ENHPRI no-op round-trips byte-identical',
+    Buffer.from(noopEnh.data).equals(base[1].data as Buffer) && noop.filter((i) => i.type === MOTOTRBO_ENHPRI_TYPE).length === 1);
+
+  // Redacted preserve: a radio read zeros the value; writing it back blank must KEEP the original bytes.
+  const redactedBase = [base[0], mkEnh(5, 1, '0000000000', 'Key One')];
+  const rk = trboPrivacyKeysFromItems(redactedBase as any);
+  check('ENHPRI read: all-zero value flagged redacted', rk[0].redacted === true);
+  const preserved = trboApplyPrivacyKeys(base as any, [{ itemId: 5, keyId: 1, key: '', name: 'Key One' }]);
+  const preservedEnh = preserved.find((i) => i.type === MOTOTRBO_ENHPRI_TYPE)!;
+  check('ENHPRI blank value on existing key PRESERVES the key bytes (no wipe)',
+    Array.from(preservedEnh.data.slice(1, 6)).join(',') === '17,34,51,68,85');
+
+  // Add: a new key (itemId<0) gets a fresh id above existing, +1 item of the right size.
+  const added = trboApplyPrivacyKeys(base as any, [
+    { itemId: 5, keyId: 1, key: '', name: 'Key One' },
+    { itemId: -1, keyId: 2, key: 'AABBCCDDEE', name: 'Key Two' },
+  ]);
+  const enhItems = added.filter((i) => i.type === MOTOTRBO_ENHPRI_TYPE);
+  const newItem = enhItems.find((i) => i.id !== 5)!;
+  check('ENHPRI add: +1 key, new id > existing, 40 bytes, value written',
+    enhItems.length === 2 && newItem.id === 6 && newItem.data.length === MOTOTRBO_ENHPRI_LEN &&
+    Array.from(newItem.data.slice(1, 6)).join(',') === '170,187,204,221,238' && newItem.data[0] === 2);
+
+  // Delete: empty desired set drops every ARC4 key (→ diffed as deletes downstream).
+  const cleared = trboApplyPrivacyKeys(base as any, []);
+  check('ENHPRI delete-all: no 0x0FAB items remain, other items kept',
+    cleared.filter((i) => i.type === MOTOTRBO_ENHPRI_TYPE).length === 0 && cleared.some((i) => i.type === 10));
+}
+
+{
+  console.log('\nMOTOTRBO Text Messages / Quick Text (applyQuickText, 0x0FBB):');
+  const QT = 0x0fbb;
+  // Build a quick-text record: 12-byte list-hdr prefix + 6 + UTF-16 BE string region (here 200 bytes).
+  const mkQt = (id: number, s: string) => {
+    const d = Buffer.alloc(18 + 200);
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); d[18 + i * 2] = (c >> 8) & 0xff; d[18 + i * 2 + 1] = c & 0xff; }
+    return { part: 0x80, type: QT, id, data: d };
+  };
+  const base = [{ part: 0x80, type: 10, id: 0, data: Buffer.alloc(300) }, mkQt(0, 'hello'), mkQt(1, 'world')];
+  const read = trboQuickTextFromItems(base as any);
+  check('QT read: 2 messages in order', read.length === 2 && read[0] === 'hello' && read[1] === 'world');
+  // Edit existing text in place — same id, same length, only the string region changes.
+  const edited = trboApplyQuickText(base as any, ['HELLO', 'world']);
+  const e0 = edited.filter((i) => i.type === QT).sort((a, b) => a.id - b.id);
+  check('QT edit: text changed, ids + count + length preserved',
+    trboQuickTextFromItems(edited as any).join('|') === 'HELLO|world' && e0.length === 2 && e0[0].id === 0 && e0[0].data.length === 218);
+  // Add a 3rd message — clones the template record, fresh id above existing.
+  const added = trboApplyQuickText(base as any, ['hello', 'world', 'third']);
+  const a = added.filter((i) => i.type === QT).sort((x, y) => x.id - y.id);
+  check('QT add: +1 message, new id > existing, same record length, other items kept',
+    a.length === 3 && a[2].id === 2 && a[2].data.length === 218 && trboQuickTextFromItems(added as any)[2] === 'third' && added.some((i) => i.type === 10));
+  // Delete the middle — blank rows are dropped, remaining re-written.
+  const deleted = trboApplyQuickText(base as any, ['hello', '']);
+  check('QT delete/blank: blank dropped, 1 message left',
+    deleted.filter((i) => i.type === QT).length === 1 && trboQuickTextFromItems(deleted as any).join('|') === 'hello');
+  // Clear all.
+  const none = trboApplyQuickText(base as any, []);
+  check('QT clear-all: no 0x0FBB items, other items kept',
+    none.filter((i) => i.type === QT).length === 0 && none.some((i) => i.type === 10));
+}
+
+{
+  console.log('\nMOTOTRBO Buttons — One Touch (0x0FB1) + Number Key (0x0F8C) write-back:');
+  // One Touch: 6 fixed slots, 24-byte records. d[0] = callMode<<3|callType (bits7:6 preserved); ref@2, text@6.
+  const mkOt = (id: number, b0: number) => { const d = Buffer.alloc(24); d[0] = b0; return { part: 0x80, type: MOTOTRBO_ONETOUCH_TYPE, id, data: d }; };
+  const otBase = [{ part: 0x80, type: 10, id: 0, data: Buffer.alloc(8) }, mkOt(0, 0xc0), mkOt(1, 0)];
+  const otRead = trboOneTouchFromItems(otBase as any);
+  check('OT read: 2 slots, bits7:6 ignored in decode', otRead.length === 2 && otRead[0].slot === 1 && otRead[0].callMode === 0);
+  const otEd = trboApplyOneTouch(otBase as any, [{ slot: 1, callMode: 1, callType: 2, contactRef: 0x0fbe0003, textRef: 0x0fbb0001 }]);
+  const o0 = otEd.find((i) => i.type === MOTOTRBO_ONETOUCH_TYPE && i.id === 0)!;
+  check('OT edit: d[0] packs mode/type, preserves bits7:6, refs written',
+    o0.data[0] === (0xc0 | (1 << 3) | 2) && ((o0.data[2] << 24 | o0.data[3] << 16 | o0.data[4] << 8 | o0.data[5]) >>> 0) === 0x0fbe0003);
+  const otNoop = trboApplyOneTouch(otBase as any, otRead.map((s) => ({ ...s })));
+  check('OT no-op round-trips byte-identical',
+    Buffer.from(otNoop.find((i) => i.type === MOTOTRBO_ONETOUCH_TYPE && i.id === 1)!.data).equals(otBase[2].data as Buffer));
+  // Number Key: 10 fixed keys, 12-byte records. d[0] bits1:0 = mode (other bits preserved); ref@4.
+  const mkPk = (id: number, b0: number) => { const d = Buffer.alloc(12); d[0] = b0; return { part: 0x80, type: MOTOTRBO_PGK_TYPE, id, data: d }; };
+  const pkBase = [{ part: 0x80, type: 10, id: 0, data: Buffer.alloc(8) }, mkPk(0, 0xf0), mkPk(5, 0)];
+  const pkRead = trboProgramKeysFromItems(pkBase as any);
+  check('NK read: mode = bits1:0', pkRead.length === 2 && pkRead[0].key === 0 && pkRead[0].mode === 0);
+  const pkEd = trboApplyProgramKeys(pkBase as any, [{ key: 0, mode: 1, contactRef: 0x0fbe0007 }]);
+  const p0 = pkEd.find((i) => i.type === MOTOTRBO_PGK_TYPE && i.id === 0)!;
+  check('NK edit: mode in bits1:0 (other bits preserved), ref@4',
+    p0.data[0] === (0xf0 | 1) && ((p0.data[4] << 24 | p0.data[5] << 16 | p0.data[6] << 8 | p0.data[7]) >>> 0) === 0x0fbe0007);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

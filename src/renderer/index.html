@@ -68,6 +68,38 @@
     .trbo-toolbar .btglyph { font-size: 11px; font-weight: 700; letter-spacing: .02em; }
     .trbo-toolbar .ipstub { margin-left: auto; display: flex; align-items: center; font-size: 12px; opacity: .5; }
     .trbo-toolbar .ipbox { border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; letter-spacing: .12em; }
+    /* MOTOTRBO General Settings — OEM CPS sectioned layout (blue section bars + anchor links). */
+    .trbo-title { text-align: center; font-size: 18px; font-weight: 700; color: #fff; background: #2f6fb0; padding: 8px; border-radius: 4px; margin: 0 0 12px; }
+    .trbo-anchors { display: flex; gap: 26px; justify-content: center; margin-bottom: 16px; }
+    .trbo-anchors a { color: var(--accent); text-decoration: underline; font-size: 13px; cursor: pointer; }
+    .trbo-secbar { background: #2f6fb0; color: #fff; font-weight: 700; text-align: center; padding: 6px; border-radius: 4px; margin: 18px auto 10px; max-width: 620px; }
+    .trbo-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 9px 16px; align-items: center; max-width: 620px; margin: 0 auto; }
+    .trbo-form > label { text-align: right; color: var(--muted); font-size: 13px; }
+    .trbo-form input[type=text], .trbo-form input[type=number], .trbo-form select { max-width: 240px; }
+    /* Security (Privacy) key table */
+    #secKeyTable th { cursor: default; }
+    #secKeyRows tr.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+    #secKeyRows input[type=text], #secKeyRows input[type=number] { width: 100%; box-sizing: border-box; }
+    #secKeyRows input[data-pk=key] { text-transform: uppercase; font-family: ui-monospace, Menlo, monospace; }
+    /* ── MOTOTRBO context-help dock (1:1 with the OEM CPS bottom help pane). Shown only in MOTOTRBO
+       mode; fixed to the bottom of the content area; the splitter resizes it (OEM "move the field bar"). */
+    .trbo-helpdock { position: fixed; left: 192px; right: 0; bottom: 0; height: var(--trbo-help-h, 190px);
+      background: var(--surface); border-top: 1px solid var(--line); display: none; flex-direction: column; z-index: 40; box-shadow: 0 -4px 14px rgba(0,0,0,0.18); }
+    body.trbo-help-on .trbo-helpdock { display: flex; }
+    body.trbo-help-on main.content { padding-bottom: calc(var(--trbo-help-h, 190px) + 20px); }
+    .trbo-helpsplit { height: 8px; flex-shrink: 0; cursor: ns-resize; background: var(--bg);
+      border-bottom: 1px solid var(--line); position: relative; }
+    .trbo-helpsplit::after { content: ''; position: absolute; left: 50%; top: 3px; width: 46px; height: 2px;
+      transform: translateX(-50%); background: var(--muted); border-radius: 2px; opacity: 0.5; }
+    .trbo-helpsplit:hover::after { opacity: 0.9; }
+    .trbo-helpbody { overflow: auto; padding: 10px 18px 16px; font-size: 12.5px; line-height: 1.5; color: var(--text); }
+    .trbo-helpbody .hh { font-size: 14px; font-weight: 700; margin: 0 0 5px; color: var(--accent); }
+    .trbo-helpbody .hsub { font-weight: 700; margin: 11px 0 3px; }
+    .trbo-helpbody .hopt { margin: 2px 0 2px 2px; }
+    .trbo-helpbody .hopt b { display: inline-block; min-width: 92px; }
+    .trbo-helpbody ul { margin: 4px 0 0 18px; padding: 0; }
+    .trbo-helpbody li { margin: 2px 0; }
+    .trbo-helpbody .hempty { color: var(--muted); font-style: italic; }
     .toolbar { padding: 6px 12px; }
     .toolbar button { padding: 5px 11px; font-size: 13px; }
     .toolbar .tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
@@ -85,6 +117,9 @@
     .navgrp::before { content: '►'; font-size: 11px; width: 12px; display: inline-block; opacity: .75; color: var(--accent); transform: rotate(90deg); transition: transform .12s; }
     .navgrp.collapsed::before { transform: rotate(0deg); }
     .navsub { border-left: 2px solid var(--line); margin: 2px 0 2px 16px; }
+    /* Entitlement-gated nodes (Cap+/Roam on a radio not licensed for them) — grayed like the OEM CPS. */
+    .navdisabled { opacity: .4; }
+    .navitem.navdisabled { pointer-events: none; }
     .navsub .navitem { padding-left: 14px; font-weight: 500; }
     .navsub.collapsed { display: none; }
 
@@ -595,39 +630,52 @@
         </div>
       </div>
 
-      <!-- Motorola XPR 6550 (MOTOTRBO) -->
+      <!-- Motorola XPR 6550 (MOTOTRBO) — nav ordered to MATCH the OEM MOTOTRBO CPS tree exactly
+           (owner decision 2026-12-17: this radio is the documented EXCEPTION to the shared-canonical-nav
+           rule). Order: Device/General/Accessories/Buttons/Text/Telemetry/Menu/Security/Network,
+           Signaling Systems, Contacts, RX Group Lists, Channels, Scan, Roam, Capacity Plus. -->
       <div id="navTrbo" hidden>
         <div class="navhdr">Motorola XPR 6550</div>
-        <div class="navitem" data-view="info">Radio Information</div>
-        <div class="navgrp collapsed" data-grp="trboBasic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="trboBasic">
-          <div class="navitem" data-view="settings">General Settings</div>
-          <div class="navitem" data-view="network">Network</div>
-          <div class="navitem" data-view="menu">Menu</div>
-          <div class="navitem" data-view="accessories">Accessories</div>
-          <div class="navitem" data-view="controls">Control Buttons</div>
-          <div class="navitem" data-view="scanwide">Scan</div>
-          <div class="navitem" data-view="onetouch">One Touch Calls</div>
-          <div class="navitem" data-view="programkeys">Program Key</div>
-          <div class="navitem" data-view="quicktext">Text Messages</div>
+        <div class="navitem" data-view="info">Device Information</div>
+        <div class="navitem" data-view="settings">General Settings</div>
+        <div class="navitem" data-view="accessories">Accessories</div>
+        <div class="navitem" data-view="controls">Buttons</div>
+        <div class="navitem" data-view="quicktext">Text Messages</div>
+        <div class="navitem" data-view="telemetry">Telemetry</div>
+        <div class="navitem" data-view="menu">Menu</div>
+        <div class="navitem" data-view="trbo-security">Security</div>
+        <div class="navitem" data-view="network">Network</div>
+        <div class="navgrp collapsed" data-grp="trboSig">Signaling Systems</div>
+        <div class="navsub collapsed" data-sub="trboSig">
+          <div class="navitem" data-view="digsig">Digital / Analog</div>
+          <div class="navitem" data-view="mdcsys">MDC</div>
+          <div class="navitem" data-view="qcii">Quik Call II</div>
+          <div class="navitem" data-view="digemer">Digital Emergency</div>
+          <div class="navitem" data-view="capplus">Capacity Plus Emergency</div>
+          <div class="navitem" data-view="phone">Phone</div>
         </div>
+        <div class="navitem" data-view="contacts">Contacts</div>
+        <div class="navitem" data-view="rxgroups">RX Group Lists</div>
         <div class="navgrp collapsed" data-grp="trboChan">Channels</div>
         <div class="navsub collapsed" data-sub="trboChan">
           <div class="navitem" data-view="channels">Channel List</div>
           <div class="navitem" data-view="zones">Zone List</div>
+          <div class="navitem" data-view="chanpool">Channel Pool</div>
+        </div>
+        <div class="navgrp collapsed" data-grp="trboScan">Scan</div>
+        <div class="navsub collapsed" data-sub="trboScan">
+          <div class="navitem" data-view="scanwide">Scan</div>
           <div class="navitem" data-view="scans">Scan List</div>
         </div>
-        <div class="navgrp collapsed" data-grp="trboDigital">Digital</div>
-        <div class="navsub collapsed" data-sub="trboDigital">
-          <div class="navitem" data-view="contacts">Contacts</div>
-          <div class="navitem" data-view="rxgroups">RX Group List</div>
-          <div class="navitem" data-view="digsig">Digital Signaling</div>
-          <div class="navitem" data-view="digemer">Digital Emergency</div>
-          <div class="navitem" data-view="capplus">Capacity Plus</div>
-          <div class="navitem" data-view="qcii">Quik Call II</div>
-          <div class="navitem" data-view="mdcsys">MDC System</div>
-          <div class="navitem" data-view="phone">Phone System</div>
-          <div class="navitem" data-view="telemetry">Telemetry</div>
+        <div class="navgrp collapsed" data-grp="trboRoam">Roam</div>
+        <div class="navsub collapsed" data-sub="trboRoam">
+          <div class="navitem" data-view="trbo-roam">Roam List</div>
+        </div>
+        <div class="navgrp collapsed" data-grp="trboCapP">Capacity Plus</div>
+        <div class="navsub collapsed" data-sub="trboCapP">
+          <div class="navitem" data-view="trbo-cap-voice">Voice</div>
+          <div class="navitem" data-view="trbo-cap-data">Data</div>
+          <div class="navitem" data-view="trbo-cap-sites">Sites</div>
         </div>
       </div>
 
@@ -744,6 +792,7 @@
             <tbody id="rows"><tr><td colspan="14" class="placeholder">Plug in the radio, turn it on, and click “Read Radio”.</td></tr></tbody>
           </table>
         </div>
+        <div id="trboChPage" hidden></div>
       </section>
 
       <section id="view-zones" hidden>
@@ -826,24 +875,6 @@
         </div>
       </section>
 
-      <section id="view-onetouch" hidden>
-        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">One Touch Calls</h2>
-          <span class="muted" style="font-size:12px">6 key-assignable quick calls / messages</span></div>
-        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
-          <table class="grid"><thead><tr><th class="num">#</th><th>Call Mode</th><th>Call List Type</th><th>Call List</th><th>Call Type</th><th>Quick Text</th></tr></thead>
-            <tbody id="otRows"><tr><td colspan="6" class="placeholder">Read the radio to list one-touch slots.</td></tr></tbody></table>
-        </div>
-      </section>
-
-      <section id="view-programkeys" hidden>
-        <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Program Key</h2>
-          <span class="muted" style="font-size:12px">Number-key quick contact access (long-press 0–9)</span></div>
-        <div class="gridwrap" style="max-height:calc(100vh - 230px)">
-          <table class="grid"><thead><tr><th class="num">Key</th><th>Mode</th><th>Call</th></tr></thead>
-            <tbody id="pgkRows"><tr><td colspan="3" class="placeholder">Read the radio to list program keys.</td></tr></tbody></table>
-        </div>
-      </section>
-
       <section id="view-network" hidden>
         <h2>Network</h2>
         <p class="muted" style="margin-top:-4px">Read the radio to load network settings.</p>
@@ -903,6 +934,35 @@
         <h2>Telemetry</h2>
         <p class="muted" style="margin-top:-4px">Telemetry VIO entries (3 buttons + 3 VIO). Double-click a row to edit its action, channel, call and target VIO. Read the radio to load.</p>
         <table class="grid" id="telTable"><thead><tr><th>Feature</th><th>Description</th><th>Action</th><th>Mode</th><th>Channel</th></tr></thead><tbody id="telRows"></tbody></table>
+      </section>
+
+      <section id="view-trbo-security" hidden></section>
+
+      <!-- OEM nav nodes Massi does not yet implement — honest placeholders so the tree matches the OEM
+           order (owner wants 1:1). Tracked in PARITY_GAPS.md. -->
+      <section id="view-trbo-roam" hidden>
+        <div class="trbo-title">Roam</div>
+        <div class="trbo-anchors"><a href="#roam-sec">Top</a><a href="#roam-sec">Roam List</a></div>
+        <div class="trbo-secbar" id="roam-sec">Roam List</div>
+        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a per-roam-list channel member list plus an <b>RSSI Threshold (dBm)</b>. Tracked as a parity gap.</p>
+      </section>
+      <section id="view-trbo-cap-voice" hidden>
+        <div class="trbo-title">Voice</div>
+        <div class="trbo-anchors"><a href="#capv-sec">Top</a><a href="#capv-sec">Voice List</a></div>
+        <div class="trbo-secbar" id="capv-sec">Capacity Plus · Voice</div>
+        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a Capacity Plus <b>Voice</b> channel list (IDs 1-2…15-16). Tracked as a parity gap.</p>
+      </section>
+      <section id="view-trbo-cap-data" hidden>
+        <div class="trbo-title">Data</div>
+        <div class="trbo-anchors"><a href="#capd-sec">Top</a><a href="#capd-sec">Data List</a></div>
+        <div class="trbo-secbar" id="capd-sec">Capacity Plus · Data</div>
+        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a Capacity Plus <b>Data</b> channel list. Tracked as a parity gap.</p>
+      </section>
+      <section id="view-trbo-cap-sites" hidden>
+        <div class="trbo-title">Sites</div>
+        <div class="trbo-anchors"><a href="#caps-sec">Top</a><a href="#caps-sec">Sites</a></div>
+        <div class="trbo-secbar" id="caps-sec">Capacity Plus · Sites</div>
+        <p class="muted" style="max-width:620px;margin:14px auto;text-align:center">Not yet built in Massi. The OEM CPS shows a <b>Sites</b> table (Site ID | Site Alias | Voice List | Data List | RX Group List). Tracked as a parity gap.</p>
       </section>
 
       <section id="view-v1enc" hidden>
@@ -1274,7 +1334,7 @@
       </section>
 
       <section id="view-info" hidden>
-        <h2>Radio Info</h2>
+        <h2 id="infoTitle">Radio Information</h2>
         <div id="infoBox" class="muted">Read the radio to see model / codeplug info.</div>
       </section>
 
@@ -1410,6 +1470,13 @@
         <div id="anyKeyFuncHost"></div>
       </section>
     </main>
+
+    <!-- MOTOTRBO context-help dock — mirrors the Motorola CPS help pane. Reads the user's own installed
+         CPS help text at runtime (no Motorola prose is shipped). Shown only in MOTOTRBO mode. -->
+    <div class="trbo-helpdock" id="trboHelpDock">
+      <div class="trbo-helpsplit" id="trboHelpSplit" title="Drag to resize the help pane"></div>
+      <div class="trbo-helpbody" id="trboHelpBody"><div class="hempty">Click a field to see the Motorola CPS help for it.</div></div>
+    </div>
   </div>
 
   <!-- Channel Edit modal -->

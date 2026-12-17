@@ -471,6 +471,27 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > remains the only unbuilt chrome (separate accounting, low value). **Beta status is an owner call**; the chrome gaps
 > that kept it Beta are now closed.
 >
+> ✅ **2026-12-17 (continued re-audit "IS IT 1:1? KEEP GOING", owner supplied the OEM screenshots + CPS) — more real
+> gaps found + closed, driven on device vs the sample `.ctb`, 0 console/page errors:**
+> - **View ▸ Help Pane toggle** — the OEM context-help dock was built + shown-by-default but the OEM menu item was
+>   `disabled` with a stale unchecked box. Wired `toggleTrboHelp`/`setTrboHelpVisible` (flips `body.trbo-help-on`,
+>   syncs the ✓). Verified on→off→on.
+> - **Typed Contacts + RX-Group sub-trees (owner chose "mirror the OEM typed sub-trees").** The OEM splits Contacts
+>   into MDC / Quik-Call II / Digital / Capacity Plus / Phone and RX Group Lists into Digital / Capacity Plus (IMG_0385/
+>   0401); Massi had single consolidated nodes. Rebuilt the nav as `navgrp`/`navsub` typed sub-nodes (`data-ctkind`/
+>   `data-rxkind`), each a filtered view of the existing editor (`trboCtFilter`/`trboRxFilter`, `wireTrboTypedNav`),
+>   with per-kind grid headers + titles. Verified against the sample: MDC 1 / QCII 1 / Digital 13 / Cap+ 1 / Phone 0;
+>   RX Digital 1 / RX Cap+ 1. Contact kinds were already parsed; the typed tree is pure UI over them.
+> - **Capacity Plus RX groups now parsed (`CAPPLUS_RX_TG_LIST`, header type 4001 / let 4000) — READ-ONLY.** The sample
+>   has one ("List1"); Massi showed nothing under RX ▸ Capacity Plus before. New `capRxGroupsFromItems` (live) +
+>   `ctb.ts` parse; kept SEPARATE from the writable Digital RX path (its write isn't HW-proven), rendered read-only
+>   (name + members). Validated on the sample (List1, 0 members).
+> - **Remaining honest limitation:** Phone **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) are not parsed as entries — the
+>   sample's Phone list is empty (header only), so there's no fixture to validate a parser; the Phone sub-node exists
+>   and shows "No Phone contacts" (correct for his data + the sample). The Signaling "Digital/Analog" node is KEPT (it
+>   holds real editable radio-wide digital-signaling fields — dropping it would orphan fields, which is less 1:1 than an
+>   extra node). Both noted, not hidden.
+>
 > 🛑 **2026-12-17 (owner demanded a re-audit "CHECK AGAIN EVERYTHING IS 1:1") — I had PREMATURELY treated MOTOTRBO
 > as near-1:1. It is NOT. Corrections to the list above:**
 > - **The entitlement nav-graying I shipped (commit `b42aabf`, pushed) is WRONG and has been REVERTED.** The OEM

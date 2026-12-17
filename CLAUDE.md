@@ -107,7 +107,17 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   XPR6550 App_Partition capacity constant); shown on a LIVE read only — the `.ctb` is XML with no raw byte sizes so the
   panel is omitted there, honestly). Language-Pack Memory Usage still unbuilt (separate accounting, low value).
   **Buttons radio-vs-accessory split DONE
-  2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380). Beta is an
+  2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380).
+  **Typed Contacts + RX-Group sub-trees DONE 2026-12-17** (owner chose "mirror the OEM typed sub-trees" after a
+  screenshot-driven re-audit): the nav now splits Contacts → MDC/Quik-Call II/Digital/Capacity Plus/Phone and RX
+  Group Lists → Digital/Capacity Plus (= OEM IMG_0385/0401), each a filtered view of the existing editor
+  (`data-ctkind`/`data-rxkind` + `trboCtFilter`/`trboRxFilter`/`wireTrboTypedNav`, per-kind headers). **Capacity Plus
+  RX groups now parsed** (`CAPPLUS_RX_TG_LIST`, hdr 4001/let 4000, `capRxGroupsFromItems` + ctb.ts) — READ-ONLY,
+  kept separate from the writable Digital RX path (its write isn't HW-proven). **View ▸ Help Pane toggle wired**
+  (`toggleTrboHelp`; the OEM context-help dock was built but the menu toggle was dead). Honest remaining: Phone
+  **contacts** (`UCL_GLB_PHONE_NUMBER_LIST`) aren't parsed as entries (no fixture — the sample's phone list is empty),
+  so that sub-node shows "No Phone contacts"; the Signaling "Digital/Analog" node is KEPT (holds real editable fields;
+  dropping it would orphan them). All driven on device vs the sample .ctb, 0 errors. Beta is an
   owner call; the chrome gaps that kept it Beta are now closed. Full status:
   `PARITY_GAPS.md`.** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in

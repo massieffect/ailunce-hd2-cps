@@ -558,7 +558,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { MototrboRadio, findPasswordBlock, quickRecover } = await import('./mototrbo.js');
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
-      scanListsFromItems, rxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
+      scanListsFromItems, rxGroupsFromItems, capRxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
       networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
@@ -580,6 +580,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
       const radioCfg = radioConfigFromItems(items as any);
       const scanLists = scanListsFromItems(items as any);
       const rxGroups = rxGroupsFromItems(items as any);
+      const capRxGroups = capRxGroupsFromItems(items as any);
       const settings = radioSettingsFromItems(items as any);
       // digital contact itemId → name, to resolve a channel's TGLISTIT reference to a readable name.
       const digContactById = new Map<number, string>();
@@ -648,6 +649,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
           priority1: s.priority1Ref, priority2: s.priority2Ref, designatedTx: s.designatedTxRef, memberRefs: s.memberRefs,
           plType: s.plType, talkback: s.talkback, channelMarker: s.channelMarker, signalingHoldMs: s.signalingHoldMs, prioritySampleMs: s.prioritySampleMs })),
         rxGroups: rxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length, memberRefs: g.memberRefs })),
+        capRxGroups: capRxGroups.map((g) => ({ itemId: g.itemId, name: g.name, memberCount: g.memberRefs.length, memberRefs: g.memberRefs })),
         settings,
         oneTouch: oneTouchFromItems(items as any),
         programKeys: programKeysFromItems(items as any),

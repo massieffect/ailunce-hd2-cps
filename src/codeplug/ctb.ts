@@ -34,7 +34,7 @@ export interface CtbImportResult {
     lastProgrammed?: string; programSource?: string; bootloaderVersion?: string;
   };
   channels?: Array<Record<string, any>>; contacts?: Array<Record<string, any>>; zones?: Array<Record<string, any>>;
-  scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>;
+  scanLists?: Array<Record<string, any>>; rxGroups?: Array<Record<string, any>>; capRxGroups?: Array<Record<string, any>>;
   oneTouch?: Array<Record<string, any>>; quickText?: string[]; programKeys?: Array<Record<string, any>>;
   mdcSystems?: Array<Record<string, any>>;
   qciiSystems?: Array<Record<string, any>>;
@@ -358,6 +358,15 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const members = walkChain(xml, 'RX_TG_LIST_DLL_TYPE', 'RXTG_DGUCLCOMPID', id, gi(body, 'RX_TG_LIST_DLH_TYPE_FTLLISHID'), g(body, 'RX_TG_LIST_DLH_TYPE_FTLLISHTYPE'));
     const memberRefs = members.map((m) => (MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | m) >>> 0);
     rxGroups.push({ itemId: id, name: g(body, 'RXTG_RXTGLISTALIAS') ?? '', memberCount: memberRefs.length, memberRefs });
+  }
+  // Capacity Plus RX group lists (CAPPLUS_RX_TG_LIST, header type 4001) — the OEM tree's "RX Group Lists ▸
+  // Capacity Plus" node. Members are Capacity Plus UCL contacts. Parsed READ-ONLY (display): separate from the
+  // writable Digital RX groups so it never routes through the digital-RX write path.
+  const capRxGroups: Array<Record<string, any>> = [];
+  for (const { attrs, body } of elements(xml, 'CAPPLUS_RX_TG_LIST_DLH_TYPE')) {
+    const id = listId(attrs);
+    const members = walkChain(xml, 'CAPPLUS_RX_TG_LIST_DLL_TYPE', 'CAPPLUS_RXTG_UCLCOMPID', id, gi(body, 'CAPPLUS_RX_TG_LIST_DLH_TYPE_FTLLISHID'), g(body, 'CAPPLUS_RX_TG_LIST_DLH_TYPE_FTLLISHTYPE'));
+    capRxGroups.push({ itemId: id, name: g(body, 'CAPPLUS_RXTG_RXTGLISTALIAS') ?? '', memberCount: members.length, memberRefs: members });
   }
   const scanLists: Array<Record<string, any>> = [];
   for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE')) {
@@ -730,7 +739,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   return {
     ok: true, model: 'Motorola XPR 6550', channelCount: channels.length, password,
     radioName, radioId, language, deviceInfo,
-    channels, contacts, zones, scanLists, rxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
+    channels, contacts, zones, scanLists, rxGroups, capRxGroups, oneTouch, quickText, programKeys, mdcSystems, qciiSystems, telemetry, privacyKeys,
     settings, accessories, scan, digSig, digEmer, capPlusSystem, qciiSystem, mdcSystem, mdcSystemList, qciiSystemList, menu, network,
     controlButtons, phone,
     capVoice, capData, capSites, roam,

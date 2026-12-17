@@ -38,6 +38,8 @@ export const MOTOTRBO_SCAN_HDR_TYPE = 0x0ff1;      // SCAN_PER_DLH (list header)
 export const MOTOTRBO_SCAN_LET_TYPE = 0x0ff0;      // SCAN_PER_DLL (list let): scan member channel
 export const MOTOTRBO_RXGROUP_HDR_TYPE = 0x0fb5;   // RX_TG_LIST_DLH (list header): RX group list
 export const MOTOTRBO_RXGROUP_LET_TYPE = 0x0fb4;   // RX_TG_LIST_DLL (list let): RX group member contact
+export const MOTOTRBO_CAP_RXGROUP_HDR_TYPE = 0x0fa1; // CAPPLUS_RX_TG_LIST_DLH (4001): Capacity Plus RX group list
+export const MOTOTRBO_CAP_RXGROUP_LET_TYPE = 0x0fa0; // CAPPLUS_RX_TG_LIST_DLL (4000): Cap+ RX group member contact
 // Capacity Plus / Roam lists (decrypted Matrix CPLayout, 2026-12-17). Type numbers from the CPLListBlock
 // defs: LCP_STLST (Sites) 3969/3968, TRUNK_PER (Cap+ Voice) 4007/4006, DATA_REVERT (Cap+ Data) 4005/4004.
 // Site-row ref types: VCLSTIT→4007 (0x0FA7), DTLSTIT→4005 (0x0FA5), RXGRPLSTIT→4001 (0x0FA1). Validated
@@ -1415,6 +1417,27 @@ export function rxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
     if (((d[8] << 8) | d[9]) === MOTOTRBO_RXGROUP_LET_TYPE) {
       for (const letId of traceListChain(items, MOTOTRBO_RXGROUP_LET_TYPE, (d[10] << 8) | d[11])) {
         const ld = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RXGROUP_LET_TYPE && x.id === letId)!.data;
+        if (ld.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(ld, LIST_LET_PREFIX));
+      }
+    }
+    out.push({ itemId: it.id, name, memberRefs });
+  }
+  return out;
+}
+// Capacity Plus RX group lists (CAPPLUS_RX_TG_LIST_DLH 0x0FA1 header + 0x0FA0 lets). Same list shape as the
+// digital RX group; members are Capacity Plus UCL contacts. Parsed READ-ONLY (display) — kept separate from the
+// writable digital RX groups so it never routes through the digital-RX write path (its write isn't HW-proven).
+export function capRxGroupsFromItems(items: MototrboItem[]): MototrboRxGroup[] {
+  const out: MototrboRxGroup[] = [];
+  for (const it of items) {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_CAP_RXGROUP_HDR_TYPE || it.data.length < LIST_HDR_PREFIX + 32) continue;
+    const d = it.data; const b = LIST_HDR_PREFIX;
+    let name = '';
+    for (let i = 0; i < 32; i += 2) { const c = (d[b + i] << 8) | d[b + i + 1]; if (!c) break; name += String.fromCharCode(c); }
+    const memberRefs: number[] = [];
+    if (((d[8] << 8) | d[9]) === MOTOTRBO_CAP_RXGROUP_LET_TYPE) {
+      for (const letId of traceListChain(items, MOTOTRBO_CAP_RXGROUP_LET_TYPE, (d[10] << 8) | d[11])) {
+        const ld = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_CAP_RXGROUP_LET_TYPE && x.id === letId)!.data;
         if (ld.length >= LIST_LET_PREFIX + 4) memberRefs.push(rdU32(ld, LIST_LET_PREFIX));
       }
     }

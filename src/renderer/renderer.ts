@@ -3080,7 +3080,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   };
 }
 
-function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; toneA?: number; toneB?: number; phoneNumber?: string; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): void {
+function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; toneA?: number; toneB?: number; phoneNumber?: string; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number }>): void {
   const rows = document.getElementById('ctRows'); if (!rows) return;
   // MOTOTRBO native call type: 0 = All Call, 1 = Private Call, 2 = Group Call (CONTACT_CALL_TYPE).
   const ctOpts = [[1, 'Private Call'], [2, 'Group Call'], [0, 'All Call']] as const;
@@ -3092,7 +3092,7 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
   const shown = flt ? contacts.map((c, i) => [c, i] as const).filter(([c]) => c.kind === flt) : contacts.map((c, i) => [c, i] as const);
   // Per-kind grid header (4 columns), matching the OEM typed grids.
   const HEADS: Record<string, [string, string, string]> = {
-    analog: ['Contact Name', 'Call Type', 'Call ID (Hex)'], qcii: ['Contact Name', 'Tone A (Hz)', 'Tone B (Hz)'],
+    analog: ['Contact Name', 'Call ID (Hex)', 'MDC System'], qcii: ['Contact Name', 'Tone A (Hz)', 'Tone B (Hz)'],
     digital: ['Contact Name', 'Call Type', 'Call ID'], capplus: ['Contact Name', 'Call Type', 'Call ID'],
     phone: ['Contact Name', 'Phone Number', ''], _all: ['Contact Name', 'Type', 'ID'],
   };
@@ -3108,7 +3108,9 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     if (c.kind === 'qcii') return `<td class="num"><span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)}</span></td><td class="num"><span class="muted">${((c.toneB ?? 0) / 10).toFixed(1)}</span></td>`;
     if (c.kind === 'capplus') return `<td><span class="muted">Cap+ ${esc(CAPPLUS_CTYPES[c.callType ?? 1] ?? '')}</span></td><td class="num">${c.callId ? `<span class="muted">${c.callId}</span>` : '<span class="muted">—</span>'}</td>`;
     if (c.kind === 'phone') return `<td><span class="muted">${esc(c.phoneNumber ?? '—')}</span></td><td></td>`;
-    return `<td><span class="muted">${esc(ANALOG_CTYPES[c.anType ?? 1] ?? 'Analog')}</span></td><td class="num">${c.callId ? `<span class="muted">${idHex(c.callId)}</span>` : '<span class="muted">—</span>'}</td>`;
+    // MDC (analog) grid = OEM IMG_0399 columns: Call ID (Hex) | MDC System (name). Call Type stays in the detail editor.
+    const mdcName = ((): string => { const ref = (c.mdcSysRef ?? 0) >>> 0; if (!ref) return '—'; const s = trboMdcSystems.find((x) => (((0x0fcc << 16) | x.itemId) >>> 0) === ref); return esc(s?.name || '#' + (ref & 0xffff)); })();
+    return `<td class="num">${c.callId ? `<span class="muted">${idHex(c.callId)}</span>` : '<span class="muted">—</span>'}</td><td><span class="muted">${mdcName}</span></td>`;
   };
   rows.innerHTML = shown.length
     ? shown.map(([c, i], n) => `<tr data-ci="${i}"${i === trboContactSel ? ' class="sel"' : ''}>

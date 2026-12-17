@@ -501,6 +501,12 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 >   controls stay membership + order ("Drag channels to desired position"). Driven on the sample, 0 errors. (Full
 >   inline editing of all 12 columns per position would just duplicate the Channel editor; field coverage is already
 >   complete, so this is a presentation mirror, not a missing capability.)
+> - **MDC Contacts grid columns corrected to the OEM (2026-12-17).** IMG_0399 (Contacts ▸ MDC) shows 3 columns:
+>   Contact Name | Call ID (Hex) | **MDC System**. Massi's MDC grid showed Contact Name | Call Type | Call ID (Hex)
+>   — wrong column 2/3 and missing the MDC System column. Fixed the `analog` grid header + `col34` to render
+>   Call ID (Hex) + the resolved MDC System name (via `trboMdcSystems`/`AU_MDCSYS` ref). Driven on the sample →
+>   `1 | (blank) | 003A | "LE MDC"`, matching the OEM. (Call Type `anType` + Revert Channel stay in the detail
+>   editor — real `AU_CALLTYPE`/`AU_RVRTPERS` codeplug fields; kept there as a superset, not shown in the grid.)
 > - **Phone System "Pause Duration (ms)" was MISSING — now added (2026-12-17).** IMG_0397 (Signaling ▸ Phone ▸ Sys1)
 >   shows the DTMF section with FOUR fields: Pretime / TX Tone Duration / TX Tone Interval / **Pause Duration**. Massi
 >   rendered only the first three — a prior note wrongly called Pause Duration "correctly excluded" (it was reasoned

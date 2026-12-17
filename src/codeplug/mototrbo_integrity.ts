@@ -158,13 +158,24 @@ export interface DynSizeResult {
  * or stale, we use the owner-data-validated default (exclude). No-op (changed=false) when already correct.
  */
 export function applyDynamicSize(items: IshItem[], reference?: IshItem[]): DynSizeResult | null {
-  const hdr = items.find((i) => i.part === 0x80 && i.type === RAD_CFG_TYPE);
-  if (!hdr || hdr.data.length < DYNSIZE_OFFSET + 4) return null;
+  const idx = items.findIndex((i) => i.part === 0x80 && i.type === RAD_CFG_TYPE);
+  if (idx < 0) return null;
+  const hdr = items[idx];
+  if (hdr.data.length < DYNSIZE_OFFSET + 4) return null;
   const detected = reference ? detectVariant(reference) : detectVariant(items);
   const countPP = detected ?? false;
   const fp = fingerprint(items);
   const newVal = computeDynamicSizeBytes(fp, countPP);
-  const oldVal = hdr.data.readUInt32BE(DYNSIZE_OFFSET);
-  if (oldVal !== newVal) hdr.data.writeUInt32BE(newVal, DYNSIZE_OFFSET);
+  const oldVal = Buffer.from(hdr.data).readUInt32BE(DYNSIZE_OFFSET);
+  // Patch into a CLONE and swap the item in the array — never mutate hdr.data in place. The header
+  // object is routinely shared with the cached read (rebuildChannelList passes untouched items through
+  // by reference), so an in-place write would (a) also change the diff baseline — making the corrected
+  // size invisible so it never gets written — and (b) poison the cache for the next write. Replacing the
+  // object leaves the original read intact and lets the diff see the change. (Proven via the add sim.)
+  if (oldVal !== newVal) {
+    const data = Buffer.from(hdr.data);
+    data.writeUInt32BE(newVal, DYNSIZE_OFFSET);
+    items[idx] = { ...hdr, data };
+  }
   return { changed: oldVal !== newVal, oldVal, newVal, countPrivacyPassword: countPP, calibrated: detected !== null };
 }

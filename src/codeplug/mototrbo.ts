@@ -476,18 +476,47 @@ export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
       records.set(it.id, it);
     }
   }
-  const order: number[] = [];
-  const ptrs = items
-    .filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= LIST_LET_PREFIX + 4)
-    .sort((a, b) => a.id - b.id);
-  for (const p of ptrs) {
-    // let = [6-byte prefix][ZP_PERSIT Int32 @0 = refType:2 BE, refId:2 BE]. (The old 4/6 offsets
-    // read the prefix, not the ref — ordering only worked via the ascending-id fallback below.)
-    const refType = (p.data[LIST_LET_PREFIX] << 8) | p.data[LIST_LET_PREFIX + 1];
-    const refId = (p.data[LIST_LET_PREFIX + 2] << 8) | p.data[LIST_LET_PREFIX + 3];
-    if (refType === MOTOTRBO_CHANNEL_TYPE && records.has(refId) && !order.includes(refId)) order.push(refId);
+  // Channel display order = the OEM's: FOLLOW each zone's assignment chain via its next-pointers
+  // (NOT let-id order). A let (0x0FFD) = [6-byte prefix][ref: type@6 BE, id@8 BE] and links to the
+  // NEXT let at [0:2]=type(0x0FFD), [2:4]=id (next type 0 = end of that chain). The zone header
+  // (0x0FFC) points at its chain head: FTLLISH type @8, head let id @10. HW-verified on his codeplug:
+  // zone "GMRS General A" head=let1 chains let1->15 (GMRS1..GMRS 15 = ch 1..15), and a dangling let0
+  // (GMRS 16) is appended AFTER the chain as ch 16 — ordering by let-id wrongly put GMRS 16 first.
+  const lets = new Map<number, Uint8Array>();
+  for (const it of items) {
+    if (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE && it.data.length >= LIST_LET_PREFIX + 4) lets.set(it.id, it.data);
   }
-  for (const id of [...records.keys()].sort((a, b) => a - b)) if (!order.includes(id)) order.push(id);
+  const refOf = (d: Uint8Array): number | null => {
+    const t = (d[LIST_LET_PREFIX] << 8) | d[LIST_LET_PREFIX + 1];
+    return t === MOTOTRBO_CHANNEL_TYPE ? ((d[LIST_LET_PREFIX + 2] << 8) | d[LIST_LET_PREFIX + 3]) : null;
+  };
+  const nextLetOf = (d: Uint8Array): number | null =>
+    d.length >= 4 && ((d[0] << 8) | d[1]) === MOTOTRBO_CHANNEL_PTR_TYPE ? ((d[2] << 8) | d[3]) : null;
+  const order: number[] = [];
+  const visited = new Set<number>();
+  const pushRec = (recId: number | null) => { if (recId !== null && records.has(recId) && !order.includes(recId)) order.push(recId); };
+  const walkChain = (headLet: number | null) => {
+    let cur = headLet, guard = 0;
+    while (cur !== null && lets.has(cur) && !visited.has(cur) && guard++ < 100000) {
+      visited.add(cur);
+      const d = lets.get(cur)!;
+      pushRec(refOf(d));
+      cur = nextLetOf(d);
+    }
+  };
+  // 1) Walk each zone's chain, zones in id order (OEM display order for the single/typical case).
+  const zones = items
+    .filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= 12)
+    .sort((a, b) => a.id - b.id);
+  for (const z of zones) {
+    const headType = (z.data[8] << 8) | z.data[9];
+    const headLet = (z.data[10] << 8) | z.data[11];
+    if (headType === MOTOTRBO_CHANNEL_PTR_TYPE) walkChain(headLet);
+  }
+  // 2) Dangling lets not reached by any zone chain, in let-id order (OEM still lists these, e.g. GMRS 16).
+  for (const letId of [...lets.keys()].sort((a, b) => a - b)) if (!visited.has(letId)) { visited.add(letId); pushRec(refOf(lets.get(letId)!)); }
+  // 3) Records with no let at all, by record id.
+  for (const id of [...records.keys()].sort((a, b) => a - b)) pushRec(id);
   return order.map((id, i) => parseChannelRecord(records.get(id)!.data, i + 1, id));
 }
 
@@ -640,15 +669,30 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
   const reserved = allCh.filter((it) => it.data.length !== MOTOTRBO_CHANNEL_LEN);
   const existingRecIds = allCh.map((it) => it.id);
   let nextId = (existingRecIds.length ? Math.max(...existingRecIds) : -1) + 1;
-  const recIds = ordered.map((ch) => (ch.itemId >= 0 ? ch.itemId : nextId++));
+  const newRecIds: number[] = [];  // brand-new records, in add order — threaded into the pool below
+  const recIds = ordered.map((ch) => { if (ch.itemId >= 0) return ch.itemId; const id = nextId++; newRecIds.push(id); return id; });
   const surviving = new Set(recIds);
   const records: MototrboItem[] = ordered.map((ch, i) => ({ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: recIds[i], data: encodeChannelRecord(ch) }));
 
-  // Re-thread every zone chain, dropping lets whose record was deleted; keep original let ids.
+  // The OEM Channel Pool is a 0x0FFC header that is NOT a user zone (disc 0x00a0). A NEW channel must be
+  // threaded into ITS let chain, else the OEM shows the record NOWHERE (HW-observed 2026-12-17: a bare
+  // pool record with no assignment let is invisible — not in a full zone, not in the empty pool node).
+  // This mirrors the OEM "add channel" UX: the channel appears in the Channel Pool, ready to drag into a
+  // zone. Existing channels keep whatever chains they were in (byte-identical when nothing is added).
+  const poolHdr = items.find((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE
+    && it.data.length >= ZONE_HDR_HEAD_OFF + 4 && !isUserZone(it.data));
+  const poolOldHead = poolHdr && ((poolHdr.data[ZONE_HDR_HEAD_OFF] << 8) | poolHdr.data[ZONE_HDR_HEAD_OFF + 1]) === MOTOTRBO_CHANNEL_PTR_TYPE
+    ? (poolHdr.data[ZONE_HDR_HEAD_OFF + 2] << 8) | poolHdr.data[ZONE_HDR_HEAD_OFF + 3] : null;
+  const existingLetIds = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_PTR_TYPE).map((it) => it.id);
+  let nextLetId = (existingLetIds.length ? Math.max(...existingLetIds) : -1) + 1;
+
+  // Re-thread every zone chain, dropping lets whose record was deleted; keep original let ids. The POOL
+  // chain is handled separately (below) so brand-new records can be appended to it.
   const chains = readAssignChains(items);
   const zoneHeadRemap = new Map<number, number | null>();  // old head let id -> new head (null = empty)
   const newLets: MototrboItem[] = [];
   for (const [oldHead, chain] of chains) {
+    if (poolOldHead !== null && oldHead === poolOldHead) continue;  // pool chain handled below
     const kept = chain.filter((e) => surviving.has(e.recId));
     zoneHeadRemap.set(oldHead, kept.length ? kept[0].letId : null);
     kept.forEach((e, i) => {
@@ -657,9 +701,28 @@ export function rebuildChannelList(items: MototrboItem[], ordered: MototrboChann
     });
   }
 
-  // Fix each zone header's head pointer when its chain head was deleted.
+  // Pool chain = its surviving existing entries + one new let per brand-new record, appended in add order.
+  let poolNewHead: number | null = null;
+  if (poolHdr) {
+    const poolEntries: Array<{ letId: number; recId: number }> = [
+      ...((poolOldHead !== null && chains.has(poolOldHead)) ? chains.get(poolOldHead)!.filter((e) => surviving.has(e.recId)).map((e) => ({ letId: e.letId, recId: e.recId })) : []),
+      ...newRecIds.map((recId) => ({ letId: nextLetId++, recId })),
+    ];
+    poolNewHead = poolEntries.length ? poolEntries[0].letId : null;
+    poolEntries.forEach((e, i) => {
+      const next = i < poolEntries.length - 1 ? poolEntries[i + 1].letId : null;
+      newLets.push({ part: 0x80, type: MOTOTRBO_CHANNEL_PTR_TYPE, id: e.letId, data: buildAssignLet(next, e.recId) });
+    });
+  }
+
+  // Fix zone header head pointers: user zones via the remap; the pool header set explicitly to its chain.
   const zonesFixed = items.map((it) => {
     if (it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_HDR_HEAD_OFF + 4) {
+      if (poolHdr && it === poolHdr) {
+        const d = Uint8Array.prototype.slice.call(it.data);
+        setZoneHead(d, poolNewHead);   // None when still empty (byte-identical), else 0x0FFD + pool head let
+        return { ...it, data: d };
+      }
       const refType = (it.data[ZONE_HDR_HEAD_OFF] << 8) | it.data[ZONE_HDR_HEAD_OFF + 1];
       const oldHead = (it.data[ZONE_HDR_HEAD_OFF + 2] << 8) | it.data[ZONE_HDR_HEAD_OFF + 3];
       if (refType === MOTOTRBO_CHANNEL_PTR_TYPE && zoneHeadRemap.has(oldHead)) {

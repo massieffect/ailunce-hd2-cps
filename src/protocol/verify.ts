@@ -1393,6 +1393,21 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     !!res && res.changed && res.oldVal === 9818 && res.newVal === 9948 && res.countPrivacyPassword === false);
   const patched = (items43.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284);
   check('MOTOTRBO applyDynamicSize writes 9948 into item 0x0a [284..287] BE', patched === 9948);
+
+  // REGRESSION (2026-12-17): the 0x000a header is routinely SHARED by reference between the post-edit
+  // item set and the cached read (rebuildChannelList passes untouched items through). applyDynamicSize
+  // must NOT mutate that buffer in place — doing so moved the diff baseline with it, so the recomputed
+  // value diffed as "unchanged" and was NEVER written to the radio. Assert the shared reference's data
+  // is left intact and a fresh object carries the new value.
+  const shared = synth(FP43, 9818);
+  const cachedRef = shared.map((i) => i);                 // same item objects (reference), as the cache holds
+  const sharedHdrBefore = shared.find((i) => i.type === 10)!;
+  const r2 = trboApplyDynamicSize(shared as any, items42 as any);
+  check('MOTOTRBO applyDynamicSize does NOT mutate the shared 0x0a buffer in place (diff-baseline safe)',
+    !!r2 && r2.changed &&
+    (cachedRef.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284) === 9818 &&   // cache untouched
+    (shared.find((i) => i.type === 10)!.data as Buffer).readUInt32BE(284) === 9948 &&       // array has new value
+    shared.find((i) => i.type === 10) !== sharedHdrBefore);                                 // object was swapped
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

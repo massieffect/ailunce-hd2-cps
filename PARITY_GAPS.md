@@ -389,12 +389,40 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 > lastTrboItems)` after assembling the post-edit item set, so item `0x000a[284..287]` is recomputed on every
 > write (the diff then writes the 0x000a item iff the value changed; calibrates off the cached pre-edit read).
 > 6 self-tests in `verify.ts` (ALL PASS) anchor 42ch→9818, 43ch→9948, detect, and the BE patch.
-> ⚠️ **VERIFICATION BOUNDARY UNCHANGED:** this is derived with NO radio access and matches his known data,
-> but the ONLY final proof is the OEM Windows CPS re-reading a Massi-written codeplug clean. That test is now
-> feasible on his forthcoming Win7 + OEM-CPS laptop. **Do NOT restore any "Ready/1:1" claim for MOTOTRBO
-> structural write until that OEM-CPS re-read passes.** If it still flags corrupt, the include-variant
-> (9870/10000) is the one-flag fallback (`countPrivacyPassword`), and a one-shot "repair integrity" tool
-> (recompute [284] without changing data) is the remaining nicety for an already-written radio.
+>
+> ✅ **PROVEN ON THE REAL OEM CPS — 2026-12-17.** Massi wrote a +1 structural change to his live XPR 6550
+> (16→17 channel records; dynamic size recomputed 5820→5954, excl variant), then the genuine OEM MOTOTRBO
+> CPS read the radio with **NO errors** and all 16 original GMRS channels intact. This is the OEM-re-read
+> proof the boundary below demanded — the dynamic-size fix is confirmed end-to-end. 🐛 **Bug this uncovered
+> (fixed):** `applyDynamicSize` mutated `hdr.data` in place; `rebuildChannelList` passes untouched ISH items
+> through BY REFERENCE, so the 0x000a header object was shared between `newItems` and the cached read. The
+> in-place write (a) moved the diff baseline with it, so the recomputed value diffed as "unchanged" and was
+> NEVER sent to the radio, and (b) poisoned `lastTrboItems` for the next write. Fixed: clone the buffer and
+> swap the item object in the array (verify.ts now has an 8th integrity anchor that regression-guards the
+> shared-buffer-in-place mutation specifically; the add-sim in `mototrbo_dump.cjs
+> --sim-add` shows 0x000a correctly appearing as an overwrite). Had this not been caught offline first, the
+> structural write would have shipped a stale integrity field and the OEM would still have said "corrupt".
+> Also fixed 2026-12-17: `channelsFromItems` ordered channels by let-id, not by walking the zone chain, so
+> the OEM's ch15/ch16 were swapped (he edits "ch15" = GMRS 15 but Massi labeled it #16) — now walks each
+> zone's next-pointer chain, then appends dangling lets (GMRS 16's let is dangling, so it lands at #16).
+>
+> 🩹 **ADD-VISIBILITY FIX (found + implemented 2026-12-17):** a Massi-ADDED channel WAS a bare 0x0FFB record
+> with NO assignment let, so the OEM showed it NOWHERE — not in a zone (GMRS full at the 16-channel cap) and
+> not in the Channel Pool node (that node lists the pool CHAIN, 0x0FFC disc 0xa0, EMPTY on his radio). The
+> codeplug was structurally valid (OEM read clean) but the channel was invisible/unusable. FIXED:
+> `rebuildChannelList` now threads each NEW record into the Channel-Pool chain — allocates a 0x0FFD let
+> above all existing let ids, appends it to the pool chain, and sets the pool header's head pointer — so
+> added channels appear in the OEM Channel Pool, ready to drag into a zone. Offline-proven: `mototrbo_dump.cjs
+> --sim-noop` = byte-identical no-op rebuild (does NOT disturb his existing codeplug), and `--sim-add` = diff
+> is exactly +1 0x0FFB record +1 0x0FFD pool let, overwrites {0x000a dynamic size 5820→5968 = +134 record
+> +14 let, 0x0FFC pool header head flip}, 0 deletes, all 16 records + 16 lets preserved. ✅ **OEM-CONFIRMED
+> ON HW 2026-12-17:** wrote the add to his live radio; the OEM MOTOTRBO CPS Channel Pool then SHOWED
+> "MASSI ADD" (it showed nothing there before the pool-let threading), read clean, 16 originals intact. The
+> add path is now 1:1. Delete + field-edit were already 1:1.
+>
+> If the OEM ever flags corrupt on a future codeplug, the include-variant (9870/10000) is the one-flag
+> fallback (`countPrivacyPassword`), and a one-shot "repair integrity" tool (recompute [284] without
+> changing data) is the remaining nicety for an already-written radio.
 
 ### Channel-screen 1:1 coverage audit (2026-12-15, offset-exact vs CNV_PER_CMP_TYPE)
 Method: the authoritative channel layout is the CPLayout block **CNV_PER_CMP_TYPE** (ISH Type 4091 = 0x0FFB, Size 132, 133 fields, `ExistInModels=All` → applies to his radio). Validated offset-exact against the app's existing fields (CP_COLORCODE 0x12, CP_CHNLBWDTH 0x2d, CP_TXFREQ 0x24, CP_RXFREQ 0x28, CP_CNVPERSALIAS 0x3c, CP_TXPWR 0x10, CP_SLTASSGMNT 0x08, CP_TOT 0x14, CP_UKPPERS 0x36 — all match). OEM UI field set = `convpers_fields.json` filtered `_fams⊇Matrix & Visible & UIName≠UITag` = **93 user-facing channel fields**; the app covers ~62 directly. Classified residual:

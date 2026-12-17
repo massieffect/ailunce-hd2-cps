@@ -59,8 +59,10 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   Windows CPS. Record/field map + import gaps + why WRITE-from-file is gated OFF: `PARITY_GAPS.md`.
 - `src/codeplug/mototrbo.ts` + `src/main/mototrbo.ts` + `src/codeplug/mototrbo_tables.ts` + `src/codeplug/ctb.ts`
   — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ feature-complete; structural-write
-  integrity fix implemented 2026-12-16, pending ONE OEM-CPS re-read before any "1:1/Ready" claim is
-  restored.** Native
+  integrity PROVEN against the real OEM CPS 2026-12-17 (see below). Add-visibility fix OEM-CONFIRMED on HW
+  2026-12-17 — a Massi-added channel now threads into the Channel-Pool chain and APPEARS in the OEM Channel
+  Pool, reads clean. Read / field-edit / delete / add are all 1:1 now; remaining is the owner Beta→Ready
+  call + the owner-requested OEM ribbon (PARITY_GAPS.md).** Native
   ISH/RCMP/XNL over RNDIS+TCP (no Windows CPS). Channel record = ISH type `0x0FFB` (132 B); the `F` map in
   `mototrbo.ts` is offset-exact vs the OEM CPLayout block `CNV_PER_CMP_TYPE`, parse/encode OVERLAY onto the
   preserved raw so untouched bytes stay byte-identical. **Read + field-edit write + structural (add/delete)
@@ -76,10 +78,27 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   dynamic-size field (NOT a CRC) — ISH `0x000a` data[284..287] = BE32 `GetDynamicSize/8`, set by the OEM's
   `PBAData_Fixup_AfterCompile`. `src/codeplug/mototrbo_integrity.ts` reproduces it (RE'd from the decrypted
   Matrix CPLayout — structure sizes only, NO keys) and `main.ts` recomputes it on every MOTOTRBO write.
-  Validated offline against his real codeplug (42ch→9818 exact, so 43ch→9948); `npm run verify` has 6
-  anchors. ⚠️ Still NOT confirmed 1:1 — the one remaining proof is the OEM Windows CPS re-reading a
-  Massi-written codeplug clean (do that on the Win7+OEM-CPS laptop). Privacy/password accounting has a
-  documented ±52-byte fallback (`countPrivacyPassword`). Details: `PARITY_GAPS.md`.
+  Validated offline against his real codeplug (42ch→9818 exact, so 43ch→9948); `npm run verify` has 8
+  anchors. ✅ **PROVEN 1:1 2026-12-17:** Massi wrote a +1 structural change to his live radio (16→17
+  channel records, recomputed dynamic size 5820→5954), then the real OEM MOTOTRBO CPS read it with **NO
+  errors** and all 16 original channels intact. 🐛 Fixed en route: `applyDynamicSize` mutated `hdr.data`
+  in place, and since `rebuildChannelList` passes untouched items through by reference, that poisoned the
+  diff baseline so the recomputed `0x000a` value was NEVER written to the radio (and corrupted the cache
+  for the next write). Now it clones+swaps the item (a new 8th verify.ts anchor regression-guards this).
+  Also fixed the same
+  day: `channelsFromItems` numbered channels by let-id instead of walking the zone chain, so the OEM's
+  ch15/ch16 were swapped — now it follows each zone's next-pointer chain then appends dangling lets.
+  🩹 Add-visibility fix (2026-12-17): a Massi-ADDED channel used to be a bare 0x0FFB record with no
+  assignment let, so the OEM showed it nowhere (GMRS zone full at 16; Massi didn't thread it into the
+  Channel-Pool chain — 0x0FFC disc 0xa0). `rebuildChannelList` now threads each NEW record into the pool
+  chain (allocates a 0x0FFD let above all existing let ids, sets the pool header's head pointer) so added
+  channels appear in the OEM's Channel Pool, ready to drag into a zone. Offline-proven: no-op rebuild stays
+  byte-identical (`mototrbo_dump.cjs --sim-noop`), and the add diff is exactly +1 record +1 pool let with
+  the 0x000a dynamic size 5820→5968 (= +134 record +14 let) and the pool header head flip, 0 deletes
+  (`--sim-add`). ✅ OEM-CONFIRMED on HW 2026-12-17: wrote the add to his radio, the OEM CPS Channel Pool
+  showed "MASSI ADD" (it did NOT before the pool-let threading), reads clean, 16 originals intact. Delete +
+  field-edit are already 1:1. Privacy/password accounting has a documented ±52-byte fallback (`countPrivacyPassword`).
+  Details: `PARITY_GAPS.md`.
   🛑 **FIRMWARE UPDATE — REMOVED (2026-12-16, owner decision).** The MOTOTRBO/XPR 6550 firmware flasher
   (FlashZap/Fudally over USB, `fudally.ts`/`mototrbo_fw.ts`/`fudally_frame.ts`/`fzbridge.ts`/
   `moto_fzbridge.c`/`fw_version_probe.ts`/`moto_fw_flash.ts` + the `flashFirmware`/`flashOverFudally`

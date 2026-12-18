@@ -63,18 +63,19 @@ jobs:
             MassiOS-instructions.txt
           fail_on_unmatched_files: false
           body: |
-            # Massi CPS — a free multi-radio programmer (7 radios) + MassiOS 32-ch for the Ailunce HD2
+            # Massi CPS — a free multi-radio programmer (8 radios) + MassiOS 32-ch for the Ailunce HD2
 
-            **Massi CPS** is a free, cross-platform CPS that reads and writes these **7 radios**, all verified on
+            **Massi CPS** is a free, cross-platform CPS that reads and writes these **8 radios**, all verified on
             real hardware:
 
-            - **Ailunce HD2** (V3 firmware) — DMR — *now fully 1:1 with the Retevis CPS*
+            - **Ailunce HD2** (V3 firmware) — DMR — *fully 1:1 with the Retevis CPS*
             - **Ailunce HD2 V1** (`.tw` codeplug) — DMR
             - **Baofeng DM-32UV** — DMR
             - **Anytone D878UVII+** — DMR
             - **Radioddity GD-AT10G** — DMR
             - **Baofeng BF-F8HP** — analog
             - **Retevis RT97S** — GMRS repeater
+            - **Motorola XPR 6550** (MOTOTRBO) — DMR — *native USB link, no Windows CPS needed*
 
             Download for your OS below: macOS `.dmg` · Windows `.exe` · Linux `AppImage`. Unsigned builds — your OS
             will prompt "unidentified developer" / SmartScreen; that's normal for a community tool.

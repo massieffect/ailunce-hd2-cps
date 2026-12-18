@@ -552,7 +552,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     const d = new Uint8Array(52);
     if (nextId !== null) { d[0] = (MOTOTRBO_DIGITAL_CONTACT_TYPE >> 8) & 0xff; d[1] = MOTOTRBO_DIGITAL_CONTACT_TYPE & 0xff; d[2] = (nextId >> 8) & 0xff; d[3] = nextId & 0xff; }
     d[4] = 0; d[5] = 1; d[6] = 0x20 | (callType & 0x07);
-    d[12] = (dmrId >>> 24) & 0xff; d[13] = (dmrId >>> 16) & 0xff; d[14] = (dmrId >>> 8) & 0xff; d[15] = dmrId & 0xff;
+    // DMR Call ID is PACKED BCD on the radio (8 digits, MS nibble first), NOT binary. Match real HW.
+    { let v = dmrId; for (let i = 15; i >= 12; i--) { const lo = v % 10; v = (v - lo) / 10; const hi = v % 10; v = (v - hi) / 10; d[i] = ((hi & 0xf) << 4) | (lo & 0xf); } }
     for (let i = 0; i < name.length; i++) { d[16 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[16 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
     return { part: 0x80, type: MOTOTRBO_DIGITAL_CONTACT_TYPE, id, data: d };
   };
@@ -578,6 +579,16 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const rEdit = trboRebuildContactList(items, C.map((c, i) => i === 0 ? { ...c, name: 'ZULU', callId: 777 } : c));
   const cEdit = trboContactsFromItems(rEdit.items);
   check('MOTOTRBO contact edit name + DMR id', cEdit[0].name === 'ZULU' && cEdit[0].callId === 777 && rEdit.removedDigitalIds.length === 0);
+
+  // DMR Call ID is PACKED BCD — a TG whose binary bytes contain a nibble > 9 (e.g. 31325 = 0x00007a5d)
+  // made the OEM reject the codeplug with Error 1073 / HEXOUTOFRANGE. Encode must produce legal BCD nibbles
+  // and round-trip the decimal value exactly. Regression guard for the BCD contact-id fix (2026-12-18).
+  const rBcd = trboRebuildContactList(items, [...C, { itemId: -1, kind: 'digital', name: 'HXO', callId: 31325, callType: 1 }]);
+  const letBcd = rBcd.items.find((it) => it.type === MOTOTRBO_DIGITAL_CONTACT_TYPE && it.id === 2)!;
+  const idBytes = (letBcd.data as Uint8Array).slice(12, 16);
+  const legalBcd = Array.from(idBytes).every((b) => ((b >> 4) & 0xf) <= 9 && (b & 0xf) <= 9);
+  check('MOTOTRBO contact DMR id = legal BCD (no HEXOUTOFRANGE/1073)',
+    legalBcd && Array.from(idBytes).join(',') === '0,3,19,37' && trboContactsFromItems(rBcd.items)[2].callId === 31325);
 
   // add a digital contact (itemId < 0) → 3 lets, header count 3, fresh id = 2, chain threads
   const rAdd = trboRebuildContactList(items, [...C, { itemId: -1, kind: 'digital', name: 'NEW', callId: 9, callType: 1 }]);

@@ -894,7 +894,7 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
       out.push({
         itemId: it.id, kind: 'digital',
         name: rdLetStrBE(d, 10, 32),
-        callId: rdU32(d, LIST_LET_PREFIX + 6),
+        callId: bcdToNum(d, LIST_LET_PREFIX + 6, 4),  // DMR Call ID = packed BCD, 8 digits (see bcdToNum)
         callType: (d[LIST_LET_PREFIX] >> 0) & 0x07, // DU_CALLTYPE b2.3
         routeType: (d[LIST_LET_PREFIX] >> 6) & 0x03,       // DU_ROUTETYPE b7 w2
         txMsgAlertTone: (d[LIST_LET_PREFIX] >> 5) & 1,      // DU_TXTMSGALTTNTP b5 (0 Momentary / 1 Repetitive)
@@ -957,6 +957,28 @@ export function contactsFromItems(items: MototrboItem[]): MototrboContact[] {
 const CONTACT_NAME_OFF = LIST_LET_PREFIX + 10;   // 16
 const CONTACT_CALLID_OFF = LIST_LET_PREFIX + 6;  // 12
 
+// MOTOTRBO stores the digital contact DMR Call ID as PACKED BCD across 4 bytes (8 decimal digits,
+// most-significant nibble first), NOT as a binary integer. Ground truth: his "Massimo" contact holds
+// DMR ID 3221581 as bytes 03 22 15 81 (= the digits "03221581"); binary 3221581 would be 00 31 29 0d.
+// Writing a binary value whose bytes contain a nibble > 9 (e.g. TG 31325 = 00 00 7a 5d) makes the OEM
+// CPS reject the codeplug with Error 1073 / HEXOUTOFRANGE (a field value outside its defined range).
+function bcdToNum(d: Uint8Array, off: number, len: number): number {
+  let n = 0;
+  for (let i = 0; i < len; i++) {
+    const hi = (d[off + i] >> 4) & 0x0f, lo = d[off + i] & 0x0f;
+    n = n * 100 + hi * 10 + lo;
+  }
+  return n;
+}
+function numToBcd(d: Uint8Array, off: number, len: number, val: number): void {
+  let v = Math.max(0, Math.floor(val));
+  for (let i = len - 1; i >= 0; i--) {
+    const lo = v % 10; v = (v - lo) / 10;
+    const hi = v % 10; v = (v - hi) / 10;
+    d[off + i] = ((hi & 0x0f) << 4) | (lo & 0x0f);
+  }
+}
+
 /** Write a contact's editable fields into a let clone (name always; call type + DMR ID for digital). */
 export function encodeContactLet(template: Uint8Array, c: { kind: string; name: string; callId: number; callType: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; phoneNumber?: string }): Uint8Array {
   const d = Uint8Array.prototype.slice.call(template);
@@ -974,8 +996,7 @@ export function encodeContactLet(template: Uint8Array, c: { kind: string; name: 
     if (c.callRxTone !== undefined) b0 = (b0 & ~0x10) | (c.callRxTone ? 0x10 : 0);
     if (c.txMsgAlertTone !== undefined) b0 = (b0 & ~0x20) | ((c.txMsgAlertTone & 1) << 5);
     d[LIST_LET_PREFIX] = b0;
-    d[CONTACT_CALLID_OFF] = (c.callId >>> 24) & 0xff; d[CONTACT_CALLID_OFF + 1] = (c.callId >>> 16) & 0xff;
-    d[CONTACT_CALLID_OFF + 2] = (c.callId >>> 8) & 0xff; d[CONTACT_CALLID_OFF + 3] = c.callId & 0xff;  // DMR ID u32 BE
+    numToBcd(d, CONTACT_CALLID_OFF, 4, c.callId);  // DMR Call ID = packed BCD, 8 digits (NOT binary — see numToBcd)
     if (c.ringType !== undefined && d.length > LIST_LET_PREFIX + 42) {
       d[LIST_LET_PREFIX + 42] = (d[LIST_LET_PREFIX + 42] & ~0x0f) | (c.ringType & 0x0f);  // DU_RINGTYPE b3 w4
     }

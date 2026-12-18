@@ -364,7 +364,10 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     rxDplInvert: rdBits(raw, F.rxDplInv) === 1,
     txDplInvert: rdBits(raw, F.txDplInv) === 1,
     colorCode: rdBits(raw, F.colorCode),
-    timeslot: rdBits(raw, F.timeslot),
+    // CP_SLTASSGMNT is a 2-bit ONE-HOT enum: raw 1 = Slot 1, raw 2 = Slot 2 (see
+    // mototrbo_tables.ts SLTASSGMNT). The renderer + .ctb path (ctb.ts SLOT_MAP) use the
+    // internal 0=Slot1/1=Slot2 convention, so normalize here (raw 2 -> 1, else 0).
+    timeslot: rdBits(raw, F.timeslot) === 2 ? 1 : 0,
     contactRef: rdU32(raw, F.contactRef.off),      // CP_UKPPERS @0x36 — TX Contact (0xFBE digital contact)
     groupListRef: rdU32(raw, F.groupListRef.off),  // CP_TGLISTIT @0x20 — RX Group List (0xFB5)
     scanListRef: rdU32(raw, F.scanListRef.off),    // CP_SCANPERSLISTIT @0x0C — Scan List (0xFF1)
@@ -449,7 +452,11 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.rxDplInv, ch.rxDplInvert ? 1 : 0);
   wrBits(out, F.txDplInv, ch.txDplInvert ? 1 : 0);
   wrBits(out, F.colorCode, ch.colorCode);
-  wrBits(out, F.timeslot, ch.timeslot);
+  // CP_SLTASSGMNT only applies to DIGITAL channels (channelType !== 0). Map the internal 0/1 back
+  // to the radio's one-hot enum: Slot 1 -> raw 1, Slot 2 -> raw 2. For analog channels there is no
+  // slot, so leave byte 0x08's slot bits exactly as they were in the preserved raw (writing a value
+  // would clobber an analog record that legitimately has those bits clear).
+  if (ch.channelType !== 0) wrBits(out, F.timeslot, ch.timeslot === 1 ? 2 : 1);
   wrBits(out, F.autoScan, ch.autoScan ? 1 : 0);
   wrBits(out, F.vox, ch.vox ? 1 : 0);
   wrBits(out, F.loneWorker, ch.loneWorker ? 1 : 0);

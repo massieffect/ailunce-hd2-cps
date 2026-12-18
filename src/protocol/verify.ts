@@ -249,6 +249,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   {
     const r = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
     r[0x01] = 3;        // CP_PERSTYPE = CAPPLUSVOICECONV
+    r[0x08] = 0x02;     // CP_SLTASSGMNT one-hot raw 1 = Slot 1 (digital channels always carry a valid slot)
     r[0x15] = 0x06;     // Beacon raw 6 (bits3..0) → 6×480 = 2880 ms  (bits7..5/4 are inCallCrit/allowInterrupt=0)
     r[0x74] = 5;        // Slot 1 Channel ID = 5
     r[0x75] = 6;        // Slot 2 Channel ID = 6
@@ -271,6 +272,23 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('MOTOTRBO Cap+ Pref/Squelch share 0x76 (squelchLevel=7, prefLev=2)', c2.squelchLevel === 7 && c2.capPlusPrefLev === 2);
     const e2 = encodeTrboChannel({ ...c2, capPlusPrefLev: 5 });
     check('MOTOTRBO Cap+ Pref edit 2→5 preserves squelchLevel nibble', ((e2[0x76] >> 4) & 0xf) === 7 && (e2[0x76] & 0xf) === 5);
+  }
+
+  // Time Slot (CP_SLTASSGMNT @0x08) is a 2-bit ONE-HOT enum on the radio: raw 1 = Slot 1, raw 2 = Slot 2
+  // (mototrbo_tables.ts SLTASSGMNT). The renderer + .ctb path use internal 0=Slot1/1=Slot2, so the ISH
+  // codec must normalize raw{1,2}->internal{0,1} on read and back on write. (This bug shipped once: the
+  // raw 1/2 leaked through, displaying every digital channel one slot too high — "TS3" for raw 2.)
+  {
+    const mkDig = (slotRaw: number) => { const d = new Uint8Array(MOTOTRBO_CHANNEL_LEN); d[0x01] = 1; d[0x08] = slotRaw << 1; return d; };
+    const s1 = parseTrboChannel(mkDig(1), 1, 0);  // raw 1
+    const s2 = parseTrboChannel(mkDig(2), 1, 0);  // raw 2
+    check('MOTOTRBO slot raw 1 decodes Slot 1 (internal 0)', s1.timeslot === 0);
+    check('MOTOTRBO slot raw 2 decodes Slot 2 (internal 1)', s2.timeslot === 1);
+    check('MOTOTRBO slot Slot 1 encodes back to raw 1 (byte 0x08 == 0x02)', encodeTrboChannel(s1)[0x08] === 0x02);
+    check('MOTOTRBO slot Slot 2 encodes back to raw 2 (byte 0x08 == 0x04)', encodeTrboChannel(s2)[0x08] === 0x04);
+    // Analog channel (type 0) has no slot: encode must NOT write slot bits into byte 0x08.
+    const an = parseTrboChannel((() => { const d = new Uint8Array(MOTOTRBO_CHANNEL_LEN); d[0x01] = 0; return d; })(), 1, 0);
+    check('MOTOTRBO analog channel leaves byte 0x08 slot bits clear', (encodeTrboChannel(an)[0x08] & 0x06) === 0);
   }
 
   // Edit TX to 467.5625 MHz, confirm only the TX dword (0x24..0x27) changes.

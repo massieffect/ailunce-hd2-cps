@@ -236,7 +236,18 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **v1.0.6 (2026-12-17)** — ALL 8 radio
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.7 (2026-12-18)** — MOTOTRBO
+  **Time Slot read+write bug fix**: `CP_SLTASSGMNT` (byte 0x08 bits1-2) is a 2-bit ONE-HOT enum on the radio
+  (raw 1 = Slot 1, raw 2 = Slot 2, per `mototrbo_tables.ts` SLTASSGMNT), but the live-ISH codec passed the raw
+  1/2 straight to the renderer, which uses the internal 0=Slot1/1=Slot2 convention (same as `ctb.ts` SLOT_MAP).
+  Result: every digital channel displayed ONE SLOT TOO HIGH (a raw-2 Slot-2 channel showed the bogus "TS3"),
+  AND the write side wrote the internal 0/1 as the raw value — so editing a slot in Massi + writing would have
+  put the channel on the WRONG slot (Slot 1 → raw 0 = invalid; Slot 2 → raw 1 = Slot 1). Fix in `mototrbo.ts`:
+  parse normalizes raw{1,2}→internal{0,1}; encode maps back {0→1,1→2} and ONLY for digital channels
+  (`channelType !== 0`) so analog records' byte-0x08 slot bits stay byte-identical. 6 `verify.ts` regression
+  anchors (raw1↔Slot1, raw2↔Slot2, analog untouched). ⚠️ This is a textbook "round-trip ≠ coverage" miss — the
+  no-op round-trip passed (raw→raw) and masked the semantic bug; MOTOTRBO was NOT truly 1:1 at the v1.0.6
+  "Ready" flip. **v1.0.6 (2026-12-17)** — ALL 8 radio
   cards flipped to **Ready** (DM-32UV + BF-F8HP owner-confirmed HW-tested; **MOTOTRBO/XPR 6550** after the full
   60-screenshot/27-Expert-view audit closed every screen gap — Security ▸ Restricted Access to System + Device
   Information ▸ Language Pack Memory Usage were the last two, now built; only limitation = a POPULATED Cap+ write

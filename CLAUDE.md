@@ -236,7 +236,18 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **v1.0.5 (2026-12-10)** adds OEM `.rdt`
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29; **v1.0.6 (2026-12-17)** — ALL 8 radio
+  cards flipped to **Ready** (DM-32UV + BF-F8HP owner-confirmed HW-tested; **MOTOTRBO/XPR 6550** after the full
+  60-screenshot/27-Expert-view audit closed every screen gap — Security ▸ Restricted Access to System + Device
+  Information ▸ Language Pack Memory Usage were the last two, now built; only limitation = a POPULATED Cap+ write
+  isn't HW-exercisable on his conventional radio). Released via tag push (all 3 platform binaries attached after a
+  macOS-runner retry). ⚠️ **BUILD HYGIENE (bit us 2026-12-17):** the gitignored `release/` folder holds **stale**
+  packaged builds from prior `npm run dist` runs — the owner double-clicked a stale `release/mac-arm64/Massi
+  CPS.app` (v1.0.4, no MOTOTRBO card, "update available" nag) thinking it was the new release. The real build is
+  the GitHub-release `.dmg`; install it to **/Applications** (not run from `release/`), and `xattr -dr
+  com.apple.quarantine` so it opens without the Gatekeeper "damaged/unidentified" prompt. After cutting a release,
+  delete stale `release/` builds so an old app can't be launched by mistake. The in-app update checker compares the
+  running version to the latest GitHub release. **v1.0.5 (2026-12-10)** added OEM `.rdt`
   codeplug file import for the Anytone D878 / GD-AT10G (open+edit on macOS where the Windows CPS can't run; see
   `src/codeplug/rdt.ts` + `PARITY_GAPS.md` — write-from-file stays gated off pending HW validation). **shipped v1.0.3 (2026-12-01)** — HD2 V3 now fully 1:1 with the Retevis CPS, and the release advertises all **8 supported radios** (HD2 V3, HD2 V1, DM-32UV, D878UVII+, GD-AT10G, BF-F8HP, RT97S, Motorola XPR 6550 / MOTOTRBO); v1.0.2 was the multi-zone display fix + in-app update checker + `.json` 32-ch auto-detect — cross-platform via GitHub Actions (`.github/workflows/build.yml` — mac `.dmg`/Windows `.exe`/Linux `AppImage` on `vX.Y.Z` tag push, attaches MASSIOS.md + MassiOS-instructions.txt). It's public now, so keep source secret-free: No secrets/crypto keys; `src/firmware/patch.ts` is pure byte-patching + the derived 32-ch injection (no AES, no Retevis binary). `*.bin`/`*.data` stay gitignored (the bundled default codeplugs carry the owner's DMR ID — history was purged of `dm32-default.data`).
 - `.gitignore` excludes real radio data + vendor binaries: `*.bin`, `*.data` (bundled default codeplugs `hd2-default.bin`/`dm32-default.data` carry the owner's DMR ID — local only), `*.exe`, `tools/capture.log*`, `release/`, `node_modules/`. Never commit decompiled vendor source (lives in the session scratchpad only).

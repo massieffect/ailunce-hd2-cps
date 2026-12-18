@@ -783,11 +783,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     scBehParsed.plType === 3 && scBehParsed.talkback === true && scBehParsed.channelMarker === true
     && scBehParsed.signalingHoldMs === 500 && scBehParsed.prioritySampleMs === 2000);
 
-  // RX GROUP: add a contact ref (0x0FBE), 10-byte let, parses back
+  // RX GROUP: add a contact ref (0x0FBE), 12-byte let (HW-observed on XPR 6550; rebuildListMembers also
+  // clones the radio's actual let length when one exists), parses back
   const RGT = [MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE];
   const rgAdd = trboRebuildListMembers(items, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_DIGITAL_CONTACT_TYPE, new Map([[0, [3]]]));
   const rgLet = rgAdd.find((it) => it.type === MOTOTRBO_RXGROUP_LET_TYPE)!;
-  check('MOTOTRBO rxgroup add: 10-byte let, ref = 0x0FBE contact', rgLet.data.length === 10 && ((rgLet.data[6] << 8) | rgLet.data[7]) === MOTOTRBO_DIGITAL_CONTACT_TYPE && ((rgLet.data[8] << 8) | rgLet.data[9]) === 3);
+  check('MOTOTRBO rxgroup add: 12-byte let, ref = 0x0FBE contact', rgLet.data.length === 12 && ((rgLet.data[6] << 8) | rgLet.data[7]) === MOTOTRBO_DIGITAL_CONTACT_TYPE && ((rgLet.data[8] << 8) | rgLet.data[9]) === 3);
   check('MOTOTRBO rxgroup add parses back 1 member', trboRxGroupsFromItems(rgAdd).find((g) => g.itemId === 0)!.memberRefs.length === 1);
   check('MOTOTRBO rxgroup add→remove byte-identical', sig(trboRebuildListMembers(rgAdd, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_RXGROUP_LET_TYPE, MOTOTRBO_RXGROUP_LET_LEN, MOTOTRBO_DIGITAL_CONTACT_TYPE, new Map([[0, []]])), RGT) === sig(items, RGT));
 

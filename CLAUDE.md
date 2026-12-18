@@ -236,7 +236,22 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.7 (2026-12-18)** — MOTOTRBO
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.8 (2026-12-18)** — MOTOTRBO
+  **RX-group member-let LENGTH fix**: HW-observed on the XPR 6550, RX-group member lets (0x0FB4) are
+  **12 bytes** (6 prefix + LEDSZ 6), NOT the RE-guessed 10 — Massi was writing wrong-length RX-group
+  records (same offset hazard class as the 128-vs-132 reserved-channel bug). Fix: `rebuildListMembers`
+  now clones the radio's OWN let length from an existing let (falls back to the constant, corrected
+  10→12 for RX). Found while wiring real AZ-TRBO local talkgroups onto the owner's XPR 6550 live over
+  the native link: added a digital contact **Local = TG 2 (Group)** + RX group **AZ Local** and wired the
+  4 AZ DMR Repeater channels (Globe Pinal Peak CC15, Mt Lemmon/Mesa Usery/Mesa Usery 2 CC1) to TX=Local /
+  RX=AZ Local / **Time Slot 2** (AZ-TRBO "local use" = TS2, verified vs RepeaterBook N7CI/N7HND/KE7JFH/
+  N7TWW), and corrected Mt Lemmon's RX freq 440.8625→445.8750. The write was simulated offline against a
+  full backup first (every changed byte accounted for: slot/groupListRef/contactRef/freq only, 0 deletes),
+  then written + commit + **verified by a fresh radio read**. Note: UCL header "count" @[12] in his codeplug
+  was stale (digital said 1 for 2 contacts; analog said 1 for a 5-long chain) — rebuildContactList
+  recomputes it to the true chain length (corrective; the OEM tolerates the mismatch). ⚠️ Another
+  round-trip-vs-coverage miss: RX-group no-op round-trips passed because they reused existing let ids, but
+  the let LENGTH was never checked against real HW. **v1.0.7 (2026-12-18)** — MOTOTRBO
   **Time Slot read+write bug fix**: `CP_SLTASSGMNT` (byte 0x08 bits1-2) is a 2-bit ONE-HOT enum on the radio
   (raw 1 = Slot 1, raw 2 = Slot 2, per `mototrbo_tables.ts` SLTASSGMNT), but the live-ISH codec passed the raw
   1/2 straight to the renderer, which uses the internal 0=Slot1/1=Slot2 convention (same as `ctb.ts` SLOT_MAP).

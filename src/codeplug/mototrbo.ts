@@ -1115,7 +1115,7 @@ export function rebuildContactList(items: MototrboItem[], contacts: Array<{ item
 // 4 → 10 bytes, ref = a digital contact (0x0FBE). Headers carry NO running-count field (unlike the UCL
 // contact headers) — the chain length is the count.
 export const MOTOTRBO_SCAN_LET_LEN = 12;     // 6 prefix + LEDSZ 6
-export const MOTOTRBO_RXGROUP_LET_LEN = 10;  // 6 prefix + LEDSZ 4
+export const MOTOTRBO_RXGROUP_LET_LEN = 12;  // HW-observed on XPR 6550 (6 prefix + LEDSZ 6; RE had guessed 10). Fallback only — rebuildListMembers clones the radio's actual let length.
 export const MOTOTRBO_ROAM_LET_LEN = 12;     // ST_SRCH_DLL: 6 prefix + LEDSZ 6 (channel ref member)
 export const MOTOTRBO_VOICE_LET_LEN = 12;    // TRUNK_PER_DLL: 6 prefix + LEDSZ 6 (channel ref member)
 export const MOTOTRBO_DATA_LET_LEN = 12;     // DATA_REVERT_PER_DLL: 6 prefix + LEDSZ 6 (channel ref member)
@@ -1151,7 +1151,12 @@ function buildMemberLet(letLen: number, letType: number, nextLetId: number | nul
  * adds, re-threads, and sets each header's FTLLISH head ([8:12], None when the list empties).
  */
 export function rebuildListMembers(items: MototrboItem[], hdrType: number, letType: number, letLen: number, refType: number, membership: Map<number, number[]>): MototrboItem[] {
-  const allLetIds = items.filter((it) => it.part === 0x80 && it.type === letType).map((it) => it.id);
+  // Prefer the radio's OWN let length over the hardcoded constant. HW-observed: RX-group lets are 12 B
+  // on the XPR 6550 (not the RE-guessed 10) — the constants are a fallback for an empty radio with no
+  // let to clone. buildMemberLet zero-pads to this length, so an unchanged member round-trips byte-identical.
+  const existingLets = items.filter((it) => it.part === 0x80 && it.type === letType);
+  if (existingLets.length) letLen = existingLets[0].data.length;
+  const allLetIds = existingLets.map((it) => it.id);
   let nextFree = (allLetIds.length ? Math.max(...allLetIds) : -1) + 1;
   const freeList: number[] = [];
   const allocId = () => (freeList.length ? freeList.sort((a, b) => a - b).shift()! : nextFree++);

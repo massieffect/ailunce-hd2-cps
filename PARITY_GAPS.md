@@ -10,12 +10,22 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 |---|---|---|
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
-| DM-32UV | ⚠️ Beta — gaps below | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
+| DM-32UV | ✅ **Ready** (owner decision 2026-12-17) — HW-verified R/W + every major screen 1:1 vs CPS v1.60 (048 fw); remaining items are capture-blocked edge cases (Digital APRS screen; Digital-Emergency record offset conflict) documented below, accepted as non-blocking | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
 | HD2 V3 | ✅ **Ready** — every screen + field + option 1:1, all HW-verified (no caveats) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
 | HD2 V1 | ✅ **Ready** (owner decision 2026-12-06) — codeplug/settings/encryption/DTMF/FM/FreqSet all byte-validated & HW-verified; one known limitation: Power On Picture radio R/W not yet 1:1 (see `docs/POWERON_LOGO.md`) | HD2 V1 CPS screen list |
-| BF-F8HP | ⚠️ Beta — gaps below | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
+| BF-F8HP | ✅ **Ready** (owner decision 2026-12-17) — HW-tested on his radio (owner-confirmed); built 1:1 from CHIRP `uv5r.py` (the de-facto reference — no Baofeng vendor CPS exists); one known read gap: Power-On Message text in the UV-5R aux block @0x1828 (see below) | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
-**RT97S and Anytone D878/GD-AT10G have passed (Ready).** The rest are Beta until their gaps close.
+**All 8 radios Ready (2026-12-17): HD2 V3, HD2 V1, DM-32UV, D878/GD-AT10G, BF-F8HP, RT97S, Motorola XPR 6550.**
+MOTOTRBO was flipped Beta→Ready (owner decision 2026-12-17) after the full 60-screenshot/27-Expert-view audit
+closed every screen-level gap: the byte path (read/field-edit/add/delete) is 1:1 and HW-proven (the real OEM CPS
+read Massi's structural write with zero errors), the Security → Restricted Access to System section and the
+Device Information → Language Pack Memory Usage section were the last two visible gaps and are now built.
+**One documented limitation (out of the owner's control):** a *populated* Capacity Plus write has never been
+exercised on real hardware because his radio is conventional and no populated Cap+ codeplug exists — the Cap+
+encoders are byte-proven offline + against the OEM DMR sample (same safety bar as the shipped scan editor).
+Language Pack Memory Usage renders real per-language data when a source provides it and otherwise shows an honest
+note (the TTS language-pack partition is not part of the codeplug read and is absent from `.ctb` files — verified:
+the sample XPR6550 `.ctb` has zero `CS_LANGPACK_*` nodes), so no numbers are ever invented.
 
 ### Closed this session (each round-trip-verified, typecheck/verify/build clean, pushed)
 - DM-32 channel: **Scramble + Compander** added, **VOX** fixed (was wired to encryption). Scan: **Priority CH 1/2 Type**. Optional>Digital: **SMS Format, Name Data Format, Send TX Name, Name Display Priority** (0x066/0x067).

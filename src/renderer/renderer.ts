@@ -2882,7 +2882,7 @@ const TRBO_PHONEGW_OPTS: [number, string][] = [
   [4, 'Slot 1 (Preconfigured) & Slot 2'], [5, 'Slot 1 & Slot 2 (Preconfigured)'],
 ];
 interface TrboMemoryUsage { total: number; used: number; free: number; categories: Array<{ desc: string; bytes: number }>; }
-interface TrboDeviceInfo { model?: string; modelType?: string; radioType?: string; displayType?: string; fwVersion?: string; fwId?: string; serial?: string; flashcode?: string; maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>; tanapa?: string; modelNumber?: string; freqRange?: string; codeplugVersion?: string; lastProgrammed?: string; programSource?: string; bootloaderVersion?: string; memoryUsage?: TrboMemoryUsage; deviceFeatures?: Array<{ name: string; label: string; status: string; header: boolean }>; }
+interface TrboDeviceInfo { model?: string; modelType?: string; radioType?: string; displayType?: string; fwVersion?: string; fwId?: string; serial?: string; flashcode?: string; maxZoneChannels?: number; maxConvChannels?: number; features?: Record<string, boolean>; tanapa?: string; modelNumber?: string; freqRange?: string; codeplugVersion?: string; lastProgrammed?: string; programSource?: string; bootloaderVersion?: string; memoryUsage?: TrboMemoryUsage; deviceFeatures?: Array<{ name: string; label: string; status: string; header: boolean }>; langPacks?: Array<{ name: string; id: string | number; version: string; sizeBytes: number }>; langPackUsage?: TrboMemoryUsage; }
 function renderTrboInfo(info: { model?: string; channelCount?: number; password?: string | null; radioName?: string; radioId?: number; language?: string; deviceInfo?: TrboDeviceInfo } | null): void {
   const box = document.getElementById('infoBox'); if (!box) return;
   trboLastInfo = info ? { model: info.model, channelCount: info.channelCount, radioName: info.radioName, radioId: info.radioId, language: info.language, deviceInfo: info.deviceInfo } : null;
@@ -2903,13 +2903,13 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
       ? `<tr class="trbo-feat-hdr"><td><b>${esc(x.label)}</b></td><td class="num">${esc(x.status)}</td></tr>`
       : `<tr><td style="padding-left:22px">${esc(x.label)}</td><td class="num">${esc(x.status)}</td></tr>`).join('');
     featTable = `
-      <div class="trbo-secbar" style="margin-top:16px">Device Features</div>
+      <div id="di-devfeat" class="trbo-secbar" style="margin-top:16px">Device Features</div>
       <div class="gridwrap" style="max-width:460px"><table class="grid"><thead><tr><th>Feature</th><th>Status</th></tr></thead><tbody>
         ${rows}
       </tbody></table></div>`;
   } else if (d) {
     featTable = `
-      <div class="trbo-secbar" style="margin-top:16px">Device Features</div>
+      <div id="di-devfeat" class="trbo-secbar" style="margin-top:16px">Device Features</div>
       <div class="muted" style="max-width:460px;font-size:12px;padding:4px 2px">The Codeplug Feature Set (licensed entitlements) is stored in the radio's feature partition, which is included when you open a <b>.ctb</b> codeplug file. It is not part of the live codeplug read, so it is shown only on file import.</div>`;
   }
   // Codeplug Memory Usage — mirrors the OEM "Device Information ▸ Codeplug Memory Usage" (IMG_0430): a pie
@@ -2929,7 +2929,7 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
       `<tr><td><span class="mu-swatch" style="background:${MU_COLORS[i % MU_COLORS.length]}"></span>${esc(c.desc)}</td>` +
       `<td class="num">${pct(c.bytes).toFixed(2)}%</td><td class="num">${c.bytes.toLocaleString()}</td></tr>`).join('');
     memPanel = `
-      <div class="trbo-secbar" style="margin-top:16px">Codeplug Memory Usage</div>
+      <div id="di-codeplug-mem" class="trbo-secbar" style="margin-top:16px">Codeplug Memory Usage</div>
       <div class="mu-wrap">
         <div class="mu-pie" style="background:conic-gradient(${stops})" title="${mu.used.toLocaleString()} of ${mu.total.toLocaleString()} bytes used"></div>
         <div class="gridwrap" style="max-width:420px;margin:0"><table class="grid"><thead><tr><th>Description</th><th>Percentage</th><th>Size (bytes)</th></tr></thead><tbody>
@@ -2938,8 +2938,51 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
         </tbody></table></div>
       </div>`;
   }
-  box.innerHTML =
-    `<div class="frow"><b style="${w}">Model</b>${esc(info?.model ?? d?.model ?? 'Motorola XPR 6550')}</div>` +
+  // Language Pack Memory Usage — mirrors the OEM "Device Information ▸ Language Pack Memory Usage" chart
+  // (CS_LANGPACK_CHART; applicable to MOTOTRBO Conventional Display models, which the XPR 6550 is). The OEM
+  // report lists the loaded TTS language packs with Name | ID | Version | Size (DetailedReport.xsl
+  // CS_LANGPACK_TYPE) and a pie of their flash occupancy. That data lives in the radio's TTS language-pack
+  // partition (CS_TTSLANGPACK_PARTITION) — which is NOT part of the live App_Partition read AND is not present
+  // in a .ctb codeplug export (verified: the sample XPR6550 .ctb has zero CS_LANGPACK_* nodes). So we render
+  // real data if a future source ever provides it, and otherwise show an honest note rather than invent sizes.
+  const lp = d?.langPacks; const lpu = d?.langPackUsage;
+  let langPanel = '';
+  if (d) {
+    let body = '';
+    if (lpu && lpu.total > 0) {
+      const pct = (n: number) => (n / lpu.total) * 100;
+      let acc = 0;
+      const stops = lpu.categories.map((c, i) => {
+        const from = acc; acc += pct(c.bytes);
+        return `${MU_COLORS[i % MU_COLORS.length]} ${from.toFixed(3)}% ${acc.toFixed(3)}%`;
+      }).join(', ');
+      const prows = lpu.categories.map((c, i) =>
+        `<tr><td><span class="mu-swatch" style="background:${MU_COLORS[i % MU_COLORS.length]}"></span>${esc(c.desc)}</td>` +
+        `<td class="num">${pct(c.bytes).toFixed(2)}%</td><td class="num">${c.bytes.toLocaleString()}</td></tr>`).join('');
+      body = `
+        <div class="mu-wrap">
+          <div class="mu-pie" style="background:conic-gradient(${stops})" title="${lpu.used.toLocaleString()} of ${lpu.total.toLocaleString()} bytes used"></div>
+          <div class="gridwrap" style="max-width:420px;margin:0"><table class="grid"><thead><tr><th>Description</th><th>Percentage</th><th>Size (bytes)</th></tr></thead><tbody>
+            ${prows}
+            <tr class="mu-total"><td><b>Total</b></td><td class="num"></td><td class="num"><b>${lpu.total.toLocaleString()}</b></td></tr>
+          </tbody></table></div>
+        </div>`;
+    } else if (lp && lp.length) {
+      const lrows = lp.map((p) =>
+        `<tr><td>${esc(p.name)}</td><td class="num">${esc(String(p.id))}</td><td class="num">${esc(p.version)}</td><td class="num">${p.sizeBytes.toLocaleString()}</td></tr>`).join('');
+      body = `<div class="gridwrap" style="max-width:460px"><table class="grid"><thead><tr><th>Name</th><th>ID</th><th>Version</th><th>Size (bytes)</th></tr></thead><tbody>${lrows}</tbody></table></div>`;
+    } else {
+      body = `<div class="muted" style="max-width:460px;font-size:12px;padding:4px 2px">No language packs are reported for this radio. Language-pack (voice-prompt) data lives in a separate TTS partition that is not part of the codeplug read and is not carried in a <b>.ctb</b> file, so its memory usage can't be shown here.</div>`;
+    }
+    langPanel = `<div id="di-langpack-mem" class="trbo-secbar" style="margin-top:16px">Language Pack Memory Usage</div>${body}`;
+  }
+  // OEM Device Information anchor row (Top | Device Features | Codeplug Memory Usage | Language Pack Memory
+  // Usage) — only shown once a codeplug is loaded (the sections exist).
+  const anchorRow = d
+    ? `<div class="trbo-anchors"><a href="#di-top">Top</a>${featTable ? '<a href="#di-devfeat">Device Features</a>' : ''}${memPanel ? '<a href="#di-codeplug-mem">Codeplug Memory Usage</a>' : ''}<a href="#di-langpack-mem">Language Pack Memory Usage</a></div>`
+    : '';
+  box.innerHTML = anchorRow +
+    `<div id="di-top" class="frow"><b style="${w}">Model</b>${esc(info?.model ?? d?.model ?? 'Motorola XPR 6550')}</div>` +
     row('Model Type', d?.modelType) +
     row('Radio Type', d?.radioType) +
     row('Display', d?.displayType) +
@@ -2962,7 +3005,7 @@ function renderTrboInfo(info: { model?: string; channelCount?: number; password?
      <div class="frow"><b style="${w}">Contacts</b>${trboContacts.length || '—'}</div>` +
     (info && 'password' in info
       ? `<div class="frow"><b style="${w}">Codeplug password</b>${info.password ? esc(info.password) : '<span class="muted">none / not recovered</span>'}</div>` : '') +
-    featTable + memPanel;
+    featTable + memPanel + langPanel;
 }
 // The OEM MOTOTRBO CPS shows the Capacity Plus + Roam nav nodes as normal, selectable nodes (verified against
 // the real CPS 2026-12-17: this radio's Device Features list Cap+ Single-Site AND Multi-Site as "Free"/entitled).

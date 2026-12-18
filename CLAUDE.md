@@ -61,9 +61,15 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   — **Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ feature-complete; structural-write
   integrity PROVEN against the real OEM CPS 2026-12-17 (see below). Add-visibility fix OEM-CONFIRMED on HW
   2026-12-17 — a Massi-added channel now threads into the Channel-Pool chain and APPEARS in the OEM Channel
-  Pool, reads clean. The codeplug read / field-edit / delete / add BYTE path is 1:1 and HW-proven. **⚠️ The UI
-  is NOT yet screen-for-screen 1:1 — stays Beta (re-audit 2026-12-17 found real coverage gaps; byte-write being
-  1:1 does NOT make the UI 1:1).** Done: channel ANALOG editor = OEM parallel RX|TX columns; the earlier
+  Pool, reads clean. The codeplug read / field-edit / delete / add BYTE path is 1:1 and HW-proven. **✅ READY
+  (owner decision 2026-12-17): the full 60-screenshot / 27-Expert-view audit closed every screen-level gap — the
+  last two (Security ▸ Restricted Access to System, and Device Information ▸ Language Pack Memory Usage) are now
+  built. UI is screen-for-screen 1:1 for OEM Basic+Expert View. ONE documented limitation (out of the owner's
+  control): a POPULATED Capacity Plus write has never been exercised on real HW because his radio is conventional
+  and no populated Cap+ codeplug exists — Cap+ encoders are byte-proven offline + vs the OEM DMR sample, same
+  safety bar as the shipped scan editor. Language Pack Memory Usage renders real per-language data if a source
+  provides it, else an honest note (the TTS language-pack partition is not in the codeplug read and is absent from
+  `.ctb` — the sample XPR6550 `.ctb` has zero `CS_LANGPACK_*` nodes; never invent sizes).** Done: channel ANALOG editor = OEM parallel RX|TX columns; the earlier
   entitlement nav-graying was WRONG and is reverted (the radio IS Capacity Plus-capable); Accessories GPIO
   Physical Pins table (HW-validated); and **2026-12-17 Roam List + Capacity Plus Voice/Data/Sites screens +
   Device Information extras (Tanapa/Model Number/Freq Range/Bootloader/Codeplug Version/Last Programmed)** — all
@@ -105,7 +111,12 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   pie + Description|Percentage|Size table = OEM IMG_0430 — computed in `main.ts` from REAL live-read items: Used = Σ
   part-0x80 item `data.length`; Channels and Zones = types 0x0FFB+0x0FFC+0x0FFD; Other = rest; Total = 162740 (observed
   XPR6550 App_Partition capacity constant); shown on a LIVE read only — the `.ctb` is XML with no raw byte sizes so the
-  panel is omitted there, honestly). Language-Pack Memory Usage still unbuilt (separate accounting, low value).
+  panel is omitted there, honestly). **Language Pack Memory Usage BUILT 2026-12-17** (OEM `CS_LANGPACK_CHART`,
+  Device Info anchor + section in `renderTrboInfo`): renders the OEM Name/ID/Version/Size table or a Description/
+  Percentage/Size pie if `deviceInfo.langPacks`/`langPackUsage` is ever populated, else an honest "not read" note —
+  the TTS language-pack partition is not part of the App_Partition read and is absent from `.ctb` files, so sizes
+  are never invented. Also added the OEM Device Information anchor row (Top | Device Features | Codeplug Memory
+  Usage | Language Pack Memory Usage), which Massi's info screen previously lacked.
   **Buttons radio-vs-accessory split DONE
   2026-12-17** (Top durations + Radio Buttons + Accessory Buttons tables, Short/Long columns, = OEM IMG_0380).
   **Typed Contacts + RX-Group sub-trees DONE 2026-12-17** (owner chose "mirror the OEM typed sub-trees" after a

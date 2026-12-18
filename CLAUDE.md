@@ -236,7 +236,30 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.8 (2026-12-18)** — MOTOTRBO
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.9 (2026-12-18)** — MOTOTRBO
+  **digital contact DMR Call ID = packed BCD** fix (was binary → OEM **Error 1073 / HEXOUTOFRANGE**).
+  The 0x0FBE digital-contact let's Call ID (byte +12, 4 bytes) is **packed BCD** (8 decimal digits, MS
+  nibble first), NOT a binary u32. Ground truth: his "Massimo" contact = DMR ID 3221581 stored as bytes
+  `03 22 15 81` (binary would be `00 31 29 0d`). `contactsFromItems`/`encodeContactLet` read+wrote it as
+  binary, so a contact created from a real talkgroup (TG 31325 → `00 00 7a 5d`) put **illegal BCD nibbles**
+  (`a`,`d`) on the radio and the OEM CPS rejected the whole codeplug with Error 1073. No-op round-trips
+  masked it (binary-decode→binary-encode of valid BCD bytes reproduces them) — textbook round-trip≠coverage;
+  the bug only bites when CREATING a contact from a decimal TG/ID. Fix: `bcdToNum`/`numToBcd` in
+  `mototrbo.ts`, **digital contacts only** (Cap+ 3-byte CALLLSTID left binary — 6 BCD digits can't hold a
+  7-digit DMR ID, no ground truth). Bonus: Massimo now reads 3221581 (was mis-shown 52565377). **✅
+  OEM-CONFIRMED (first real OEM .ctb of his radio):** he fixed the contacts in the OEM CPS and saved
+  `MASSIMO.CTB` — the OEM itself wrote TG 31325 as `00 03 13 25`, byte-identical to `numToBcd`, and **all
+  116 channels parse 1:1 with zero field mismatches vs MASSIMO.CTB** (matched by itemId; cross-validated
+  both the ISH read and the `.ctb` parser). Note learned: **403.025 MHz is the OEM's DEFAULT freq for a
+  freshly-added channel** (not a bug). Also wrote 3 real AZ repeater freqs to his radio via the proven
+  **freq-only field edit** (`writeItems`, byte-diff = only 0x24-0x2b change): South Mt KD4IML 442.350/447.350,
+  Flagstaff KF7LRD 445.7375/440.7375, Show Low NX7R 449.625/444.625 (CC1 TS2, RepeaterBook-sourced) —
+  owner confirmed working on-air. `verify.ts` `digLet` fixture corrected to BCD + new anchor "contact DMR id
+  = legal BCD (no HEXOUTOFRANGE/1073)". ⚠ Still open: a Massi STRUCTURAL-write → OEM-read-0-errors has NOT
+  been run (he reprogrammed contacts via OEM himself; only a freq FIELD-edit was HW-written by Massi this
+  round) — don't re-claim the structural add-channel path "OEM-proven" until that specific test passes.
+  Also: his radio's Channel Pool header head = None/empty, so Massi's channel-list ORDER (zone-walk) differs
+  from the OEM's for the last ~9 channels — owner decided LEAVE IT (data + zones all correct). **v1.0.8 (2026-12-18)** — MOTOTRBO
   **RX-group member-let LENGTH fix**: HW-observed on the XPR 6550, RX-group member lets (0x0FB4) are
   **12 bytes** (6 prefix + LEDSZ 6), NOT the RE-guessed 10 — Massi was writing wrong-length RX-group
   records (same offset hazard class as the 128-vs-132 reserved-channel bug). Fix: `rebuildListMembers`

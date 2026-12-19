@@ -66,6 +66,7 @@ import {
   quickTextFromItems as trboQuickTextFromItems,
   applyQuickText as trboApplyQuickText,
   oneTouchFromItems as trboOneTouchFromItems,
+  applyBasicPrivacyIndex as trboApplyBasicPrivacy,
   applyOneTouch as trboApplyOneTouch,
   programKeysFromItems as trboProgramKeysFromItems,
   applyProgramKeys as trboApplyProgramKeys,
@@ -1525,8 +1526,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && (r.programKeys![1] as any).mode === 1 && (r.programKeys![1] as any).contactRef === (((0x0fbe << 16) | 0) >>> 0));
   check('CTB oneTouch(1) + quickText("Hello")', r.oneTouch!.length === 1 && r.quickText!.length === 1 && r.quickText![0] === 'Hello');
   // one-touch Call Mode from OTC_CALLMODETYPE (DGTLCONV6PT25=1=Call), NOT hardcoded 0/None
-  check('CTB oneTouch callMode derived (DGTLCONV6PT25 → 1 Call, not None)',
-    (r.oneTouch![0] as any).callMode === 1 && (r.oneTouch![0] as any).callType === 2);
+  // GRPCALL → 1 per OTC_CALLTYPE_Lov (the old expectation 2 enshrined the CONTACT call-type map — audit 2026-12-19).
+  check('CTB oneTouch callMode/callType (DGTLCONV6PT25 → 1 Digital, GRPCALL → 1 Group Call)',
+    (r.oneTouch![0] as any).callMode === 1 && (r.oneTouch![0] as any).callType === 1);
   check('CTB zone membership via chain (Zone1 → channels [1,2], Pool flagged)',
     r.zones!.length === 1 && (r.zones![0] as any).name === 'Zone1' && !(r.zones![0] as any).isPool
     && JSON.stringify((r.zones![0] as any).channelNumbers) === '[1,2]');
@@ -1851,6 +1853,46 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const filled = pkFill(bc.result as any, saved).items;
   const kp = pkPlan([], cloneDiff(filled as any, tgt).overwrites as any, [], saved);
   check('clone: saved keys → both slots recreated with real keys', kp.recreate.length === 2 && kp.recreate.every((x: any) => !pkHidden(x.data)) && kp.missing.length === 0);
+}
+
+// ── MOTOTRBO "Selected" / special refs survive list writes (audit 2026-12-19) ──
+{
+  const RAW = 0x100000000, SEL = 0x0000ffff;
+  const hdr = (id: number, head: number | null) => { const d = new Uint8Array(12 + 56); if (head !== null) { d[8] = 0x0f; d[9] = 0xf0; d[10] = (head >> 8) & 0xff; d[11] = head & 0xff; } return { part: 0x80, type: MOTOTRBO_SCAN_HDR_TYPE, id, data: d }; };
+  const let_ = (id: number, next: number | null, ref: number) => { const d = new Uint8Array(12); if (next !== null) { d[0] = 0x0f; d[1] = 0xf0; d[2] = 0; d[3] = next; } d[5] = 1; d[6] = (ref >>> 24) & 0xff; d[7] = (ref >>> 16) & 0xff; d[8] = (ref >>> 8) & 0xff; d[9] = ref & 0xff; return { part: 0x80, type: MOTOTRBO_SCAN_LET_TYPE, id, data: d }; };
+  const items = [hdr(0, 0), let_(0, 1, SEL), let_(1, null, (0x0ffb << 16) | 5)] as any;
+  const keep = trboRebuildListMembers(items, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, 0x0ffb, new Map());
+  const l0 = keep.find((x: any) => x.type === MOTOTRBO_SCAN_LET_TYPE && x.id === 0)!;
+  check('scan: untouched "Selected" member kept verbatim (was silently dropped)', l0 && Buffer.from(l0.data).equals(Buffer.from(items[1].data)));
+  const ed = trboRebuildListMembers(items, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_SCAN_LET_TYPE, MOTOTRBO_SCAN_LET_LEN, 0x0ffb, new Map([[0, [RAW + SEL, 5, 7]]]));
+  const refs = ed.filter((x: any) => x.type === MOTOTRBO_SCAN_LET_TYPE).map((x: any) => ((x.data[6] << 24 | x.data[7] << 16 | x.data[8] << 8 | x.data[9]) >>> 0));
+  check('scan: edited list writes Selected as 0x0000FFFF, channels as 0x0FFB<<16|id', refs.includes(SEL) && refs.includes(((0x0ffb << 16) | 7) >>> 0) && !refs.includes(((0x0ffb << 16) | 0xffff) >>> 0));
+  const hw = trboApplyScanHeaderRefs(items, 0, 5, RAW + SEL, RAW + SEL).find((x: any) => x.type === MOTOTRBO_SCAN_HDR_TYPE)!.data;
+  const rd = (o: number) => ((hw[12 + o] << 24 | hw[13 + o] << 16 | hw[14 + o] << 8 | hw[15 + o]) >>> 0);
+  check('scan: Priority 2 / TX Designated "Selected" = 0x0000FFFF, Priority 1 channel = 0x0FFB0005', rd(6) === SEL && rd(10) === SEL && rd(2) === ((0x0ffb << 16) | 5) >>> 0);
+}
+
+// ── One Touch Access: OEM Mode/Call Type values + Home Revert Channel (OTC_HMREVTITEM @10) ──
+{
+  const d = new Uint8Array(14); d[0] = (1 << 3) | 1;   // his default: mode 1 (Digital) / type 1 (Group Call)
+  const items = [{ part: 0x80, type: 0x0fb1, id: 0, data: d }] as any;
+  const ot = trboOneTouchFromItems(items)[0];
+  check('one-touch: default reads mode 1 (Digital) / call type 1 (Group Call), channel None', ot.callMode === 1 && ot.callType === 1 && ot.channelRef === 0);
+  const noop = trboApplyOneTouch(items, [ot]).find((x: any) => x.type === 0x0fb1)!.data;
+  check('one-touch: no-op write byte-identical', Buffer.from(noop).equals(Buffer.from(d)));
+  const hr = trboApplyOneTouch(items, [{ ...ot, callMode: 3, channelRef: ((0x0ffb << 16) | 7) >>> 0 }]).find((x: any) => x.type === 0x0fb1)!.data;
+  check('one-touch: Home Revert writes mode 3 + channel ref @10', ((hr[0] >> 3) & 7) === 3 && ((hr[10] << 24 | hr[11] << 16 | hr[12] << 8 | hr[13]) >>> 0) === (((0x0ffb << 16) | 7) >>> 0));
+}
+
+// ── Basic Privacy Key: index → table value into PRISVC_PKEY @2 (dummy table — real one is local key material) ──
+{
+  const table = Array.from({ length: 256 }, (_, i) => (i === 0 ? 0xffff : (i * 257) & 0xffff));
+  const d = new Uint8Array(36); d[2] = 0xff; d[3] = 0xff; d[4] = 0; d[5] = 0x50;
+  const items = [{ part: 0x80, type: 0x73, id: 0, data: d }] as any;
+  const w = trboApplyBasicPrivacy(items, 7, table)[0].data;
+  check('basic privacy: index 7 → table[7] at bytes 2-3, rest untouched', ((w[2] << 8) | w[3]) === table[7] && w.every((b: number, i: number) => i === 2 || i === 3 || b === d[i]));
+  let threw = false; try { trboApplyBasicPrivacy(items, 0, table); } catch { threw = true; }
+  check('basic privacy: index outside 1-255 refused (never writes the "blank" value)', threw);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

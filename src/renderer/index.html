@@ -81,7 +81,7 @@
     .trbo-colbox .form2 > label { text-align: right; color: var(--muted); font-size: 13px; }
     .trbo-colbox .form2 input, .trbo-colbox .form2 select { width: 100%; }
     .trbo-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; justify-content: center; padding-top: 42px; }
-    .trbo-mid input { width: 96px; text-align: center; }
+    .trbo-mid input { width: 118px; text-align: center; }
     .trbo-mid small { color: var(--muted); font-size: 12px; }
     /* OEM "GPIO Physical Pins" table (Accessories screen). */
     .trbo-pintable { margin: 10px auto 0; border-collapse: collapse; max-width: 620px; width: 100%; }
@@ -93,7 +93,9 @@
     .trbo-listname { max-width: 620px; margin: 10px auto 6px; font-weight: 700; color: #fff; }
     .trbo-dual { display: flex; gap: 14px; max-width: 620px; margin: 0 auto; }
     .trbo-dual .dl-col { flex: 1; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-    .trbo-dual .dl-head { background: var(--panel2, #1b2330); color: var(--muted); font-weight: 600; font-size: 13px; text-align: center; padding: 5px; border-bottom: 1px solid var(--border); }
+    .trbo-dual .dl-head { background: #2f6fb0; color: #fff; font-weight: 600; font-size: 13px; text-align: center; padding: 5px; border-bottom: 1px solid var(--border); }
+    .trbo-dual .dl-mid { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+    .trbo-dual .dl-row.sel { background: #2f6fb0; color: #fff; }
     .trbo-dual .dl-body { min-height: 120px; max-height: 260px; overflow-y: auto; }
     .trbo-dual .dl-row { padding: 4px 10px; font-size: 13px; border-bottom: 1px solid var(--border); }
     .trbo-dual .dl-row .dl-id { display: inline-block; min-width: 42px; color: var(--muted); }
@@ -314,6 +316,7 @@
       <div class="mitem" data-act="open">Open…<span class="mkey">⌘O</span></div>
       <div class="mitem" data-act="save">Save<span class="mkey">⌘S</span></div>
       <div class="mitem" data-act="save">Save As…</div>
+      <div class="mitem" data-tool-radio="mototrbo" data-act="trboReports">Reports…</div>
       <div class="msep"></div>
       <div class="mitem" data-act="exit">Exit</div>
     </div></div>
@@ -331,6 +334,7 @@
     <div class="menu" data-menu><div class="mtitle">Tool</div><div class="menu-drop">
       <!-- Consistent Tool order across radios: shared items (Power On Picture first, Firmware Upgrade last)
            sit in the same slots; each radio shows only the tools it has. -->
+      <div class="mitem" data-tool-radio="mototrbo" data-act="trboClone">Clone (copy this radio to another)…</div>
       <div class="mitem" data-tool-radio="rt97" data-act="rt97Factory">Reset to Factory GMRS Channels</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
@@ -349,6 +353,10 @@
     <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
       <div class="mitem" data-act="expandall">Expand All</div>
       <div class="mitem" data-act="collapseall">Collapse All</div>
+      <div class="msep" data-tool-radio="mototrbo"></div>
+      <div class="mitem" data-tool-radio="mototrbo" data-act="trboToggleHelp"><span class="mcheck" id="trboHelpCheck">✓</span>Help Pane</div>
+      <div class="mitem" data-tool-radio="mototrbo" data-act="trboViewBasic"><span class="mcheck" id="trboBasicCheck"> </span>Basic View</div>
+      <div class="mitem" data-tool-radio="mototrbo" data-act="trboViewExpert"><span class="mcheck" id="trboExpertCheck">✓</span>Expert View</div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Help</div><div class="menu-drop">
       <div class="mitem" data-act="checkUpdate">Check for Updates…</div>
@@ -369,7 +377,6 @@
       <div class="mitem disabled">Save<span class="mkey">⌘S</span></div>
       <div class="mitem disabled">Save As…</div>
       <div class="msep"></div>
-      <div class="mitem" data-act="trboReports">Reports…</div>
       <div class="msep"></div>
       <div class="mitem disabled">Radio Management…</div>
       <div class="msep"></div>
@@ -398,17 +405,13 @@
     <div class="menu" data-menu><div class="mtitle">View</div><div class="menu-drop">
       <div class="mitem" data-act="trboToggleToolbar"><span class="mcheck" id="trboTbCheck">✓</span>Tool Bar</div>
       <div class="mitem disabled"><span class="mcheck">✓</span>Status Bar</div>
-      <div class="mitem" data-act="trboToggleHelp"><span class="mcheck" id="trboHelpCheck">✓</span>Help Pane</div>
       <div class="msep"></div>
-      <div class="mitem" data-act="trboViewBasic"><span class="mcheck" id="trboBasicCheck"> </span>Basic</div>
-      <div class="mitem" data-act="trboViewExpert"><span class="mcheck" id="trboExpertCheck">✓</span>Expert</div>
     </div></div>
     <div class="menu" data-menu><div class="mtitle">Device</div><div class="menu-drop">
       <div class="mitem disabled">Bluetooth</div>
       <div class="msep"></div>
       <div class="mitem" data-act="read">Read<span class="mkey">⌘R</span></div>
       <div class="mitem" data-act="write">Write<span class="mkey">⌘W</span></div>
-      <div class="mitem" data-act="trboClone">Clone</div>
       <div class="msep"></div>
       <div class="mitem disabled">Load Language Pack</div>
       <div class="mitem disabled">Delete Language Pack</div>
@@ -695,7 +698,7 @@
         <div class="navsub collapsed" data-sub="trboSig">
           <div class="navitem" data-view="digsig">Digital / Analog</div>
           <div class="navitem" data-view="mdcsys">MDC</div>
-          <div class="navitem" data-view="qcii">Quik Call II</div>
+          <div class="navitem" data-view="qcii">Quik-Call II</div>
           <div class="navitem" data-view="digemer">Digital Emergency</div>
           <div class="navitem" data-view="capplus">Capacity Plus Emergency</div>
           <div class="navitem" data-view="phone">Phone</div>
@@ -703,7 +706,7 @@
         <div class="navgrp collapsed" data-grp="trboCt">Contacts</div>
         <div class="navsub collapsed" data-sub="trboCt">
           <div class="navitem" data-view="contacts" data-ctkind="analog">MDC</div>
-          <div class="navitem" data-view="contacts" data-ctkind="qcii">Quik Call II</div>
+          <div class="navitem" data-view="contacts" data-ctkind="qcii">Quik-Call II</div>
           <div class="navitem" data-view="contacts" data-ctkind="digital">Digital</div>
           <div class="navitem" data-view="contacts" data-ctkind="capplus">Capacity Plus</div>
           <div class="navitem" data-view="contacts" data-ctkind="phone">Phone</div>
@@ -973,8 +976,8 @@
       </section>
 
       <section id="view-qcii" hidden>
-        <h2>Quik Call II</h2>
-        <p class="muted" style="margin-top:-4px">Read the radio to load the Quik Call II system.</p>
+        <h2>Quik-Call II</h2>
+        <p class="muted" style="margin-top:-4px">Read the radio to load the Quik-Call II system.</p>
       </section>
 
       <section id="view-mdcsys" hidden>
@@ -990,7 +993,7 @@
       <section id="view-telemetry" hidden>
         <h2>Telemetry</h2>
         <p class="muted" style="margin-top:-4px">Telemetry VIO entries (3 buttons + 3 VIO). Double-click a row to edit its action, channel, call and target VIO. Read the radio to load.</p>
-        <table class="grid" id="telTable"><thead><tr><th>Feature</th><th>Description</th><th>Action</th><th>Mode</th><th>Channel</th></tr></thead><tbody id="telRows"></tbody></table>
+        <table class="grid" id="telTable"><thead><tr><th>Feature</th><th>Description</th><th>Action</th><th>Pulse Time (ms)</th><th>Mode</th><th>Channel</th><th>Call</th><th>Target VIO</th><th>Text Message</th></tr></thead><tbody id="telRows"></tbody></table>
       </section>
 
       <section id="view-trbo-security" hidden></section>

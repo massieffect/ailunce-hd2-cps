@@ -19,7 +19,7 @@
 // reports "not configured", like the radio link.
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE,
+import { formatTrboDate, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE,
   MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_SITES_HDR_TYPE } from './mototrbo.js';
 import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS, CFS_FEATURE_ORDER, buildDeviceFeatures } from './mototrbo_tables.js';
 
@@ -191,6 +191,8 @@ const OTC_CALLMODE_MAP: Record<string, number> = { NONE: 0, DGTLCONV6PT25: 1, DG
 const AU_CALLTYPE_MAP: Record<string, number> = { MDCGPCALL: 1, MDCPRIVCALL: 2, ANLGALLSYSCALL: 3 };
 // QCII-contact call format (QU_CALLFORMAT_Lov): Two Tone / Long Tone.
 const QU_CALLFORMAT_MAP: Record<string, number> = { TWO_TONE: 0, LONG_TONE: 1 };
+// One-touch Call Type (OTC_CALLTYPE_Lov) — NOT the contact call-type map: GRPCALL 1, PRICALL 2, PHONE 3, CALLALRT 4, QUICKTXT 5.
+const OTC_CALLTYPE_MAP: Record<string, number> = { GRPCALL: 1, PRICALL: 2, PHONE: 3, CALLALRT: 4, QUICKTXT: 5 };
 // Capacity Plus Calls call type (CAPPLUSUCL_CALLTYPE_Lov) — read-only in the OEM, parsed for display.
 const CAPPLUSUCL_CALLTYPE_MAP: Record<string, number> = { CAPPLUSGRPCALL: 1, CAPPLUSPRIVCALL: 2, CAPPLUSDGTLALLSYSCALL: 3, CAPPLUSDISPATCHER: 4, CAPPLUSPC: 5 };
 // Telemetry (VIO) enums — from the decompiled TEL_*_Lov consts.
@@ -441,12 +443,14 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       const sb = el.body;
       const refName = (typeTag: string, idTag: string, by: Map<number, string>) =>
         (g(sb, typeTag) ?? 'NONE') === 'NONE' ? '' : (by.get(gi(sb, idTag)) ?? `#${gi(sb, idTag)}`);
-      const refId = (typeTag: string, idTag: string) => (g(sb, typeTag) ?? 'NONE') === 'NONE' ? 0 : gi(sb, idTag);
+      // Full [type:2][id:2] refs (matches the live ISH read + what rebuildSiteList writes). Types per CPLayout:
+      // VCLSTIT→TRUNK_PER_LIST 0x0FA7, DTLSTIT→DATA_REVERT 0x0FA5, RXGRPLSTIT→CAPPLUS_RX_TG_LIST 0x0FA1.
+      const refId = (typeTag: string, idTag: string, hdr: number) => (g(sb, typeTag) ?? 'NONE') === 'NONE' ? 0 : (((hdr << 16) | (gi(sb, idTag) & 0xffff)) >>> 0);
       siteRows.push({
         itemId: attrNum(el.attrs, 'ListLetID'), name: g(sb, 'LCPSTLST_SITEALIAS') ?? '', siteId: gi(sb, 'LCPSTLST_SITEID'),
-        voiceRef: refId('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID'),
-        dataRef: refId('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID'),
-        rxGroupRef: refId('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID'),
+        voiceRef: refId('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID', 0x0fa7),
+        dataRef: refId('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID', 0x0fa5),
+        rxGroupRef: refId('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID', 0x0fa1),
         voiceName: refName('LCPSTLST_VCLSTITTYPE', 'LCPSTLST_VCLSTITID', voiceById),
         dataName: refName('LCPSTLST_DTLSTITTYPE', 'LCPSTLST_DTLSTITID', dataById),
         rxGroupName: refName('LCPSTLST_RXGRPLSTITTYPE', 'LCPSTLST_RXGRPLSTITID', rxGroupById),
@@ -584,9 +588,11 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     slot++;
     oneTouch.push({
       slot, callMode: mapTok(OTC_CALLMODE_MAP, g(body, 'OTC_CALLMODETYPE'), 0, `one-touch ${slot} call mode`),
-      callType: mapTok(CALLTYPE_MAP, g(body, 'OTC_CALLTYPE'), 2, `one-touch ${slot} call type`),
+      callType: mapTok(OTC_CALLTYPE_MAP, g(body, 'OTC_CALLTYPE'), 1, `one-touch ${slot} call type`),
       contactRef: (g(body, 'OTC_UCLITEMTYPE') ?? '').includes('DIGITAL') ? ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16 | gi(body, 'OTC_UCLITEMID')) >>> 0) : 0,
-      textRef: gi(body, 'OTC_TXTMSGITEMID'),
+      // Full refs, same as the live read: quick text 0x0FBB<<16|id, Home Revert channel 0x0FFB<<16|id (None → 0).
+      textRef: (g(body, 'OTC_TXTMSGITEMTYPE') ?? 'NONE') === 'NONE' ? 0 : ((0x0fbb << 16 | gi(body, 'OTC_TXTMSGITEMID')) >>> 0),
+      channelRef: (g(body, 'OTC_HMREVTITEMTYPE') ?? 'NONE') === 'NONE' ? 0 : ((0x0ffb << 16 | gi(body, 'OTC_HMREVTITEMID')) >>> 0),
     });
   }
   const quickText: string[] = [];
@@ -640,6 +646,24 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   const scan = settingsFromXml(SCAN_FIELDS);
   const digSig = settingsFromXml(DIGSIG_FIELDS);
   const digEmer = settingsFromXml(DIGEMER_FIELDS);
+  if (digEmer.length) {
+    // DESS_DIGITEMRVRTPERSIT (Revert Channel) is an item reference; settingsFromXml builds scalars only, so add the
+    // dropdown exactly like the radio-read path (digEmerFromItems): None / Selected / this codeplug's channels.
+    // TypeID NONE ⇒ None, SELECTED ⇒ 0x0000ffff, else 0x0FFB<<16|id. (Audit 2026-12-19: was missing on .ctb import.)
+    const options: Array<[number, string]> = [[0, 'None'], [0x0000ffff, 'Selected']];
+    for (const c of channels) options.push([((0x0ffb << 16) | (((c as any).itemId as number) & 0xffff)) >>> 0, ((c as any).name as string) || `#${(c as any).itemId}`]);
+    const m = xml.match(/<DESS_DIGITEMRVRTPERSIT([^>]*)>([^<]*)</);
+    let refVal = 0;
+    if (m) {
+      const typeId = (m[1].match(/TypeID="([^"]*)"/) || ['', ''])[1];
+      const id = parseInt(m[2], 10) || 0;
+      if (typeId === 'SELECTED') refVal = 0x0000ffff;
+      else if (typeId && typeId !== 'NONE') refVal = ((0x0ffb << 16) | (id & 0xffff)) >>> 0;
+    }
+    const row = { name: 'DESS_DIGITEMRVRTPERSIT', label: 'Revert Channel', ftype: 'Refer', value: refVal, options };
+    const at = digEmer.findIndex((r) => r.name === 'DESS_EMERINT');
+    if (at >= 0) digEmer.splice(at + 1, 0, row); else digEmer.push(row);
+  }
   const capPlusSystem = settingsFromXml(CAPPLUS_ESS_FIELDS);   // Capacity Plus System (ESS) — entitlement unlock
   if (capPlusSystem.length) {
     // CAPPLUSESS_CAPPLUSECALLIDITEM is a DBRefField → PCRContacts (a digital contact). settingsFromXml
@@ -755,7 +779,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     displayType: g(cs, 'FD_DISPTYPE') ?? '',         // TWOLINEDISPLAY / …
     fwVersion: g(cs, 'CS_FWVER') ?? '',
     fwId: g(cs, 'CS_FWID') ?? '',
-    serial: g(cs, 'CS_PHYSICALSERIALNUM') ?? '',
+    serial: g(cs, 'RS_SERIALNUM') ?? g(cs, 'RS_DEVICESERIALNUM') ?? '',   // OEM Device Info "Serial Number" (NOT CS_PHYSICALSERIALNUM, a 64-hex hash)
     flashcode: g(cs, 'FD_FLSHCODECHAR') ?? '',       // the entitlement flashcode
     maxZoneChannels: gi(cs, 'FD_MAXZNCHQTY'),
     maxConvChannels: gi(cs, 'FD_MAXCONVPERQTY'),
@@ -766,9 +790,9 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       if (!r) return ''; const [lo, hi] = r.split('-').map((x) => parseFloat(x));
       return `${band ? band + ' ' : ''}${Number.isFinite(lo) ? lo.toFixed(3) : r}-${Number.isFinite(hi) ? hi.toFixed(3) : ''} MHz`; })(),
     codeplugVersion: g(cs, 'RS_SECVERS') ?? '',      // codeplug/security version, e.g. 13.02.01
-    lastProgrammed: (() => { const y = g(cs, 'RS_ORGPROGYEAR'), mo = g(cs, 'RS_ORGPROGMONTH'), d = g(cs, 'RS_ORGPROGDAY');
-      return (y && mo && d) ? `20${y}-${mo}-${d}` : ''; })(),  // RS_ORGPROGDATE components (YY/MM/DD)
-    programSource: g(cs, 'RS_ORGPROGSOURCE') ?? '',  // e.g. DEPOTTOOL / CPS
+    // Last Programmed = RI_LPG* (RAD_APP_INFO) — NOT RS_ORGPROG* (the original factory programming). OEM format.
+    lastProgrammed: formatTrboDate(gi(cs, 'RI_LPGYEAR'), gi(cs, 'RI_LPGMONTH'), gi(cs, 'RI_LPGDAY'), gi(cs, 'RI_LPGHOUR'), gi(cs, 'RI_LPGMINUTES')),
+    programSource: g(cs, 'RI_LPGSOURCE') ?? '',
     bootloaderVersion: g(cs, 'CS_BLVER') ?? '',
     // Device Features table (OEM "Codeplug Feature Set") — read the CFS_ nodes (value + Applicable attr) from the
     // LTD_CFS_CMP_TYPE block and build the exact OEM rows (applicable-only, in report order, DLL labels/status).

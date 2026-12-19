@@ -1157,11 +1157,17 @@ function traceListChain(items: MototrboItem[], letType: number, headLetId: numbe
 }
 
 /** Build one member let: [next:4][0x0001][refType:2][refId:2] padded to letLen (reserved stays 0). */
+// A member/ref value >= RAW_REF is a RAW [type:2][id:2] ref (value - RAW_REF), written verbatim — used for the OEM
+// special refs that aren't "a channel by id": e.g. "Selected" = 0x0000FFFF (SP_PR2MEM_Lov SELECTED 65535 /
+// SP_DSGTXMEM SELECTED type 0 + the OEM Special_Prepend_Value 65535). Plain values < RAW_REF stay refType<<16|id.
+export const RAW_REF = 0x100000000;
+export const TRBO_SELECTED_REF = 0x0000ffff;
 function buildMemberLet(letLen: number, letType: number, nextLetId: number | null, refType: number, refId: number): Uint8Array {
   const d = new Uint8Array(letLen);
   if (nextLetId !== null) { d[0] = (letType >> 8) & 0xff; d[1] = letType & 0xff; d[2] = (nextLetId >> 8) & 0xff; d[3] = nextLetId & 0xff; }
   d[4] = 0; d[5] = 1;  // marker 0x0001 (SP_LLEQ / RXTG_LLEQ)
-  d[6] = (refType >> 8) & 0xff; d[7] = refType & 0xff; d[8] = (refId >> 8) & 0xff; d[9] = refId & 0xff;
+  if (refId >= RAW_REF) { const r = (refId - RAW_REF) >>> 0; d[6] = (r >>> 24) & 0xff; d[7] = (r >>> 16) & 0xff; d[8] = (r >>> 8) & 0xff; d[9] = r & 0xff; }
+  else { d[6] = (refType >> 8) & 0xff; d[7] = refType & 0xff; d[8] = (refId >> 8) & 0xff; d[9] = refId & 0xff; }
   return d;
 }
 
@@ -1191,8 +1197,9 @@ export function rebuildListMembers(items: MototrboItem[], hdrType: number, letTy
     const origIds = hasChain ? traceListChain(items, letType, headId) : [];
     const members = membership.get(h.id) ?? origIds.map((id) => {  // default: keep existing refs if not edited
       const d: Uint8Array = items.find((it) => it.part === 0x80 && it.type === letType && it.id === id)!.data;
-      return (d[6] << 8 | d[7]) === refType ? ((d[8] << 8) | d[9]) : -1;
-    }).filter((r) => r >= 0);
+      // A ref of another type (e.g. "Selected" 0x0000FFFF) is KEPT verbatim as a raw ref — never silently dropped.
+      return (d[6] << 8 | d[7]) === refType ? ((d[8] << 8) | d[9]) : RAW_REF + (((d[6] << 24) | (d[7] << 16) | (d[8] << 8) | d[9]) >>> 0);
+    });
     const reuse = Math.min(members.length, origIds.length);
     for (let i = reuse; i < origIds.length; i++) freeList.push(origIds[i]);
     perHdrLets.set(h.id, members.map((refId, i) => ({ id: i < origIds.length ? origIds[i] : -1, refId })));
@@ -1231,6 +1238,7 @@ export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1:
   const put = (d: Uint8Array, off: number, chId: number) => {
     const base = LIST_HDR_PREFIX + off;
     if (chId < 0) { d[base] = 0; d[base + 1] = 0; d[base + 2] = 0; d[base + 3] = 0; }
+    else if (chId >= RAW_REF) { const r = (chId - RAW_REF) >>> 0; d[base] = (r >>> 24) & 0xff; d[base + 1] = (r >>> 16) & 0xff; d[base + 2] = (r >>> 8) & 0xff; d[base + 3] = r & 0xff; }  // raw/special ref (e.g. Selected)
     else { d[base] = (MOTOTRBO_CHANNEL_TYPE >> 8) & 0xff; d[base + 1] = MOTOTRBO_CHANNEL_TYPE & 0xff; d[base + 2] = (chId >> 8) & 0xff; d[base + 3] = chId & 0xff; }
   };
   return items.map((it) => {
@@ -2150,15 +2158,17 @@ export function applyMenu(items: MototrboItem[], edits: Record<string, number | 
 
 // ── One Touch Calls (ONE_TCH_CALL_CMP_TYPE 0x0FB1, 6 slots) ──
 // OTC_CALLMODETYPE @0 b5.3, OTC_CALLTYPE @0 b2.3, OTC_UCLITEM @2 i32 (contact ref), OTC_TXTMSGITEM
-// @6 i32 (quick-text ref). Validated vs his 6 default slots (mode 1 / type 1, no refs).
+// @6 i32 (quick-text ref), OTC_HMREVTITEM @10 i32 (Home Revert channel ref, CNV_PER_CMP_TYPE) — CPLayout.
+// Values (OTC_CALLMODETYPE_Lov): 0 None, 1 Digital, 2 Capacity Plus, 3 Home Revert, 4 MDC; (OTC_CALLTYPE_Lov):
+// 1 Group Call, 2 Private Call, 3 Phone Call, 4 Call Alert, 5 Text Message. His defaults = mode 1 / type 1.
 export const MOTOTRBO_ONETOUCH_TYPE = 0x0fb1;
-export interface MototrboOneTouch { slot: number; callMode: number; callType: number; contactRef: number; textRef: number; }
+export interface MototrboOneTouch { slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number; }
 export function oneTouchFromItems(items: MototrboItem[]): MototrboOneTouch[] {
   const out: MototrboOneTouch[] = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ONETOUCH_TYPE || it.data.length < 10) continue;
     const d = it.data;
-    out.push({ slot: it.id + 1, callMode: (d[0] >> 3) & 0x07, callType: d[0] & 0x07, contactRef: rdU32(d, 2), textRef: rdU32(d, 6) });
+    out.push({ slot: it.id + 1, callMode: (d[0] >> 3) & 0x07, callType: d[0] & 0x07, contactRef: rdU32(d, 2), textRef: rdU32(d, 6), channelRef: d.length >= 14 ? rdU32(d, 10) : 0 });
   }
   return out.sort((a, b) => a.slot - b.slot);
 }
@@ -2171,6 +2181,7 @@ export function applyOneTouch(items: MototrboItem[], slots: MototrboOneTouch[]):
     const s = by.get(it.id)!; const d = it.data.slice();
     d[0] = (d[0] & 0xc0) | (((s.callMode & 0x07) << 3) | (s.callType & 0x07));
     wrU32(d, 2, s.contactRef >>> 0); wrU32(d, 6, s.textRef >>> 0);
+    if (s.channelRef !== undefined && d.length >= 14) wrU32(d, 10, s.channelRef >>> 0);   // OTC_HMREVTITEM
     return { ...it, data: d };
   });
 }
@@ -2316,4 +2327,44 @@ export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
     return { itemId: z.itemId, name: z.name, zoneType: z.zoneType, zoneIndex: z.zoneIndex, isPool, startOffset: z.startOffset, channelNumbers };
   });
   return out.sort((a, b) => a.zoneIndex - b.zoneIndex);
+}
+
+// ── Device Information: Last Programmed (RAD_APP_INFO_CMP_TYPE, ISH type 71 = 0x47, part 0x80) ──
+// CPLayout: RI_LPGYEAR/MONTH/DAY/HOUR/MINUTES = BCD @0..4, RI_LPGSOURCE byte @5 (RI_LPGSOURCE_Lov: 0 FACTORY,
+// 1 DEPOTTOOL, 2 CPS, 3 FIELDTOOL). OEM shows it as "MM/DD/YYYY h:mm AM". (Audit 2026-12-19: Massi showed the
+// factory RS_ORGPROG* date instead.)
+export const MOTOTRBO_RAD_APP_INFO_TYPE = 0x47;
+const LPG_SOURCES = ['FACTORY', 'DEPOTTOOL', 'CPS', 'FIELDTOOL'];
+export function formatTrboDate(yy: number, mo: number, dd: number, hh: number, mi: number): string {
+  if (!mo || !dd) return '';
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${mo}/${dd}/${2000 + yy} ${h12}:${String(mi).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
+}
+export function lastProgrammedFromItems(items: MototrboItem[]): { lastProgrammed: string; programSource: string } | null {
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_RAD_APP_INFO_TYPE && x.data.length >= 6);
+  if (!it) return null;
+  const b = (i: number) => ((it.data[i] >> 4) & 0xf) * 10 + (it.data[i] & 0xf);
+  return { lastProgrammed: formatTrboDate(b(0), b(1), b(2), b(3), b(4)), programSource: LPG_SOURCES[it.data[5]] ?? '' };
+}
+/** Serial number from the Security partition item RADIO_SECURITY_INFO (ISH type 4112): RS_SERIALNUM ASCII @0, 10 chars. */
+export function serialFromItems(items: MototrboItem[]): string {
+  const it = items.find((x) => x.type === 4112 && x.data.length >= 10);
+  if (!it) return '';
+  let s = ''; for (let i = 0; i < 10; i++) { const c = it.data[i]; if (!c) break; s += String.fromCharCode(c); }
+  return s.replace(/[^\x20-\x7e]/g, '').trim();
+}
+
+// ── Basic Privacy Key (PRIVACY_SERVICE_CMP_TYPE, ISH type 115 = 0x73, singleton, 36 B) ──
+// CPLayout: PRISVC_PKEYID u16 @0, PRISVC_PKEY u16 @2, PRISVC_PKEYALIAS UTF-16 @4. The CPS shows an INDEX 1..255
+// (PRISVC_PKEYIND) and stores table[index] in PRISVC_PKEY (OEM PRISVC_PKEYIND_Converter). The radio returns 0xFFFF on
+// read (OEM: "shown as blank"). The table is key material → passed in from the out-of-repo key file.
+export const MOTOTRBO_PRISVC_TYPE = 0x73;
+export function applyBasicPrivacyIndex(items: MototrboItem[], index: number, table: number[]): MototrboItem[] {
+  if (!Number.isInteger(index) || index < 1 || index > 255 || table.length !== 256) throw new Error('Basic Privacy Key must be 1-255');
+  const v = table[index];
+  return items.map((it) => {
+    if (it.part !== 0x80 || it.type !== MOTOTRBO_PRISVC_TYPE || it.data.length < 4) return it;
+    const d = Uint8Array.prototype.slice.call(it.data); d[2] = (v >> 8) & 0xff; d[3] = v & 0xff;
+    return { ...it, data: d };
+  });
 }

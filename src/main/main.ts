@@ -541,7 +541,15 @@ ipcMain.handle('mototrbo:help', async () => {
     const { existsSync, readFileSync } = await import('node:fs');
     const { parseMototrboHelp, oemHelpCandidates } = await import('../codeplug/mototrbo_help.js');
     const envPath = process.env.MASSI_MOTOTRBO_HELP_XML;
-    const candidates = [envPath, ...oemHelpCandidates(os.homedir())].filter(Boolean) as string[];
+    // Also look one folder level down on the Desktop / Downloads (e.g. "~/Desktop/MOTOROLA MAIN FOLDER/Motorola/MOTOTRBO CPS").
+    const { readdirSync } = await import('node:fs');
+    const nested: string[] = [];
+    for (const base of [path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads')]) {
+      try { for (const d of readdirSync(base, { withFileTypes: true })) if (d.isDirectory()) {
+        nested.push(path.join(base, d.name, 'Motorola', 'MOTOTRBO CPS', 'resources', 'help_en-us.xml'), path.join(base, d.name, 'MOTOTRBO CPS', 'resources', 'help_en-us.xml'));
+      } } catch { /* folder missing */ }
+    }
+    const candidates = [envPath, ...oemHelpCandidates(os.homedir()), ...nested].filter(Boolean) as string[];
     const found = candidates.find((p) => { try { return existsSync(p); } catch { return false; } });
     if (!found) { trboHelpCache = { found: false, path: null, help: {} }; return trboHelpCache; }
     const help = parseMototrboHelp(readFileSync(found, 'utf8'));
@@ -559,7 +567,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, capRxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, rasKeysFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, rasKeysFromItems, lastProgrammedFromItems, serialFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -575,6 +583,10 @@ ipcMain.handle('radio:mototrboRead', async () => {
       if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
       prog('reading codeplug', 3, 4);
       const items = await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t));
+      // Serial Number lives in the Security partition (0x81, RADIO_SECURITY_INFO type 4112). READ-ONLY, best effort:
+      // a failure here never breaks the codeplug read. (Audit 2026-12-19: live read showed no serial.)
+      let serial = '';
+      try { const sec = await radio.readCodeplug([0x81]); serial = serialFromItems(sec as any); } catch { /* optional */ }
       const contacts = contactsFromItems(items as any);
       const zones = zonesFromItems(items as any);
       const radioCfg = radioConfigFromItems(items as any);
@@ -637,7 +649,8 @@ ipcMain.handle('radio:mototrboRead', async () => {
       return {
         ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans,
         password: password ?? radioCfg?.cpsPassword ?? null,
-        deviceInfo: { memoryUsage },
+        deviceInfo: { memoryUsage, serial, ...(lastProgrammedFromItems(items as any) ?? {}) },
+        basicPrivacyAvailable: !!(await import('./mototrbo_keys.js')).loadBasicPrivacyTable(),
         radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',
         contacts: contacts.map((c) => ({ itemId: c.itemId, kind: c.kind, name: c.name, callId: c.callId, callType: c.callType, anType: c.anType, mdcSysRef: c.mdcSysRef, revertRef: c.revertRef, callFormat: c.callFormat, stripTones: c.stripTones, toneA: c.toneA, toneB: c.toneB, qciiSysRef: c.qciiSysRef, ringType: c.ringType, routeType: c.routeType, callRxTone: c.callRxTone, txMsgAlertTone: c.txMsgAlertTone })),
         mdcSystems: mdcSystemsFromItems(items as any),
@@ -684,7 +697,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
             capData: capData.map((v) => ({ itemId: v.itemId, name: v.name, memberCount: v.memberRefs.length, memberRefs: v.memberRefs })),
             capSites: capSites.map((l) => ({ itemId: l.itemId, name: l.name, rssi: l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw, sites: l.sites.map((s) => ({
               itemId: s.itemId, name: s.name, siteId: s.siteId,
-              voiceRef: s.voiceRef & 0xffff, dataRef: s.dataRef & 0xffff, rxGroupRef: s.rxGroupRef & 0xffff,
+              // FULL refs ([type:2][id:2]) end-to-end — stripping the type turned List1 (0x0FA70000) into None on the
+              // next list write (audit 2026-12-19). Renderer option values carry the same full refs.
+              voiceRef: s.voiceRef >>> 0, dataRef: s.dataRef >>> 0, rxGroupRef: s.rxGroupRef >>> 0,
               voiceName: refName(s.voiceRef, voiceById), dataName: refName(s.dataRef, dataById), rxGroupName: refName(s.rxGroupRef, rxGroupById),
             })) })),
             roam: roamListsFromItems(items as any).map((r) => ({ itemId: r.itemId, name: r.name, memberCount: r.memberRefs.length, memberRefs: r.memberRefs, rssiRaw: r.rssiRaw })),
@@ -703,7 +718,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>, basicPrivacyIndex?: number) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
@@ -773,6 +788,14 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     // DELETE→CREATE (the only way the radio installs a key — HW-proven) and fills hidden values from the saved
     // key store. See src/codeplug/mototrbo_privacy.ts.
     if (privacyEdits) work = applyPrivacyKeys(work, privacyEdits as any);
+    // Basic Privacy Key (index 1..255 → OEM table value in PRISVC_PKEY). Table is key material from the local key file.
+    if (basicPrivacyIndex) {
+      const { loadBasicPrivacyTable } = await import('./mototrbo_keys.js');
+      const { applyBasicPrivacyIndex } = await import('../codeplug/mototrbo.js');
+      const table = loadBasicPrivacyTable();
+      if (!table) return { ok: false, error: 'Basic Privacy table not configured in the local key file — nothing was written.' };
+      work = applyBasicPrivacyIndex(work, basicPrivacyIndex, table);
+    }
     // Text Messages (Quick Text, 0x0FBB): the full desired message list. Rebuilds the 0x0FBB item set
     // (overwrite existing strings, add new cloned records, drop removed) — structural when count changes.
     if (quickTextEdits) work = applyQuickText(work, quickTextEdits);

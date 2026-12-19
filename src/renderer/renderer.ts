@@ -172,7 +172,7 @@ declare global {
         scanLists?: Array<{ name: string; memberCount: number; priority1: number; priority2: number }>;
         rxGroups?: Array<{ name: string; memberCount: number }>;
         settings?: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string }>;
-        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
+        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>;
         quickText?: string[];
         network?: Array<{ name: string; label: string; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; value: number | string; options?: [number, string][] }>;
         menu?: Array<{ name: string; label: string; ftype: string; value: number | string }>;
@@ -188,10 +188,10 @@ declare global {
         contacts?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number }>;
         zones?: Array<{ itemId: number; name: string; zoneIndex: number; zoneType: number; isPool?: boolean; channelNumbers?: number[] }>;
         scanLists?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>;
-        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>;
+        oneTouch?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>;
         quickText?: string[]; importGaps?: string[] }>;
       autoloadCtb(): Promise<{ path: string; view?: string }>;
-      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>, basicPrivacyIndex?: number): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
       mototrboCloneSource(): Promise<{ ok: boolean; error?: string; source?: { name: string; id: number } | null; channels?: number; zones?: number; contacts?: number }>;
       mototrboClonePreview(name: string, id: number): Promise<{ ok: boolean; error?: string; before?: { name: string; id: number } | null; after?: { name: string; id: number } | null; creates?: number; overwrites?: number; deletes?: number; keptTargetKeySlots?: boolean }>;
       mototrboCloneWrite(): Promise<{ ok: boolean; error?: string; written?: number; created?: number; deleted?: number; message?: string; name?: string; id?: number }>;
@@ -1513,9 +1513,11 @@ function runMenuAction(act: string) {
 // shows everything. The OEM field tiering is not in the decrypted CPLayout (pure byte-layout) nor the
 // ModelTiering file (model/feature visibility only) — it lives in the OEM UI DLLs — so Massi ships the full
 // superset (Expert) and tags its own "Advanced (Expert View)" sections `.trbo-expert`; Basic hides exactly those.
-let trboView: 'basic' | 'expert' = 'expert';
+// OEM opens in Basic View; Massi does too, but remembers the user's last choice (localStorage).
+let trboView: 'basic' | 'expert' = 'basic';
 function setTrboView(v: 'basic' | 'expert'): void {
   trboView = v;
+  try { localStorage.setItem('massi.trboView', v); } catch { /* ignore */ }
   document.body.classList.toggle('trbo-basic', v === 'basic');
   const b = document.getElementById('trboBasicCheck'); if (b) b.textContent = v === 'basic' ? '✓' : ' ';
   const e = document.getElementById('trboExpertCheck'); if (e) e.textContent = v === 'expert' ? '✓' : ' ';
@@ -2190,6 +2192,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboRasKeys = ((r as any).rasKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
   trboPrivacyEdit = trboPrivacyKeys.map((k) => ({ ...k }));  // working copy for the Security screen
   void refreshTrboSavedKeys().then(() => renderTrboSecurity());  // show saved values for keys the radio hides
+  trboBasicPrivacyIndex = 0; trboBasicPrivacyAvailable = !!(r as any).basicPrivacyAvailable && source === 'read';
   trboPrivacyDirty = false; trboPrivacySel = -1;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
   trboZones = (r.zones ?? []) as any[];
@@ -2200,11 +2203,15 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboCapRxGroups = (r.capRxGroups ?? []) as any[];
   trboRxMembers = {}; trboCapRxMembers = {}; trboScMembers = {}; trboScPri = {}; trboListsDirty = false;
   trboRxSel = -1; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1;
-  for (const g of trboRxGroups) trboRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref: number) => ref & 0xffff);
-  for (const g of trboCapRxGroups) trboCapRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref: number) => ref & 0xffff);
+  // Member/priority refs: a ref of the list's own target type → plain item id; anything else (e.g. "Selected"
+  // 0x0000FFFF) → TRBO_RAW_REF + raw ref, carried verbatim to the write (rebuildListMembers / applyScanHeaderRefs).
+  // Stripping the type (old `ref & 0xffff`) turned Selected into "channel #65535". Audit 2026-12-19.
+  const asMember = (ref: number, type: number) => ((ref >>> 16) === type ? (ref & 0xffff) : TRBO_RAW_REF + (ref >>> 0));
+  for (const g of trboRxGroups) trboRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref: number) => asMember(ref, 0x0fbe));
+  for (const g of trboCapRxGroups) trboCapRxMembers[g.itemId] = (g.memberRefs ?? []).map((ref: number) => asMember(ref, 0x0fa2));
   for (const s of trboScanLists) {
-    trboScMembers[s.itemId] = (s.memberRefs ?? []).map((ref: number) => ref & 0xffff);
-    const idOrNone = (ref: number | undefined) => ref ? (ref & 0xffff) : -1;
+    trboScMembers[s.itemId] = (s.memberRefs ?? []).map((ref: number) => asMember(ref, 0x0ffb));
+    const idOrNone = (ref: number | undefined) => ref ? asMember(ref, 0x0ffb) : -1;
     trboScPri[s.itemId] = { p1: idOrNone(s.priority1), p2: idOrNone(s.priority2), dtx: idOrNone(s.designatedTx) };
   }
   trboSettings = (r.settings ?? []) as any[];
@@ -2238,9 +2245,11 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboRoam = ((r as any).roam ?? []) as any[];
   // Seed the editable member/RSSI stores from the parsed refs (channel refs → channel itemIds, like scan lists).
   trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1;
-  for (const l of trboCapVoice) trboCvMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff);
-  for (const l of trboCapData) trboCdMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff);
-  for (const l of trboRoam) { trboRmMembers[l.itemId] = (l.memberRefs ?? []).map((ref: number) => ref & 0xffff); trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108); }
+  // Channel refs → item id; any other ref (e.g. roam "Selected" 0x0000FFFF) kept verbatim as TRBO_RAW_REF + ref.
+  const chMember = (ref: number) => ((ref >>> 16) === 0x0ffb ? (ref & 0xffff) : TRBO_RAW_REF + (ref >>> 0));
+  for (const l of trboCapVoice) trboCvMembers[l.itemId] = (l.memberRefs ?? []).map(chMember);
+  for (const l of trboCapData) trboCdMembers[l.itemId] = (l.memberRefs ?? []).map(chMember);
+  for (const l of trboRoam) { trboRmMembers[l.itemId] = (l.memberRefs ?? []).map(chMember); trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108); }
   for (const l of trboCapSites) trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : -108;
   for (const d of [trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits])
     for (const k of Object.keys(d)) delete d[k];
@@ -2663,9 +2672,9 @@ let trboListsDirty = false;
 let trboRxSel = -1, trboScSel = -1;
 let trboNewRxSeq = -1, trboNewScSeq = -1;
 let trboSettings: Array<{ name: string; label: string; ftype: string; lov?: string; value: number | string; min?: number; max?: number; step?: number }> = [];
-let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
+let trboOneTouch: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }> = [];
 let trboProgramKeys: Array<{ key: number; mode: number; contactRef: number }> = [];
-let trboOneTouchEdit: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }> = [];
+let trboOneTouchEdit: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }> = [];
 let trboProgramKeyEdit: Array<{ key: number; mode: number; contactRef: number }> = [];
 let trboBtnListsDirty = false;   // One Touch Access + Number Key Quick Contact (Buttons page) edits
 let trboQuickText: string[] = [];
@@ -2747,7 +2756,7 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   // Talk Permit Tone (RC_GUITPT) — composite of RC_TPTEN (digital) + RC_ANLGTPTEN (analog); values from the
   // decompiled RC_GUITPT_Lov (NONE=0/DIGITALCHOICE=1/ANALOGCHOICE=2/ANALOGANDDIGITAL=3). Labels: tokens + OEM help.
   RC_GUITPT_Lov: [[0, 'None'], [1, 'Digital'], [2, 'Analog'], [3, 'Analog and Digital']],
-  // Quik Call II (QCII) System — call/sidetone type lists (from QCIISYS_*_Lov decompiled consts).
+  // Quik-Call II (QCII) System — call/sidetone type lists (from QCIISYS_*_Lov decompiled consts).
   QCIISYS_CALLTYPE_Lov: [[0, 'None'], [1, 'Call Alert'], [2, 'Call Alert with Voice'], [3, 'Selective Call']],
   QCIISYS_PTTSTTYPE_Lov: [[0, 'None'], [1, 'Short'], [2, 'Long']],
   // Call Format — values from QCIISYS_FORMATTYPE_Lov consts (0-9); labels verbatim from the OEM
@@ -2788,30 +2797,47 @@ const TRBO_BW_OPTS: [number, string][] = [[50, '12.5 kHz'], [80, '20 kHz'], [100
 const TRBO_PWR_OPTS: [number, string][] = [[0, 'Low'], [1, 'High']];
 const TRBO_ADMIT_OPTS: [number, string][] = [[0, 'Always'], [1, 'Correct PL / Color Code'], [2, 'Channel Free'], [3, 'Color Code Free']];
 const TRBO_SQ_OPTS: [number, string][] = [[0, 'CSQ'], [1, 'TPL'], [2, 'DPL']];   // CP_XSQCHTY/CP_TXSQCHTY — exact OEM labels
-// Standard Motorola PL ("TPL Code") letters for the classic CTCSS tones — an industry/EIA table, not vendor
-// data. The OEM CPS shows TPL Frequency (Hz) AND its linked TPL Code; extended tones with no classic letter
-// fall back to the frequency. Both dropdowns edit the same stored tone field.
+const TRBO_RAW_REF = 0x100000000;                 // must equal RAW_REF in codeplug/mototrbo.ts
+const TRBO_SELECTED_RAW = TRBO_RAW_REF + 0x0000ffff; // OEM "Selected" (SP_PR2MEM SELECTED 65535 / SP_DSGTXMEM SELECTED)
+const trboRawRefLabel = (v: number) => (v === TRBO_SELECTED_RAW ? 'Selected' : `(special ref 0x${(v - TRBO_RAW_REF).toString(16).padStart(8, '0')} — kept as-is)`);
+// TPL Code list = EXACTLY the OEM CP_RXTPLCODE_Lov / CP_TXTPLCODE_Lov (PCR.RadioFeatures.Consts): ID_BLANK + 42
+// codes, stored value = tone in 0.1 Hz. Tones with NO code (159.8, 165.5, 171.3, 177.3, 183.5, 189.9, 196.6, 199.5)
+// are not in the OEM code list — when one is selected the OEM shows the code box BLANK. Both dropdowns edit the
+// same stored tone field. (Was an industry table missing 8Z/9Z/0Z and padded with raw frequencies — audit 2026-12-19.)
 const TRBO_PL_CODE: Record<string, string> = {
   '67.0': 'XZ', '69.3': 'WZ', '71.9': 'XA', '74.4': 'WA', '77.0': 'XB', '79.7': 'WB', '82.5': 'YZ',
   '85.4': 'YA', '88.5': 'YB', '91.5': 'ZZ', '94.8': 'ZA', '97.4': 'ZB', '100.0': '1Z', '103.5': '1A',
   '107.2': '1B', '110.9': '2Z', '114.8': '2A', '118.8': '2B', '123.0': '3Z', '127.3': '3A', '131.8': '3B',
   '136.5': '4Z', '141.3': '4A', '146.2': '4B', '151.4': '5Z', '156.7': '5A', '162.2': '5B', '167.9': '6Z',
-  '173.8': '6A', '179.9': '6B', '186.2': '7Z', '192.8': '7A', '203.5': 'M1', '210.7': 'M2', '218.1': 'M3',
-  '225.7': 'M4', '233.6': 'M5', '241.8': 'M6', '250.3': 'M7',
+  '173.8': '6A', '179.9': '6B', '186.2': '7Z', '192.8': '7A', '203.5': 'M1', '206.5': '8Z', '210.7': 'M2',
+  '218.1': 'M3', '225.7': 'M4', '229.1': '9Z', '233.6': 'M5', '241.8': 'M6', '250.3': 'M7', '254.1': '0Z',
 };
+// DPL Code list = EXACTLY the OEM CP_RXDPLCDINDEX_Lov / CP_TXDPLCDINDEX_Lov (83 codes), shown 3-digit like the OEM
+// ("023"). Stored as the octal digits read as a number (23 = 023). A code on the radio outside the list is kept + shown.
+const TRBO_DPL_CODES = [23, 25, 26, 31, 32, 43, 47, 51, 54, 65, 71, 72, 73, 74, 114, 115, 116, 125, 131, 132, 134, 143, 152, 155, 156, 162, 165, 172, 174, 205, 223, 226, 243, 244, 245, 251, 261, 263, 265, 271, 306, 311, 315, 331, 343, 346, 351, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 464, 465, 466, 503, 506, 516, 532, 546, 565, 606, 612, 624, 627, 631, 632, 654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754];
+function trboDplOpts(sel: number): string {
+  const pad = (n: number) => String(n).padStart(3, '0');
+  const extra = sel && !TRBO_DPL_CODES.includes(sel) ? `<option value="${sel}" selected>${pad(sel)}</option>` : '';
+  return extra + TRBO_DPL_CODES.map((n) => `<option value="${n}"${n === sel ? ' selected' : ''}>${pad(n)}</option>`).join('');
+}
 function trboTplCodeOpts(selHz: number): string {
-  let h = `<option value="0"${!selHz ? ' selected' : ''}>None</option>`;
-  for (const hz of TRBO_CTCSS) {
-    const key = hz.toFixed(1);
-    const code = TRBO_PL_CODE[key] ?? key;
-    h += `<option value="${hz}"${Math.abs(selHz - hz) < 0.05 ? ' selected' : ''}>${code}</option>`;
+  const selKey = selHz ? selHz.toFixed(1) : '';
+  let h = '';
+  // A selected tone with no OEM code → the code box shows blank (keeps the tone; picking a code changes it).
+  if (selHz && !TRBO_PL_CODE[selKey]) h += `<option value="${selHz}" selected></option>`;
+  h += `<option value="0"${!selHz ? ' selected' : ''}>None</option>`;
+  for (const [key, code] of Object.entries(TRBO_PL_CODE)) {
+    const hz = Number(key);
+    h += `<option value="${hz}"${selKey === key ? ' selected' : ''}>${code}</option>`;
   }
   return h;
 }
 const TRBO_SLOT_OPTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const TRBO_CC_OPTS: [number, string][] = Array.from({ length: 16 }, (_, i) => [i, String(i)] as [number, string]);
 const TRBO_TOT_OPTS: [number, string][] = [[0, 'Infinite (off)'], ...Array.from({ length: 33 }, (_, i) => [(i + 1) * 15, `${(i + 1) * 15} s`] as [number, string])];
-const TRBO_CTCSS: number[] = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+// TPL Frequency list = EXACTLY the OEM CP_RXTPLFREQINDEX_Lov / CP_TXTPLFREQINDEX_Lov: the 42 coded tones (same set as
+// the TPL Code list). The 8 uncoded EIA tones (159.8 …199.5) are NOT offered by the OEM for this radio.
+const TRBO_CTCSS: number[] = Object.keys(TRBO_PL_CODE).map(Number);
 // Enum option lists (values from CP_*_Lov; labels/field set from FieldAttribute.PCR.ConventionalPersonality — the real CPS screen).
 const TRBO_EMPHASIS_OPTS: [number, string][] = [[0, 'None'], [1, 'De-emphasis'], [2, 'Pre-emphasis'], [3, 'De+Pre-emphasis']];
 const TRBO_AGC_OPTS: [number, string][] = [[0, 'Disabled'], [1, 'Standard'], [2, 'Enhanced']];
@@ -2830,6 +2856,8 @@ const TRBO_COMPUDP_OPTS: [number, string][] = [[0, 'None'], [1, 'MSI']];
 // CP_MLTSTSLTEN "IP Site Connect Slot" (CP_MLTSTSLTEN_Lov).
 const TRBO_IPSC_SLOT_OPTS: [number, string][] = [[0, 'None'], [1, 'Slot 1'], [2, 'Slot 2'], [3, 'Slot 1 and 2']];
 const trboCtcssOpts = (cur: number): string =>
+  // A tone already on the radio that isn't in the OEM list is shown (selected) so it's never silently changed.
+  (cur && !TRBO_CTCSS.some((h) => Math.abs(h - cur) < 0.05) ? `<option value="${cur}" selected>${cur.toFixed(1)}</option>` : '') +
   `<option value="0"${!cur ? ' selected' : ''}>—</option>` +
   TRBO_CTCSS.map((h) => `<option value="${h}"${Math.abs(h - cur) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('');
 
@@ -3112,7 +3140,9 @@ function renderTrboZones(zones: Array<{ itemId: number; name: string; zoneIndex:
   const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'XPR 6550 zones — up to 16 channels per zone';
   if (list) {
     list.innerHTML = zones.length
-      ? zones.map((z, i) => `<div class="row" data-trbo-zone="${i}"><span>${esc(z.name) || '(unnamed)'}${z.isPool ? ' <span class="muted">(pool)</span>' : ''}</span><span class="c">${(z.channelNumbers?.length ?? 0)} ch</span></div>`).join('')
+      // OEM order: user zones first, Channel Pool LAST (indices still point into `zones`).
+      ? [...zones.map((z, i) => ({ z, i })).filter((x) => !x.z.isPool), ...zones.map((z, i) => ({ z, i })).filter((x) => x.z.isPool)]
+          .map(({ z, i }) => `<div class="row" data-trbo-zone="${i}"><span>${esc(z.name) || '(unnamed)'}${z.isPool ? ' <span class="muted">(pool)</span>' : ''}</span><span class="c">${(z.channelNumbers?.length ?? 0)} ch</span></div>`).join('')
       : '<div class="placeholder">Read the radio to list zones.</div>';
     list.querySelectorAll<HTMLElement>('.row[data-trbo-zone]').forEach((row) => {
       row.addEventListener('click', () => {
@@ -3127,7 +3157,9 @@ function renderTrboZones(zones: Array<{ itemId: number; name: string; zoneIndex:
   if (detail) {
     if (!zones.length) { detail.classList.add('empty'); detail.textContent = 'Read the radio to list zones.'; trboZoneSelIdx = -1; }
     else {
-      const i = trboZoneSelIdx >= 0 && trboZoneSelIdx < zones.length ? trboZoneSelIdx : 0;
+      // Default to the first USER zone (the Channel Pool has its own nav node), like the OEM Zone List.
+      const firstZone = Math.max(0, zones.findIndex((z) => !z.isPool));
+      const i = trboZoneSelIdx >= 0 && trboZoneSelIdx < zones.length ? trboZoneSelIdx : firstZone;
       trboZoneSelIdx = i;
       const row = list?.querySelector(`.row[data-trbo-zone="${i}"]`) as HTMLElement | null;
       renderTrboZoneDetail(zones[i], row);
@@ -3145,7 +3177,7 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   if (z.isPool) {
     // Channel Pool = the OEM wide grid (IMG_0417): every channel param column, read-only (edited in the Channel editor).
     const rows = (z.channelNumbers ?? []).map((n) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${n}</td><td>${esc(c?.name || '(unnamed)')}</td>${trboChWideCells(c)}</tr>`; }).join('');
-    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— master channel pool (all channels) · channel parameters are read-only here — edit in the Channel editor</span></div>
+    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— channels not assigned to any zone · channel parameters are read-only here — edit in the Channel editor</span></div>
       <div style="overflow-x:auto"><table class="grid"><thead><tr>${wideHead}</tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_COLS.length + 1}" class="placeholder">No channels.</td></tr>`}</tbody></table></div>`;
     return;
   }
@@ -3217,14 +3249,14 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
   // nav sub-node sets trboCtFilter. Show that kind only (null = legacy, show all). Rows keep their ORIGINAL
   // trboContacts index in data-ci so the edit/delete handlers address the right record.
   const flt = trboIsMode() ? trboCtFilter : null;
-  const KIND_LABEL: Record<string, string> = { analog: 'MDC', qcii: 'Quik Call II', digital: 'Digital', capplus: 'Capacity Plus', phone: 'Phone' };
+  const KIND_LABEL: Record<string, string> = { analog: 'MDC', qcii: 'Quik-Call II', digital: 'Digital', capplus: 'Capacity Plus', phone: 'Phone' };
   const shown = flt ? contacts.map((c, i) => [c, i] as const).filter(([c]) => c.kind === flt) : contacts.map((c, i) => [c, i] as const);
   // Per-kind grid header — EXACTLY the columns the OEM typed grids show (audited vs IMG_0399/0403/0405/0407):
   //   MDC = Contact Name | Call ID (Hex) | MDC System        Digital = Contact Name | Call ID | Route Type
   //   Cap+ = Contact Name | Call ID | Route Type | Call Receive Tone    Phone = Name | Number
   // Call Type (Group/Private/All) is NOT an OEM grid column for digital/Cap+ (it's edited in the detail modal).
   const HEADS: Record<string, string[]> = {
-    analog: ['Contact Name', 'Call ID (Hex)', 'MDC System'], qcii: ['Contact Name', 'Tone A (Hz)', 'Tone B (Hz)'],
+    analog: ['Contact Name', 'Call ID (Hex)', 'MDC System'], qcii: ['Contact Name', 'Quik-Call II System', 'Revert Channel', 'Call Format', 'Tone A Freq (Hz)', 'Code A', 'Tone B Freq (Hz)', 'Code B'],
     digital: ['Contact Name', 'Call ID', 'Route Type'], capplus: ['Contact Name', 'Call ID', 'Route Type', 'Call Receive Tone'],
     phone: ['Name', 'Number'], _all: ['Contact Name', 'Type', 'ID'],
   };
@@ -3240,7 +3272,15 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
     if (!flt) return `<td><span class="muted">${esc(KIND_LABEL[c.kind] ?? c.kind)}</span></td><td class="num"><span class="muted">${c.callId || '—'}</span></td>`;
     if (c.kind === 'digital') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, false);
     if (c.kind === 'capplus') return `<td class="num"><input type="number" class="tc-id" min="0" max="16777215" value="${c.callId}" style="width:120px"></td>` + routeSel(c.routeType ?? 0, true) + `<td><input type="checkbox" class="tc-rxtone"${c.callRxTone ? ' checked' : ''}></td>`;
-    if (c.kind === 'qcii') return `<td class="num"><span class="muted">${((c.toneA ?? 0) / 10).toFixed(1)}</span></td><td class="num"><span class="muted">${((c.toneB ?? 0) / 10).toFixed(1)}</span></td>`;
+    if (c.kind === 'qcii') {
+      // All 7 OEM grid columns (IMG_0401); values are edited in the contact window (double-click / ✎).
+      const cc = c as any;
+      const sys = !cc.qciiSysRef ? 'None' : (trboQciiSystems.find((x) => x.itemId === (cc.qciiSysRef & 0xffff))?.name || '#' + (cc.qciiSysRef & 0xffff));
+      const rv = cc.revertRef === undefined || cc.revertRef === 0x0000ffff ? 'Selected' : (!cc.revertRef ? 'None' : (trboChByItemId(cc.revertRef & 0xffff)?.name || '#' + (cc.revertRef & 0xffff)));
+      const code = (fx: number) => QCII_CODES.find(([, f]) => f === fx)?.[0] ?? 'Custom';
+      const cell = (v: string, num = false) => `<td${num ? ' class="num"' : ''}><span class="muted">${esc(v)}</span></td>`;
+      return cell(sys) + cell(rv) + cell(cc.callFormat === 1 ? 'Long Tone' : 'Two Tone') + cell(((c.toneA ?? 0) / 10).toFixed(1), true) + cell(code(c.toneA ?? 0)) + cell(((c.toneB ?? 0) / 10).toFixed(1), true) + cell(code(c.toneB ?? 0));
+    }
     if (c.kind === 'phone') return `<td><input type="text" class="tc-phone" maxlength="21" value="${esc(c.phoneNumber ?? '')}" placeholder="dial #" style="width:150px"></td>`;
     // MDC (analog) grid = OEM IMG_0399 columns: Call ID (Hex) | MDC System (name). Call Type stays in the detail editor.
     const mdcName = ((): string => { const ref = (c.mdcSysRef ?? 0) >>> 0; if (!ref) return '—'; const s = trboMdcSystems.find((x) => (((0x0fcc << 16) | x.itemId) >>> 0) === ref); return esc(s?.name || '#' + (ref & 0xffff)); })();
@@ -3350,7 +3390,7 @@ function openCtModal(i: number): void {
 function openQciiCtModal(i: number): void {
   const c = trboContacts[i];
   ctDraftIdx = i;
-  $('ctmTitle').textContent = `Quik Call II Contact ${i + 1} — ${c.name || '(unnamed)'}`;
+  $('ctmTitle').textContent = `Quik-Call II Contact ${i + 1} — ${c.name || '(unnamed)'}`;
   const cfOpts = [[0, 'Two Tone'], [1, 'Long Tone']] as [number, string][];
   const chRefOf = (ch: Record<string, any>) => ((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0;
   const revertOpts = ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, idx) => [chRefOf(ch), `${idx + 1}. ${ch.name || '(unnamed)'}`] as [number, string]));
@@ -3418,8 +3458,14 @@ function telChLabel(ref: number): string {
 function renderTrboTelemetry(entries: typeof trboTelemetry): void {
   const rows = document.getElementById('telRows'); if (!rows) return;
   rows.innerHTML = entries.length
-    ? entries.map((t, i) => `<tr data-ti="${i}"><td>${esc(t.feature)}</td><td>${t.desc ? esc(t.desc) : '<span class="muted">—</span>'}</td><td>${esc(telLabel(TEL_ACTIONS, t.ioConfig))}</td><td>${esc(telLabel(TEL_MODES, t.mode))}</td><td>${esc(telChLabel(t.channelRef))}</td></tr>`).join('')
-    : '<tr><td colspan="5" class="placeholder">Read the radio to list telemetry entries.</td></tr>';
+    // OEM IMG_0383 column order: Feature | Description | Action | Pulse Time (ms) | Mode | Channel | Call | Target VIO | Text Message.
+    ? entries.map((t, i) => {
+        const call = !t.callRef ? 'None' : (trboContacts.find((c) => c.kind === 'digital' && c.itemId === (t.callRef & 0xffff))?.name || '#' + (t.callRef & 0xffff));
+        const vio = TEL_VIOS.filter(([bit]) => (t.targetVio & bit)).map(([, l]) => l.replace('Telemetry ', '')).join(', ') || 'None';
+        const txt = !t.textRef ? 'None' : (trboQuickText[t.textRef & 0xffff] || `Message ${(t.textRef & 0xffff) + 1}`);
+        return `<tr data-ti="${i}"><td>${esc(t.feature)}</td><td>${t.desc ? esc(t.desc) : ''}</td><td>${esc(telLabel(TEL_ACTIONS, t.ioConfig))}</td><td class="num">${t.pulseMs ?? ''}</td><td>${esc(telLabel(TEL_MODES, t.mode))}</td><td>${esc(telChLabel(t.channelRef))}</td><td>${esc(call)}</td><td>${esc(vio)}</td><td>${esc(txt)}</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="9" class="placeholder">Read the radio to list telemetry entries.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ti]').forEach((tr) => {
     tr.addEventListener('dblclick', () => openTelModal(parseInt(tr.dataset.ti!, 10)));
   });
@@ -3506,19 +3552,28 @@ function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
   const members = trboScMembers[s.itemId] ?? (trboScMembers[s.itemId] = []);
   const pri = trboScPri[s.itemId] ?? (trboScPri[s.itemId] = { p1: -1, p2: -1, dtx: -1 });
   const inList = new Set(members);
-  const chanOpt = (sel: number) => `<option value="-1"${sel < 0 ? ' selected' : ''}>None</option>` +
-    trboChannels.map((c, i) => `<option value="${c.itemId}"${c.itemId === sel ? ' selected' : ''}>${i + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
-  const addOpts = trboChannels.filter((c) => !inList.has(c.itemId)).map((c, i) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
-  const rows = members.map((id, i) => `<tr><td class="num">${i + 1}</td><td>${esc(trboChByItemId(id)?.name || trboChDisplay(id))}</td>
+  // OEM option sets: Priority 1 = None + list members; Priority 2 = None + Selected + members; TX Designated
+  // Channel = None + Selected + channels. Any other value already on the radio is shown and kept verbatim.
+  const chanOpt = (sel: number, opt: { selected: boolean; membersOnly: boolean }) => {
+    const pool = opt.membersOnly ? trboChannels.filter((c) => inList.has(c.itemId)) : trboChannels;
+    let h = `<option value="-1"${sel < 0 ? ' selected' : ''}>None</option>`;
+    if (opt.selected || sel === TRBO_SELECTED_RAW) h += `<option value="${TRBO_SELECTED_RAW}"${sel === TRBO_SELECTED_RAW ? ' selected' : ''}>Selected</option>`;
+    h += pool.map((c) => `<option value="${c.itemId}"${c.itemId === sel ? ' selected' : ''}>${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
+    if (sel >= 0 && sel !== TRBO_SELECTED_RAW && !pool.some((c) => c.itemId === sel)) h += `<option value="${sel}" selected>${sel >= TRBO_RAW_REF ? esc(trboRawRefLabel(sel)) : esc((trboChByItemId(sel)?.name || trboChDisplay(sel)) + ' (not in list)')}</option>`;
+    return h;
+  };
+  const addOpts = (inList.has(TRBO_SELECTED_RAW) ? '' : `<option value="${TRBO_SELECTED_RAW}">Selected</option>`) +
+    trboChannels.filter((c) => !inList.has(c.itemId)).map((c) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
+  const rows = members.map((id, i) => `<tr><td class="num">${i + 1}</td><td>${esc(id >= TRBO_RAW_REF ? trboRawRefLabel(id) : (trboChByItemId(id)?.name || trboChDisplay(id)))}</td>
     <td style="white-space:nowrap"><button class="mini" data-scmv="up" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
     <button class="mini" data-scmv="down" data-i="${i}" ${i === members.length - 1 ? 'disabled' : ''}>↓</button>
     <button class="mini" data-scdel="${i}">✕</button></td></tr>`).join('');
   detail.innerHTML =
     `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Scan list name</b><input id="scName" type="text" maxlength="16" value="${esc(s.name)}" style="width:200px"></div>
      <div class="frow" style="gap:12px;margin-bottom:8px">
-       <label>Priority 1 <select id="scP1">${chanOpt(pri.p1)}</select></label>
-       <label>Priority 2 <select id="scP2">${chanOpt(pri.p2)}</select></label>
-       <label>Designated TX <select id="scDtx">${chanOpt(pri.dtx)}</select></label></div>
+       <label>Priority 1 <select id="scP1">${chanOpt(pri.p1, { selected: false, membersOnly: true })}</select></label>
+       <label>Priority 2 <select id="scP2">${chanOpt(pri.p2, { selected: true, membersOnly: true })}</select></label>
+       <label>TX Designated Channel <select id="scDtx">${chanOpt(pri.dtx, { selected: true, membersOnly: false })}</select></label></div>
      <div class="frow" style="gap:14px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
        <label>PL Type <select id="scPlType">${opts(Object.entries(SCAN_PL_TYPES).map(([v, l]) => [Number(v), l]), s.plType ?? 3)}</select></label>
        <label><input type="checkbox" id="scTalkback"${s.talkback ? ' checked' : ''}> Talkback</label>
@@ -3557,7 +3612,7 @@ function renderTrboRxGroups(groups: typeof trboRxGroups): void {
     // Digital RX node and the Cap+ Voice/Data editors. His radio is conventional so a populated Cap+ write is not
     // HW-exercised, but the encoder is identical to the HW-proven digital-RX path (integrity covers 4001/4000).
     rows.innerHTML = trboCapRxGroups.length
-      ? trboCapRxGroups.map((g, i) => `<tr data-crg="${i}"${i === trboCapRxSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${(trboCapRxMembers[g.itemId] ?? []).length}</td><td></td></tr>`).join('')
+      ? trboCapRxGroups.map((g, i) => `<tr data-crg="${i}"${i === trboCapRxSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${(trboCapRxMembers[g.itemId] ?? []).length}</td><td>${esc((trboCapRxMembers[g.itemId] ?? []).map((id) => trboContacts.find((c) => c.kind === 'capplus' && c.itemId === id)?.name || '#' + id).join(', '))}</td></tr>`).join('')
       : '<tr><td colspan="4" class="placeholder">No Capacity Plus RX group lists in this codeplug.</td></tr>';
     rows.querySelectorAll<HTMLTableRowElement>('tr[data-crg]').forEach((tr) => tr.addEventListener('click', () => {
       trboCapRxSel = Number(tr.dataset.crg); rows.querySelectorAll('tr[data-crg]').forEach((x) => x.classList.toggle('sel', x === tr));
@@ -3571,7 +3626,7 @@ function renderTrboRxGroups(groups: typeof trboRxGroups): void {
     return;
   }
   rows.innerHTML = groups.length
-    ? groups.map((g, i) => `<tr data-rg="${i}"${i === trboRxSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${(trboRxMembers[g.itemId] ?? []).length}</td><td></td></tr>`).join('')
+    ? groups.map((g, i) => `<tr data-rg="${i}"${i === trboRxSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(g.name) || '(unnamed)'}</td><td class="num">${(trboRxMembers[g.itemId] ?? []).length}</td><td>${esc((trboRxMembers[g.itemId] ?? []).map((id) => trboContacts.find((c) => c.kind === 'digital' && c.itemId === id)?.name || '#' + id).join(', '))}</td></tr>`).join('')
     : '<tr><td colspan="4" class="placeholder">Read the radio to list RX group lists.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-rg]').forEach((tr) => tr.addEventListener('click', () => {
     trboRxSel = Number(tr.dataset.rg); rows.querySelectorAll('tr[data-rg]').forEach((x) => x.classList.toggle('sel', x === tr));
@@ -3597,7 +3652,8 @@ function renderTrboRxDetail(g: typeof trboRxGroups[number]): void {
   // RX group members are GROUP-type digital contacts (talkgroups), per the OEM rule.
   const pool = trboContacts.filter((c) => c.kind === 'digital' && c.callType === 2);
   const addOpts = pool.filter((c) => !inList.has(c.itemId)).map((c) => `<option value="${c.itemId}">${esc(c.name || '(unnamed)')}</option>`).join('');
-  const rows = members.map((id, i) => { const c = trboCtByItemId(id); return `<tr><td class="num">${i + 1}</td><td>${esc(c?.name || '#' + id)}</td><td class="num">${c?.callId ?? ''}</td><td><button class="mini" data-rgdel="${i}">✕</button></td></tr>`; }).join('');
+  // Digital RX members reference DIGITAL contacts by id — ids overlap across contact kinds, so filter by kind.
+  const rows = members.map((id, i) => { const c = trboContacts.find((x) => x.kind === 'digital' && x.itemId === id); return `<tr><td class="num">${i + 1}</td><td>${esc(c?.name || '#' + id)}</td><td class="num">${c?.callId ?? ''}</td><td><button class="mini" data-rgdel="${i}">✕</button></td></tr>`; }).join('');
   detail.innerHTML =
     `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Group list name</b><input id="rgName" type="text" maxlength="16" value="${esc(g.name)}" style="width:200px"></div>
      <table class="grid"><thead><tr><th class="num">#</th><th>Contact (talkgroup)</th><th class="num">ID</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts in this group.</td></tr>'}</tbody></table>
@@ -3626,7 +3682,10 @@ function renderTrboCapRxDetail(g: typeof trboRxGroups[number]): void {
   // CAPPLUS_CTYPES encoding where Group Call = 1 (NOT 2 — that is the digital-contact CALL_TYPES value).
   const pool = trboContacts.filter((c) => c.kind === 'capplus' && c.callType === 1);
   const addOpts = pool.filter((c) => !inList.has(c.itemId)).map((c) => `<option value="${c.itemId}">${esc(c.name || '(unnamed)')}</option>`).join('');
-  const rows = members.map((id, i) => { const c = trboCtByItemId(id); return `<tr><td class="num">${i + 1}</td><td>${esc(c?.name || '#' + id)}</td><td class="num">${c?.callId ?? ''}</td><td><button class="mini" data-crgdel="${i}">✕</button></td></tr>`; }).join('');
+  // Members reference CAPACITY_PLUS_UCL contacts by THEIR id — look up only Capacity Plus contacts (ids overlap
+  // with digital contacts: Cap+ #0 is not digital #0; audit 2026-12-19 caught it showing the digital 'Massimo').
+  const capById = (id: number) => trboContacts.find((c) => c.kind === 'capplus' && c.itemId === id);
+  const rows = members.map((id, i) => { const c = capById(id); return `<tr><td class="num">${i + 1}</td><td>${esc(c?.name || '#' + id)}</td><td class="num">${c?.callId ?? ''}</td><td><button class="mini" data-crgdel="${i}">✕</button></td></tr>`; }).join('');
   detail.innerHTML =
     `<div class="frow" style="margin-bottom:6px;gap:6px"><b>Group list name</b><input id="crgName" type="text" maxlength="16" value="${esc(g.name)}" style="width:200px"><span class="muted">· Capacity Plus</span></div>
      <table class="grid"><thead><tr><th class="num">#</th><th>Contact (Capacity Plus group)</th><th class="num">ID</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts in this group.</td></tr>'}</tbody></table>
@@ -3639,7 +3698,7 @@ function renderTrboCapRxDetail(g: typeof trboRxGroups[number]): void {
   if (ab && as) ab.onclick = () => { const id = parseInt(as.value, 10); if (!Number.isNaN(id)) { members.push(id); re(); } };
 }
 
-function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>): void {
+function renderTrboOneTouch(slots: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>): void {
   const rows = document.getElementById('otRows'); if (!rows) return;
   const MODE: Record<number, string> = { 0: 'None', 1: 'Call', 2: 'Text', 3: 'Alert' };
   const TYPE: Record<number, string> = { 0: 'All Call', 1: 'Private', 2: 'Group' };
@@ -3742,17 +3801,35 @@ function renderTrboNetwork(fields: typeof trboNetwork): void {
 // Menu (RAD_MENU): which radio-menu items appear + Menu Hang Time. Data-driven; bools as checkboxes.
 function renderTrboMenu(fields: typeof trboMenu): void {
   const sec = document.getElementById('view-menu'); if (!sec) return;
-  const rows = fields.map((f) => {
-    const control = f.ftype === 'Bool'
-      ? `<span><input type="checkbox" data-mf="${f.name}"${Number(f.value) ? ' checked' : ''}></span>`
-      : `<input type="number" min="0" data-mf="${f.name}" value="${Number(f.value)}">`;
-    return fieldRow(f.label, control);
-  }).join('');
-  sec.innerHTML = rows
+  const row = (f: typeof fields[number]) => fieldRow(f.label, f.ftype === 'Bool'
+    ? `<span><input type="checkbox" data-mf="${f.name}"${Number(f.value) ? ' checked' : ''}></span>`
+    : `<input type="number" min="0" data-mf="${f.name}" value="${Number(f.value)}">`);
+  // OEM Menu page (IMG_0384, Basic View): Top = Text Message; Contacts = Call Alert; Scan = Scan, Edit List;
+  // Utilities = Talkaround, Power, Backlight, Squelch, VOX. Every other menu item → that section's Expert-only block.
+  const BASIC = new Set(['MENU_MSG', 'MENU_CALLALTSUB', 'MENU_SCANONOFFSUB', 'MENU_EDITLSTSUB', 'MENU_TKRNDSUB', 'MENU_POWERSUB', 'MENU_AUTOBLSUB', 'MENU_SQUSUB', 'MENU_VOXSUB']);
+  const SECT: Record<string, 'top' | 'contacts' | 'scan' | 'util'> = {
+    MENU_HANGTM: 'top', MENU_MSG: 'top',
+    MENU_RADCHKSUB: 'contacts', MENU_RMTMOTSUB: 'contacts', MENU_RADENSUB: 'contacts', MENU_RSTYLESUB: 'contacts', MENU_RADDISSUB: 'contacts',
+    MENU_EDITENTRY: 'contacts', MENU_CALLALTSUB: 'contacts', MENU_QCKDLSUB: 'contacts', MENU_MDIALSUB: 'contacts', MENU_TXTMSGALTSUB: 'contacts',
+    MENU_PHOMDIAL: 'contacts', MENU_OUTSUB: 'contacts', MENU_ANSWSUB: 'contacts', MENU_MISSEDSUB: 'contacts',
+    MENU_SCANONOFFSUB: 'scan', MENU_EDITLSTSUB: 'scan',
+  };
+  // Display order inside a section follows the OEM screen for the Basic items.
+  const ORDER = ['MENU_MSG', 'MENU_CALLALTSUB', 'MENU_SCANONOFFSUB', 'MENU_EDITLSTSUB', 'MENU_TKRNDSUB', 'MENU_POWERSUB', 'MENU_AUTOBLSUB', 'MENU_SQUSUB', 'MENU_VOXSUB'];
+  const sorted = [...fields].sort((a, b) => { const ia = ORDER.indexOf(a.name), ib = ORDER.indexOf(b.name); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+  const block = (key: 'top' | 'contacts' | 'scan' | 'util') => {
+    const inSec = sorted.filter((f) => (SECT[f.name] ?? 'util') === key);
+    const basic = inSec.filter((f) => BASIC.has(f.name)).map(row).join('');
+    const expert = inSec.filter((f) => !BASIC.has(f.name)).map(row).join('');
+    return (basic ? `<div class="trbo-form">${basic}</div>` : '') + (expert ? `<div class="trbo-form trbo-expert">${expert}</div>` : '');
+  };
+  sec.innerHTML = fields.length
     ? `<div class="trbo-title">Menu</div>
-       <div class="trbo-anchors"><a href="#menu-sec">Top</a><a href="#menu-sec">Menu</a></div>
-       <div class="trbo-secbar" id="menu-sec">Menu</div>
-       <div class="trbo-form">${rows}</div>`
+       <div class="trbo-anchors"><a href="#menu-top">Top</a><a href="#menu-contacts">Contacts</a><a href="#menu-scan">Scan</a><a href="#menu-util">Utilities</a></div>
+       <div id="menu-top">${block('top')}</div>
+       <div class="trbo-secbar" id="menu-contacts">Contacts</div>${block('contacts')}
+       <div class="trbo-secbar" id="menu-scan">Scan</div>${block('scan')}
+       <div class="trbo-secbar" id="menu-util">Utilities</div>${block('util')}`
     : `<div class="trbo-title">Menu</div><p class="muted" style="text-align:center;margin-top:14px">Read the radio or open a .ctb to load the menu.</p>`;
   sec.querySelectorAll<HTMLElement>('[data-mf]').forEach((el) => {
     el.addEventListener('change', () => {
@@ -3775,7 +3852,8 @@ function trboFieldControlHtml(f: TrboSettingRow): string {
   const cur = f.value;
   if (/^QCIISYS_TONE[ABCD]RF$/.test(f.name)) {
     const hz = Number(cur) || 0; const fx = Math.round(hz * 10);
-    return `<input type="number" min="288.5" max="3086.0" step="0.1" data-sf="${f.name}" id="sfHz_${f.name}" value="${hz.toFixed(1)}" style="width:100px"><select id="sfCode_${f.name}" style="margin-left:6px">${qciiCodeOptions(fx)}</select>`;
+    // ONE grid cell (OEM row: "Tone A Freq (Hz) [288.5]  Code [138]") — loose siblings wrapped into a zig-zag.
+    return `<span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><input type="number" min="288.5" max="3086.0" step="0.1" data-sf="${f.name}" id="sfHz_${f.name}" value="${hz.toFixed(1)}" style="width:100px"><label for="sfCode_${f.name}" style="margin:0">Code</label><select id="sfCode_${f.name}">${qciiCodeOptions(fx)}</select></span>`;
   }
   if (f.ftype === 'ReadOnly') return `<input type="text" value="${esc(String(cur))}" disabled title="Read-only in Massi — the CPS Bch digit encoding is not yet validated against a non-empty capture">`;
   if (f.ftype === 'Bool') return `<span><input type="checkbox" data-sf="${f.name}"${Number(cur) ? ' checked' : ''}></span>`;
@@ -3819,7 +3897,7 @@ function trboBindSettings(sec: HTMLElement, settings: TrboSettingRow[], edits: R
 }
 // Shared renderer for the data-driven MOTOTRBO settings screens (Accessories, Control Buttons, systems…).
 // General Settings uses its own renderGeneralSettings (OEM sectioned layout). Edits go to the edits map.
-function renderTrboSettingScreen(secId: string, title: string, _note: string, legend: string, settings: TrboSettingRow[], edits: Record<string, number | string>, selector?: { systems: Array<{ itemId: number; name: string }>; selIdx: number; onSelect: (i: number) => void }): void {
+function renderTrboSettingScreen(secId: string, title: string, _note: string, legend: string, settings: TrboSettingRow[], edits: Record<string, number | string>, selector?: { systems: Array<{ itemId: number; name: string }>; selIdx: number; onSelect: (i: number) => void }, sub?: { title: string; names: string[]; labels?: Record<string, string> }): void {
   const sec = document.getElementById(secId); if (!sec) return;
   // OEM MOTOTRBO CPS layout (same as General Settings / Security): blue title bar, anchor links, a blue
   // section bar, and a right-aligned 2-column form. (Replaces the old card/fieldset style — the per-field
@@ -3832,12 +3910,19 @@ function renderTrboSettingScreen(secId: string, title: string, _note: string, le
   const selHtml = (selector && selector.systems.length > 1)
     ? `<div class="trbo-form" style="margin-bottom:10px"><label>System</label><select id="${secId}-syssel">${selector.systems.map((s, i) => `<option value="${i}"${i === selector.selIdx ? ' selected' : ''}>${esc(s.name || '#' + s.itemId)}</option>`).join('')}</select></div>`
     : '';
-  const rows = settings.map((f) => fieldRow(f.label, trboFieldControlHtml(f))).join('');
+  // Optional OEM sub-section (e.g. MDC "Emergency", IMG_0389): those fields render under their own bar + anchor.
+  const subNames = new Set(sub?.names ?? []);
+  const main = settings.filter((f) => !subNames.has(f.name)), subF = settings.filter((f) => subNames.has(f.name));
+  const rowOf = (f: TrboSettingRow) => fieldRow(sub?.labels?.[f.name] ?? f.label, trboFieldControlHtml(f));
+  const rows = main.map(rowOf).join('');
+  const subId = `${secId}-sub`;
   sec.innerHTML = `<div class="trbo-title">${esc(title)}</div>
-    <div class="trbo-anchors"><a href="#${anchorId}">Top</a><a href="#${anchorId}">${esc(legend)}</a></div>
+    <div class="trbo-anchors"><a href="#${anchorId}">Top</a><a href="#${anchorId}">${esc(legend)}</a>${subF.length ? `<a href="#${subId}">${esc(sub!.title)}</a>` : ''}</div>
     ${selHtml}
     <div class="trbo-secbar" id="${anchorId}">${esc(legend)}</div>
-    <div class="trbo-form">${rows}</div>`;
+    <div class="trbo-form">${rows}</div>${subF.length ? `
+    <div class="trbo-secbar" id="${subId}">${esc(sub!.title)}</div>
+    <div class="trbo-form">${subF.map(rowOf).join('')}</div>` : ''}`;
   if (selector && selector.systems.length > 1) {
     const ss = document.getElementById(`${secId}-syssel`) as HTMLSelectElement | null;
     if (ss) ss.addEventListener('change', () => selector.onSelect(parseInt(ss.value, 10) || 0));
@@ -3870,7 +3955,7 @@ function renderGeneralSettings(settings: TrboSettingRow[]): void {
     return `${head}<div class="trbo-form">${rows}</div>`;
   };
   const basic = GENSET_SECTIONS.map((s) => section(s.title, s.bar, s.fields)).join('');
-  const adv = settings.filter((f) => !used.has(f.name));
+  const adv = settings.filter((f) => !used.has(f.name) && !TRBO_ANALOG_SIG_FIELDS.includes(f.name));   // analog signaling → Signaling page
   const advHtml = adv.length
     ? `<div class="trbo-expert"><div class="trbo-secbar" id="gs-Advanced">Advanced (Expert View)</div><div class="trbo-form">${adv.map((f) => fieldRow(f.label, trboFieldControlHtml(f))).join('')}</div></div>`
     : '';
@@ -3949,15 +4034,20 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
   const callOpts = ([[0, 'None']] as [number, string][]).concat(trboContacts.filter((c) => c.kind === 'digital').map((c) => [dcRefOf(c), c.name || '#' + c.itemId] as [number, string]));
   const qtRefOf = (idx: number) => ((0x0fbb << 16) | (idx & 0xffff)) >>> 0;
   const textOpts = ([[0, 'None']] as [number, string][]).concat(trboQuickText.map((s, idx) => [qtRefOf(idx), s || `Message ${idx + 1}`] as [number, string]));
-  const OT_MODE: [number, string][] = [[0, 'None'], [1, 'Call'], [2, 'Text'], [3, 'Alert']];
-  const OT_TYPE: [number, string][] = [[0, 'All Call'], [1, 'Private'], [2, 'Group']];
+  // OEM OTC_CALLMODETYPE_Lov / OTC_CALLTYPE_Lov (PCR.RadioFeatures.Consts) + OEM help labels. (Were guessed
+  // "Call/Text/Alert" + "All Call/Private/Group" — wrong labels on the right bits; audit 2026-12-19.)
+  const OT_MODE: [number, string][] = [[0, 'None'], [1, 'Digital'], [2, 'Capacity Plus - Single Site'], [3, 'Home Revert'], [4, 'MDC']];
+  const OT_TYPE: [number, string][] = [[1, 'Group Call'], [2, 'Private Call'], [3, 'Phone Call'], [4, 'Call Alert'], [5, 'Text Message']];
+  const chOpts = ([[0, 'None']] as [number, string][]).concat(trboChannels.map((c, idx) => [(((0x0ffb << 16) | (c.itemId & 0xffff)) >>> 0), `${idx + 1}. ${c.name || '(unnamed)'}`] as [number, string]));
   const NK_MODE: [number, string][] = [[0, 'None'], [1, 'Digital'], [2, 'Capacity Plus'], [3, 'Phone']];
   // One Touch Access (slots 1–6) — EDITABLE selects bound to trboOneTouchEdit.
   if (!trboOneTouchEdit.length) trboOneTouchEdit = (trboOneTouch.length ? trboOneTouch : Array.from({ length: 6 }, (_, i) => ({ slot: i + 1, callMode: 0, callType: 0, contactRef: 0, textRef: 0 }))).map((s) => ({ ...s }));
-  // Column order matches the OEM Buttons ▸ One Touch Access grid exactly: # | Mode | Call | Call Type | Text Message.
+  // Column order = OEM FieldAttribute OneTouchAccessItems: # | Mode | Channel | Call | Call Type | Text Message.
+  // Channel (OTC_HMREVTITEM) applies to Home Revert; Call/Call Type/Text apply otherwise (OEM help).
   const otRows = trboOneTouchEdit.map((s, i) => `<tr>
     <td class="num">${s.slot}</td>
     <td><select class="ot-in" data-i="${i}" data-f="callMode">${opts(OT_MODE, s.callMode)}</select></td>
+    <td><select class="ot-in" data-i="${i}" data-f="channelRef"${s.callMode === 3 ? '' : ' disabled'}>${opts(chOpts, (s.channelRef ?? 0) >>> 0)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="contactRef">${opts(callOpts, s.contactRef >>> 0)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="callType">${opts(OT_TYPE, s.callType)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="textRef">${opts(textOpts, s.textRef >>> 0)}</select></td></tr>`).join('');
@@ -3976,13 +4066,14 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     <div class="trbo-secbar" id="btn-accy" style="margin-top:14px">Accessory Buttons</div>
     ${btnTable(ACCY_BTNS)}
     <div class="trbo-secbar" id="btn-ot" style="margin-top:14px">One Touch Access</div>
-    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">One Touch Access</th><th>Mode</th><th>Call</th><th>Call Type</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
+    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">One Touch Access</th><th>Mode</th><th>Channel</th><th>Call</th><th>Call Type</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
     <div class="trbo-secbar" id="btn-nk" style="margin-top:14px">Number Key Quick Contact Access</div>
     <div class="gridwrap"><table class="grid"><thead><tr><th class="num">Number Key</th><th>Mode</th><th>Call</th></tr></thead><tbody>${nkRows}</tbody></table></div>`;
   trboBindSettings(sec, settings, trboControlEdits);
   sec.querySelectorAll<HTMLSelectElement>('.ot-in').forEach((el) => el.addEventListener('change', () => {
     const i = parseInt(el.dataset.i!, 10); const f = el.dataset.f!; (trboOneTouchEdit[i] as any)[f] = parseInt(el.value, 10) >>> 0;
     trboBtnListsDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', 'One Touch edited — ⬆ Write to send to the radio');
+    if (f === 'callMode') { const row = el.closest('tr'); const ch = row?.querySelector<HTMLSelectElement>('[data-f="channelRef"]'); if (ch) ch.disabled = trboOneTouchEdit[i].callMode !== 3; }
   }));
   sec.querySelectorAll<HTMLSelectElement>('.nk-in').forEach((el) => el.addEventListener('change', () => {
     const i = parseInt(el.dataset.i!, 10); const f = el.dataset.f!; (trboProgramKeyEdit[i] as any)[f] = parseInt(el.value, 10) >>> 0;
@@ -3994,10 +4085,21 @@ function renderTrboScan(settings: TrboSettingRow[]): void {
     'Radio-wide scan parameters — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).',
     'Scan Settings', settings, trboScanEdits);
 }
+// OEM Signaling Systems page = Digital section + Analog section (IMG_0387). The Analog fields live in RAD_CFG (General
+// Settings data), so they render here bound to the General-Settings edit map — and are excluded from General Settings.
+const TRBO_ANALOG_SIG_FIELDS = ['RC_QCIICALLALERTENCODE', 'RC_QCIISELCALLENCODE', 'RC_QCIIBASICSELCALL', 'RC_SECAHTTIMER', 'RC_QCIIAUTORESETTIMER'];
 function renderTrboDigSig(settings: TrboSettingRow[]): void {
-  renderTrboSettingScreen('view-digsig', 'Digital Signaling',
+  renderTrboSettingScreen('view-digsig', 'Signaling Systems',
     'Radio-wide digital signaling features — exact Motorola CPS labels. Edit and ⬆ Write to send to the radio (backed up + verified).',
-    'Digital Signaling', settings, trboDigSigEdits);
+    'Digital', settings, trboDigSigEdits);
+  const sec = document.getElementById('view-digsig'); if (!sec || !settings.length) return;
+  const an = TRBO_ANALOG_SIG_FIELDS.map((n) => trboSettings.find((f) => f.name === n)).filter((f): f is TrboSettingRow => !!f) as TrboSettingRow[];
+  if (!an.length) return;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div class="trbo-secbar" id="view-digsig-analog">Analog</div><div class="trbo-form">${an.map((f) => fieldRow(f.label, trboFieldControlHtml(f))).join('')}</div>`;
+  sec.appendChild(wrap);
+  const anc = sec.querySelector('.trbo-anchors'); if (anc) anc.insertAdjacentHTML('beforeend', '<a href="#view-digsig-analog">Analog</a>');
+  trboBindSettings(wrap, an, trboSettingsEdits);
 }
 function renderTrboDigEmer(settings: TrboSettingRow[]): void {
   renderTrboSettingScreen('view-digemer', 'Digital Emergency',
@@ -4011,6 +4113,7 @@ function renderTrboCapPlus(settings: TrboSettingRow[]): void {
 }
 // Resolve a channel member ref (type<<16|id, or a raw let id) to its channel name for display.
 function trboChName(ref: number): string {
+  if (ref >= TRBO_RAW_REF) return esc(trboRawRefLabel(ref));
   const id = ref & 0xffff;
   const c = trboChannels.find((x) => (x as any).itemId === id);
   return c ? (esc((c as any).name) || `#${id}`) : `#${id}`;
@@ -4031,20 +4134,22 @@ function trboChListCfg(kind: TrboChKind): { body: string; lists: typeof trboRoam
 // handler on the body wires them. `slot` adds the OEM Capacity Plus Voice **IDs** column — a fixed third
 // column listing the 8 repeater slot-pairs (1-2 … 15-16), always shown regardless of member count (exactly
 // as the OEM Voice list page draws it, IMG_0424).
-function trboDualListHtml(li: number, members: number[], filter: (c: any) => boolean, slot: boolean): string {
-  const memberIds = new Set(members.map((r) => r & 0xffff));
+function trboDualListHtml(li: number, members: number[], filter: (c: any) => boolean, slot: boolean, allowSelected = false): string {
+  // OEM interaction: click selects a row, Add >> / << Remove move the selection (double-click also moves).
+  // Roam lists also offer the OEM "Selected" member (0x0000FFFF), which the OEM shows by default.
+  const memberIds = new Set(members.filter((r) => r < TRBO_RAW_REF).map((r) => r & 0xffff));
   const avail = trboChannels.filter((c) => !memberIds.has((c as any).itemId) && filter(c));
-  const availRows = avail.length
-    ? avail.map((c) => `<div class="dl-row dl-click" data-ll-add="${li}:${(c as any).itemId}" title="Add to list">${esc((c as any).name) || '(unnamed)'}</div>`).join('')
-    : '<div class="dl-empty">No channels</div>';
+  const selRow = allowSelected && !members.includes(TRBO_SELECTED_RAW) ? `<div class="dl-row dl-click" data-ll-add="${li}:${TRBO_SELECTED_RAW}">Selected</div>` : '';
+  const availRows = (selRow + avail.map((c) => `<div class="dl-row dl-click" data-ll-add="${li}:${(c as any).itemId}">${esc((c as any).name) || '(unnamed)'}</div>`).join('')) || '<div class="dl-empty">No channels</div>';
   const memRows = members.length
-    ? members.map((r, i) => `<div class="dl-row dl-click" data-ll-rem="${li}:${i}" title="Remove from list">${trboChName(r)} <span class="dl-x">✕</span></div>`).join('')
+    ? members.map((r, i) => `<div class="dl-row dl-click" data-ll-rem="${li}:${i}">${trboChName(r)}</div>`).join('')
     : '<div class="dl-empty">No channels in this list</div>';
   const idsCol = slot
     ? `<div class="dl-col dl-idscol"><div class="dl-head">IDs</div><div class="dl-body">${Array.from({ length: 8 }, (_, i) => `<div class="dl-row dl-idrow">${i * 2 + 1}-${i * 2 + 2}</div>`).join('')}</div></div>`
     : '';
   return `<div class="trbo-dual${slot ? ' trbo-dual3' : ''}">
     <div class="dl-col"><div class="dl-head">Available</div><div class="dl-body">${availRows}</div></div>
+    <div class="dl-mid"><button class="mini" data-ll-addsel="${li}">Add &gt;&gt;</button><button class="mini" data-ll-remsel="${li}">&lt;&lt; Remove</button></div>
     <div class="dl-col"><div class="dl-head">Members</div><div class="dl-body">${memRows}</div></div>
     ${idsCol}
   </div>`;
@@ -4061,15 +4166,29 @@ function renderTrboChLists(kind: TrboChKind): void {
       const newNote = l.itemId < 0 ? ' <span class="muted">new (write, then Read to add members)</span>' : '';
       const rssiRow = cfg.hasRssi ? `<label class="trbo-rssi">RSSI Threshold (dBm) <input type="number" data-ll-rssi="${li}" min="-130" max="-60" value="${trboRmRssi[l.itemId] ?? -108}" style="width:80px"></label>` : '';
       const del = trboFileMode ? '' : `<button class="mini" data-ll-del="${li}" title="Delete list">✕ Delete</button>`;
-      const dual = l.itemId < 0 ? '<div class="placeholder" style="margin:6px 0">Write this list to the radio and Read again, then add channels.</div>' : trboDualListHtml(li, members, cfg.filter, cfg.slot);
+      const dual = l.itemId < 0 ? '<div class="placeholder" style="margin:6px 0">Write this list to the radio and Read again, then add channels.</div>' : trboDualListHtml(li, members, cfg.filter, cfg.slot, kind === 'roam');
       return `<div class="trbo-listblock"><div class="frow" style="gap:8px;align-items:center;margin-bottom:6px"><b>Name</b><input type="text" maxlength="16" data-ll-name="${li}" value="${esc(l.name)}" style="width:200px">${newNote}<span style="flex:1"></span>${del}</div>${rssiRow}${dual}</div>`;
     }).join('');
   }
   // Delegated wiring.
   body.querySelectorAll<HTMLInputElement>('[data-ll-name]').forEach((inp) => inp.oninput = () => { const li = Number(inp.dataset.llName); cfg.lists[li].name = inp.value; trboDirtyLists(); });
   body.querySelectorAll<HTMLInputElement>('[data-ll-rssi]').forEach((inp) => inp.onchange = () => { const li = Number(inp.dataset.llRssi); trboRmRssi[cfg.lists[li].itemId] = parseInt(inp.value, 10) || -108; trboDirtyLists(); });
-  body.querySelectorAll<HTMLElement>('[data-ll-add]').forEach((el) => el.onclick = () => { const [li, ch] = el.dataset.llAdd!.split(':').map(Number); const l = cfg.lists[li]; (cfg.members[l.itemId] ??= []).push(ch); trboDirtyLists(); renderTrboChLists(kind); });
-  body.querySelectorAll<HTMLElement>('[data-ll-rem]').forEach((el) => el.onclick = () => { const [li, i] = el.dataset.llRem!.split(':').map(Number); (cfg.members[cfg.lists[li].itemId] ?? []).splice(i, 1); trboDirtyLists(); renderTrboChLists(kind); });
+  const addCh = (li: number, ch: number) => { const l = cfg.lists[li]; (cfg.members[l.itemId] ??= []).push(ch); };
+  body.querySelectorAll<HTMLElement>('[data-ll-add],[data-ll-rem]').forEach((el) => el.onclick = () => el.classList.toggle('sel'));
+  body.querySelectorAll<HTMLElement>('[data-ll-add]').forEach((el) => el.ondblclick = () => { const [li, ch] = el.dataset.llAdd!.split(':').map(Number); addCh(li, ch); trboDirtyLists(); renderTrboChLists(kind); });
+  body.querySelectorAll<HTMLElement>('[data-ll-rem]').forEach((el) => el.ondblclick = () => { const [li, i] = el.dataset.llRem!.split(':').map(Number); (cfg.members[cfg.lists[li].itemId] ?? []).splice(i, 1); trboDirtyLists(); renderTrboChLists(kind); });
+  body.querySelectorAll<HTMLElement>('[data-ll-addsel]').forEach((b) => b.onclick = () => {
+    const li = Number(b.dataset.llAddsel); const blk = b.closest('.trbo-dual');
+    const picks = Array.from(blk ? blk.querySelectorAll<HTMLElement>('[data-ll-add].sel') : []).map((el) => Number(el.dataset.llAdd!.split(':')[1]));
+    if (!picks.length) { setStatus('idle', 'Select channels in Available first, then Add >>'); return; }
+    for (const ch of picks) addCh(li, ch); trboDirtyLists(); renderTrboChLists(kind);
+  });
+  body.querySelectorAll<HTMLElement>('[data-ll-remsel]').forEach((b) => b.onclick = () => {
+    const li = Number(b.dataset.llRemsel); const blk = b.closest('.trbo-dual');
+    const idx = Array.from(blk ? blk.querySelectorAll<HTMLElement>('[data-ll-rem].sel') : []).map((el) => Number(el.dataset.llRem!.split(':')[1])).sort((x, y) => y - x);
+    if (!idx.length) { setStatus('idle', 'Select members first, then << Remove'); return; }
+    const arr = cfg.members[cfg.lists[li].itemId] ?? []; for (const i of idx) arr.splice(i, 1); trboDirtyLists(); renderTrboChLists(kind);
+  });
   body.querySelectorAll<HTMLElement>('[data-ll-del]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.llDel); const l = cfg.lists[li]; delete cfg.members[l.itemId]; delete trboRmRssi[l.itemId]; cfg.lists.splice(li, 1); trboDirtyLists(); renderTrboChLists(kind); });
   const nb = body.querySelector<HTMLElement>('[data-ll-newlist]');
   if (nb) nb.onclick = () => { const id = trboNewCapSeq--; cfg.lists.push({ itemId: id, name: `${cfg.defName}${cfg.lists.length + 1}` }); cfg.members[id] = []; if (cfg.hasRssi) trboRmRssi[id] = -108; trboDirtyLists(); renderTrboChLists(kind); };
@@ -4086,8 +4205,10 @@ function renderTrboCapSites(): void {
   const body = document.getElementById('capSitesBody'); if (!body) return;
   const addListBtn = trboFileMode ? '' : `<div class="frow" style="margin-bottom:10px"><button class="mini" data-cs-newlist="1">＋ Add site list</button></div>`;
   if (!trboCapSites.length) { body.innerHTML = addListBtn + `<div class="placeholder">No site lists. ${trboFileMode ? 'This codeplug has none.' : 'Add one, or Read the radio / open a codeplug.'}</div>`; wireTrboSites(body); return; }
-  const refOpts = (sel: number, src: Array<{ itemId: number; name: string }>) =>
-    `<option value="0"${!sel ? ' selected' : ''}>None</option>` + src.map((x) => `<option value="${x.itemId}"${x.itemId === sel ? ' selected' : ''}>${esc(x.name) || '(unnamed)'}</option>`).join('');
+  // Option values are FULL refs (hdrType<<16 | listId), same as stored on the radio — None = 0. (Bare ids made
+  // id 0 = List1 collide with None and wrote type-less refs. Audit 2026-12-19.)
+  const refOpts = (sel: number, src: Array<{ itemId: number; name: string }>, hdr: number) =>
+    `<option value="0"${!sel ? ' selected' : ''}>None</option>` + src.filter((x) => x.itemId >= 0).map((x) => { const v = ((hdr << 16) | (x.itemId & 0xffff)) >>> 0; return `<option value="${v}"${v === (sel >>> 0) ? ' selected' : ''}>${esc(x.name) || '(unnamed)'}</option>`; }).join('');
   body.innerHTML = addListBtn + trboCapSites.map((l, li) => {
     const del = trboFileMode ? '' : `<button class="mini" data-cs-del="${li}" title="Delete list">✕ Delete</button>`;
     const addSite = trboFileMode ? '' : `<div class="frow" style="margin-top:6px"><button class="mini" data-cs-addsite="${li}">＋ Add site</button></div>`;
@@ -4095,9 +4216,9 @@ function renderTrboCapSites(): void {
       ? l.sites.map((s, si) => `<tr>
           <td><input type="number" min="1" max="255" data-cs-siteid="${li}:${si}" value="${s.siteId}" style="width:60px"></td>
           <td><input type="text" maxlength="16" data-cs-name="${li}:${si}" value="${esc(s.name)}" style="width:150px"></td>
-          <td><select data-cs-voice="${li}:${si}">${refOpts(s.voiceRef ?? 0, trboCapVoice)}</select></td>
-          <td><select data-cs-data="${li}:${si}">${refOpts(s.dataRef ?? 0, trboCapData)}</select></td>
-          <td><select data-cs-rx="${li}:${si}">${refOpts(s.rxGroupRef ?? 0, trboRxGroups as any)}</select></td>
+          <td><select data-cs-voice="${li}:${si}">${refOpts(s.voiceRef ?? 0, trboCapVoice, 0x0fa7)}</select></td>
+          <td><select data-cs-data="${li}:${si}">${refOpts(s.dataRef ?? 0, trboCapData, 0x0fa5)}</select></td>
+          <td><select data-cs-rx="${li}:${si}">${refOpts(s.rxGroupRef ?? 0, trboCapRxGroups as any, 0x0fa1)}</select></td>
           ${trboFileMode ? '' : `<td><button class="mini" data-cs-delsite="${li}:${si}" title="Remove site">✕</button></td>`}
         </tr>`).join('')
       : `<tr><td colspan="${trboFileMode ? 5 : 6}" class="dl-empty">No sites in this list</td></tr>`;
@@ -4111,9 +4232,9 @@ function wireTrboSites(body: HTMLElement): void {
   body.querySelectorAll<HTMLInputElement>('[data-cs-listname]').forEach((inp) => inp.oninput = () => { trboCapSites[Number(inp.dataset.csListname)].name = inp.value; trboDirtyLists(); });
   body.querySelectorAll<HTMLInputElement>('[data-cs-siteid]').forEach((inp) => inp.onchange = () => { const [li, si] = two(inp, 'csSiteid'); trboCapSites[li].sites[si].siteId = Math.max(1, Math.min(255, parseInt(inp.value, 10) || 1)); trboDirtyLists(); });
   body.querySelectorAll<HTMLInputElement>('[data-cs-name]').forEach((inp) => inp.oninput = () => { const [li, si] = two(inp, 'csName'); trboCapSites[li].sites[si].name = inp.value; trboDirtyLists(); });
-  body.querySelectorAll<HTMLSelectElement>('[data-cs-voice]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csVoice'); trboCapSites[li].sites[si].voiceRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
-  body.querySelectorAll<HTMLSelectElement>('[data-cs-data]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csData'); trboCapSites[li].sites[si].dataRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
-  body.querySelectorAll<HTMLSelectElement>('[data-cs-rx]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csRx'); trboCapSites[li].sites[si].rxGroupRef = parseInt(sel.value, 10) || 0; trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-voice]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csVoice'); trboCapSites[li].sites[si].voiceRef = (Number(sel.value) >>> 0); trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-data]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csData'); trboCapSites[li].sites[si].dataRef = (Number(sel.value) >>> 0); trboDirtyLists(); });
+  body.querySelectorAll<HTMLSelectElement>('[data-cs-rx]').forEach((sel) => sel.onchange = () => { const [li, si] = two(sel, 'csRx'); trboCapSites[li].sites[si].rxGroupRef = (Number(sel.value) >>> 0); trboDirtyLists(); });
   body.querySelectorAll<HTMLElement>('[data-cs-delsite]').forEach((el) => el.onclick = () => { const [li, si] = two(el, 'csDelsite'); trboCapSites[li].sites.splice(si, 1); trboDirtyLists(); renderTrboCapSites(); });
   body.querySelectorAll<HTMLElement>('[data-cs-addsite]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.csAddsite); const l = trboCapSites[li]; l.sites.push({ itemId: trboNewCapSeq--, name: `Site${l.sites.length + 1}`, siteId: l.sites.length + 1, voiceRef: 0, dataRef: 0, rxGroupRef: 0 }); trboDirtyLists(); renderTrboCapSites(); });
   body.querySelectorAll<HTMLElement>('[data-cs-del]').forEach((el) => el.onclick = () => { const li = Number(el.dataset.csDel); delete trboRmRssi[trboCapSites[li].itemId]; trboCapSites.splice(li, 1); trboDirtyLists(); renderTrboCapSites(); });
@@ -4125,9 +4246,9 @@ function renderTrboQcii(): void {
   const sys = trboQciiSystemList[trboQciiSel];
   trboQcii = sys ? sys.settings : [];
   const edits = sys ? (trboQciiEditsBy[sys.itemId] ??= {}) : trboQciiEdits;
-  renderTrboSettingScreen('view-qcii', 'Quik Call II',
-    'Quik Call II (QCII) analog paging/signaling system — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).' + (trboQciiSystemList.length > 1 ? ' Pick a system above to edit it.' : ''),
-    'Quik Call II System', trboQcii, edits,
+  renderTrboSettingScreen('view-qcii', 'Quik-Call II',
+    'Quik-Call II (QCII) analog paging/signaling system — exact Motorola CPS labels and value ranges. Edit and ⬆ Write to send to the radio (backed up + verified).' + (trboQciiSystemList.length > 1 ? ' Pick a system above to edit it.' : ''),
+    'Quik-Call II System', trboQcii, edits,
     trboQciiSystemList.length ? { systems: trboQciiSystemList, selIdx: trboQciiSel, onSelect: (i) => { trboQciiSel = i; renderTrboQcii(); } } : undefined);
 }
 function renderTrboMdcSys(): void {
@@ -4137,7 +4258,9 @@ function renderTrboMdcSys(): void {
   renderTrboSettingScreen('view-mdcsys', 'MDC System',
     'MDC-1200 analog signaling system — exact Motorola CPS labels and value ranges. Primary/Group IDs are hex. Revert Channel lists this radio’s channels (None / Selected / a specific channel). Edit and ⬆ Write to send to the radio (backed up + verified).' + (trboMdcSystemList.length > 1 ? ' Pick a system above to edit it.' : ''),
     'MDC System', trboMdcSys, edits,
-    trboMdcSystemList.length ? { systems: trboMdcSystemList, selIdx: trboMdcSysSel, onSelect: (i) => { trboMdcSysSel = i; renderTrboMdcSys(); } } : undefined);
+    trboMdcSystemList.length ? { systems: trboMdcSystemList, selIdx: trboMdcSysSel, onSelect: (i) => { trboMdcSysSel = i; renderTrboMdcSys(); } } : undefined,
+    // OEM MDC Sys page: Emergency section (IMG_0389); its PTT Sidetone checkbox is labelled just "PTT Sidetone" there.
+    { title: 'Emergency', names: ['MDCSYS_EMGCYATYPE', 'MDCSYS_EMGCYTYPE', 'MDCSYS_MDCEMGCYPERS', 'MDCSYS_IMPLTRET', 'MDCSYS_PLTRET', 'MDCSYS_EMGCYPTTSTEN'], labels: { MDCSYS_EMGCYPTTSTEN: 'PTT Sidetone' } });
 }
 function renderTrboPhone(settings: TrboSettingRow[]): void {
   renderTrboSettingScreen('view-phone', 'Phone System',
@@ -4234,6 +4357,8 @@ function trboPrivacyTypeCur(): number {
 }
 // Saved Enhanced Privacy keys (keyId → 10-hex), mirrored from main's local key store (~/.massi/privacy_keys.json).
 let trboSavedKeys: Record<string, string> = {};
+let trboBasicPrivacyIndex = 0;          // 1..255 when the user picked a Basic Privacy Key this session (0 = unchanged)
+let trboBasicPrivacyAvailable = false;  // local key file has the OEM Basic Privacy table
 async function refreshTrboSavedKeys(): Promise<void> {
   try { const r = await window.radio.mototrboKeystoreGet(); trboSavedKeys = r.keys ?? {}; } catch { trboSavedKeys = {}; }
 }
@@ -4272,7 +4397,7 @@ function renderTrboSecurity(): void {
       <label>Privacy Type</label>
       <select id="secPrivType" data-help="RC_PRVCYSVCTP">${opts([[0, 'None'], [1, 'Basic'], [2, 'Enhanced']], pt)}</select>
       <label>Basic Privacy Key</label>
-      <input type="number" min="1" max="255" id="secBasicKey" data-help="PRISVC_PKEYIND"${basic ? '' : ' disabled'} placeholder="" title="Shown blank when read from a radio — Motorola redacts the Basic Privacy Key on read.">
+      <input type="number" min="1" max="255" id="secBasicKey" data-help="PRISVC_PKEYIND"${basic && trboBasicPrivacyAvailable ? '' : ' disabled'} value="${trboBasicPrivacyIndex || ''}" placeholder="${basic ? 'hidden by radio — pick 1-255' : ''}" title="The radio hides the Basic Privacy Key on read (Motorola shows it blank too). Pick 1-255 and Write to set it.">
     </div>
     <div style="text-align:center;margin:14px 0 10px">
       <button id="secAddKey" data-help="BTN_ADDPRIVACY"${dis}>Add</button>
@@ -4283,7 +4408,7 @@ function renderTrboSecurity(): void {
       <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th><th style="width:34px"></th></tr></thead>
       <tbody id="secKeyRows">${rows || `<tr><td colspan="4" class="placeholder">${enh ? 'No Enhanced Privacy keys — click Add.' : 'Set Privacy Type to Enhanced to add ARC4 keys.'}</td></tr>`}</tbody>
     </table>
-    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (10 hex digits), up to 16. Like the Motorola CPS, the radio never sends key values back, so you enter them here. Massi remembers them on this computer (${savedCount} saved), and opening a .ctb saves the keys it contains. To put keys on a radio, type them or click <b>Load saved keys onto radio</b>, then <b>⬆ Write</b>. Clone loads your saved keys onto each radio it programs. Basic Privacy Key reads blank on all radios and its write byte is not yet mapped in Massi.</p>
+    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (10 hex digits), up to 16. Like the Motorola CPS, the radio never sends key values back, so you enter them here. Massi remembers them on this computer (${savedCount} saved), and opening a .ctb saves the keys it contains. To put keys on a radio, type them or click <b>Load saved keys onto radio</b>, then <b>⬆ Write</b>. Clone loads your saved keys onto each radio it programs. Basic Privacy Key: the radio hides it on read; pick an index 1–255 and Write to set it (needs a live radio read).</p>
     <div class="trbo-secbar" id="sec-RAS" style="margin-top:28px">Restricted Access to System</div>
     <div style="text-align:center;margin:14px 0 10px">
       <button id="secRasAdd" disabled>Add</button>
@@ -4295,6 +4420,13 @@ function renderTrboSecurity(): void {
     </table>
     <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Restricted Access to System (RAS) is an <b>Available&nbsp;for&nbsp;Purchase</b> feature — it is not enabled on this radio (<code>CFS_RAS = Disabled</code>), so the key list is empty. Massi shows this section to mirror the OEM Security page and displays any RAS keys read from the codeplug (key values are redacted by the radio, shown as <b>Ø</b>); editing is read-only because there is no licensed RAS codeplug to validate a write against.</p>`;
 
+  const bk = document.getElementById('secBasicKey') as HTMLInputElement | null;
+  bk?.addEventListener('change', () => {
+    const v = parseInt(bk.value, 10);
+    if (!(v >= 1 && v <= 255)) { setStatus('bad', 'Basic Privacy Key is 1–255.'); bk.value = trboBasicPrivacyIndex ? String(trboBasicPrivacyIndex) : ''; return; }
+    trboBasicPrivacyIndex = v; trboDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+    setStatus('idle', `Basic Privacy Key ${v} — ⬆ Write to send to the radio`);
+  });
   const typeSel = document.getElementById('secPrivType') as HTMLSelectElement | null;
   typeSel?.addEventListener('change', () => {
     trboSettingsEdits['RC_PRVCYSVCTP'] = parseInt(typeSel.value, 10) || 0;
@@ -4357,62 +4489,64 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
   // TPL Frequency (Hz), TPL Code, Signaling System. Top = Bandwidth/Scan List/Auto Scan/Allow Talkaround/RX Only;
   // VOX + Power Level below. Expert-only fields go in a collapsible "Advanced" section so nothing is lost.
   if (c.channelType === 0) return trboAnalogChannelHtml(c, chk);
-  // Digital / Capacity Plus family — existing field-complete layout (digital Basic-View screenshot not yet
-  // captured, so this is NOT restructured speculatively; THE MAIN RULE).
+  // Digital / Capacity Plus family — OEM Basic View layout from the Motorola CPS digital channel screen (IMG_0429):
+  //   Top = Scan/Roam List, Auto Scan, Color Code (spinner 0-15), Repeater/Time Slot (1/2), Allow Talkaround, RX Only
+  //   RX  = Frequency, Group List   |  Offset (MHz) + Copy  |  TX = Frequency, Contact Name, Emergency System, VOX,
+  //   Power Level, Private Call Confirmed.  Every other digital field → "Advanced (Expert View)" (.trbo-expert), so
+  //   Basic View matches the OEM and nothing is lost. (Audit 2026-12-19; was one long unsectioned form.)
   const cap = TRBO_CAPPLUS_TYPES.has(c.channelType);
   return `
     <div class="trbo-secbar" id="trboch-top">Top</div>
     <div class="form4">
       ${fieldRow('Channel Type', `<select data-tf="channelType">${opts(TRBO_TYPE_OPTS, c.channelType)}</select>`)}
       ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-tf="name" value="${esc(c.name)}">`)}
-      ${fieldRow('Power Level', `<select data-tf="power">${opts(TRBO_PWR_OPTS, c.power)}</select>`)}
-      ${fieldRow('Admit Criteria', `<select data-tf="admit">${opts(TRBO_ADMIT_OPTS, c.admit)}</select>`)}
-      ${fieldRow('TOT (sec)', `<select data-tf="tot">${opts(TRBO_TOT_OPTS, c.tot)}</select>`)}
-      ${fieldRow('RX Only', chk('rxOnly', c.rxOnly))}
-      ${fieldRow('Allow Talkaround', chk('talkaround', c.talkaround))}
-      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
-      ${fieldRow('VOX', chk('vox', c.vox))}
-      ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
-      ${fieldRow('Option Board', chk('optionBoard', c.optionBoard))}
-      ${fieldRow('DPL Turn-Off Code', chk('tocEn', c.tocEn))}
-      ${fieldRow('TPL Reverse Burst', `<select data-tf="revBurst">${opts(TRBO_REVBURST_OPTS, c.revBurst)}</select>`)}
-      ${fieldRow('PL for Data', chk('plReqData', c.plReqData))}
-      ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
-      ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
       ${fieldRow('Scan/Roam List', `<select data-tf="scanRoamRef">${opts(trboScanRoamRefOpts(c), trboScanRoamCur(c))}</select>`)}
-      ${fieldRow('Enhanced GPS', chk('enhancedGps', c.enhancedGps))}
+      ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
+      ${fieldRow('Color Code', `<input type="number" min="0" max="15" step="1" data-tf="colorCode" value="${c.colorCode ?? 0}" style="width:70px">`)}
+      ${fieldRow('Repeater/Time Slot', `<select data-tf="timeslot">${opts([[0, '1'], [1, '2']], c.timeslot)}</select>`)}
+      ${fieldRow('Allow Talkaround', chk('talkaround', c.talkaround))}
+      ${fieldRow('RX Only', chk('rxOnly', c.rxOnly))}
     </div>
 
-    <div class="trbo-secbar" id="trboch-rx">RX</div>
-    <div class="form4">
-      ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('Ref Frequency (MHz)', `<select data-tf="rxRefFreq">${opts(TRBO_REFFREQ_OPTS, c.rxRefFreq)}</select>`)}
-      ${fieldRow('Signaling Squelch', `<select data-tf="rxSigSql">${opts(TRBO_SIGSQL_OPTS, c.rxSigSql)}</select>`)}
-      ${fieldRow('Unmute Rule', `<select data-tf="unmuteRule">${opts(TRBO_UNMUTE_OPTS, c.unmuteRule)}</select>`)}
+    <div class="trbo-cols">
+      <div>
+        <div class="trbo-colbar" id="trboch-rx">RX</div>
+        <div class="trbo-colbox"><div class="form2">
+          <label>Frequency (MHz)</label><input type="number" step="0.000001" data-tf="rxMHz" value="${c.rxMHz ? Number(c.rxMHz).toFixed(6) : ''}">
+          <label>Group List</label><select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>
+        </div></div>
+      </div>
+      <div class="trbo-mid">
+        <small>Offset (MHz)</small>
+        <input type="number" step="0.000001" id="trboChOffset" value="${(((c.txMHz || 0) - (c.rxMHz || 0)) || 0).toFixed(6)}">
+        <button type="button" id="trboChCopyOff" class="pencil" title="Set TX = RX + offset">Copy</button>
+      </div>
+      <div>
+        <div class="trbo-colbar" id="trboch-tx">TX</div>
+        <div class="trbo-colbox"><div class="form2">
+          <label>Frequency (MHz)</label><input type="number" step="0.000001" data-tf="txMHz" value="${c.txMHz ? Number(c.txMHz).toFixed(6) : ''}">
+          <label>Contact Name</label><select data-tf="contactRef">${opts(trboContactRefOpts(c), (c.contactRef ?? 0) >>> 0)}</select>
+          <label>Emergency System</label><select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>
+          <label>VOX</label>${chk('vox', c.vox)}
+          <label>Power Level</label><select data-tf="power">${opts(TRBO_PWR_OPTS, c.power)}</select>
+          <label>Private Call Confirmed</label>${chk('prvtClStPop', c.prvtClStPop)}
+        </div></div>
+      </div>
     </div>
 
-    <div class="trbo-secbar" id="trboch-tx">TX</div>
+    <div class="trbo-expert">
+    <div class="trbo-secbar">Advanced (Expert View)</div>
     <div class="form4">
-      ${fieldRow('Offset (MHz)', `<span class="numcell"><input type="number" step="0.00001" id="trboChOffset" value="5.00000" style="width:110px"><button type="button" id="trboChCopyOff" class="pencil" title="Set TX = RX + offset">Copy RX→TX</button></span>`)}
-      ${fieldRow('Frequency (MHz)', `<input type="number" step="0.00001" data-tf="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('Ref Frequency (MHz)', `<select data-tf="txRefFreq">${opts(TRBO_REFFREQ_OPTS, c.txRefFreq)}</select>`)}
-    </div>
-
-    <div class="trbo-secbar">Digital (DMR)</div>
-    <div class="form4">
-      ${fieldRow('Color Code', `<select data-tf="colorCode">${opts(TRBO_CC_OPTS, c.colorCode)}</select>`)}
-      ${fieldRow('Repeater/Time Slot', `<select data-tf="timeslot">${opts(TRBO_SLOT_OPTS, c.timeslot)}</select>`)}
+      ${fieldRow('Admit Criteria', `<select data-tf="admit">${opts(TRBO_ADMIT_OPTS, c.admit)}</select>`)}
       ${fieldRow('In Call Criteria', `<select data-tf="inCallCrit">${opts(TRBO_INCALL_OPTS, c.inCallCrit)}</select>`)}
+      ${fieldRow('TOT (sec)', `<select data-tf="tot">${opts(TRBO_TOT_OPTS, c.tot)}</select>`)}
+      ${fieldRow('TOT Rekey Delay (sec)', `<input type="number" min="0" max="255" data-tf="totRekeyDelay" value="${c.totRekeyDelay}">`)}
+      ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
+      ${fieldRow('Privacy Alias (Enh)', `<select data-tf="privacyAliasRef">${opts(trboPrivacyRefOpts(c), (c.privacyAliasRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Allow Interruption', chk('allowInterrupt', c.allowInterrupt))}
-      ${fieldRow('Private Call Confirmed', chk('prvtClStPop', c.prvtClStPop))}
       ${fieldRow('Data Call Confirmed', chk('devMedData', c.devMedData))}
       ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
       ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
-      ${fieldRow('Privacy', chk('voicePrivacy', c.voicePrivacy))}
-      ${fieldRow('Privacy Alias (Enh)', `<select data-tf="privacyAliasRef">${opts(trboPrivacyRefOpts(c), (c.privacyAliasRef ?? 0) >>> 0)}</select>`)}
-      ${fieldRow('Contact Name', `<select data-tf="contactRef">${opts(trboContactRefOpts(c), (c.contactRef ?? 0) >>> 0)}</select>`)}
-      ${fieldRow('Group List', `<select data-tf="groupListRef">${opts(trboGroupListRefOpts(c), (c.groupListRef ?? 0) >>> 0)}</select>`)}
-      ${fieldRow('Emergency System', `<select data-tf="emSysRef">${opts(trboEmSysRefOpts(c), (c.emSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('GNSS Revert', `<select data-tf="gpsRevertRef">${opts(trboGpsRevertRefOpts(c), (c.gpsRevertRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Phone Gateway', `<select data-tf="phoneGateway">${opts(TRBO_PHONEGW_OPTS, c.phoneGateway ?? 0)}</select>`)}
@@ -4425,6 +4559,12 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
       ${fieldRow('Emergency Alarm Ack', chk('emAlarmAck', c.emAlarmAck))}
       ${fieldRow('Shared Channel Frequency · Slot 1', chk('scf1', c.scf1))}
       ${fieldRow('Shared Channel Frequency · Slot 2', chk('scf2', c.scf2))}
+      ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
+      ${fieldRow('Option Board', chk('optionBoard', c.optionBoard))}
+      ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
+      ${fieldRow('Enhanced GPS', chk('enhancedGps', c.enhancedGps))}
+      ${fieldRow('RX Ref Frequency (MHz)', `<select data-tf="rxRefFreq">${opts(TRBO_REFFREQ_OPTS, c.rxRefFreq)}</select>`)}
+      ${fieldRow('TX Ref Frequency (MHz)', `<select data-tf="txRefFreq">${opts(TRBO_REFFREQ_OPTS, c.txRefFreq)}</select>`)}
     </div>
     ${cap ? `
     <div class="trbo-secbar">Capacity Plus</div>
@@ -4434,18 +4574,20 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
       ${fieldRow('Slot 2 Channel ID', `<input type="number" value="${c.capPlusSlot2 ?? 0}" disabled title="Read-only in the Motorola CPS — automatically Slot 1 + 1">`)}
       ${fieldRow('Preference Level', `<select data-tf="capPlusPrefLev">${opts(TRBO_CAPPLUS_PREFLEV_OPTS, c.capPlusPrefLev ?? 0)}</select>`)}
       ${fieldRow('Rest Channel Acquisition TOT (min)', `<input type="number" min="0" max="20" data-tf="restChanAcqTot" value="${c.restChanAcqTot ?? 5}">`)}
-    </div>` : ''}`;
+    </div>` : ''}</div>`;
 }
 // Analog (FM) channel page — OEM parallel RX | Offset/Copy | TX columns (IMG_0416). Each column holds
 // Frequency, Squelch Type, DPL Code (Octal), DPL Invert, TPL Frequency (Hz), TPL Code, Signaling System.
 function trboAnalogChannelHtml(c: Record<string, any>, chk: (f: string, v: boolean) => string): string {
+  // OEM greys the tone controls by Squelch Type: CSQ → DPL + TPL off; TPL → DPL off; DPL → TPL off (IMG_0416).
+  const sqDis = (side: 'rx' | 'tx', kind: 'dpl' | 'tpl') => { const t = c[side + 'SquelchTy'] ?? 0; return (kind === 'dpl' ? t !== 2 : t !== 1) ? ' disabled' : ''; };
   const col = (side: 'rx' | 'tx') => `
-      <label>Frequency (MHz)</label><input type="number" step="0.00001" data-tf="${side}MHz" value="${c[side + 'MHz'] || ''}">
+      <label>Frequency (MHz)</label><input type="number" step="0.000001" data-tf="${side}MHz" value="${c[side + 'MHz'] ? Number(c[side + 'MHz']).toFixed(6) : ''}">
       <label>Squelch Type</label><select data-tf="${side}SquelchTy">${opts(TRBO_SQ_OPTS, c[side + 'SquelchTy'])}</select>
-      <label>DPL Code (Octal)</label><input type="number" min="0" max="777" data-tf="${side}Dpl" value="${c[side + 'Dpl'] || 0}">
-      <label>DPL Invert</label>${chk(side + 'DplInvert', c[side + 'DplInvert'])}
-      <label>TPL Frequency (Hz)</label><select data-tf="${side}ToneHz">${trboCtcssOpts(c[side + 'ToneHz'])}</select>
-      <label>TPL Code</label><select data-tf-code="${side}ToneHz">${trboTplCodeOpts(c[side + 'ToneHz'] || 0)}</select>
+      <label>DPL Code (Octal)</label><select data-tf="${side}Dpl" data-sq="${side}-dpl"${sqDis(side, 'dpl')}>${trboDplOpts(c[side + 'Dpl'] || 0)}</select>
+      <label>DPL Invert</label><span><input type="checkbox" data-tf="${side}DplInvert" data-sq="${side}-dpl"${c[side + 'DplInvert'] ? ' checked' : ''}${sqDis(side, 'dpl')}></span>
+      <label>TPL Frequency (Hz)</label><select data-tf="${side}ToneHz" data-sq="${side}-tpl"${sqDis(side, 'tpl')}>${trboCtcssOpts(c[side + 'ToneHz'])}</select>
+      <label>TPL Code</label><select data-tf-code="${side}ToneHz" data-sq="${side}-tpl"${sqDis(side, 'tpl')}>${trboTplCodeOpts(c[side + 'ToneHz'] || 0)}</select>
       <label>Signaling System</label><select data-tf="${side}SigSysRef">${opts(trboSigSysRefOpts(c[side + 'SigSysRef'] ?? 0), (c[side + 'SigSysRef'] ?? 0) >>> 0)}</select>`;
   return `
     <div class="trbo-secbar" id="trboch-top">Top</div>
@@ -4466,7 +4608,7 @@ function trboAnalogChannelHtml(c: Record<string, any>, chk: (f: string, v: boole
       </div>
       <div class="trbo-mid">
         <small>Offset (MHz)</small>
-        <input type="number" step="0.00001" id="trboChOffset" value="5.00000">
+        <input type="number" step="0.00001" id="trboChOffset" value="${(((c.txMHz || 0) - (c.rxMHz || 0)) || 0).toFixed(6)}">
         <button type="button" id="trboChCopyOff" class="pencil" title="Set TX = RX + offset">Copy</button>
       </div>
       <div>
@@ -4520,6 +4662,7 @@ function trboApplyField(c: Record<string, any>, el: HTMLElement): void {
     if (type === 0x0faa) { c.roamListRef = ref; c.scanListRef = 0; }
     else { c.scanListRef = ref; c.roamListRef = 0; }
   }
+  else if (f === 'colorCode') c[f] = Math.max(0, Math.min(15, parseInt(v, 10) || 0));   // OEM spinner 0-15
   else c[f] = parseInt(v, 10) || 0;
 }
 function trboMarkChEdited(c: Record<string, any>): void {
@@ -4562,6 +4705,11 @@ function openTrboModal(i: number): void {
       trboApplyField(c, el);
       if (el.dataset.tf === 'channelType') { openTrboModal(trboDraftIdx); return; } // re-render to toggle sections
       if (el.dataset.tf === 'name') { const t = page.querySelector('.trbo-title'); if (t) t.textContent = `Channel ${c.number} — ${c.name || '(unnamed)'}`; }
+      if (el.dataset.tf === 'rxSquelchTy' || el.dataset.tf === 'txSquelchTy') {   // OEM greying by squelch type
+        const side = el.dataset.tf.slice(0, 2); const t = c[side + 'SquelchTy'] ?? 0;
+        page.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="${side}-dpl"]`).forEach((x) => { x.disabled = t !== 2; });
+        page.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="${side}-tpl"]`).forEach((x) => { x.disabled = t !== 1; });
+      }
       // TPL Frequency changed → keep the linked "TPL Code" dropdown in step (same stored tone field).
       if (el.dataset.tf === 'rxToneHz' || el.dataset.tf === 'txToneHz') {
         const code = page.querySelector<HTMLSelectElement>(`[data-tf-code="${el.dataset.tf}"]`);
@@ -5648,21 +5796,21 @@ $('write').onclick = async () => {
       ? trboZones.filter((z) => !z.isPool).map((z) => ({ itemId: z.itemId, name: z.name }))
       : undefined;
     const n = trboChannels.length;
-    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nCapP ? `${nCapP} Capacity Plus field(s)` : '', nQcii ? `${nQcii} Quik Call II field(s)` : '', nMdcSys ? `${nMdcSys} MDC System field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboTelemetryDirty ? 'telemetry' : '', trboZonesDirty ? 'zones' : '', trboContactsDirty ? 'contacts' : '', trboListsDirty ? 'scan/RX-group lists' : '', trboPrivacyDirty ? 'privacy keys' : '', trboQuickTextDirty ? 'text messages' : '', trboBtnListsDirty ? 'one-touch / number keys' : ''].filter(Boolean).join(' + ');
+    const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nCapP ? `${nCapP} Capacity Plus field(s)` : '', nQcii ? `${nQcii} Quik-Call II field(s)` : '', nMdcSys ? `${nMdcSys} MDC System field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboTelemetryDirty ? 'telemetry' : '', trboZonesDirty ? 'zones' : '', trboContactsDirty ? 'contacts' : '', trboListsDirty ? 'scan/RX-group lists' : '', trboPrivacyDirty ? 'privacy keys' : '', trboQuickTextDirty ? 'text messages' : '', trboBtnListsDirty ? 'one-touch / number keys' : ''].filter(Boolean).join(' + ');
     if (!confirm(
       'Write your channel edits to the XPR 6550?\n\n' +
       'Each changed item is backed up first and read back to verify; on any mismatch it is restored.\n\n' +
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
-      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, false, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits);
+      let r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, false, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits, trboBasicPrivacyIndex || undefined);
       if (!r.ok && r.needsStructuralConfirm) {
         progressTarget = null; setBusy(false);
         const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} item(s) on the radio (channels and/or zones).\n\n` +
           `Every item is backed up first and restored on any failure.\n\nProceed?`);
         if (!ok) { setStatus('idle', 'structural write cancelled'); return; }
         setBusy(true); progressTarget = { btn, label: '⬆ Writing…' };
-        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits);
+        r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits, trboBasicPrivacyIndex || undefined);
       }
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
       if (trboPrivacyDirty) {  // remember the keys just written, so Clone/Write can load them on other radios
@@ -7079,6 +7227,13 @@ $('toolInfoClose').onclick = () => $('toolInfoModal').classList.remove('show');
 $('toolInfoModal').addEventListener('click', (e) => { if (e.target === $('toolInfoModal')) $('toolInfoModal').classList.remove('show'); });
 
 // ---- boot ----
+{ // MOTOTRBO Basic/Expert view: OEM default Basic, else the user's last choice — applied silently at startup.
+  let v: 'basic' | 'expert' = 'basic';
+  try { const st = localStorage.getItem('massi.trboView'); if (st === 'expert' || st === 'basic') v = st; } catch { /* ignore */ }
+  trboView = v; document.body.classList.toggle('trbo-basic', v === 'basic');
+  const b = document.getElementById('trboBasicCheck'); if (b) b.textContent = v === 'basic' ? '✓' : ' ';
+  const e = document.getElementById('trboExpertCheck'); if (e) e.textContent = v === 'expert' ? '✓' : ' ';
+}
 // Runs LAST, after every module-level state var is initialized (see the note by the localStorage restore
 // above): applyRadioModel() renders the selected radio's up-front screens (which read v1Dtmf/v1Fm/
 // v1Freqset/…), so those vars must already be live or its init-render calls throw and abort the handler

@@ -252,7 +252,14 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.12 (2026-12-19)** — removed the stale
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.13 (2026-12-19)** — FULL 1:1 AUDIT of the XPR 6550
+  vs 60 OEM screenshots (498 fields) — ~25 fixes incl. 2 data-safety bugs (Sites ref type stripped; "Selected" refs dropped);
+  Basic Privacy Key writable (table in local key file only). Details + HELD items: `PARITY_GAPS.md` 2026-12-19 audit block.
+  E2E verified: 35/35 UI, live read, reversible writes + air test on Spare-01. Also: MOTOTRBO Clone/Reports/
+  Help Pane/Basic-Expert were UNREACHABLE: they lived only in the hidden `#trboMenubar` (all radios use `#sharedMenubar`
+  since 2026-12-17), so the XPR Tool menu was EMPTY. Moved into the shared menus with `data-tool-radio="mototrbo"`
+  (Tool ▸ Clone, File ▸ Reports, View ▸ Help Pane/Basic/Expert). ⚠ LESSON: verify features by REAL clicks on the
+  VISIBLE menus, never by calling the action from code. Real-click verified. **v1.0.12 (2026-12-19)** — removed the stale
   MOTOTRBO Write/structural confirm text claiming the write path was "NOT yet hardware-proven" (it is: field edits,
   add/delete, clone, key load all HW-proven). Confirms + backup/verify stay. **v1.0.11 (2026-12-19)** — MOTOTRBO: **Massi loads
   Enhanced Privacy keys** (0x0FAB delete→create; air-tested Spare-02/03/04 vs Massimo — see the Enhanced Privacy section

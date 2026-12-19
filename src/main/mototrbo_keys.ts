@@ -73,3 +73,13 @@ export function savePrivacyStore(entries: Array<{ keyId: number; key: string }>)
   try { fs.chmodSync(privacyStorePath(), 0o600); } catch { /* ignore */ }
   return m;
 }
+
+/** Basic Privacy index→value table (OEM PRISVC_PKEYIND_Converter: 256 entries, index 0..255 → 16-bit value
+ *  stored as PRISVC_PKEY). Key material → lives only in ~/.massi/mototrbo.json "basicPrivacy", never in the repo. */
+export function loadBasicPrivacyTable(): number[] | null {
+  try {
+    const j = JSON.parse(fs.readFileSync(keysPath(), 'utf8'));
+    const t = j.basicPrivacy;
+    return Array.isArray(t) && t.length === 256 && t.every((v: any) => Number.isInteger(v) && v >= 0 && v <= 0xffff) ? t : null;
+  } catch { return null; }
+}

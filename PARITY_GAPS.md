@@ -350,6 +350,25 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 
+> 🔍 **2026-12-19 FULL 1:1 AUDIT — 60 OEM screenshots × Massi (498 fields, 4 independent reviewers) + OEM metadata + real-click
+> menu reachability. Fixed + verified E2E (35/35 UI checks with MASSIMO.CTB; live read-only on Spare-01; reversible writes on
+> Spare-01 incl. the Sites regression):**
+> - DATA-SAFETY: Sites refs kept FULL end-to-end (live read stripped the type → Site1 Voice List1 0x0FA70000 became None on ANY
+>   list write); Site RX Group dropdown = Cap+ RX groups (CPLayout 4001, was Digital). "Selected" (0x0000FFFF) in scan P2/TX
+>   Designated/members + roam members now carried verbatim (was dropped or rewritten as 0x0FFBFFFF); rebuildListMembers keeps
+>   non-channel refs instead of silently dropping them. Cap+/Digital RX member lookups by contact KIND (Cap+ #0 showed "Massimo").
+> - Channel: TPL Code = OEM 42 codes (+8Z/9Z/0Z, no raw freqs); TPL Freq = OEM 42; DPL = OEM 83-code dropdown 3-digit; Offset =
+>   real TX−RX (was hard-coded 5.00000); 6-decimal freqs; squelch-type greying; digital editor = OEM IMG_0429 layout (rest Expert).
+> - One Touch: OEM Mode/Call Type lists (were guessed); new Channel column (OTC_HMREVTITEM @10); .ctb used the contact call-type map.
+> - Basic Privacy Key now writable: index 1-255 → OEM table (key material in ~/.massi/mototrbo.json "basicPrivacy", never in repo).
+> - Device Info: Serial = RS_SERIALNUM / Security partition 0x81 type 4112 (was a 64-hex hash); Last Programmed = RI_LPG* /
+>   item 0x47 (was factory date). Digital Emergency Revert on .ctb import. Telemetry 9 columns, QCII contact 7 columns, RX Contacts
+>   column, Menu sections, Analog signaling section, MDC Emergency section, QCII tone+Code rows, dual-list Add>>/<<Remove +
+>   readable headers, Zone List order, Basic view default, OEM help found in nested Desktop folder, Clone/Reports/View in visible menus.
+> - HELD on purpose: Radio IP edit (link hard-codes 192.168.10.1 — would lock Massi out until DHCP discovery exists); add/delete
+>   MDC/QCII/Digital Emergency systems (structural, referenced by contacts/channels — needs HW validation); inline zone-grid edit.
+> - N/A (verified): ARS/TMS Radio ID, Forward to PC, Voice Only — not in the Matrix CPLayout; Signaling System = MDC only by CPLayout.
+
 > ✅ **2026-12-19 (v1.0.11) — ENHANCED PRIVACY KEYS LOAD FROM MASSI + REAL RADIO CLONE. HW air-tested on 3 radios.**
 > - **Keys:** the 40-bit key lives in ENHPRI_CMP_TYPE (0x0FAB) `ENHPRI_PKEY` = Bch @1, 5 bytes (decrypted Matrix
 >   CPLayout; OEM `PCR.CMDBLL.SpecialLogic` copies the key into this field before compile). **The radio only installs a

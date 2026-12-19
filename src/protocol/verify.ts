@@ -1,6 +1,7 @@
 // Protocol self-test — prints the HD2 handshake frame and checks invariants.
 // Run:  npm run verify
 import { parseCtbCodeplug } from '../codeplug/ctb.js';
+import { buildClone as cloneBuild, encodeRadioIdBcd as cloneEncId, encodeRadioName as cloneEncName } from '../codeplug/mototrbo_clone.js';
 import {
   computeDynamicSizeBytes as trboDynSizeBytes,
   fingerprint as trboFingerprint,
@@ -82,6 +83,7 @@ import {
   applyMenu as trboApplyMenu,
   MOTOTRBO_MENU_TYPE,
   radioSettingsFromItems as trboSettingsFromItems,
+  radioConfigFromItems as trboRadioConfigFromItems,
   applyRadioSettings as trboApplySettings,
   accessoriesFromItems as trboAccessoriesFromItems,
   applyAccessories as trboApplyAccessories,
@@ -978,6 +980,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const wSct = trboApplySettings(items as any, { RC_QCIIBASICSELCALL: 1 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
   check('MOTOTRBO GenSet RC_QCIIBASICSELCALL Pre sets byte301 b5 only',
     wSct[301] === (radcfg[301] | 0x20) && wSct.every((b, i) => i === 301 || b === radcfg[i]));
+  // Radio ID (RC_RADIOID @0xA2) = PACKED BCD, HW-proven 2026-12-19 (his radio 3221581 = 03 22 15 81;
+  // spares written BCD 100-104 came up on-air with those IDs). The old binary codec showed 52565377.
+  {
+    const rid = Uint8Array.prototype.slice.call(radcfg); rid.set([0x03, 0x22, 0x15, 0x81], 0xa2);
+    const ritems = [{ part: 0x80, type: MOTOTRBO_RADIO_CFG_TYPE, id: 0, data: rid }, ...items.slice(1)] as any;
+    check('MOTOTRBO Radio ID reads BCD 03 22 15 81 → 3221581 (settings)', trboSettingsFromItems(ritems).find((f) => f.name === 'RC_RADIOID')!.value === 3221581);
+    check('MOTOTRBO Radio ID reads BCD → 3221581 (Radio Information)', trboRadioConfigFromItems(ritems)!.radioId === 3221581);
+    const w102 = trboApplySettings(ritems, { RC_RADIOID: 102 }).find((x: any) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+    check('MOTOTRBO Radio ID 102 writes BCD 00 00 01 02, nothing else changes',
+      w102[0xa2] === 0 && w102[0xa3] === 0 && w102[0xa4] === 0x01 && w102[0xa5] === 0x02 && w102.every((b: number, i: number) => (i >= 0xa2 && i < 0xa6) || b === rid[i]));
+    const wNo = trboApplySettings(ritems, { RC_RADIOID: 3221581 }).find((x: any) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
+    check('MOTOTRBO Radio ID no-op write is byte-identical', wNo.every((b: number, i: number) => b === rid[i]));
+  }
   // Talk Permit Tone composite: RC_TPTEN(byte1 b5) + RC_ANLGTPTEN(byte254 b1). radcfg starts 0 → None.
   check('MOTOTRBO GenSet RC_GUITPT composite reads 0 (None) when both bits clear', val('RC_GUITPT') === 0);
   // write 3 (Analog and Digital) → sets BOTH bits, reads back 3
@@ -1777,6 +1792,35 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DevFeat: every ordered CFS node has an OEM label',
     CFS_FEATURE_ORDER.every((n) => typeof CFS_LABELS[n] === 'string' && CFS_LABELS[n].length > 0));
   check('DevFeat: empty codeplug → no rows (honest live-read posture)', buildDeviceFeatures([]).length === 0);
+}
+
+// ── MOTOTRBO radio-to-radio clone (mototrbo_clone.ts) — synthetic fixtures, HW-proven path ──
+{
+  const mkCfg = (name: string, id: number, pwd = 0) => {
+    const d = new Uint8Array(372); d.set(cloneEncName(name), 0x82); d.set(cloneEncId(id), 0xa2); d[0x6d] = pwd; d[5] = 0x11; return d;
+  };
+  const key = (id: number, fill: number) => { const d = new Uint8Array(40); d[0] = id; d.fill(fill, 1, 6); return { part: 0x80, type: 0x0fab, id, data: d }; };
+  const ch = { part: 0x80, type: 0x0ffb, id: 1, data: new Uint8Array(132).fill(7) };
+  const src = [{ part: 0x80, type: 0x000a, id: 0, data: mkCfg('Massimo', 3221581) }, ch, key(1, 0xff), key(2, 0xff)] as any;
+  const tgt = [{ part: 0x80, type: 0x000a, id: 0, data: mkCfg('', 1, 0x31) }, key(1, 0xff), key(2, 0xff), { part: 0x80, type: 0x0ffb, id: 9, data: new Uint8Array(132) }] as any;
+  check('clone: Radio ID BCD 102 → 00 00 01 02', [...cloneEncId(102)].join(',') === '0,0,1,2');
+  check('clone: Radio ID BCD 3221581 → 03 22 15 81', [...cloneEncId(3221581)].join(',') === '3,34,21,129');
+  const b = cloneBuild(src, tgt, 'Spare-05', 105);
+  check('clone: builds clean', b.problems.length === 0);
+  check('clone: target gets its OWN name + ID', b.after?.name === 'Spare-05' && b.after?.id === 105);
+  check('clone: target CPS password kept', b.result.find((x: any) => x.type === 0x000a)!.data[0x6d] === 0x31);
+  check('clone: settings bytes copied from source', b.result.find((x: any) => x.type === 0x000a)!.data[5] === 0x11);
+  check('clone: matching key slots kept from target, not rewritten', b.keptTargetKeySlots && !b.overwrites.some((x: any) => x.type === 0x0fab) && !b.creates.some((x: any) => x.type === 0x0fab));
+  check('clone: source channel created, target-only channel deleted', b.creates.some((x: any) => x.type === 0x0ffb && x.id === 1) && b.deletes.some((x: any) => x.type === 0x0ffb && x.id === 9));
+  check('clone: only part 0x80 touched', [...b.creates, ...b.overwrites, ...b.deletes].every((x: any) => x.part === 0x80));
+  const tgtNoKeys = tgt.filter((x: any) => x.type !== 0x0fab);
+  const b2 = cloneBuild(src, tgtNoKeys, 'Spare-06', 106);
+  check('clone: target without key slots gets the source slots (so channel refs resolve)', !b2.keptTargetKeySlots && b2.creates.filter((x: any) => x.type === 0x0fab).length === 2);
+  check('clone: REFUSES when the connected radio is the source', cloneBuild(src, src, 'Spare-07', 107).problems.some((p: string) => p.includes('source radio')));
+  check('clone: REFUSES a duplicate of the source Radio ID', cloneBuild(src, tgt, 'X', 3221581).problems.length > 0);
+  const tgtOther = [{ part: 0x80, type: 0x000a, id: 0, data: new Uint8Array(300) }] as any;
+  check('clone: REFUSES a different model/firmware (config size mismatch)', cloneBuild(src, tgtOther, 'X', 108).problems.some((p: string) => p.includes('different model')));
+  check('clone: REFUSES empty name / out-of-range ID', cloneBuild(src, tgt, '', 109).problems.length > 0 && cloneBuild(src, tgt, 'X', 0).problems.length > 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

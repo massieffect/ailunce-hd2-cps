@@ -104,10 +104,13 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   memory usage + every programmed list, Print/Save-PDF via hidden iframe, `buildTrboReportHtml`/`openTrboReports`);
   **Basic/Expert toggle** (View ▸ Basic/Expert — global view filter; OEM tiering lives in UI DLLs, not CPLayout/
   ModelTiering, so Massi ships the full superset = Expert and tags its "Advanced (Expert View)" sections `.trbo-expert`,
-  `body.trbo-basic` hides them, `setTrboView`); **Clone** (Device ▸ Clone — honest brick-safe modal: Massi's write is a
-  DIFF vs the connected radio, NO whole-image write, and a cross-radio clone needs a 2nd radio to HW-validate, so the
-  destructive one-click clone stays GATED per brick-safety rules; the modal gives the guided Read→review→Write workflow
-  + a non-destructive read→write-back self-test, `openTrboClone`); **Device Info Codeplug Memory Usage** (conic-gradient
+  `body.trbo-basic` hides them, `setTrboView`); **Clone** (Device ▸ Clone — REAL radio-to-radio clone as of 2026-12-19, `src/codeplug/mototrbo_clone.ts` +
+  IPC `radio:mototrboClone{Source,Preview,Write}` + `openTrboClone`. Source = last LIVE read; target gets its own Radio
+  Name + BCD Radio ID; Preview reads the target and writes nothing; Write re-reads and refuses if the radio changed, then
+  structural write commit=true. Part 0x80 only — never 0x81/0x82 (serial/calibration); keeps target CPS password; keeps
+  the target's own 0x0FAB key slots when slot IDs match. Refuses: source radio connected, duplicate source ID, config-size
+  mismatch (different model/fw). Same algorithm cloned 5 of his spares on HW (IDs 100-104); in-app guards proven live
+  on Spare-04 read-only. 14 verify anchors.); **Device Info Codeplug Memory Usage** (conic-gradient
   pie + Description|Percentage|Size table = OEM IMG_0430 — computed in `main.ts` from REAL live-read items: Used = Σ
   part-0x80 item `data.length`; Channels and Zones = types 0x0FFB+0x0FFC+0x0FFD; Other = rest; Total = 162740 (observed
   XPR6550 App_Partition capacity constant); shown on a LIVE read only — the `.ctb` is XML with no raw byte sizes so the
@@ -201,6 +204,16 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   handshake + radio's master-status greeting. No hub, no Windows. Mine confirmed `mototrbo.inf` binds 0cad:1021
   to RNDIS (mot.rndis5/6).
 
+## MOTOTRBO Enhanced Privacy keys — Massi NEVER writes them (2026-12-19)
+Motorola's own field metadata (decrypted `Common.Metadata.dll` resource `DBFile.Set.PCR.EnhancedPrivacyKeys`) marks
+`ENHPRI_PKEY` (key value) and `ENHPRI_PKEYALIAS` as **`IsVirtual="true"`** on the device: they are not stored in the
+codeplug; the OEM CPS loads them into the radio's protected store through a separate path. Writing key bytes into the
+0x0FAB item does nothing on-air (HW air test: Massi-written keys FAILED, OEM-entered keys passed). So the Security
+key table is READ-ONLY in Massi, main.ts ignores `privacyEdits`, and Clone keeps a target's own slots. Owner enters
+the 16 keys in the Motorola CPS once per radio. Making Massi load keys would need ONE wire capture of the OEM key-write
+(PSDT section ID + payload); never guess a secure-memory address (brick risk). `.ctb` imports show key values
+"(from file)" for reference only.
+
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.
 - **Exhaust the provided OEM CPS before asking him to run it.** When the OEM CPS is on disk, mine EVERY file for the field map first — label resource (english.ini), the `.exe` (ASCII + UTF-16 strings; VB6 holds offsets in compiled code), any `.rdt`/`.dat`/`.mdb`/default-codeplug/template (dump + parse; may be diffable or hold the map), DB-engine DLLs (DAO/Jet → hunt for `.mdb`). Only after that is empty do you ask him to open the Windows CPS / do a capture, and say what you already checked. Asking him to connect/run the OEM CPS before reading the files he handed you is the lazy failure.
@@ -244,7 +257,7 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
   screen, not on General Settings where the OEM has them). Fix: `XML_TAG_ALIAS` maps RC_RADIONAME→RC_RADIOALIAS,
   RC_RADIOID→RC_SUBSCRIBERID. Verified vs his `MASSIMO.CTB`: General Settings now shows Radio Name=MASSIMO,
   Radio ID=3221581. (The LIVE-radio read already populated both — `settingsFromItems` reads by OFFSET, not
-  name; `RC_RADIOID` is binary 24-bit, CPLayout max 16776415 = DMR range, NOT BCD like the contact Call ID.)
+  name.) ⚠ CORRECTED 2026-12-19: `RC_RADIOID` IS packed BCD (4 bytes) like the contact Call ID — the earlier "binary 24-bit" note was WRONG. His radio stores 3221581 as `03 22 15 81`; the binary read showed 52565377 (and spares showed 258/260 for 102/104). Live-read proven: Spare-04 now reads ID 104. Fixed in `genReadRaw`/`genWriteRaw` (`BCD_GEN_FIELDS`) + `radioConfigFromItems`.
   **v1.0.9 (2026-12-18)** — MOTOTRBO
   **digital contact DMR Call ID = packed BCD** fix (was binary → OEM **Error 1073 / HEXOUTOFRANGE**).
   The 0x0FBE digital-contact let's Call ID (byte +12, 4 bytes) is **packed BCD** (8 decimal digits, MS

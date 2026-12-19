@@ -1403,7 +1403,7 @@ export interface MototrboZone {
 // ── Radio-wide config (RAD_CFG_CMP_TYPE, ISH type 0x000A) ──
 // His 372-byte item = 312-byte RAD_CFG + the 60-byte password struct. Identity fields validated
 // vs his real codeplug: RC_RADIOALIAS @0x82 (32-byte UTF-16 BE = "Massimo"), RC_SUBSCRIBERID @0xA2
-// (u32 DMR radio ID = 1795), RC_CPPASSWORD @0x6C (ASCII CPS password = "fun"), RC_LANGSELECT @0xAE.
+// (packed-BCD DMR radio ID, 4 bytes), RC_CPPASSWORD @0x6C (ASCII CPS password = "fun"), RC_LANGSELECT @0xAE.
 export const MOTOTRBO_RADIO_CFG_TYPE = 0x000a;
 export interface MototrboRadioConfig {
   radioName: string;
@@ -1427,7 +1427,7 @@ export function radioConfigFromItems(items: MototrboItem[]): MototrboRadioConfig
   const d = it.data;
   return {
     radioName: rdU16Z(d, 0x82, 32),
-    radioId: rdU32(d, 0xa2),
+    radioId: bcdToNum(d, 0xa2, 4),     // RC_SUBSCRIBERID = packed BCD (see BCD_GEN_FIELDS)
     cpsPassword: rdU16Z(d, 0x6c, 16),   // RC_CPPASSWORD (UTF-16 BE)
     language: rdU16Z(d, 0xae, 10),      // RC_LANGSELECT (UTF-16 BE, e.g. "en-us")
   };
@@ -1657,7 +1657,8 @@ export function privacyKeysFromItems(items: MototrboItem[]): MototrboPrivacyKey[
     const key = Array.from(it.data.slice(1, 6)).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     // The radio redacts the Key Value on read (returns all-zero). Flag an all-zero read key as
     // redacted so the UI shows "Ø" (like the OEM) rather than a real 0000000000 key.
-    const redacted = it.data.slice(1, 6).every((b) => b === 0);
+    // XPR 6550 R01.06.10 returns all-FF; other firmware all-00. Either = hidden.
+    const redacted = it.data.slice(1, 6).every((b) => b === 0) || it.data.slice(1, 6).every((b) => b === 0xff);
     out.push({ itemId: it.id, keyId: it.data[0], key, name: rdU16Z(it.data, 6, MOTOTRBO_ENHPRI_LEN - 6), redacted });
   }
   return out;
@@ -1763,13 +1764,19 @@ function genRawFromScaled(f: GenField, disp: number): number {
   if (f.step == null) return Math.round(disp);
   return Math.round((disp - (f.min ?? 0)) / f.step);
 }
+// RC_RADIOID (RC_SUBSCRIBERID @0xA2) is PACKED BCD like the contact Call ID, NOT binary. HW-proven
+// 2026-12-19: his "Massimo" radio stores 3221581 as 03 22 15 81 (MASSIMO.CTB says 3221581), and spare
+// radios written with BCD IDs 100-104 came up on-air with those IDs. The old binary read showed 52565377.
+const BCD_GEN_FIELDS = new Set(['RC_RADIOID']);
 function genReadRaw(f: GenField, d: Uint8Array): number {
+  if (BCD_GEN_FIELDS.has(f.name)) return bcdToNum(d, f.off, f.size || 4);
   if (f.bit >= 0 && f.width > 0 && f.width <= 8) return rdGenBits(d, f.off, f.bit, f.width);
   if (f.type === 'UInt16' || f.type === 'Int16') return rdU16(d, f.off);
   if (f.type === 'UInt32' || f.type === 'Int32') return rdU32(d, f.off);
   return d[f.off];
 }
 function genWriteRaw(f: GenField, d: Uint8Array, raw: number): void {
+  if (BCD_GEN_FIELDS.has(f.name)) { numToBcd(d, f.off, f.size || 4, raw); return; }
   if (f.bit >= 0 && f.width > 0 && f.width <= 8) wrGenBits(d, f.off, f.bit, f.width, raw);
   else if (f.type === 'UInt16' || f.type === 'Int16') wrU16(d, f.off, raw);
   else if (f.type === 'UInt32' || f.type === 'Int32') wrU32(d, f.off, raw);

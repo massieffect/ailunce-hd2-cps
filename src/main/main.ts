@@ -769,10 +769,10 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (mdcSysEdits) for (const s of mdcSysEdits) if (s.edits && Object.keys(s.edits).length) work = applyMdcSystem(work, s.edits, s.itemId);
     if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
     if (telemetryEdits && telemetryEdits.length) work = applyTelemetry(work, telemetryEdits);
-    // Enhanced-Privacy (ARC4) key table (0x0FAB). Sent whenever the Security screen is dirty; when the
-    // table is unchanged this rebuilds byte-identical items (diff no-op). Add/delete of a key is a
-    // structural change (±one 0x0FAB item) and flows through the same confirm + integrity recompute.
-    if (privacyEdits) work = applyPrivacyKeys(work, privacyEdits as any);
+    // Enhanced Privacy key table is NEVER written by Massi. The key value/alias are IsVirtual device fields
+    // (OEM metadata) loaded into the radio's protected store by the Motorola CPS — writing 0x0FAB here does
+    // nothing on-air and rewriting the items risks disturbing keys the owner loaded in the OEM. Ignored.
+    void privacyEdits; void applyPrivacyKeys;
     // Text Messages (Quick Text, 0x0FBB): the full desired message list. Rebuilds the 0x0FBB item set
     // (overwrite existing strings, add new cloned records, drop removed) — structural when count changes.
     if (quickTextEdits) work = applyQuickText(work, quickTextEdits);
@@ -916,6 +916,88 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     }
   } catch (err: any) {
     return { ok: false, error: String(err?.message ?? err) };
+  }
+});
+
+// ---- MOTOTRBO radio-to-radio CLONE (Device ▸ Clone) ----
+// Source = the last LIVE radio read (lastTrboItems). Two steps, mirroring the simulate-then-write pattern
+// that cloned 5 of the owner's XPR 6550s on HW (2026-12-19):
+//   preview: connect the TARGET, read part 0x80, build the clone, return its identity + the diff. Writes nothing.
+//   write:   reconnect, re-read, refuse unless the target is byte-identical to what was previewed (same radio,
+//            unchanged), then structural write with commit=true (radio resets). Only part 0x80 is touched;
+//            serial/calibration partitions 0x81/0x82 and Enhanced Privacy key values are never written.
+let trboClonePlan: { name: string; id: number; target: Array<{ part: number; type: number; id: number; data: Buffer }>; result: any[] } | null = null;
+async function trboOpenRadio(prog: (p: string, d: number, t: number) => void) {
+  const { MototrboLink } = await import('./mototrbo_link.js');
+  const { MototrboRadio } = await import('./mototrbo.js');
+  const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
+  const keys = loadMototrboKeys();
+  if (!keys) throw new Error(`MOTOTRBO auth keys not configured (${keysPath()})`);
+  const link = new MototrboLink();
+  prog('connecting to target radio', 0, 4);
+  await link.connect();
+  const radio = new MototrboRadio(link, keys);
+  prog('authenticating', 1, 4);
+  if (!(await radio.authenticate())) { try { await link.close(); } catch { /* ignore */ } throw new Error('XNL authentication failed'); }
+  await radio.drain();
+  prog('unlocking', 2, 4);
+  if (!(await radio.unlockSecurity())) { try { await link.close(); } catch { /* ignore */ } throw new Error('security unlock refused by radio'); }
+  return { link, radio };
+}
+ipcMain.handle('radio:mototrboCloneSource', async () => {
+  if (!lastTrboItems) return { ok: false, error: 'Read the SOURCE radio first (⬇ Read) — the clone copies the last radio read.' };
+  const { identityOf } = await import('../codeplug/mototrbo_clone.js');
+  const { channelsFromItems, zonesFromItems, contactsFromItems } = await import('../codeplug/mototrbo.js');
+  const items = lastTrboItems as any;
+  return { ok: true, source: identityOf(items), channels: channelsFromItems(items).length, zones: zonesFromItems(items).length, contacts: contactsFromItems(items).length };
+});
+ipcMain.handle('radio:mototrboClonePreview', async (_e, name: string, id: number) => {
+  trboClonePlan = null;
+  try {
+    if (!lastTrboItems) return { ok: false, error: 'Read the SOURCE radio first (⬇ Read) — the clone copies the last radio read.' };
+    const { buildClone, validateCloneIdentity } = await import('../codeplug/mototrbo_clone.js');
+    const pre = validateCloneIdentity(String(name ?? ''), Number(id), lastTrboItems as any);
+    if (pre) return { ok: false, error: pre };
+    const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
+    const { link, radio } = await trboOpenRadio(prog);
+    try {
+      prog('reading target radio', 3, 4);
+      const target = (await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t))) as any[];
+      const b = buildClone(lastTrboItems as any, target as any, String(name), Number(id));
+      if (b.problems.length) return { ok: false, error: b.problems.join(' ') };
+      trboClonePlan = { name: String(name), id: Number(id), target: target.map((it) => ({ part: it.part, type: it.type, id: it.id, data: Buffer.from(it.data) })), result: b.result };
+      return { ok: true, before: b.before, after: b.after, creates: b.creates.length, overwrites: b.overwrites.length, deletes: b.deletes.length, keptTargetKeySlots: b.keptTargetKeySlots };
+    } finally { try { await link.close(); } catch { /* ignore */ } }
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.handle('radio:mototrboCloneWrite', async () => {
+  const plan = trboClonePlan;
+  if (!plan) return { ok: false, error: 'Preview the clone first.' };
+  try {
+    const { diffItems } = await import('../codeplug/mototrbo_clone.js');
+    const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
+    const { link, radio } = await trboOpenRadio(prog);
+    try {
+      prog('re-reading target radio', 3, 4);
+      const now = (await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t))) as any[];
+      // Same radio, unchanged since preview? (A swapped or re-programmed radio must be previewed again.)
+      const drift = diffItems(now as any, plan.target as any);
+      if (drift.creates.length || drift.overwrites.length || drift.deletes.length) {
+        trboClonePlan = null;
+        return { ok: false, error: 'The connected radio is not the one you previewed (or it changed since). Nothing was written — preview again.' };
+      }
+      const d = diffItems(plan.result, now as any);
+      if (!d.creates.length && !d.overwrites.length && !d.deletes.length) { trboClonePlan = null; return { ok: true, written: 0, message: 'target already matches — nothing to write' }; }
+      const res = await radio.writeItemsStructural(d.creates as any, d.overwrites as any, d.deletes as any, (p, dn, t) => prog(p, dn, t), true);
+      // The editor now mirrors the radio that was just programmed, so a later Write diffs against IT.
+      lastTrboItems = plan.result as any;
+      trboClonePlan = null;
+      return { ok: true, written: res.written, created: res.created, deleted: res.deleted, name: plan.name, id: plan.id };
+    } finally { try { await link.close(); } catch { /* ignore */ } }
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
   }
 });
 

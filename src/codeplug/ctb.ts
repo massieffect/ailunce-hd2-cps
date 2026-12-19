@@ -551,16 +551,28 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     });
   }
 
-  // ── zones (ZN_PER_ASGN_DLH: name + per-zone channel membership via the chain walk) ──
+  // ── zones (ZN_PER_ASGN_DLH: name + per-zone channel membership) ──
   // ZP_ZONETYPE 1 = user zone, 0 = Channel Pool. Members (ZP_PERSITID) are channel CNV_PER_CMP_TYPE
   // ListIDs; the renderer expects 1-based positions in the channel display order, so map id→position.
+  // NOTE: zone membership in the `.ctb` is NOT a linked list — every ZN_PER_ASGN_DLL_TYPE record has a
+  // null NTLLISH next-pointer and the DLH FTLLISH head is 0/NULL (vestigial in this serialization). The
+  // members are simply ALL DLL records whose ListID == the zone's ListID, in ListLetID order. walkChain
+  // reads zero here (or, on a stray non-null FTLLISHTYPE, a wrong partial), so group by ListID instead.
+  // Verified 116/116 members across 13 zones against a real XPR 6550 `.ctb`.
   const chanPosById = new Map<number, number>();
   channels.forEach((c, i) => chanPosById.set((c as any).itemId, i + 1));
+  const zoneMembersById = new Map<number, Array<{ letId: number; chanId: number }>>();
+  for (const { attrs, body } of elements(xml, 'ZN_PER_ASGN_DLL_TYPE')) {
+    const zid = attrNum(attrs, 'ListID');
+    const arr = zoneMembersById.get(zid) ?? [];
+    arr.push({ letId: attrNum(attrs, 'ListLetID'), chanId: gi(body, 'ZP_PERSITID') });
+    zoneMembersById.set(zid, arr);
+  }
   const zones: Array<Record<string, any>> = [];
   for (const { attrs, body } of elements(xml, 'ZN_PER_ASGN_DLH_TYPE')) {
     const id = listId(attrs);
     const ztype = gi(body, 'ZP_ZONETYPE');
-    const memberChanIds = walkChain(xml, 'ZN_PER_ASGN_DLL_TYPE', 'ZP_PERSITID', id, gi(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHID'), g(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE'));
+    const memberChanIds = (zoneMembersById.get(id) ?? []).sort((a, b) => a.letId - b.letId).map((m) => m.chanId);
     const channelNumbers = memberChanIds.map((cid) => chanPosById.get(cid)).filter((n): n is number => n != null);
     zones.push({ itemId: id, name: g(body, 'ZP_ZONEALIAS') ?? '', zoneIndex: gi(body, 'ZP_ZI'), zoneType: ztype, isPool: ztype === 0, channelNumbers });
   }

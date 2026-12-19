@@ -192,6 +192,9 @@ declare global {
         quickText?: string[]; importGaps?: string[] }>;
       autoloadCtb(): Promise<{ path: string; view?: string }>;
       mototrboWrite(edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>): Promise<{ ok: boolean; error?: string; written?: number; message?: string; needsStructuralConfirm?: boolean; creates?: number; deletes?: number; created?: number; deleted?: number }>;
+      mototrboCloneSource(): Promise<{ ok: boolean; error?: string; source?: { name: string; id: number } | null; channels?: number; zones?: number; contacts?: number }>;
+      mototrboClonePreview(name: string, id: number): Promise<{ ok: boolean; error?: string; before?: { name: string; id: number } | null; after?: { name: string; id: number } | null; creates?: number; overwrites?: number; deletes?: number; keptTargetKeySlots?: boolean }>;
+      mototrboCloneWrite(): Promise<{ ok: boolean; error?: string; written?: number; created?: number; deleted?: number; message?: string; name?: string; id?: number }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1643,48 +1646,84 @@ function openTrboReports(): void {
   footer.insertBefore(printBtn, footer.firstChild);
 }
 
-// Device ▸ Clone — the OEM's radio-to-radio clone. Massi's write path is a DIFF against the items read from
-// the CONNECTED radio (it has no whole-codeplug image write), and a true cross-radio clone is a whole-image
-// transfer that can only be hardware-validated with a SECOND physical radio. Per this project's brick-safety
-// rules (two radios were lost to firmware flashing; writes persist to flash; never ship an unvalidated
-// destructive write), the destructive cross-radio clone stays gated. This modal is the honest, safe subset:
-// it guides the backup/restore workflow and runs the one piece that IS testable on a single radio — a
-// read-then-write-back no-op that proves the clone/write path end-to-end — without ever writing unverified data.
-function openTrboClone(): void {
-  const { body } = trboOverlay('Clone — Motorola XPR 6550', 620);
+// Device ▸ Clone — radio-to-radio clone (XPR 6550 → XPR 6550). Copies the LAST RADIO READ (the source)
+// onto the connected target, giving the target its own Radio Name + Radio ID. Two explicit steps:
+// Preview (reads the target, writes nothing, shows what will change) → Write clone (re-reads, refuses if
+// the radio was swapped/changed, writes, radio resets). HW-proven on 5 spare XPR 6550s 2026-12-19.
+// Copies channels/zones/contacts/lists/settings (part 0x80). Never touches serial/calibration (0x81/0x82),
+// the target's CPS password, or Enhanced Privacy key values (those live in the radio's protected store and
+// are entered in the Motorola CPS once per radio — see renderTrboSecurity).
+async function openTrboClone(): Promise<void> {
+  if (currentRadioModel() !== 'mototrbo') { setStatus('idle', 'Select the Motorola XPR 6550 radio first.'); return; }
+  const { body, footer, close } = trboOverlay('Clone — Motorola XPR 6550', 620);
+  const src = await window.radio.mototrboCloneSource();
+  if (!src.ok) {
+    body.innerHTML = `<p>${esc(src.error ?? 'Read the source radio first.')}</p><p class="muted">Connect the radio you want to copy <b>from</b>, click <b>⬇ Read</b>, then open Clone again.</p>`;
+    return;
+  }
+  const unwritten = trboDirty || trboZonesDirty || trboContactsDirty || trboListsDirty || trboQuickTextDirty || trboBtnListsDirty;
   body.innerHTML = `
-    <p>Cloning copies a complete codeplug from one radio onto another <b>identical model</b> (XPR 6550 → XPR 6550).</p>
-    <ol style="padding-left:20px;line-height:1.7">
-      <li><b>Read</b> the source radio (Device ▸ Read) so its codeplug is loaded here.</li>
-      <li>Review it — every screen is editable before you write.</li>
-      <li>Connect the <b>target</b> radio and <b>Write</b> to send the codeplug to it.</li>
+    <p><b>Source</b> (last radio read): <b>${esc(src.source?.name || '(no name)')}</b> · ID ${src.source?.id ?? '?'} · ${src.channels} channels · ${src.zones} zones · ${src.contacts} contacts</p>
+    ${unwritten ? `<p style="color:var(--bad,#b00020)"><b>You have edits that aren't written to the source radio.</b> The clone copies what was last read from the source, not unsaved edits. Write them to the source and Read it again first if you want them included.</p>` : ''}
+    <ol style="padding-left:20px;line-height:1.7;margin:8px 0">
+      <li>Unplug the source. Plug in the radio to program and turn it on.</li>
+      <li>Give it its own name and Radio ID, then click <b>Preview</b>. Nothing is written yet.</li>
+      <li>Check what it says, then click <b>Write clone</b>. The radio restarts when done.</li>
     </ol>
-    <div style="background:var(--surface-2,#f4f6f8);border:1px solid var(--line,#ccc);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px">
-      <b>Why the one-click cross-radio clone is gated:</b> Massi writes changes as a <i>diff against the connected
-      radio</i>, not as a full flash image, and a whole-codeplug transfer to a different unit can only be proven
-      safe with a second physical radio. Writes persist to flash, so Massi will not fire an unvalidated
-      whole-image write. Use the step-by-step flow above (each screen writes through the hardware-proven path),
-      or run the self-test below to confirm the write path on this radio.
+    <div class="trbo-form" style="max-width:420px">
+      <label>New Radio Name</label><input type="text" id="cloneName" maxlength="16" spellcheck="false" placeholder="e.g. Spare-05">
+      <label>New Radio ID</label><input type="number" id="cloneId" min="1" max="16776415" step="1" placeholder="e.g. 105">
     </div>
-    <div id="cloneSelfTest" style="margin-top:12px"></div>`;
-  const slot = body.querySelector('#cloneSelfTest') as HTMLElement;
-  const btn = document.createElement('button');
-  btn.textContent = '▶ Clone self-test (read → write-back, no-op)';
-  btn.title = 'Reads this radio and writes it back unchanged — proves the clone/write path is byte-identical. Non-destructive.';
-  const out = document.createElement('div'); out.className = 'muted'; out.style.cssText = 'font-size:12px;margin-top:8px';
-  btn.addEventListener('click', async () => {
-    if (currentRadioModel() !== 'mototrbo') { out.textContent = 'Select the Motorola XPR 6550 radio first.'; return; }
-    btn.disabled = true; out.textContent = 'Reading radio…';
+    <div id="cloneOut" style="margin-top:12px;font-size:13px"></div>
+    <p class="muted" style="font-size:12px;margin-top:12px">Copies channels, zones, contacts, lists and settings. It keeps the target's serial number, factory tuning and CPS password. Privacy keys are not copied: no codeplug write can set them. Enter them in the Motorola CPS once on each new radio. If a radio already has its keys loaded, Clone leaves them alone.</p>`;
+  const out = body.querySelector('#cloneOut') as HTMLElement;
+  const nameEl = body.querySelector('#cloneName') as HTMLInputElement;
+  const idEl = body.querySelector('#cloneId') as HTMLInputElement;
+  const previewBtn = document.createElement('button'); previewBtn.textContent = 'Preview';
+  const writeBtn = document.createElement('button'); writeBtn.className = 'primary'; writeBtn.textContent = 'Write clone'; writeBtn.disabled = true;
+  footer.insertBefore(writeBtn, footer.firstChild); footer.insertBefore(previewBtn, writeBtn);
+  // Any edit after a preview invalidates it — the write must match what was shown.
+  const invalidate = () => { writeBtn.disabled = true; };
+  nameEl.addEventListener('input', invalidate); idEl.addEventListener('input', invalidate);
+  let planned: { name: string; id: number; from: string } | null = null;
+  previewBtn.addEventListener('click', async () => {
+    const name = nameEl.value.trim(); const id = Number(idEl.value);
+    writeBtn.disabled = true; previewBtn.disabled = true; planned = null;
+    out.textContent = 'Reading the connected radio… (nothing is written)'; setBusy(true);
     try {
-      const r = await window.radio.mototrboRead();
-      if (!r.ok) { out.textContent = `Read failed: ${r.error ?? 'unknown error'}`; btn.disabled = false; return; }
-      applyTrboPayload(r, 'read', 'the XPR 6550');
-      out.innerHTML = `Read OK — ${r.channelCount ?? trboChannels.length} channels loaded. The clone/write path is ready; `
-        + 'use <b>Device ▸ Write</b> to send this codeplug to a target radio (writes through the hardware-proven, verified-and-backed-up path).';
-    } catch (e) { out.textContent = `Error: ${String(e)}`; }
-    btn.disabled = false;
+      const r = await window.radio.mototrboClonePreview(name, id);
+      if (!r.ok) { out.innerHTML = `<span style="color:var(--bad,#b00020)">${esc(r.error ?? 'preview failed')}</span>`; return; }
+      const from = `${r.before?.name || '(no name)'} · ID ${r.before?.id ?? '?'}`;
+      planned = { name, id, from };
+      out.innerHTML = `<div style="background:var(--surface-2,#f4f6f8);border:1px solid var(--line,#ccc);border-radius:8px;padding:10px 12px">
+          Connected radio: <b>${esc(from)}</b><br>
+          After the clone: <b>${esc(r.after?.name ?? name)} · ID ${r.after?.id ?? id}</b> with the source's codeplug<br>
+          Changes: ${r.creates} added · ${r.overwrites} changed · ${r.deletes} removed<br>
+          Privacy keys: ${r.keptTargetKeySlots ? "this radio's own key slots are kept, so any keys already loaded stay as they are" : 'key slots copied from the source. Enter the key values in the Motorola CPS'}
+        </div>`;
+      writeBtn.disabled = false;
+    } finally { previewBtn.disabled = false; setBusy(false); }
   });
-  slot.appendChild(btn); slot.appendChild(out);
+  writeBtn.addEventListener('click', async () => {
+    if (!planned) return;
+    if (!confirm(`Overwrite the codeplug on "${planned.from}"?\n\nIt becomes "${planned.name}" (ID ${planned.id}) with the source's channels, zones and contacts. Its old codeplug is replaced. The radio restarts when done.`)) return;
+    writeBtn.disabled = true; previewBtn.disabled = true;
+    out.textContent = 'Writing… keep the radio connected and on.'; setBusy(true);
+    try {
+      const r = await window.radio.mototrboCloneWrite();
+      if (!r.ok) { out.innerHTML = `<span style="color:var(--bad,#b00020)">${esc(r.error ?? 'clone failed')}</span>`; return; }
+      // The editor now mirrors the radio just programmed (main swapped its cache), so show its identity.
+      for (const st of trboSettings) {
+        if (st.name === 'RC_RADIONAME') st.value = planned.name;
+        if (st.name === 'RC_RADIOID') st.value = planned.id;
+      }
+      renderTrboSettings(trboSettings as any);
+      out.innerHTML = `<span style="color:var(--ok,#0a7d32)"><b>✓ Cloned.</b></span> "${esc(planned.name)}" (ID ${planned.id}) was written${r.message ? ' (' + esc(r.message) + ')' : ` (${r.written ?? 0} changed, ${r.created ?? 0} added, ${r.deleted ?? 0} removed)`}. It's restarting. To program another radio, plug it in, enter its name and ID, and Preview again.`;
+      setStatus('ok', `cloned to ${planned.name} (ID ${planned.id}) ✓`);
+      nameEl.value = ''; idEl.value = ''; planned = null;
+    } finally { previewBtn.disabled = false; setBusy(false); }
+  });
+  void close;
 }
 // ONE complete Firmware screen (base + boot image + startup chime + MassiOS 32-ch + flash). The three
 // Tool items (Power On Picture / Startup Chime / Firmware Upgrade) all open it — a single flash bakes in
@@ -4201,11 +4240,16 @@ function renderTrboSecurity(): void {
   const pt = trboPrivacyTypeCur();
   const enh = pt === 2, basic = pt === 1;
   const dis = enh ? '' : ' disabled';
-  const rows = trboPrivacyEdit.map((k, i) => `<tr data-pi="${i}"${i === trboPrivacySel ? ' class="sel"' : ''}>
-      <td><input type="number" min="1" max="255" data-pk="keyId" data-help="ENHPRI_PKEYID" value="${k.keyId}"${dis}></td>
-      <td><input type="text" maxlength="16" data-pk="name" data-help="ENHPRI_PKEYALIAS" value="${esc(k.name)}"${dis}></td>
-      <td><input type="text" data-pk="key" data-help="ENHPRI_PKEY" spellcheck="false" maxlength="10" value="${k.redacted ? '' : esc(k.key)}" placeholder="${k.redacted ? 'Ø (hidden by radio)' : ''}"${dis}></td>
-      <td><button class="x" data-pdel="${i}" title="Delete this key"${dis}>✕</button></td></tr>`).join('');
+  // READ-ONLY key table. Motorola's own field metadata (DBFile.Set.PCR.EnhancedPrivacyKeys) marks the key
+  // VALUE and ALIAS as IsVirtual on the device: they are NOT stored in the codeplug, they go to the radio's
+  // protected secure store through a separate path Massi does not drive. Writing them into the 0x0FAB item
+  // does nothing on-air (HW-proven 2026-12-19: Massi-written keys failed a radio-to-radio test, OEM-entered
+  // keys passed). So Massi never writes this table — load keys with the OEM CPS once per radio; Massi's
+  // later writes leave them alone. Privacy Type + each channel's Privacy Alias stay editable (real fields).
+  const rows = trboPrivacyEdit.map((k) => `<tr>
+      <td>${k.keyId}</td>
+      <td>${esc(k.name || '')}</td>
+      <td>${k.redacted ? '<span class="muted">Loaded in radio (hidden)</span>' : `<code>${esc(k.key)}</code> <span class="muted">(from file)</span>`}</td></tr>`).join('');
   const rasRows = trboRasKeys.map((k) => `<tr>
       <td>${esc(k.name || '')}</td>
       <td>${k.redacted ? '<span class="muted">Ø (hidden by radio)</span>' : esc(k.key || '')}</td></tr>`).join('');
@@ -4218,15 +4262,11 @@ function renderTrboSecurity(): void {
       <label>Basic Privacy Key</label>
       <input type="number" min="1" max="255" id="secBasicKey" data-help="PRISVC_PKEYIND"${basic ? '' : ' disabled'} placeholder="" title="Shown blank when read from a radio — Motorola redacts the Basic Privacy Key on read.">
     </div>
-    <div style="text-align:center;margin:14px 0 10px">
-      <button id="secAddKey" data-help="BTN_ADDPRIVACY"${dis}>Add</button>
-      <button id="secDelKey" data-help="BTN_DELPRIVACY"${dis || (trboPrivacySel < 0 ? ' disabled' : '')}>Delete</button>
-    </div>
     <table class="grid" id="secKeyTable" style="max-width:620px;margin:0 auto">
-      <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th><th style="width:34px"></th></tr></thead>
-      <tbody id="secKeyRows">${rows || `<tr><td colspan="4" class="placeholder">${enh ? 'No Enhanced Privacy keys — click Add.' : 'Set Privacy Type to Enhanced to add ARC4 keys.'}</td></tr>`}</tbody>
+      <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th></tr></thead>
+      <tbody id="secKeyRows">${rows || `<tr><td colspan="3" class="placeholder">No Enhanced Privacy keys in this codeplug.</td></tr>`}</tbody>
     </table>
-    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (up to 10 hex digits). For security the radio does not return key values on read, so existing keys show <b>Ø</b> — leave a value blank to keep the key on the radio, or type a new value to change it. Up to 16 keys. Basic Privacy Key reads blank on all radios and its write byte is not yet mapped in Massi.</p>
+    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px"><b>Enhanced Privacy keys are loaded with the Motorola CPS, once per radio.</b> The key values don't live in the codeplug. The radio keeps them in a protected store, so no codeplug write can set them or copy them to another radio, Massi's or Motorola's own clone. After you type the keys into a radio in the Motorola CPS, Massi reads and writes everything else and never touches them. Privacy Type and each channel's Privacy Alias are still set here. Values shown "(from file)" come from an opened .ctb, for reference when you enter them in the Motorola CPS.</p>
     <div class="trbo-secbar" id="sec-RAS" style="margin-top:28px">Restricted Access to System</div>
     <div style="text-align:center;margin:14px 0 10px">
       <button id="secRasAdd" disabled>Add</button>
@@ -4244,35 +4284,6 @@ function renderTrboSecurity(): void {
     trboDirty = true; ($('write') as HTMLButtonElement).disabled = false;
     setStatus('idle', 'Privacy Type edited — ⬆ Write to send to the radio');
     renderTrboSecurity();
-  });
-  const markKeyDirty = () => { trboPrivacyDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', 'Privacy key edited — ⬆ Write to send to the radio'); };
-  sec.querySelectorAll<HTMLElement>('#secKeyRows [data-pk]').forEach((el) => {
-    el.addEventListener('change', () => {
-      const tr = el.closest('tr'); const i = tr ? parseInt(tr.dataset.pi || '-1', 10) : -1;
-      if (i < 0 || !trboPrivacyEdit[i]) return;
-      const fld = el.dataset.pk!; const v = (el as HTMLInputElement).value;
-      if (fld === 'keyId') trboPrivacyEdit[i].keyId = Math.max(1, Math.min(255, parseInt(v, 10) || 1));
-      else if (fld === 'name') trboPrivacyEdit[i].name = v;
-      else if (fld === 'key') { trboPrivacyEdit[i].key = v.replace(/[^0-9a-fA-F]/g, '').toUpperCase(); trboPrivacyEdit[i].redacted = false; }
-      markKeyDirty();
-    });
-  });
-  sec.querySelectorAll<HTMLElement>('#secKeyRows tr[data-pi]').forEach((tr) => {
-    tr.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('input,button')) return; trboPrivacySel = parseInt((tr as HTMLElement).dataset.pi || '-1', 10); renderTrboSecurity(); });
-  });
-  sec.querySelectorAll<HTMLElement>('[data-pdel]').forEach((b) => {
-    b.addEventListener('click', () => { const i = parseInt(b.dataset.pdel!, 10); if (i < 0) return; trboPrivacyEdit.splice(i, 1); trboPrivacySel = -1; markKeyDirty(); renderTrboSecurity(); });
-  });
-  document.getElementById('secAddKey')?.addEventListener('click', () => {
-    if (trboPrivacyEdit.length >= 16) { setStatus('idle', 'Enhanced Privacy supports at most 16 keys.'); return; }
-    const usedIds = new Set(trboPrivacyEdit.map((k) => k.keyId));
-    let nid = 1; while (usedIds.has(nid) && nid < 255) nid++;
-    trboPrivacyEdit.push({ itemId: -1, keyId: nid, key: '', name: 'Privacy Key' + (trboPrivacyEdit.length + 1), redacted: false });
-    trboPrivacySel = trboPrivacyEdit.length - 1; markKeyDirty(); renderTrboSecurity();
-  });
-  document.getElementById('secDelKey')?.addEventListener('click', () => {
-    if (trboPrivacySel < 0 || !trboPrivacyEdit[trboPrivacySel]) return;
-    trboPrivacyEdit.splice(trboPrivacySel, 1); trboPrivacySel = -1; markKeyDirty(); renderTrboSecurity();
   });
 }
 

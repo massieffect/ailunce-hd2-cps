@@ -252,7 +252,9 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.11 (2026-12-19)** — MOTOTRBO: **Massi loads
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.12 (2026-12-19)** — removed the stale
+  MOTOTRBO Write/structural confirm text claiming the write path was "NOT yet hardware-proven" (it is: field edits,
+  add/delete, clone, key load all HW-proven). Confirms + backup/verify stay. **v1.0.11 (2026-12-19)** — MOTOTRBO: **Massi loads
   Enhanced Privacy keys** (0x0FAB delete→create; air-tested Spare-02/03/04 vs Massimo — see the Enhanced Privacy section
   above), **real Device ▸ Clone** (own name + BCD ID per target, loads saved keys), **Radio ID = BCD** fix, `.ctb` zone
   ListID fix. Owner is now fully off the Motorola CPS for his XPR 6550s. **v1.0.10 (2026-12-19)** — MOTOTRBO

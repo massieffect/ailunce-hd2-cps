@@ -2587,8 +2587,7 @@ function select(i: number) {
 
 // ── Motorola XPR 6550 (MOTOTRBO) — editable channel editor + zones + contacts ──
 // Decoded/encoded by src/codeplug/mototrbo.ts (byte-validated vs his real 42-channel radio read).
-// Channels are fully editable in-memory; writing back to the radio over the ISH link is the next
-// step (RE'd but not yet hardware-proven, so the ⬆ Write path stays supervised — see renderTrboInfo).
+// Channels are fully editable; ⬆ Write sends them back over the ISH link (HW-proven, backed up + verified).
 const TRBO_BW: Record<number, string> = { 50: '12.5', 80: '20', 100: '25' };
 // Resolve a channel list ref ([type][id], 0 = None) to the target list's name via its array (keyed by itemId).
 function trboRefName(ref: any, arr: Array<{ itemId: number; name?: string }>): string {
@@ -5584,9 +5583,9 @@ $('mNext').onclick = () => navModal(1);
 $('write').onclick = async () => {
   if (isBusy()) return;                                              // re-entry guard; lock engages at the actual transfer (below)
   const btn = $<HTMLButtonElement>('write');
-  // MOTOTRBO (XPR 6550): write edited channels back over the ISH link. The write protocol is
-  // reverse-engineered but NOT yet hardware-proven, so this is an explicit, backed-up, verified
-  // operation gated behind a clear confirm — it fires ONLY here, never automatically.
+  // MOTOTRBO (XPR 6550): write edits back over the ISH link. HW-proven on the owner's radios (field edits,
+  // add/delete, clone, privacy-key load — 2026-12-14…19). Still an explicit, backed-up, read-back-verified
+  // operation behind a confirm — it fires ONLY here, never automatically.
   if (currentRadioModel() === 'mototrbo') {
     const nSet = Object.keys(trboSettingsEdits).length;
     const nNet = Object.keys(trboNetworkEdits).length;
@@ -5652,9 +5651,7 @@ $('write').onclick = async () => {
     const extra = [nSet ? `${nSet} setting(s)` : '', nNet ? `${nNet} network field(s)` : '', nMenu ? `${nMenu} menu item(s)` : '', nAcc ? `${nAcc} accessory field(s)` : '', nCtrl ? `${nCtrl} button field(s)` : '', nScan ? `${nScan} scan field(s)` : '', nDsig ? `${nDsig} signaling field(s)` : '', nDemer ? `${nDemer} emergency field(s)` : '', nCapP ? `${nCapP} Capacity Plus field(s)` : '', nQcii ? `${nQcii} Quik Call II field(s)` : '', nMdcSys ? `${nMdcSys} MDC System field(s)` : '', nPhone ? `${nPhone} phone field(s)` : '', trboTelemetryDirty ? 'telemetry' : '', trboZonesDirty ? 'zones' : '', trboContactsDirty ? 'contacts' : '', trboListsDirty ? 'scan/RX-group lists' : '', trboPrivacyDirty ? 'privacy keys' : '', trboQuickTextDirty ? 'text messages' : '', trboBtnListsDirty ? 'one-touch / number keys' : ''].filter(Boolean).join(' + ');
     if (!confirm(
       'Write your channel edits to the XPR 6550?\n\n' +
-      '⚠ The MOTOTRBO ISH write path is reverse-engineered and NOT yet hardware-proven. ' +
-      'Each changed item is backed up and read back to verify; on any mismatch it is restored. ' +
-      'Still, treat this as the first proving run — keep a known-good codeplug.\n\n' +
+      'Each changed item is backed up first and read back to verify; on any mismatch it is restored.\n\n' +
       `Only changed items are written (of ${n} channels${extra ? ` + ${extra}` : ''}). The radio resets to apply.`)) return;
     btn.disabled = true; setStatus('idle', 'writing to XPR 6550…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     try {
@@ -5662,7 +5659,7 @@ $('write').onclick = async () => {
       if (!r.ok && r.needsStructuralConfirm) {
         progressTarget = null; setBusy(false);
         const ok = confirm(`This write ADDS ${r.creates ?? 0} and DELETES ${r.deletes ?? 0} item(s) on the radio (channels and/or zones).\n\n` +
-          `Adding/deleting channels and zones is reverse-engineered from the Motorola CPS but has NOT yet been proven on hardware (ordinary field edits have). The app backs up every item first and restores on any failure, but a structural write carries more risk than an edit. Make sure you have a known-good .ctb backup.\n\nProceed with the structural write?`);
+          `Every item is backed up first and restored on any failure.\n\nProceed?`);
         if (!ok) { setStatus('idle', 'structural write cancelled'); return; }
         setBusy(true); progressTarget = { btn, label: '⬆ Writing…' };
         r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits);

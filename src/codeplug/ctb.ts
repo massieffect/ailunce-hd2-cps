@@ -671,13 +671,13 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     // (capPlusSystemFromItems) does: options = None + this codeplug's digital contacts; resolve the
     // stored ref from the element's TypeID attr (TypeID="NONE" ⇒ None) + id, as a [type:2][id:2] ref.
     const options: Array<[number, string]> = [[0, 'None']];
-    for (const c of contacts) if (c.kind === 'digital') options.push([((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);
+    for (const c of contacts) if (c.kind === 'capplus') options.push([((0x0fa2 << 16) | ((c.itemId as number) & 0xffff)) >>> 0, (c.name as string) || `#${c.itemId}`]);   // CPLayout → CAPACITY_PLUS_UCL (4002)
     const m = xml.match(/<CAPPLUSESS_CAPPLUSECALLIDITEM([^>]*)>([^<]*)</);
     let refVal = 0;
     if (m) {
       const typeId = (m[1].match(/TypeID="([^"]*)"/) || ['', ''])[1];
       const id = parseInt(m[2], 10) || 0;
-      if (typeId && typeId !== 'NONE') refVal = ((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | (id & 0xffff)) >>> 0;
+      if (typeId && typeId !== 'NONE') refVal = ((0x0fa2 << 16) | (id & 0xffff)) >>> 0;
     }
     const at = capPlusSystem.findIndex((r) => r.name === 'CAPPLUSESS_EMALRTSEL');  // Contact sits after Mode, per OEM CPS order
     const contactRow = { name: 'CAPPLUSESS_CAPPLUSECALLIDITEM', label: 'Contact', ftype: 'Refer', value: refVal, options };
@@ -738,6 +738,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // ── Phone System (CNV_SYS_CMP_TYPE): same 7 fields the CPS renders. The `.ctb` stores LOGICAL
   // values (durations in ms, Access/Deaccess as the display digit string), so each imports directly —
   // no raw scaling and no Bch decode (those apply only to the on-radio ISH serialization).
+  // Scope RC_DTMFPTM to the phone system block (CNV_SYS_CMP_TYPE): a radio-wide RC_DTMFPTM (500–4000 ms) also exists.
+  const phoneXml = ((): string => { const a = xml.indexOf('<CNV_SYS_CMP_TYPE'); if (a < 0) return xml; const b = xml.indexOf('</CNV_SYS_CMP_TYPE>', a); return b < 0 ? xml.slice(a) : xml.slice(a, b); })();
   const phone: Array<Record<string, any>> =
     g(xml, 'CS_CNVSYSALIAS') == null && g(xml, 'DTPSYS_PGID') == null ? [] : [
       { name: 'CS_CNVSYSALIAS', label: 'System Name', ftype: 'String', value: g(xml, 'CS_CNVSYSALIAS') ?? '' },
@@ -747,7 +749,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_DGTDUR'), min: 40, max: 6400, step: 20 },
       { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_ITDGTDL'), min: 40, max: 6400, step: 20 },
       { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: gi(xml, 'DVSLELL_INITDL'), min: 0, max: 5100, step: 20 },
-      { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: gi(xml, 'CS_DTMFPTM'), min: 0, max: 5100, step: 20 },
+      // The .ctb serialises the phone-system Pause Duration under the tag RC_DTMFPTM (value in ms, e.g. 4000).
+      { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: gi(xml, 'CS_DTMFPTM') || gi(phoneXml, 'RC_DTMFPTM'), min: 500, max: 10000, step: 500 },
     ];
 
   // ── Network (NETSET): IPs are a clean dotted-quad element; ports/ids are u8/u16; one enum ──
@@ -788,7 +791,8 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     modelNumber: g(cs, 'RS_MODELNUM') ?? '',         // model number, e.g. H55QDH9LA1AN
     freqRange: (() => { const r = g(cs, 'RS_BANDFREQRGN'); const band = g(cs, 'RS_BANDSEL');
       if (!r) return ''; const [lo, hi] = r.split('-').map((x) => parseFloat(x));
-      return `${band ? band + ' ' : ''}${Number.isFinite(lo) ? lo.toFixed(3) : r}-${Number.isFinite(hi) ? hi.toFixed(3) : ''} MHz`; })(),
+      void band; // OEM shows the bare range, 6 decimals: "403.000000-470.000000"
+      return Number.isFinite(lo) && Number.isFinite(hi) ? `${lo.toFixed(6)}-${hi.toFixed(6)}` : r; })(),
     codeplugVersion: g(cs, 'RS_SECVERS') ?? '',      // codeplug/security version, e.g. 13.02.01
     // Last Programmed = RI_LPG* (RAD_APP_INFO) — NOT RS_ORGPROG* (the original factory programming). OEM format.
     lastProgrammed: formatTrboDate(gi(cs, 'RI_LPGYEAR'), gi(cs, 'RI_LPGMONTH'), gi(cs, 'RI_LPGDAY'), gi(cs, 'RI_LPGHOUR'), gi(cs, 'RI_LPGMINUTES')),

@@ -702,6 +702,25 @@ export function applyZoneEdits(items: MototrboItem[], zones: Array<{ itemId: num
 }
 
 /**
+ * Zone order (OEM Channels page, "Drag zones to desired position"): rewrite each zone header's ZP_ZI (u16 @46) as
+ * 1..n in the given itemId order (the Channel Pool is a zone row too). Headers whose index is unchanged stay
+ * byte-identical; unknown ids are ignored; zones missing from `order` keep their relative order after the listed ones.
+ */
+export function applyZoneOrder(items: MototrboItem[], order: number[]): MototrboItem[] {
+  const hdrs = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE && it.data.length >= ZONE_INDEX_OFF + 2);
+  const listed = order.filter((id) => hdrs.some((h) => h.id === id));
+  const rest = hdrs.filter((h) => !listed.includes(h.id)).sort((a, b) => rdU16(a.data, ZONE_INDEX_OFF) - rdU16(b.data, ZONE_INDEX_OFF)).map((h) => h.id);
+  const idx = new Map([...listed, ...rest].map((id, i) => [id, i + 1] as const));
+  return items.map((it) => {
+    if (!(it.part === 0x80 && it.type === MOTOTRBO_ZONE_HDR_TYPE) || !idx.has(it.id)) return it;
+    const want = idx.get(it.id)!;
+    if (rdU16(it.data, ZONE_INDEX_OFF) === want) return it;
+    const d = Uint8Array.prototype.slice.call(it.data); wrU16(d, ZONE_INDEX_OFF, want);
+    return { ...it, data: d };
+  });
+}
+
+/**
  * Rebuild pool + every zone assignment chain from an ordered channel array (the flat pool view).
  * Existing channels keep their record id; channels with `itemId < 0` are new and get a fresh id.
  * Deleted records are dropped from EVERY zone chain (re-threaded, head pointer fixed, tail nulled).
@@ -1913,9 +1932,9 @@ export function applyDigSig(items: MototrboItem[], edits: Record<string, number 
 export const MOTOTRBO_DIGEMER_TYPE = 0xfb6;
 export const DIGEMER_REVERT_FIELD = 'DESS_DIGITEMRVRTPERSIT';
 const DIGEMER_REVERT_OFF = 2;
-export function digEmerFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[]): MototrboSetting[] {
-  const rows = settingsFromItems(items, DIGEMER_FIELDS);
-  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_DIGEMER_TYPE);
+export function digEmerFromItems(items: MototrboItem[], channels?: { itemId: number; name: string }[], targetId?: number): MototrboSetting[] {
+  const rows = settingsFromItems(items, DIGEMER_FIELDS, targetId);
+  const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_DIGEMER_TYPE && (targetId === undefined || x.id === targetId));
   const raw = it && it.data.length >= DIGEMER_REVERT_OFF + 4 ? rdU32(it.data, DIGEMER_REVERT_OFF) : 0;
   const options: [number, string][] = [[0, 'None'], [0x0000ffff, 'Selected']];
   for (const c of channels ?? []) options.push([((MOTOTRBO_CHANNEL_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
@@ -1925,13 +1944,15 @@ export function digEmerFromItems(items: MototrboItem[], channels?: { itemId: num
   if (at >= 0) rows.splice(at + 1, 0, revert); else rows.push(revert);
   return rows;
 }
-export function applyDigEmer(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  // Scalar/enum/string fields via the generic path; the revert item-ref written as a raw Int32.
+export function applyDigEmer(items: MototrboItem[], edits: Record<string, number | string>, targetId?: number): MototrboItem[] {
+  // Scalar/enum/string fields via the generic path; the revert item-ref written as a raw Int32. With targetId only that
+  // system is written (audit 2026-12-19: without it an edit was written into EVERY Digital Emergency system).
   const { [DIGEMER_REVERT_FIELD]: revert, ...scalar } = edits;
-  let out = applySettings(items, scalar, DIGEMER_FIELDS);
+  let out = applySettings(items, scalar, DIGEMER_FIELDS, targetId);
   if (revert !== undefined) {
     out = out.map((it) => {
       if (!(it.part === 0x80 && it.type === MOTOTRBO_DIGEMER_TYPE && it.data.length >= DIGEMER_REVERT_OFF + 4)) return it;
+      if (targetId !== undefined && it.id !== targetId) return it;
       const d = Uint8Array.from(it.data);
       wrU32(d, DIGEMER_REVERT_OFF, (Number(revert) >>> 0));
       return { ...it, data: d };
@@ -1954,7 +1975,9 @@ export function capPlusSystemFromItems(items: MototrboItem[], contacts?: { itemI
   const it = items.find((x) => x.part === 0x80 && x.type === MOTOTRBO_CAPPLUS_ESS_TYPE);
   const raw = it && it.data.length >= CAPPLUS_ESS_CONTACT_OFF + 4 ? rdU32(it.data, CAPPLUS_ESS_CONTACT_OFF) : 0;
   const options: [number, string][] = [[0, 'None']];
-  for (const c of contacts ?? []) options.push([((MOTOTRBO_DIGITAL_CONTACT_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
+  // CPLayout: CAPPLUSESS_CAPPLUSECALLIDITEM → CAPACITY_PLUS_UCL_DLL (4002 = 0x0FA2), NOT digital contacts (audit 2026-12-19).
+  for (const c of contacts ?? []) options.push([((MOTOTRBO_CAPPLUS_CONTACT_TYPE << 16) | (c.itemId & 0xffff)) >>> 0, c.name || `#${c.itemId}`]);
+  if (raw && !options.some(([v]) => v === raw)) options.push([raw, `#${raw & 0xffff}`]);   // keep whatever the radio holds
   const contact: MototrboSetting = { name: CAPPLUS_ESS_CONTACT_FIELD, label: 'Contact', ftype: 'Refer', value: raw, options };
   const at = rows.findIndex((r) => r.name === 'CAPPLUSESS_EMALRTSEL');  // Contact sits after Mode, per OEM CPS order
   if (at >= 0) rows.splice(at + 1, 0, contact); else rows.push(contact);
@@ -2065,9 +2088,10 @@ export function phoneSystemFromItems(items: MototrboItem[]): MototrboSetting[] {
     { name: 'DVSLELL_DGTDUR', label: 'TX Tone Duration (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 0)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_ITDGTDL', label: 'TX Tone Interval (ms)', ftype: 'Int', value: phoneScale(rdU16(d, 2)), min: 40, max: 6400, step: 20 },
     { name: 'DVSLELL_INITDL', label: 'Pretime (ms)', ftype: 'Int', value: d[20] * 20, min: 0, max: 5100, step: 20 },
-    // CS_DTMFPTM "Pause Duration (ms)" — Byte @21 (CPLayout), same byte×20 scale as Pretime. The OEM Phone
-    // System DTMF section renders it (IMG_0397, default 4000 ms = byte 200); it was wrongly excluded before.
-    { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: d[21] * 20, min: 0, max: 5100, step: 20 },
+    // CS_DTMFPTM "Pause Duration (ms)" — Byte @21 (CPLayout), raw byte × 500 ms. OEM FieldAttribute: Min 500 /
+    // Max 10000 / Step 500 / Default 4000. Proven: Spare-01 byte 8 = 4000 ms = the OEM .ctb's RC_DTMFPTM 4000.
+    // (Was ×20, which showed 160 ms for the real 4000 and would have written the wrong byte on edit.)
+    { name: 'CS_DTMFPTM', label: 'Pause Duration (ms)', ftype: 'Int', value: d[21] * 500, min: 500, max: 10000, step: 500 },
   ];
 }
 export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
@@ -2083,7 +2107,7 @@ export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, nu
       else if (name === 'DVSLELL_DGTDUR') wrU16(d, 0, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_ITDGTDL') wrU16(d, 2, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_INITDL') d[20] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
-      else if (name === 'CS_DTMFPTM') d[21] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
+      else if (name === 'CS_DTMFPTM') d[21] = (Math.max(1, Math.min(20, Math.round(Number(v) / 500)))) & 0xff;   // 500–10000 ms
       else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; }
       else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; }
     }
@@ -2122,8 +2146,11 @@ export function applyNetwork(items: MototrboItem[], edits: Record<string, number
     for (const [name, v] of Object.entries(edits)) {
       const f = byName.get(name); if (!f) continue;
       if (f.kind === 'ip') {
-        const parts = String(v).split('.').map((n) => parseInt(n, 10) & 0xff);
-        if (parts.length === 4 && f.off + 4 <= d.length) for (let i = 0; i < 4; i++) d[f.off + i] = parts[i] || 0;
+        // Strict dotted quad only — a typo must never become 0.0.0.0 (Radio IP is the USB link address).
+        const m = String(v).trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+        const parts = m ? m.slice(1).map(Number) : [];
+        if (parts.length !== 4 || parts.some((n) => n > 255)) throw new Error(`${f.label}: "${v}" is not a valid IP address`);
+        if (f.off + 4 <= d.length) for (let i = 0; i < 4; i++) d[f.off + i] = parts[i];
       } else if (f.kind === 'u16') { if (f.off + 2 <= d.length) wrU16(d, f.off, Number(v) & 0xffff); }
       else if (f.kind === 'enum') { if (f.off < d.length) wrGenBits(d, f.off, f.bit ?? 7, f.width ?? 8, Number(v)); }
       else { if (f.off < d.length) d[f.off] = Number(v) & 0xff; }
@@ -2371,5 +2398,49 @@ export function applyBasicPrivacyIndex(items: MototrboItem[], index: number, tab
     if (it.part !== 0x80 || it.type !== MOTOTRBO_PRISVC_TYPE || it.data.length < 4) return it;
     const d = Uint8Array.prototype.slice.call(it.data); d[2] = (v >> 8) & 0xff; d[3] = v & 0xff;
     return { ...it, data: d };
+  });
+}
+
+// ── Signaling systems: list / add / delete (MDC 4044 max 4, Quik-Call II 3998 max 32, Digital Emergency 4022 max 4) ──
+// CPLayout composite blocks (StartID 0, MinBlockNum 1). Add = clone an existing instance (so every reserved byte is a
+// valid OEM-written value), lowest free id, new System Name. Delete = remove the item AND zero every reference to it
+// (CPLayout ItemReference fields): MDC ← channel CP_TXSIGSYSIT/CP_RXSIGSYSIT + analog contact AU_MDCSYS (@let+42);
+// Quik-Call II ← QCII contact QU_QCIISYS (@let+42); Digital Emergency ← channel CP_EMSYSIT. Never deletes the last one.
+export type TrboSysKind = 'mdc' | 'qcii' | 'digemer';
+const SYS_SPEC: Record<TrboSysKind, { type: number; aliasOff: number; max: number }> = {
+  mdc: { type: MOTOTRBO_MDC_SYS_TYPE, aliasOff: 20, max: 4 },
+  qcii: { type: MOTOTRBO_QCII_SYS_TYPE, aliasOff: 14, max: 32 },
+  digemer: { type: MOTOTRBO_DIGEMER_TYPE, aliasOff: 8, max: 4 },
+};
+export function digEmerSystemsFromItems(items: MototrboItem[]): Array<{ itemId: number; name: string }> {
+  return items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_DIGEMER_TYPE && it.data.length >= 40)
+    .map((it) => ({ itemId: it.id, name: rdU16Z(it.data, 8, 32) })).sort((a, b) => a.itemId - b.itemId);
+}
+export function addSystem(items: MototrboItem[], kind: TrboSysKind, name: string): { items: MototrboItem[]; itemId: number } {
+  const sp = SYS_SPEC[kind];
+  const ex = items.filter((it) => it.part === 0x80 && it.type === sp.type).sort((a, b) => a.id - b.id);
+  if (!ex.length) throw new Error(`no ${kind} system to copy from`);
+  if (ex.length >= sp.max) throw new Error(`the radio allows at most ${sp.max} ${kind === 'mdc' ? 'MDC' : kind === 'qcii' ? 'Quik-Call II' : 'Digital Emergency'} systems`);
+  const used = new Set(ex.map((it) => it.id)); let id = 0; while (used.has(id)) id++;
+  const d = Uint8Array.prototype.slice.call(ex[0].data);
+  wrU16Z(d, sp.aliasOff, 32, String(name).slice(0, 16));
+  return { items: [...items, { part: 0x80, type: sp.type, id, data: d }], itemId: id };
+}
+export function deleteSystem(items: MototrboItem[], kind: TrboSysKind, itemId: number): MototrboItem[] {
+  const sp = SYS_SPEC[kind];
+  const count = items.filter((it) => it.part === 0x80 && it.type === sp.type).length;
+  if (count <= 1) throw new Error('the radio needs at least one system of each kind — the last one cannot be deleted');
+  const ref = ((sp.type << 16) | (itemId & 0xffff)) >>> 0;
+  const clr = (it: MototrboItem, offs: number[]): MototrboItem => {
+    let d: Uint8Array | null = null;
+    for (const o of offs) if (o + 4 <= it.data.length && rdU32(it.data, o) === ref) { d ??= Uint8Array.prototype.slice.call(it.data); wrU32(d!, o, 0); }
+    return d ? { ...it, data: d } : it;
+  };
+  return items.filter((it) => !(it.part === 0x80 && it.type === sp.type && it.id === itemId)).map((it) => {
+    if (it.part !== 0x80) return it;
+    if (it.type === MOTOTRBO_CHANNEL_TYPE) return clr(it, kind === 'mdc' ? [F.txSigSysRef.off, F.rxSigSysRef.off] : kind === 'digemer' ? [F.emSysRef.off] : []);
+    if (kind === 'mdc' && it.type === MOTOTRBO_ANALOG_CONTACT_TYPE) return clr(it, [LIST_LET_PREFIX + 42]);
+    if (kind === 'qcii' && it.type === MOTOTRBO_QCII_CONTACT_TYPE) return clr(it, [LIST_LET_PREFIX + 42]);
+    return it;
   });
 }

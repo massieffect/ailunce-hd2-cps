@@ -66,6 +66,8 @@ import {
   quickTextFromItems as trboQuickTextFromItems,
   applyQuickText as trboApplyQuickText,
   oneTouchFromItems as trboOneTouchFromItems,
+  applyZoneOrder as trboZoneOrder,
+  addSystem as sysAdd, deleteSystem as sysDel, applyDigEmer as trboApplyDigEmerT,
   applyBasicPrivacyIndex as trboApplyBasicPrivacy,
   applyOneTouch as trboApplyOneTouch,
   programKeysFromItems as trboProgramKeysFromItems,
@@ -1388,7 +1390,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   for (let i = 5; i < 15; i++) ph[i] = 0xff; ph[5] = 0x0f; ph[10] = 0x0f;  // Deacc(off5)+Acc(off10) = 0F FF… = "0" (Bch)
   ph[19] = 0x01;  // Gateway ID = 1 (BE u32 off16)
   ph[20] = 25;    // Pretime raw 25 → 500 ms
-  ph[21] = 200;   // Pause Duration raw 200 → 200*20 = 4000 ms (CS_DTMFPTM @21, OEM default)
+  ph[21] = 8;     // Pause Duration raw 8 → 8*500 = 4000 ms (CS_DTMFPTM @21; HW-proven on Spare-01 = .ctb RC_DTMFPTM 4000)
   const nm = 'Sys1'; for (let i = 0; i < nm.length; i++) ph[22 + i * 2 + 1] = nm.charCodeAt(i);
   const items = [{ part: 0x80, type: MOTOTRBO_PHONE_TYPE, id: 0, data: ph }];
   const s = trboPhoneFromItems(items as any);
@@ -1403,7 +1405,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Phone TX Tone Duration raw 5 → 140 ms', val('DVSLELL_DGTDUR') === 140);
   check('MOTOTRBO Phone TX Tone Interval raw 3 → 100 ms', val('DVSLELL_ITDGTDL') === 100);
   check('MOTOTRBO Phone Pretime raw 25 → 500 ms', val('DVSLELL_INITDL') === 500);
-  check('MOTOTRBO Phone Pause Duration raw 200 → 4000 ms', val('CS_DTMFPTM') === 4000);
+  check('MOTOTRBO Phone Pause Duration raw 8 → 4000 ms (×500, OEM step 500)', val('CS_DTMFPTM') === 4000);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyPhone(items as any, noop).find((x) => x.type === MOTOTRBO_PHONE_TYPE)!.data;
   check('MOTOTRBO Phone no-op apply byte-identical (codes re-encode exactly)', applied.every((b, i) => b === ph[i]));
@@ -1465,7 +1467,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     + '<CP_PGK_CMP_TYPE ListID="1"><PGK_KYMDTY>DGTLCONV6PT25</PGK_KYMDTY><PGK_UCLITEM TypeID="DIGITAL_UCL_DLL_TYPE">0</PGK_UCLITEM></CP_PGK_CMP_TYPE>'
     + '<CBP_TOPBTNSHORT>EMERGENCYON</CBP_TOPBTNSHORT><CBP_TOPBTNLONG>PERMMNTR</CBP_TOPBTNLONG><CBP_S1BTNSHORT>TGLMNTRONOFF</CBP_S1BTNSHORT>'
     + '<RC_EMSHRTKEYDUR>100</RC_EMSHRTKEYDUR><RC_LONGKEYDUR>1000</RC_LONGKEYDUR><RC_BEACONINT>60</RC_BEACONINT>'
-    + '<CS_CNVSYSALIAS>Sys1</CS_CNVSYSALIAS><DTPSYS_PGID>1</DTPSYS_PGID><DTMFCLELL_ACCCODE>0</DTMFCLELL_ACCCODE><DTMFCLELL_DEACCCODE>0</DTMFCLELL_DEACCCODE>'
+    + '<RC_DTMFPTM>1000</RC_DTMFPTM>'   // radio-wide RC_DTMFPTM (decoy) — must NOT be taken as the phone Pause Duration
+    + '<CNV_SYS_CMP_TYPE><CS_CNVSYSALIAS>Sys1</CS_CNVSYSALIAS><DTPSYS_PGID>1</DTPSYS_PGID><DTMFCLELL_ACCCODE>0</DTMFCLELL_ACCCODE><DTMFCLELL_DEACCCODE>0</DTMFCLELL_DEACCCODE><RC_DTMFPTM>4000</RC_DTMFPTM></CNV_SYS_CMP_TYPE>'
     + '<DVSLELL_DGTDUR Applicable="Enabled">100</DVSLELL_DGTDUR><DVSLELL_DGTDUR_REPEATER Applicable="NA">100</DVSLELL_DGTDUR_REPEATER><DVSLELL_ITDGTDL>60</DVSLELL_ITDGTDL><DVSLELL_INITDL>500</DVSLELL_INITDL>'
     + '<RC_OORIND>STR_DISABLED</RC_OORIND><CR_MONTYPE>OPENSQUELCH</CR_MONTYPE><DESS_EMALRTSEL>EMERALRONLY</DESS_EMALRTSEL><DESS_EMGCYALRMTYPE>STR_DISABLED</DESS_EMGCYALRMTYPE><RC_PRVCYSVCTP>BASICPRVCY</RC_PRVCYSVCTP><ACCY_3RDPPCBLMD>MOTOSTR</ACCY_3RDPPCBLMD>'
     + '</LTD_CODEPLUG>';
@@ -1545,7 +1548,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB phone system (8 fields incl Pause Duration, logical values)',
     r.phone!.length === 8 && ph('CS_CNVSYSALIAS').value === 'Sys1' && ph('DTPSYS_PGID').value === 1
     && ph('DVSLELL_DGTDUR').value === 100 && ph('DVSLELL_ITDGTDL').value === 60 && ph('DVSLELL_INITDL').value === 500
-    && ph('CS_DTMFPTM').value === 0  // this sample's .ctb omits CS_DTMFPTM → imports 0 (live-read raw byte carries the real value)
+    && ph('CS_DTMFPTM').value === 4000  // the .ctb carries it as RC_DTMFPTM (ms) inside the phone system
     && ph('DTMFCLELL_ACCCODE').value === '0');
   // newly-mapped settings enums must resolve (renderer-grounded codes), not land in importGaps
   const findSetting = (n: string) => [r.settings!, r.accessories!, r.scan!, r.digSig!, r.digEmer!, r.menu!]
@@ -1782,8 +1785,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DevFeat: order = Digital→IPSC/CapSS/EnhPriv/TxInt/CapMS, Connect Plus→Mandown',
     df.map((x) => x.name).join(',') ===
     'CFS_DIGITAL,CFS_IPSITECON,CFS_CAPPLUS,CFS_ENHPRIVACY,CFS_TRANSINT,CFS_LCP,CFS_NEPTUNE,CFS_CONNECT_PLUS_MANDOWN');
-  check('DevFeat: CFS_DIGITAL + CFS_NEPTUNE are the only group headers',
-    df.filter((x) => x.header).map((x) => x.name).join(',') === 'CFS_DIGITAL,CFS_NEPTUNE');
+  // OEM IMG_0430: Digital, Connect Plus and Connect Plus Mandown are top-level rows; the rest are "- " sub-rows.
+  check('DevFeat: top-level rows = Digital, Connect Plus, Connect Plus Mandown (OEM IMG_0430)',
+    df.filter((x) => x.header).map((x) => x.name).join(',') === 'CFS_DIGITAL,CFS_NEPTUNE,CFS_CONNECT_PLUS_MANDOWN');
   check('DevFeat: labels from OEM DLL (IP Site Connect / Capacity Plus - Multi-Site)',
     df.find((x) => x.name === 'CFS_IPSITECON')!.label === 'IP Site Connect' &&
     df.find((x) => x.name === 'CFS_LCP')!.label === 'Capacity Plus - Multi-Site');
@@ -1893,6 +1897,43 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('basic privacy: index 7 → table[7] at bytes 2-3, rest untouched', ((w[2] << 8) | w[3]) === table[7] && w.every((b: number, i: number) => i === 2 || i === 3 || b === d[i]));
   let threw = false; try { trboApplyBasicPrivacy(items, 0, table); } catch { threw = true; }
   check('basic privacy: index outside 1-255 refused (never writes the "blank" value)', threw);
+}
+
+// ── Signaling systems add/delete (MDC 4044 / QCII 3998 / Digital Emergency 4022) + per-system Digital Emergency edits ──
+{
+  const mdc = (id: number, name: string) => { const d = new Uint8Array(52); d[0] = 0x11; for (let i = 0; i < name.length; i++) d[21 + i * 2] = name.charCodeAt(i); return { part: 0x80, type: 0x0fcc, id, data: d }; };
+  const de = (id: number) => ({ part: 0x80, type: 0x0fb6, id, data: new Uint8Array(40) });
+  const ch = (id: number, tx: number, rx: number, em: number) => { const d = new Uint8Array(132); const w = (o: number, v: number) => { d[o] = (v >>> 24) & 255; d[o + 1] = (v >>> 16) & 255; d[o + 2] = (v >>> 8) & 255; d[o + 3] = v & 255; }; w(0x18, tx); w(0x5c, rx); w(0x1c, em); return { part: 0x80, type: 0x0ffb, id, data: d }; };
+  const an = (id: number, sys: number) => { const d = new Uint8Array(60); const o = 6 + 42; d[o] = (sys >>> 24) & 255; d[o + 1] = (sys >>> 16) & 255; d[o + 2] = (sys >>> 8) & 255; d[o + 3] = sys & 255; return { part: 0x80, type: 0x0fbf, id, data: d }; };
+  const R1 = ((0x0fcc << 16) | 1) >>> 0, E1 = ((0x0fb6 << 16) | 1) >>> 0;
+  const items = [mdc(0, 'Sys1'), mdc(1, 'Sys2'), de(0), de(1), ch(5, R1, R1, E1), an(0, R1), an(1, ((0x0fcc << 16) | 0) >>> 0)] as any;
+  const a = sysAdd(items, 'mdc', 'NewSys');
+  check('systems: add MDC → lowest free id 2, cloned bytes, new name', a.itemId === 2 && a.items.find((x: any) => x.type === 0x0fcc && x.id === 2)!.data[0] === 0x11);
+  let threw = false; try { let x = items; for (let i = 0; i < 3; i++) x = sysAdd(x, 'mdc', 'S' + i).items; } catch { threw = true; }
+  check('systems: MDC capped at OEM max 4', threw);
+  const d = sysDel(items, 'mdc', 1);
+  const c = d.find((x: any) => x.type === 0x0ffb)!.data; const rd = (b: Uint8Array, o: number) => ((b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]) >>> 0);
+  check('systems: delete MDC 1 removes it and zeroes channel TX/RX refs (keeps Emergency)', !d.some((x: any) => x.type === 0x0fcc && x.id === 1) && rd(c, 0x18) === 0 && rd(c, 0x5c) === 0 && rd(c, 0x1c) === E1);
+  check('systems: delete MDC clears only contacts that pointed at it', rd(d.find((x: any) => x.type === 0x0fbf && x.id === 0)!.data, 48) === 0 && rd(d.find((x: any) => x.type === 0x0fbf && x.id === 1)!.data, 48) === ((0x0fcc << 16) >>> 0));
+  const d2 = sysDel(items, 'digemer', 1);
+  check('systems: delete Digital Emergency 1 zeroes channel Emergency System only', rd(d2.find((x: any) => x.type === 0x0ffb)!.data, 0x1c) === 0 && rd(d2.find((x: any) => x.type === 0x0ffb)!.data, 0x18) === R1);
+  threw = false; try { sysDel([mdc(0, 'Only')] as any, 'mdc', 0); } catch { threw = true; }
+  check('systems: refuses to delete the last system', threw);
+  const ed = trboApplyDigEmerT(items, { DESS_ALIAS: 'Changed' }, 1);
+  const nm = (it: any) => String.fromCharCode(...Array.from(it.data.slice(8, 40) as Uint8Array).filter((_, i) => i % 2 === 1).filter((x) => x));
+  check('digital emergency: edit targets ONE system (was written into every system)', nm(ed.find((x: any) => x.type === 0x0fb6 && x.id === 1)) === 'Changed' && nm(ed.find((x: any) => x.type === 0x0fb6 && x.id === 0)) === '');
+}
+
+// ── Zone order (OEM Channels page drag): ZP_ZI u16 @46 rewritten 1..n, unchanged headers byte-identical ──
+{
+  const z = (id: number, zi: number) => { const d = new Uint8Array(48); d[46] = (zi >> 8) & 255; d[47] = zi & 255; d[12] = 65 + id; return { part: 0x80, type: 0x0ffc, id, data: d }; };
+  const items = [z(1, 1), z(5, 2), z(0, 3)] as any;
+  const same = trboZoneOrder(items, [1, 5, 0]);
+  check('zones: same order → byte-identical', same.every((it: any, i: number) => it === items[i]));
+  const moved = trboZoneOrder(items, [5, 0, 1]);
+  const zi = (id: number) => { const it = moved.find((x: any) => x.id === id)!; return (it.data[46] << 8) | it.data[47]; };
+  check('zones: drag reorders ZP_ZI 1..n (pool is a row too)', zi(5) === 1 && zi(0) === 2 && zi(1) === 3);
+  check('zones: only the index bytes change', moved.find((x: any) => x.id === 5)!.data[12] === 70);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

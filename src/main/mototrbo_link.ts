@@ -45,8 +45,10 @@ const EP_BULK_OUT = 3; // 0x03
 const EP_BULK_IN = 2;  // 0x82
 
 const MY_MAC = Buffer.from('020000000002', 'hex');
-const MY_IP = Buffer.from([192, 168, 10, 2]);
-const RADIO_IP = Buffer.from([192, 168, 10, 1]);
+// Stock addresses. The radio's USB IP is its editable "Radio IP" (OEM CPS, e.g. 192.168.11.1); the radio does NOT answer
+// DHCP on this link (verified on an XPR 6550), so connect() ARP-probes the candidate IPs (configured + remembered + stock).
+const DEF_MY_IP = Buffer.from([192, 168, 10, 2]);
+const DEF_RADIO_IP = Buffer.from([192, 168, 10, 1]);
 
 const u32le = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0, 0); return b; };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -68,13 +70,29 @@ export class MototrboLink {
   private rcv = 0;
   private sport = 20000 + Math.floor(Math.random() * 40000);
   private radioMac: Buffer | null = null;
+  private myIp: Buffer = Buffer.from(DEF_MY_IP);
+  private radioIp: Buffer = Buffer.from(DEF_RADIO_IP);
+  /** Radio IPs to try, in order (the OEM CPS has an "IP to connect" box; the radio's USB IP = its editable "Radio IP"). */
+  private candidates: string[];
+  constructor(candidates?: string[], dport = 8002) {
+    this.dport = dport;
+    const def = [...DEF_RADIO_IP].join('.');
+    this.candidates = [...new Set([...(candidates ?? []), def].filter((x) => /^\d+\.\d+\.\d+\.\d+$/.test(x)))];
+  }
+  /** The radio IP this link connected to (dotted). */
+  get radioAddress(): string { return [...this.radioIp].join('.'); }
+  private useRadioIp(ip: string) {
+    const o = ip.split('.').map(Number);
+    this.radioIp = Buffer.from(o);
+    const host = o[3] === 254 ? 253 : o[3] + 1;             // our address: next host in the radio's /24 (.1 → .2, the stock pair)
+    this.myIp = Buffer.from([o[0], o[1], o[2], host]);
+  }
   private reading = false;
   private synAck = false;
   private txChain: Promise<unknown> = Promise.resolve();
   timeout = 8000;
   private dport: number;
 
-  constructor(dport = 8002) { this.dport = dport; }
 
   // ---- control channel (RNDIS) ----
   private ctrlSetup(request: number): CtrlSetup {
@@ -121,9 +139,9 @@ export class MototrboLink {
     if (et === 0x0806 && e.length >= 42) {
       const op = e.readUInt16BE(20);
       if (op === 2) { if (!this.radioMac) this.radioMac = Buffer.from(e.subarray(22, 28)); return; }
-      if (op === 1 && e.subarray(38, 42).equals(MY_IP)) { // ARP for us -> reply
+      if (op === 1 && e.subarray(38, 42).equals(this.myIp)) { // ARP for us -> reply
         const sndMac = e.subarray(6, 12), sip = e.subarray(28, 32);
-        const rep = Buffer.concat([Buffer.from([0, 1, 0x08, 0x00, 6, 4, 0, 2]), MY_MAC, MY_IP, sndMac, sip]);
+        const rep = Buffer.concat([Buffer.from([0, 1, 0x08, 0x00, 6, 4, 0, 2]), MY_MAC, this.myIp, sndMac, sip]);
         void this.txFrame(Buffer.concat([sndMac, MY_MAC, Buffer.from([0x08, 0x06]), rep]));
       }
       return;
@@ -155,12 +173,12 @@ export class MototrboLink {
     tcp.writeUInt32BE(seq >>> 0, 4); tcp.writeUInt32BE(ack >>> 0, 8);
     tcp.writeUInt8(5 << 4, 12); tcp.writeUInt8(flags, 13); tcp.writeUInt16BE(0xffff, 14);
     payload.copy(tcp, 20);
-    const ph = Buffer.concat([MY_IP, RADIO_IP, Buffer.from([0, 6, (tcp.length >> 8) & 0xff, tcp.length & 0xff])]);
+    const ph = Buffer.concat([this.myIp, this.radioIp, Buffer.from([0, 6, (tcp.length >> 8) & 0xff, tcp.length & 0xff])]);
     tcp.writeUInt16BE(ipChecksum(Buffer.concat([ph, tcp])), 16);
     const ip = Buffer.alloc(20);
     ip.writeUInt8(0x45, 0); ip.writeUInt16BE(20 + tcp.length, 2);
     ip.writeUInt16BE(Math.floor(Math.random() * 65535), 4); ip.writeUInt16BE(0x4000, 6);
-    ip.writeUInt8(64, 8); ip.writeUInt8(6, 9); MY_IP.copy(ip, 12); RADIO_IP.copy(ip, 16);
+    ip.writeUInt8(64, 8); ip.writeUInt8(6, 9); this.myIp.copy(ip, 12); this.radioIp.copy(ip, 16);
     ip.writeUInt16BE(ipChecksum(ip), 10);
     return this.txFrame(Buffer.concat([this.radioMac!, MY_MAC, Buffer.from([0x08, 0x00]), ip, tcp]));
   }
@@ -201,12 +219,16 @@ export class MototrboLink {
     await this.rndisUp();
     this.reading = true;
     void this.readerLoop();                // start the persistent reader
-    // ARP: resend until the reader captures the reply
-    const arp = Buffer.concat([Buffer.from([0, 1, 0x08, 0x00, 6, 4, 0, 1]), MY_MAC, MY_IP, Buffer.alloc(6), RADIO_IP]);
-    const arpFrame = Buffer.concat([Buffer.alloc(6, 0xff), MY_MAC, Buffer.from([0x08, 0x06]), arp]);
-    const aT = Date.now();
-    while (!this.radioMac && Date.now() - aT < 10000) { await this.txFrame(arpFrame); await sleep(400); }
-    if (!this.radioMac) throw new Error('ARP for radio (192.168.10.1) failed');
+    // ARP each candidate radio IP until one answers (first candidate gets the long window, the rest a short one).
+    for (let ci = 0; ci < this.candidates.length && !this.radioMac; ci++) {
+      this.useRadioIp(this.candidates[ci]);
+      const arp = Buffer.concat([Buffer.from([0, 1, 0x08, 0x00, 6, 4, 0, 1]), MY_MAC, this.myIp, Buffer.alloc(6), this.radioIp]);
+      const arpFrame = Buffer.concat([Buffer.alloc(6, 0xff), MY_MAC, Buffer.from([0x08, 0x06]), arp]);
+      const aT = Date.now(); const win = ci === 0 ? 8000 : 3000;
+      while (!this.radioMac && Date.now() - aT < win) { await this.txFrame(arpFrame); await sleep(400); }
+      dbg(`  [arp] ${this.candidates[ci]}: ${this.radioMac ? 'answered' : 'no answer'}`);
+    }
+    if (!this.radioMac) throw new Error(`radio did not answer at ${this.candidates.join(' / ')} — set Setting ▸ Radio IP to connect to the radio's Radio IP`);
     // TCP handshake
     const isn = Math.floor(Math.random() * 0x7fffffff);
     this.snd = (isn + 1) >>> 0;

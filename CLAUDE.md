@@ -226,9 +226,15 @@ store / Massi can't" conclusion was WRONG. ⚠ PUBLIC REPO: tests use dummy keys
 - Named dropdown values come from the decompiled CPS lists — never guess them. **And when a correct option list is recorded (memory/docs), grep the renderer to confirm it actually shipped** — DTMF signaling had the right values written down but the code still used wrong ones.
 - **⭐ EXCEPTION — the 1:1 rule wins for the tree (owner, 2026-12-19): each radio's nav tree must be a 1:1 copy of THAT radio's
   vendor CPS tree.** The XPR 6550 tree is now the Motorola tree (`renderTrboTree`/`trboTreeModel`, built from the loaded codeplug:
-  XPR 6550 ▸ … ▸ Signaling Systems{MDC▸Sys…} ▸ Contacts{kind▸each contact} ▸ RX Group Lists ▸ Channels{zones▸channels, Channel
-  Pool in codeplug order, Scan▸lists, Roam▸lists, Capacity Plus{Voice/Data/Sites▸lists}}). The shared-structure note below is
-  SUPERSEDED wherever it conflicts with a radio's own vendor tree.
+  XPR 6550 ▸ … ▸ Signaling Systems{MDC▸Sys…} ▸ Contacts{kind▸each contact} ▸ RX Group Lists ▸ Channels{zones▸channels + Channel
+  Pool, ordered by stored ZP_ZI exactly like Motorola's ZP_ZI_Unpaking} ▸ Scan▸lists ▸ Roam▸lists ▸ Capacity Plus{Voice/Data/
+  Sites▸lists} — Scan/Roam/Capacity Plus are TOP-LEVEL siblings of Channels (IMG_0417, corrected 2026-12-19). The shared-structure
+  note below is SUPERSEDED wherever it conflicts with a radio's own vendor tree.
+- **MOTOTRBO behaviour comes from the decompiled Motorola code, not guesses** (scratchpad `moto_decomp2/` — Constraints =
+  greying/validation rules, CompileLogic = write normalisation such as SortScanMembers / ZP_ZI sort; OEM metadata FieldAttribute =
+  ranges/steps/scales). Pause Duration was wrong (×20 vs real ×500) until checked against FieldAttribute — check scales there.
+  The XPR 6550 portable has NO telemetry block (TEL_* only on MATRIXREPEATER / other families). Re-audit status + HW proof:
+  `PARITY_GAPS.md` "RE-AUDIT ROUNDS 1–4".
 - **All radios share ONE canonical nav structure** (Maximus's hard requirement): order = Radio Information → Basic Settings → Channels → Digital → Analog, same grouping/Tool-menu placement for every radio; each radio just omits items it lacks. Keep this when adding a radio/screen — do NOT reorder one radio to match its vendor tree.
 - **renderer.ts init ORDER is load-bearing — the boot call runs LAST.** esbuild lowers top-level `let`→`var`: it hoists the *declaration* but NOT the *initializer*. So any module-level function **call** that (even transitively) reads a `let` state var declared further down the file sees `undefined` at that moment. `applyRadioModel()` renders the selected radio's up-front screens, whose render fns read `v1Dtmf`/`v1Fm`/`v1Freqset`/`v1Enc`/…; calling it before those lines threw a TypeError that aborted the rest of module init, so NO click handlers (radio-select, menus) ever attached → "can't select radio, does nothing" (fixed 2026-12-06 by moving the `applyRadioModel()` + up-front Anytone renders to a `// ---- boot ----` block at EOF). When adding init-time renders or new module state, keep the boot call after every `let` it depends on — don't move it back up.
 
@@ -257,7 +263,12 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.14 (2026-12-19)** — XPR 6550 nav TREE = 1:1 Motorola tree
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.15 (2026-12-19)** — XPR 6550 re-audit rounds 1–4 vs all 60 OEM
+  photos, behaviour taken from the decompiled Motorola code: Basic/Expert field sets per OEM, contact form pages, dual-list editors,
+  editable grids, ▶ row headers, OEM greying rules (emergency / channel / QCII / One Touch / Priority Alert), Scan/Roam/Cap+ top-level
+  tree, Phone Pause Duration ×500 fix, scan members written in OEM freq order, Telemetry (no storage on the portable) greyed.
+  OEM-PROOF: Spare-01 23/23 + 12/12 reversible writes, Motorola CPS read ZERO errors after each batch. Details: `PARITY_GAPS.md`.
+  **v1.0.14 (2026-12-19)** — XPR 6550 nav TREE = 1:1 Motorola tree
   (per-radio tree rule) + zone/Channel Pool grids EDITABLE in place (OEM columns, N/A per type, drag-to-reorder) + Cap+ Site/
   Voice/Data list refs writable. OEM-PROOF: Spare-01 read clean in the Motorola CPS after the zone-grid E2E writes (Auto Scan
   edit+revert, drag reorder+revert, 10/10) — and after the v1.0.13 writes. **v1.0.13 (2026-12-19)** — FULL 1:1 AUDIT of the XPR 6550

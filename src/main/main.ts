@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { SerialPort } from 'serialport';
 import * as path from 'node:path';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { buildHandshake, HD2_RADIO_ID, DEFAULT_BAUD } from '../protocol/rdtp.js';
 import { readCodeplug, readBlockInto, readAddrBook, type BlockLengths } from './reader.js';
@@ -560,6 +560,25 @@ ipcMain.handle('mototrbo:help', async () => {
   }
 });
 
+// ---- MOTOTRBO link address (OEM "IP to connect" toolbar box) ----
+// The radio's USB IP = its editable "Radio IP" (NETSET_RDIPADDR). The radio does not answer DHCP, so Massi keeps the IP to
+// connect to plus every Radio IP it has used/written, and the link ARP-probes them in order (stock 192.168.10.1 last).
+function trboLinkCfgPath(): string { return path.join(app.getPath('userData'), 'mototrbo-link.json'); }
+function trboLinkCfg(): { connectIp: string; known: string[] } {
+  try { const j = JSON.parse(readFileSync(trboLinkCfgPath(), 'utf8')); return { connectIp: String(j.connectIp || '192.168.10.1'), known: Array.isArray(j.known) ? j.known.map(String) : [] }; }
+  catch { return { connectIp: '192.168.10.1', known: [] }; }
+}
+function trboLinkSave(connectIp: string): void {
+  const c = trboLinkCfg(); const known = [...new Set([connectIp, ...c.known])].slice(0, 12);
+  try { writeFileSync(trboLinkCfgPath(), JSON.stringify({ connectIp, known }, null, 2)); } catch { /* best effort */ }
+}
+function trboLinkCandidates(): string[] { const c = trboLinkCfg(); return [c.connectIp, ...c.known]; }
+ipcMain.handle('mototrbo:linkGet', async () => trboLinkCfg());
+ipcMain.handle('mototrbo:linkSet', async (_e, ip: string) => {
+  if (!/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(String(ip)) || String(ip).split('.').some((n) => Number(n) > 255)) return { ok: false, error: 'not a valid IP address' };
+  trboLinkSave(String(ip)); return { ok: true, ...trboLinkCfg() };
+});
+
 ipcMain.handle('radio:mototrboRead', async () => {
   try {
     const { MototrboLink } = await import('./mototrbo_link.js');
@@ -567,11 +586,11 @@ ipcMain.handle('radio:mototrboRead', async () => {
     const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
     const { channelsFromItems, contactsFromItems, zonesFromItems, radioConfigFromItems,
       scanListsFromItems, rxGroupsFromItems, capRxGroupsFromItems, radioSettingsFromItems, oneTouchFromItems, quickTextFromItems,
-      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, rasKeysFromItems, lastProgrammedFromItems, serialFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
+      networkFromItems, menuFromItems, accessoriesFromItems, controlButtonsFromItems, scanSettingsFromItems, digSigFromItems, digEmerFromItems, capPlusSystemFromItems, qciiSystemFromItems, mdcSystemFromItems, phoneSystemFromItems, programKeysFromItems, mdcSystemsFromItems, qciiSystemsFromItems, telemetryFromItems, privacyKeysFromItems, rasKeysFromItems, lastProgrammedFromItems, serialFromItems, digEmerSystemsFromItems, capSitesListsFromItems, capVoiceListsFromItems, capDataListsFromItems, roamListsFromItems, MOTOTRBO_DIGITAL_CONTACT_TYPE } = await import('../codeplug/mototrbo.js');
     const keys = loadMototrboKeys();
     if (!keys) return { ok: false, error: `MOTOTRBO auth keys not configured (${keysPath()})` };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
-    const link = new MototrboLink();
+    const link = new MototrboLink(trboLinkCandidates());
     try {
       prog('connecting to radio', 0, 4);
       await link.connect();
@@ -675,7 +694,9 @@ ipcMain.handle('radio:mototrboRead', async () => {
         scan: scanSettingsFromItems(items as any),
         digSig: digSigFromItems(items as any),
         digEmer: digEmerFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name }))),
-        capPlusSystem: capPlusSystemFromItems(items as any, contacts.filter((c) => c.kind === 'digital').map((c) => ({ itemId: c.itemId, name: c.name }))),
+        phoneSystemList: (items as any[]).filter((it) => it.part === 0x80 && it.type === 0x0f88 && it.data.length >= 54).map((it) => ({ itemId: it.id, name: (() => { let n = ''; for (let i = 0; i < 32; i += 2) { const c = (it.data[22 + i] << 8) | it.data[23 + i]; if (!c) break; n += String.fromCharCode(c); } return n; })() })),
+        digEmerSystemList: digEmerSystemsFromItems(items as any).map((s) => ({ itemId: s.itemId, name: s.name, settings: digEmerFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name })), s.itemId) })),
+        capPlusSystem: capPlusSystemFromItems(items as any, contacts.filter((c) => c.kind === 'capplus').map((c) => ({ itemId: c.itemId, name: c.name }))),   // CPLayout: CAPPLUSESS contact → CAPACITY_PLUS_UCL (4002)
         qciiSystem: qciiSystemFromItems(items as any),
         mdcSystem: mdcSystemFromItems(items as any, chans.map((c) => ({ itemId: c.itemId, name: c.name }))),
         // Per-system lists (XPR6550 allows multiple systems): one full settings set per system block.
@@ -718,7 +739,7 @@ ipcMain.handle('radio:mototrboRead', async () => {
 // onto the cached parsed channels (preserving every unmapped byte), encodes, and writes ONLY the
 // records whose bytes actually changed. Byte-safe: the driver backs up + verifies each item and
 // restores on any failure. Fires only on an explicit user Write (never automatically).
-ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>, basicPrivacyIndex?: number) => {
+ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean, settingsEdits?: Record<string, number | string>, networkEdits?: Record<string, number | string>, menuEdits?: Record<string, number | string>, accessoryEdits?: Record<string, number | string>, controlButtonEdits?: Record<string, number | string>, scanEdits?: Record<string, number | string>, digSigEdits?: Record<string, number | string>, digEmerEdits?: Record<string, number | string>, capPlusEdits?: Record<string, number | string>, qciiEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, mdcSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, phoneEdits?: Record<string, number | string>, telemetryEdits?: Array<{ itemId: number; desc?: string; ioConfig?: number; mode?: number; pulseMs?: number; targetVio?: number; channelRef?: number; callRef?: number; textRef?: number }>, zoneAssignEdits?: Array<{ zoneItemId: number; recordIds: number[] }>, zoneEdits?: Array<{ itemId: number; name: string }>, contactEdits?: Array<{ itemId: number; kind: string; name: string; callId: number; callType: number; anType?: number; mdcSysRef?: number; revertRef?: number; callFormat?: number; stripTones?: boolean; toneA?: number; toneB?: number; qciiSysRef?: number; ringType?: number; routeType?: number; callRxTone?: boolean; txMsgAlertTone?: number; phoneNumber?: string }>, listEdits?: { rxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; capRxGroups?: Array<{ itemId: number; name: string; memberContactIds: number[] }>; scanLists?: Array<{ itemId: number; name: string; memberChannelIds: number[]; priority1: number; priority2: number; designatedTx: number; plType?: number; talkback?: boolean; channelMarker?: boolean; signalingHoldMs?: number; prioritySampleMs?: number }>; roam?: Array<{ itemId: number; name: string; memberChannelIds: number[]; rssi?: number }>; capVoice?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capData?: Array<{ itemId: number; name: string; memberChannelIds: number[] }>; capSites?: Array<{ itemId: number; name: string; rssi?: number; sites: Array<{ letId: number; name: string; siteId: number; voiceRef: number; dataRef: number; rxGroupRef: number }> }> }, allowStructural?: boolean, privacyEdits?: Array<{ itemId: number; keyId: number; key: string; name: string }>, quickTextEdits?: string[], oneTouchEdits?: Array<{ slot: number; callMode: number; callType: number; contactRef: number; textRef: number; channelRef?: number }>, programKeyEdits?: Array<{ key: number; mode: number; contactRef: number }>, basicPrivacyIndex?: number, digEmerSysEdits?: Array<{ itemId: number; edits: Record<string, number | string> }>, systemOps?: { adds?: Array<{ kind: 'mdc' | 'qcii' | 'digemer'; name: string }>; dels?: Array<{ kind: 'mdc' | 'qcii' | 'digemer'; itemId: number }> }, zoneOrder?: number[]) => {
   try {
     if (!lastTrboItems || !lastTrboChannels) return { ok: false, error: 'read the radio first' };
     const { MototrboLink } = await import('./mototrbo_link.js');
@@ -780,6 +801,11 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (scanEdits && Object.keys(scanEdits).length) work = applyScanSettings(work, scanEdits);
     if (digSigEdits && Object.keys(digSigEdits).length) work = applyDigSig(work, digSigEdits);
     if (digEmerEdits && Object.keys(digEmerEdits).length) work = applyDigEmer(work, digEmerEdits);
+    // Per-system Digital Emergency edits (multi-system; targets ONE system each).
+    if (digEmerSysEdits) for (const se of digEmerSysEdits) if (se.edits && Object.keys(se.edits).length) work = applyDigEmer(work, se.edits, se.itemId);
+    // New signaling systems (MDC / Quik-Call II / Digital Emergency): cloned from an existing one, lowest free id.
+    const { addSystem, deleteSystem } = await import('../codeplug/mototrbo.js');
+    for (const a of systemOps?.adds ?? []) work = addSystem(work, a.kind, a.name).items;
     if (capPlusEdits && Object.keys(capPlusEdits).length) work = applyCapPlusSystem(work, capPlusEdits);
     if (qciiEdits) for (const s of qciiEdits) if (s.edits && Object.keys(s.edits).length) work = applyQciiSystem(work, s.edits, s.itemId);
     if (mdcSysEdits) for (const s of mdcSysEdits) if (s.edits && Object.keys(s.edits).length) work = applyMdcSystem(work, s.edits, s.itemId);
@@ -888,6 +914,12 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       newItems = rebuildZoneAssignments(newItems, membership);
     }
 
+    // Zone order (OEM Channels page drag) → ZP_ZI 1..n.
+    if (zoneOrder && zoneOrder.length) { const { applyZoneOrder } = await import('../codeplug/mototrbo.js'); newItems = applyZoneOrder(newItems as any, zoneOrder) as any; }
+    // Deleted signaling systems — applied LAST (after channels/contacts are rebuilt) so every reference to the system is
+    // zeroed in the final item set and nothing re-writes it.
+    for (const d of systemOps?.dels ?? []) newItems = deleteSystem(newItems as any, d.kind, d.itemId) as any;
+
     // Codeplug integrity: the Matrix OEM CPS computes a dynamic-size consistency field into the 0x000a
     // (RAD_CFG) header's data[284..287]; a structural edit leaves it stale, which the OEM then reports as
     // "corrupt". Recompute it over the post-edit item set, calibrating the rule off the cached (pre-edit)
@@ -930,7 +962,13 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     }
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
     const res = await trboRunPlannedWrite(plan as any, commit, prog);
-    return { ok: true, written: res.written, created: res.created, deleted: res.deleted, keysLoaded: plan.recreate.length };
+    // Radio IP changed → the radio now lives at the new address; connect there next time (old one stays in `known`).
+    // Only a REAL change of Radio IP moves the connect address (an "edit" equal to the radio's current value is a no-op).
+    const { networkFromItems: netRead } = await import('../codeplug/mototrbo.js');
+    const curIp = String((netRead(lastTrboItems as any) as any[]).find((f) => f.name === 'NETSET_RDIPADDR')?.value ?? '');
+    const newIp = networkEdits?.['NETSET_RDIPADDR'] && String(networkEdits['NETSET_RDIPADDR']) !== curIp ? String(networkEdits['NETSET_RDIPADDR']) : undefined;
+    if (newIp) trboLinkSave(newIp);
+    return { ok: true, written: res.written, created: res.created, deleted: res.deleted, keysLoaded: plan.recreate.length, radioIp: newIp ? String(newIp) : undefined };
   } catch (err: any) {
     return { ok: false, error: String(err?.message ?? err) };
   }
@@ -1001,7 +1039,7 @@ async function trboOpenRadio(prog: (p: string, d: number, t: number) => void) {
   const { loadMototrboKeys, keysPath } = await import('./mototrbo_keys.js');
   const keys = loadMototrboKeys();
   if (!keys) throw new Error(`MOTOTRBO auth keys not configured (${keysPath()})`);
-  const link = new MototrboLink();
+  const link = new MototrboLink(trboLinkCandidates());
   prog('connecting to target radio', 0, 4);
   await link.connect();
   const radio = new MototrboRadio(link, keys);

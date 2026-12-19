@@ -333,12 +333,12 @@ export const SCAN_FIELDS: typeof GENSET_FIELDS = [
 // Int ranges from FieldAttribute (Min/Step/Max). Validated vs his block (Remote Monitor off,
 // Emergency Remote Monitor on, Radio Disable on, wakeup timers 275 ms / 3).
 export const DIGSIG_FIELDS: typeof GENSET_FIELDS = [
-  { name: "DSS_RMOTDECEN", label: "Remote Monitor Encode/Decode", off: 0, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  { name: "DSS_RMOTDECEN", label: "Remote Monitor Decode", off: 0, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
   { name: "DSS_EMRMOTEN", label: "Emergency Remote Monitor Decode", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
   // Remote Monitor Duration (sec): CPLayout DSS_RMOTTXTMR Byte @1 (BitOffset 7 / BitSize 8 = whole byte);
   // raw byte = seconds (sample = 10). Help DSS_RMOTDUR: min 10 / max 120 / increment 10. OEM IMG_0387 Digital section.
   { name: "DSS_RMOTTXTMR", label: "Remote Monitor Duration (sec)", off: 1, bit: 7, width: 8, size: 1, type: "Byte", ftype: "Int", min: 10, step: 10, max: 120, blk: 0xfbd },
-  { name: "DSS_RDDISDECEN", label: "Radio Disable Encode/Decode", off: 3, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
+  { name: "DSS_RDDISDECEN", label: "Radio Disable Decode", off: 3, bit: 1, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0xfbd },
   { name: "DSS_TXSYNCWAKETOT", label: "TX Sync Wakeup Time Out Timer (ms)", off: 50, bit: 3, width: 4, size: 1, type: "Byte", ftype: "Int", min: 125, step: 25, max: 375, blk: 0xfbd },
   { name: "DSS_TXWAKEMSGLMT", label: "TX Wakeup Message Limit", off: 52, bit: 5, width: 3, size: 1, type: "Byte", ftype: "Int", min: 1, step: 1, max: 4, blk: 0xfbd },
 ];
@@ -497,7 +497,7 @@ export const MENU_FIELDS: Array<{ name: string; label: string; off: number; bit:
 export const NETSET_FIELDS: Array<{ name: string; label: string; off: number; kind: 'u8' | 'u16' | 'ip' | 'enum'; editable: boolean; min?: number; max?: number; bit?: number; width?: number; options?: [number, string][] }> = [
   { name: 'NETSET_CAINETID', label: 'CAI Network', off: 0, kind: 'u8', editable: true, min: 1, max: 126 },
   { name: 'NETSET_CAIGRPNETID', label: 'CAI Group Network', off: 1, kind: 'u8', editable: true, min: 225, max: 239 },
-  { name: 'NETSET_RDIPADDR', label: 'Radio IP', off: 8, kind: 'ip', editable: false },
+  { name: 'NETSET_RDIPADDR', label: 'Radio IP', off: 8, kind: 'ip', editable: true },   // OEM Editable=true; Massi follows it via Setting ▸ Radio IP to connect
   { name: 'NETSET_ACCEIPADDR', label: 'Forward-to-PC (Accessory) IP', off: 16, kind: 'ip', editable: false },
   { name: 'NETSET_ARSSVRIPADDR', label: 'ARS IP', off: 28, kind: 'ip', editable: true },
   { name: 'NETSET_TMSGWIPADDR', label: 'TMS IP', off: 24, kind: 'ip', editable: true },
@@ -596,7 +596,8 @@ export const CFS_FEATURE_ORDER: string[] = [
   "CFS_RXAUDIOLEVELING", "CFS_RESPONSEINHIBIT", "CFS_DIGITALBACKHUALFEATURE",
 ];
 // Group-header nodes (rendered flush-left; subsequent features indent under the current header).
-export const CFS_GROUP_HEADERS = new Set<string>(["CFS_DIGITAL", "CFS_NEPTUNE"]);
+// OEM IMG_0430: "Connect Plus Mandown" is a top-level row (no dash), like Connect Plus.
+export const CFS_GROUP_HEADERS = new Set<string>(["CFS_DIGITAL", "CFS_NEPTUNE", "CFS_CONNECT_PLUS_MANDOWN"]);
 // Node name → display label (verbatim from RFResourceRepository.dll).
 export const CFS_LABELS: Record<string, string> = {
   CFS_DIGITAL: "Digital", CFS_IPSITECON: "IP Site Connect", CFS_CAPPLUS: "Capacity Plus - Single Site",

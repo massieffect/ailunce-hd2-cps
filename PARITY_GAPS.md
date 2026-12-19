@@ -350,6 +350,43 @@ exist in OEM grid — our grid omits them = residual), Zone Information, Priorit
 
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 
+> 🔍 **2026-12-19 RE-AUDIT ROUNDS 1–4 (after v1.0.14; pre-v1.0.15, NOT yet released).** 60 OEM photos re-audited by
+> independent reviewers against fresh Basic+Expert dumps of every Massi screen (`_dump4.cjs`), fix → re-dump → re-audit.
+> Ground truth for behaviour = the decompiled Motorola code (scratchpad `moto_decomp2/`), not guesses:
+> - **Tree:** Scan / Roam / Capacity Plus are TOP-LEVEL folders (siblings of Channels), not inside it (IMG_0417 zoom).
+>   Zones are ordered by stored `ZP_ZI` — Motorola `CompileLogic.ZP_ZI_Unpaking` sorts by it on every read; there is NO
+>   "Channel Pool last" rule (IMG_0429: a later zone sits after the pool). His pool is ZI 1 → first. Not a gap.
+> - **Bugs found + fixed:** Phone **Pause Duration** decoded ×20 — real scale is **×500** (FieldAttribute 500–10000/500,
+>   default 4000; Spare-01 byte 8 = 4000 = the .ctb's `RC_DTMFPTM` inside `CNV_SYS_CMP_TYPE`); `.ctb` import read the wrong
+>   tag (0). Telemetry Text Message column was rendered before the messages loaded (showed only None). TPL spinner wrote
+>   the pre-step value (listener was `input`, spinner fired `change`).
+> - **Telemetry:** the XPR 6550 PORTABLE has NO telemetry block (CPLayout TEL_* exist only for MATRIXREPEATER 0x95 and
+>   NEOD/MORPHEUS 0x1000; the radio's type list has none). Massi shows the 6 OEM rows greyed + one line. Deliberate.
+> - **OEM write normalisation:** `CompileLogic.SortScanMembers` sorts scan members by RX freq (Slot 1 first) on every write;
+>   its comparer never ranks "Selected" lower and .NET insertion-sorts short lists, so "Selected" never moves → Massi sorts
+>   each run between "Selected" entries (`trboOemScanOrder`).
+> - **OEM greying rules (Constraints DLL):** emergency fields off when Alarm Type = Disabled (+ Polite/Hot-Mic mode rules);
+>   Auto Scan off when Scan/Roam List None or Roam; Allow Talkaround off on simplex or RX Only; Private Call Confirmed off
+>   when RX Only; Priority Alert on only if Disable All Tones off AND a scan list has a Priority 1 member.
+> - **Screens:** Basic/Expert field sets per OEM for Device Info / Network (4-octet IP control) / Signaling / Accessories /
+>   Scan / Security / One Touch / channel Top / every contact editor; contact tree nodes open OEM form pages (Phone too);
+>   Scan + RX + Roam/Voice/Data = Available | Add>> / <<Remove | Members dual lists (Set/Clear Priority 1/2 on Scan);
+>   editable Telemetry / MDC / QCII grids; QCII system grid = separate Tone/Code columns; DPL Code = 3-digit text box;
+>   Frequency/Offset = text boxes; digital layout per IMG_0429; ▶ row-header column (with type icon) on every grid,
+>   first row current on entry; Sites [Add] [Delete]; Text Messages page; title bars, title-case headers, tree icons.
+> - **HW proof (Spare-01, all reversible, fresh-read verified, OEM CPS read ZERO errors after each batch):** zone reorder,
+>   MDC Call ID, QCII tone, scan member + Priority 1 (structural add/delete), digital contact Call ID (23/23); Pause
+>   Duration 4000→4500→4000 + scan members written in OEM freq order (12/12).
+> - **Not built (outside the codeplug screens) — OWNER DECISIONS 2026-12-19:** OEM **Edit menu = DON'T BUILD** (owner).
+>   **Device ▸ Recover = DON'T BUILD**: decompiled `Operation.PCRRecoverFirmwareBatchOpForConfig` extends
+>   `PCRUpgradeFirmwareBatchOpForConfig`. Purpose (owner): reset a LOCKED or CORRUPT codeplug to factory. Mechanism (code): it takes a
+>   firmware+codeplug package (`PCRFirmwareCodeplugPairGroup`), builds a factory codeplug (`GetSyncDataForRecover`) and pushes both
+>   through `UpgradePCRRadioBatch` = the firmware-update call (same path as the REMOVED flasher that bricked 2 radios);
+>   a forgotten codeplug password alone is already handled by the .ctb unlock tool;
+>   the other Recover jobs restore licenses from Motorola's back-office server. Recovering a dead radio = real Motorola CPS on
+>   the Win7 box, never Massi. Device ▸ Update / Convert (firmware) likewise never; language packs, Features (license
+>   purchase), Remote (OTA programming) not built.
+
 > ✅ **2026-12-19 (after v1.0.13): nav TREE + zone GRID now 1:1.** Tree = exact Motorola CPS tree (IMG_0384/0415/0429): root
 > XPR 6550, leaf node per system/contact/list/zone/channel, Scan/Roam/Capacity Plus under Channels, Channel Pool in codeplug order,
 > ⊟/⊞ folders (19/19 real-click checks). Zone + Channel Pool grids EDITABLE in place with the OEM columns (Position, Channel Name,

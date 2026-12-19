@@ -349,6 +349,23 @@ Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, 
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
+
+> ✅ **2026-12-19 (v1.0.11) — ENHANCED PRIVACY KEYS LOAD FROM MASSI + REAL RADIO CLONE. HW air-tested on 3 radios.**
+> - **Keys:** the 40-bit key lives in ENHPRI_CMP_TYPE (0x0FAB) `ENHPRI_PKEY` = Bch @1, 5 bytes (decrypted Matrix
+>   CPLayout; OEM `PCR.CMDBLL.SpecialLogic` copies the key into this field before compile). **The radio only installs a
+>   key when the 0x0FAB item is CREATED; an in-place OVERWRITE is stored and reads back but does nothing on-air.**
+>   Massi writes changed key slots DELETE (session 1, no reset) → CREATE (session 2, commit) — `mototrbo_privacy.ts`
+>   `planKeyWrites` + main `trboRunPlannedWrite` (with a recovery session). Radio hides values on read, so Massi keeps
+>   a local key store `~/.massi/privacy_keys.json` (0600; filled on Write and by `.ctb` import). Security screen =
+>   editable + **Load saved keys onto radio**. Air tests vs Massimo, clear audio: Spare-04 (script), **Spare-03 and
+>   Spare-02 via the Massi UI** (Read → Security → Load saved keys → Write). The earlier "secure store / can't" note
+>   was WRONG. Basic Privacy Key write byte still unmapped.
+> - **Clone (Device ▸ Clone)** is now a real clone (`mototrbo_clone.ts`): source = last live read; target gets its own
+>   Radio Name + Radio ID; Preview (read-only) → Write (re-read drift guard). Part 0x80 only; keeps target serial,
+>   calibration, CPS password; loads saved keys. Same algorithm cloned 5 spares on HW (IDs 100-104).
+> - **Radio ID (RC_RADIOID @0xA2) = packed BCD** (was mis-read as binary: 104 showed as 260). Fixed + live-read proven.
+> - `.ctb` zone membership grouped by ListID (116/116 vs MASSIMO.CTB).
+> - Supersedes item 8 below (Clone "gated") and the "redacted → can't load" notes.
 > 🩹 **2026-12-17 — Security/Privacy screen + context-help dock + draggable splitter BUILT (owner-driven).**
 > The owner compared Massi to the real CPS and found whole missing pieces. Built this session:
 > - **Security screen** (new nav node under Digital, view `view-trbo-security`, `renderTrboSecurity`): 1:1 with the

@@ -165,9 +165,9 @@ const F = {
   // exposed (CP_ARSEN / CP_ALLSYSCALLEN / CP_TOTWRN are internal on this radio — absent from the report).
   scanListRef:  { off: 0x0c, kind: 'i32' },                  // CP_SCANPERSLISTIT — Scan List ref (IshType 0x0FF1 SCAN_PER_DLH 4081), 0 = None
   roamListRef:  { off: 0x68, kind: 'i32' },                  // CP_STSRCHLSTIT — Roam list ref (IshType 0x0FAA ST_SRCH_DLH 4010), 0 = None. The OEM "Scan/Roam List" field is scan OR roam.
-  capVoiceRef:  { off: 0x6c, kind: 'i32' },                  // CP_TRUNKCHANLISTIT — Capacity Plus Voice List ref (0x0FA7 TRUNK_PER 4007), 0 = None (read-only in Massi; grid display)
-  capDataRef:   { off: 0x70, kind: 'i32' },                  // CP_DATAREVCHANLISTIT — Capacity Plus Data List ref (0x0FA5 DATA_REVERT 4005), 0 = None (read-only; grid display)
-  siteListRef:  { off: 0x7c, kind: 'i32' },                  // CP_LCPSTLSTIT — Capacity Plus Site List ref (0x0F81 LCP_STLST 3969), 0 = None (read-only; grid display)
+  capVoiceRef:  { off: 0x6c, kind: 'i32' },                  // CP_TRUNKCHANLISTIT — Capacity Plus Voice List ref (0x0FA7 TRUNK_PER 4007), 0 = None (editable in the zone grid)
+  capDataRef:   { off: 0x70, kind: 'i32' },                  // CP_DATAREVCHANLISTIT — Capacity Plus Data List ref (0x0FA5 DATA_REVERT 4005), 0 = None (editable in the zone grid)
+  siteListRef:  { off: 0x7c, kind: 'i32' },                  // CP_LCPSTLSTIT — Capacity Plus Site List ref (0x0F81 LCP_STLST 3969), 0 = None (editable in the zone grid)
   emSysRef:     { off: 0x1c, kind: 'i32' },                  // CP_EMSYSIT — Emergency System ref, 0 = None
   phoneSysRef:  { off: 0x78, kind: 'i32' },                  // CP_PHONESYSIT — Phone System ref, 0 = None
   privacyAliasRef: { off: 0x64, kind: 'i32' },               // CP_ENHCPRVCYIT — Enhanced Privacy key ref (0x0FAB ENHPRI), 0 = None
@@ -488,6 +488,11 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrU32(out, F.groupListRef.off, (ch.groupListRef ?? 0) >>> 0);
   wrU32(out, F.scanListRef.off, (ch.scanListRef ?? 0) >>> 0);
   wrU32(out, F.roamListRef.off, (ch.roamListRef ?? 0) >>> 0);  // CP_STSRCHLSTIT — Roam list (editable via the Scan/Roam List dropdown)
+  // Capacity Plus list refs — editable in the OEM zone grid (IMG_0415). Overlay only when the field is present (parse
+  // always sets them), so an untouched record stays byte-identical. Offsets per CPLayout: 108 / 112 / 124.
+  if (ch.capVoiceRef !== undefined) wrU32(out, F.capVoiceRef.off, ch.capVoiceRef >>> 0);   // CP_TRUNKCHANLISTIT
+  if (ch.capDataRef !== undefined) wrU32(out, F.capDataRef.off, ch.capDataRef >>> 0);      // CP_DATAREVCHANLISTIT
+  if (ch.siteListRef !== undefined) wrU32(out, F.siteListRef.off, ch.siteListRef >>> 0);   // CP_LCPSTLSTIT
   // Cap+ Voice/Data/Site refs are read-only in Massi — preserved in raw (writing the parsed value would be a no-op).
   wrU32(out, F.emSysRef.off, (ch.emSysRef ?? 0) >>> 0);
   wrU32(out, F.phoneSysRef.off, (ch.phoneSysRef ?? 0) >>> 0);

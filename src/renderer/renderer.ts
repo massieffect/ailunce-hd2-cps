@@ -390,6 +390,109 @@ function wireTrboTypedNav(): void {
   }));
 }
 
+
+// ── MOTOTRBO navigation tree — 1:1 with the Motorola CPS tree (audit of IMG_0384/0415/0429, 2026-12-19) ──
+// XPR 6550 ▸ General Settings … Network ▸ Signaling Systems{MDC▸Sys…, Quik-Call II▸Sys…, Digital Emergency▸Sys,
+// Capacity Plus Emergency▸Sys, Phone▸Sys} ▸ Contacts{MDC/Quik-Call II/Digital/Capacity Plus/Phone ▸ each contact}
+// ▸ RX Group Lists{Digital/Capacity Plus ▸ each list} ▸ Channels{each zone ▸ its channels, Channel Pool (codeplug
+// order), Scan ▸ lists, Roam ▸ lists, Capacity Plus{Voice/Data/Sites ▸ lists}}. Built from the loaded codeplug;
+// every node opens the existing screen with that item selected.
+interface TrboTreeNode { key: string; label: string; act?: () => void; kids?: TrboTreeNode[]; }
+const trboTreeCollapsed = new Set<string>();
+let trboTreeActive = 'root';
+function trboSettingName(rows: TrboSettingRow[], name: string, dflt: string): string {
+  const v = rows.find((r) => r.name === name)?.value; return (typeof v === 'string' && v) ? v : dflt;
+}
+function trboOpenContact(kind: string, idx: number): void {
+  trboCtFilter = kind as typeof trboCtFilter; selectView('contacts'); renderTrboContacts(trboContacts);
+  const tr = document.querySelector<HTMLTableRowElement>(`#ctRows tr[data-ci="${idx}"]`);
+  if (tr) { tr.scrollIntoView({ block: 'nearest' }); tr.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }
+}
+function trboScrollBlock(bodyId: string, i: number): void {
+  const blk = document.querySelectorAll<HTMLElement>(`#${bodyId} .trbo-listblock`)[i];
+  if (blk) blk.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function trboTreeModel(): TrboTreeNode {
+  const leaf = (key: string, label: string, act: () => void): TrboTreeNode => ({ key, label, act });
+  const view = (v: string) => () => selectView(v);
+  const sys = (list: TrboSystem[], kind: 'mdc' | 'qcii') => list.map((x, i) => leaf(`${kind}-sys-${i}`, x.name || `Sys${i + 1}`, () => {
+    if (kind === 'mdc') { trboMdcSysSel = i; selectView('mdcsys'); renderTrboMdcSys(); } else { trboQciiSel = i; selectView('qcii'); renderTrboQcii(); }
+  }));
+  const ctKinds: Array<[string, string]> = [['analog', 'MDC'], ['qcii', 'Quik-Call II'], ['digital', 'Digital'], ['capplus', 'Capacity Plus'], ['phone', 'Phone']];
+  const contacts = ctKinds.map(([k, lbl]) => ({
+    key: `ct-${k}`, label: lbl, act: () => { trboCtFilter = k as typeof trboCtFilter; selectView('contacts'); renderTrboContacts(trboContacts); },
+    kids: trboContacts.map((c, i) => [c, i] as const).filter(([c]) => c.kind === k).map(([c, i]) => leaf(`ct-${k}-${i}`, c.name || '(unnamed)', () => trboOpenContact(k, i))),
+  }));
+  const rx = (k: 'digital' | 'capplus', lbl: string, lists: Array<{ itemId: number; name: string }>) => ({
+    key: `rx-${k}`, label: lbl, act: () => { trboRxFilter = k; selectView('rxgroups'); renderTrboRxGroups(trboRxGroups); },
+    kids: lists.map((g, i) => leaf(`rx-${k}-${i}`, g.name || '(unnamed)', () => {
+      trboRxFilter = k; if (k === 'digital') trboRxSel = i; else trboCapRxSel = i; selectView('rxgroups'); renderTrboRxGroups(trboRxGroups);
+    })),
+  });
+  const openCh = (recId: number) => { const i = trboChannels.findIndex((c) => c.itemId === recId); if (i >= 0) { selectView('channels'); openTrboModal(i); } };
+  const zoneNodes: TrboTreeNode[] = trboZones.map((z, zi) => z.isPool
+    ? leaf('chanpool', 'Channel Pool', view('chanpool'))
+    : {
+      key: `zone-${z.itemId}`, label: z.name || '(unnamed)', act: () => { trboZoneSelIdx = zi; selectView('zones'); renderTrboZones(trboZones); },
+      kids: (trboZoneMembers[z.itemId] ?? []).map((rec, n) => leaf(`zch-${z.itemId}-${n}`, trboChByRec(rec)?.name || '(unnamed)', () => openCh(rec))),
+    });
+  const listLeaves = (key: string, lists: Array<{ name: string }>, act: (i: number) => void) => lists.map((l, i) => leaf(`${key}-${i}`, l.name || '(unnamed)', () => act(i)));
+  return {
+    key: 'root', label: 'XPR 6550', act: view('info'), kids: [
+      leaf('settings', 'General Settings', view('settings')), leaf('accessories', 'Accessories', view('accessories')),
+      leaf('controls', 'Buttons', view('controls')), leaf('quicktext', 'Text Messages', view('quicktext')),
+      leaf('telemetry', 'Telemetry', view('telemetry')), leaf('menu', 'Menu', view('menu')),
+      leaf('security', 'Security', view('trbo-security')), leaf('network', 'Network', view('network')),
+      { key: 'sig', label: 'Signaling Systems', act: view('digsig'), kids: [
+        { key: 'sig-mdc', label: 'MDC', act: () => { trboMdcSysSel = 0; selectView('mdcsys'); renderTrboMdcSys(); }, kids: sys(trboMdcSystemList, 'mdc') },
+        { key: 'sig-qcii', label: 'Quik-Call II', act: () => { trboQciiSel = 0; selectView('qcii'); renderTrboQcii(); }, kids: sys(trboQciiSystemList, 'qcii') },
+        { key: 'sig-de', label: 'Digital Emergency', act: view('digemer'), kids: trboDigEmer.length ? [leaf('sig-de-0', trboSettingName(trboDigEmer, 'DESS_ALIAS', 'Sys1'), view('digemer'))] : [] },
+        { key: 'sig-cpe', label: 'Capacity Plus Emergency', act: view('capplus'), kids: trboCapPlus.length ? [leaf('sig-cpe-0', trboSettingName(trboCapPlus, 'CAPPLUSESS_ALIAS', 'Sys1'), view('capplus'))] : [] },
+        { key: 'sig-ph', label: 'Phone', act: view('phone'), kids: trboPhone.length ? [leaf('sig-ph-0', trboSettingName(trboPhone, 'CS_CNVSYSALIAS', 'Sys1'), view('phone'))] : [] },
+      ] },
+      { key: 'ct', label: 'Contacts', act: () => { trboCtFilter = null; selectView('contacts'); renderTrboContacts(trboContacts); }, kids: contacts },
+      { key: 'rx', label: 'RX Group Lists', act: () => { trboRxFilter = null; selectView('rxgroups'); renderTrboRxGroups(trboRxGroups); }, kids: [
+        rx('digital', 'Digital', trboRxGroups), rx('capplus', 'Capacity Plus', trboCapRxGroups),
+      ] },
+      { key: 'chan', label: 'Channels', act: view('channels'), kids: [
+        ...zoneNodes,
+        { key: 'scan', label: 'Scan', act: view('scanwide'), kids: listLeaves('scan', trboScanLists, (i) => { trboScSel = i; selectView('scans'); renderTrboScans(trboScanLists); }) },
+        { key: 'roam', label: 'Roam', act: view('trbo-roam'), kids: listLeaves('roam', trboRoam, (i) => { selectView('trbo-roam'); trboScrollBlock('roamBody', i); }) },
+        { key: 'capp', label: 'Capacity Plus', kids: [
+          { key: 'capp-v', label: 'Voice', act: view('trbo-cap-voice'), kids: listLeaves('capv', trboCapVoice, (i) => { selectView('trbo-cap-voice'); trboScrollBlock('capVoiceBody', i); }) },
+          { key: 'capp-d', label: 'Data', act: view('trbo-cap-data'), kids: listLeaves('capd', trboCapData, (i) => { selectView('trbo-cap-data'); trboScrollBlock('capDataBody', i); }) },
+          { key: 'capp-s', label: 'Sites', act: view('trbo-cap-sites'), kids: listLeaves('caps', trboCapSites, () => selectView('trbo-cap-sites')) },
+        ] },
+      ] },
+    ],
+  };
+}
+function renderTrboTree(): void {
+  const host = document.getElementById('trboTree'); if (!host) return;
+  const html = (n: TrboTreeNode, depth: number): string => {
+    const isFolder = n.kids !== undefined;
+    const open = !trboTreeCollapsed.has(n.key);
+    const tw = isFolder ? `<span class="tt-tw" data-tt-tog="${n.key}">${open ? '⊟' : '⊞'}</span>` : '<span class="tt-tw"></span>';   // OEM [-]/[+] boxes
+    const row = `<div class="tt-row${n.key === trboTreeActive ? ' active' : ''}" data-tt="${n.key}" style="padding-left:${6 + depth * 14}px">${tw}<span class="tt-lbl">${esc(n.label)}</span></div>`;
+    return isFolder ? `<div class="tt-folder">${row}<div class="tt-kids${open ? '' : ' collapsed'}">${n.kids!.map((k) => html(k, depth + 1)).join('')}</div></div>` : row;
+  };
+  const model = trboTreeModel();
+  const acts = new Map<string, () => void>();
+  const walk = (n: TrboTreeNode) => { if (n.act) acts.set(n.key, n.act); (n.kids ?? []).forEach(walk); };
+  walk(model);
+  host.innerHTML = html(model, 0);
+  host.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    const tog = t.closest<HTMLElement>('[data-tt-tog]');
+    if (tog) { const k = tog.dataset.ttTog!; if (trboTreeCollapsed.has(k)) trboTreeCollapsed.delete(k); else trboTreeCollapsed.add(k); renderTrboTree(); return; }
+    const row = t.closest<HTMLElement>('[data-tt]'); if (!row) return;
+    const k = row.dataset.tt!; trboTreeActive = k;
+    host.querySelectorAll('.tt-row.active').forEach((x) => x.classList.remove('active')); row.classList.add('active');
+    const act = acts.get(k);
+    if (act) act(); else if (trboTreeCollapsed.has(k)) { trboTreeCollapsed.delete(k); renderTrboTree(); } else { trboTreeCollapsed.add(k); renderTrboTree(); }
+  };
+}
+
 // Per-radio pages: the V1 radio has its own page set. In V1 mode we show only the pages V1 actually
 // supports and hide the V3-only ones, so there are never empty pages. This set grows as each V1
 // section is built out. (V3 shows everything.)
@@ -1500,8 +1603,8 @@ function runMenuAction(act: string) {
     case 'trboToggleHelp': toggleTrboHelp(); break;
     case 'trboReports': openTrboReports(); break;
     case 'trboClone': openTrboClone(); break;
-    case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); break;
-    case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); break;
+    case 'expandall': document.querySelectorAll('.navgrp.collapsed, .navsub.collapsed').forEach((el) => el.classList.remove('collapsed')); trboTreeCollapsed.clear(); renderTrboTree(); break;
+    case 'collapseall': document.querySelectorAll('.navgrp:not(.collapsed)').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll('.navsub').forEach((el) => el.classList.add('collapsed')); document.querySelectorAll<HTMLElement>('#trboTree [data-tt-tog]').forEach((x) => { if (x.dataset.ttTog !== 'root') trboTreeCollapsed.add(x.dataset.ttTog!); }); renderTrboTree(); break;
   }
 }
 
@@ -2192,6 +2295,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboRasKeys = ((r as any).rasKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
   trboPrivacyEdit = trboPrivacyKeys.map((k) => ({ ...k }));  // working copy for the Security screen
   void refreshTrboSavedKeys().then(() => renderTrboSecurity());  // show saved values for keys the radio hides
+  setTimeout(() => renderTrboTree(), 0);   // rebuild the 1:1 Motorola tree from this codeplug
   trboBasicPrivacyIndex = 0; trboBasicPrivacyAvailable = !!(r as any).basicPrivacyAvailable && source === 'read';
   trboPrivacyDirty = false; trboPrivacySel = -1;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
@@ -2606,6 +2710,44 @@ function trboRefName(ref: any, arr: Array<{ itemId: number; name?: string }>): s
 }
 // OEM Channel Pool / zone member wide grid (IMG_0415 / IMG_0417) — the data columns after Channel Name.
 const TRBO_ZONE_COLS = ['Channel', 'Channel Bandwidth (kHz)', 'Scan List', 'Scan/Roam List', 'Auto Scan', 'Color Code', 'Repeater/Time Slot', 'Allow Talkaround', 'Site List', 'Capacity Plus Voice List', 'Capacity Plus Data List'];
+// OEM zone / Channel Pool grid (IMG_0415/0417) = EDITABLE in place: Position | Channel Name | Bandwidth | Scan List |
+// Scan/Roam List | Auto Scan | Color Code | Repeater/Time Slot | Allow Talkaround | Site List | Cap+ Voice | Cap+ Data.
+// Columns that don't apply to a channel's type show "N/A" (as the OEM does). Every control carries data-tf + data-zrec
+// and goes through trboApplyField → the SAME coercion + write path as the Channel editor.
+const TRBO_ZONE_EDIT_COLS = ['Position', 'Channel Name', 'Channel Bandwidth (kHz)', 'Scan List', 'Scan/Roam List', 'Auto Scan', 'Color Code', 'Repeater/Time Slot', 'Allow Talkaround', 'Site List', 'Capacity Plus Voice List', 'Capacity Plus Data List'];
+function trboZoneEditCells(c: any): string {
+  const na = '<td class="muted">N/A</td>';
+  if (!c) return TRBO_ZONE_EDIT_COLS.slice(1).map(() => na).join('');
+  const r = c.itemId; const dig = trboIsDigitalCh(c.channelType); const cap = TRBO_CAPPLUS_TYPES.has(c.channelType);
+  const sel = (tf: string, o: [number, string][], v: number) => `<td><select data-tf="${tf}" data-zrec="${r}">${opts(o, v)}</select></td>`;
+  const chk = (tf: string, v: boolean) => `<td style="text-align:center"><input type="checkbox" data-tf="${tf}" data-zrec="${r}"${v ? ' checked' : ''}></td>`;
+  const listOpts = (src: Array<{ itemId: number; name: string }>, hdr: number): [number, string][] =>
+    ([[0, 'None']] as [number, string][]).concat(src.filter((x) => x.itemId >= 0).map((x) => [(((hdr << 16) | (x.itemId & 0xffff)) >>> 0), x.name || '(unnamed)'] as [number, string]));
+  return `<td><input type="text" maxlength="16" data-tf="name" data-zrec="${r}" value="${esc(c.name || '')}" style="width:120px"></td>`
+    + (dig ? '<td class="num muted">12.5</td>' : sel('bandwidth', TRBO_BW_OPTS, c.bandwidth))
+    + (dig ? na : sel('scanListRef', trboScanListRefOpts(c), (c.scanListRef ?? 0) >>> 0))
+    + (dig ? sel('scanRoamRef', trboScanRoamRefOpts(c), trboScanRoamCur(c)) : na)
+    + chk('autoScan', !!c.autoScan)
+    + `<td><input type="number" min="0" max="15" step="1" data-tf="colorCode" data-zrec="${r}" value="${c.colorCode ?? 0}" style="width:56px"></td>`
+    + (dig ? sel('timeslot', [[0, '1'], [1, '2']], c.timeslot ?? 0) : na)
+    + chk('talkaround', !!c.talkaround)
+    + (cap ? sel('siteListRef', listOpts(trboCapSites, 0x0f81), (c.siteListRef ?? 0) >>> 0) : na)
+    + (cap ? sel('capVoiceRef', listOpts(trboCapVoice, 0x0fa7), (c.capVoiceRef ?? 0) >>> 0) : na)
+    + (cap ? sel('capDataRef', listOpts(trboCapData, 0x0fa5), (c.capDataRef ?? 0) >>> 0) : na);
+}
+// Wire in-place edits in a zone / pool grid: each control updates its channel exactly like the Channel editor does.
+function wireTrboZoneEdits(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('[data-zrec]').forEach((el) => {
+    const evt = el instanceof HTMLInputElement && (el.type === 'text' || el.type === 'number') ? 'input' : 'change';
+    el.addEventListener(evt, () => {
+      const c = trboChByRec(Number(el.dataset.zrec)); if (!c) return;
+      trboApplyField(c, el);
+      trboMarkChEdited(c);
+    });
+    // Show the stored (clamped) value when the field is left, e.g. Color Code 99 → 15.
+    if (el.dataset.tf === 'colorCode') el.addEventListener('change', () => { const c = trboChByRec(Number(el.dataset.zrec)); if (c) (el as HTMLInputElement).value = String(c.colorCode); });
+  });
+}
 // Read-only cells for columns 2..11 of the OEM wide grid (every one a channel field, edited in the Channel editor).
 function trboChWideCells(c: any): string {
   if (!c) return TRBO_ZONE_COLS.slice(1).map(() => '<td class="muted">—</td>').join('');
@@ -3140,8 +3282,8 @@ function renderTrboZones(zones: Array<{ itemId: number; name: string; zoneIndex:
   const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'XPR 6550 zones — up to 16 channels per zone';
   if (list) {
     list.innerHTML = zones.length
-      // OEM order: user zones first, Channel Pool LAST (indices still point into `zones`).
-      ? [...zones.map((z, i) => ({ z, i })).filter((x) => !x.z.isPool), ...zones.map((z, i) => ({ z, i })).filter((x) => x.z.isPool)]
+      // Codeplug (OEM) order — the OEM tree lists the Channel Pool among the zones in its stored position (IMG_0429).
+      ? zones.map((z, i) => ({ z, i }))
           .map(({ z, i }) => `<div class="row" data-trbo-zone="${i}"><span>${esc(z.name) || '(unnamed)'}${z.isPool ? ' <span class="muted">(pool)</span>' : ''}</span><span class="c">${(z.channelNumbers?.length ?? 0)} ch</span></div>`).join('')
       : '<div class="placeholder">Read the radio to list zones.</div>';
     list.querySelectorAll<HTMLElement>('.row[data-trbo-zone]').forEach((row) => {
@@ -3175,10 +3317,12 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   detail.classList.remove('empty');
   const wideHead = `<th class="num">#</th>` + TRBO_ZONE_COLS.map((x) => `<th>${esc(x)}</th>`).join('');
   if (z.isPool) {
-    // Channel Pool = the OEM wide grid (IMG_0417): every channel param column, read-only (edited in the Channel editor).
-    const rows = (z.channelNumbers ?? []).map((n) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${n}</td><td>${esc(c?.name || '(unnamed)')}</td>${trboChWideCells(c)}</tr>`; }).join('');
-    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— channels not assigned to any zone · channel parameters are read-only here — edit in the Channel editor</span></div>
-      <div style="overflow-x:auto"><table class="grid"><thead><tr>${wideHead}</tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_COLS.length + 1}" class="placeholder">No channels.</td></tr>`}</tbody></table></div>`;
+    // Channel Pool = the OEM wide grid (IMG_0417), editable in place like the OEM.
+    const poolHead = TRBO_ZONE_EDIT_COLS.map((x) => `<th>${esc(x)}</th>`).join('');
+    const rows = (z.channelNumbers ?? []).map((n, i) => { const c = trboChannels[n - 1]; return `<tr><td class="num">${i + 1}</td>${trboZoneEditCells(c)}</tr>`; }).join('');
+    detail.innerHTML = `<div class="frow" style="margin-bottom:6px"><b>${esc(z.name) || '(unnamed)'}</b> <span class="muted">— channels not assigned to any zone</span></div>
+      <div style="overflow-x:auto"><table class="grid"><thead><tr>${poolHead}</tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_EDIT_COLS.length}" class="placeholder">No channels.</td></tr>`}</tbody></table></div>`;
+    wireTrboZoneEdits(detail);
     return;
   }
   const isNew = z.itemId < 0;  // added this session, not yet written to the radio
@@ -3202,9 +3346,10 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   // Mirror the OEM zone grid (IMG_0415): per-position channel params shown inline. Channel params are READ-ONLY
   // here (muted) — they are edited in the Channel editor, same as the OEM (double-click a row → channel); the
   // editable controls in this grid are membership + order, matching the OEM "Drag channels to desired position".
+  // OEM zone grid (IMG_0415): Position + editable channel params in place; "Drag channels to desired position".
   const rows = members.map((recId, i) => {
     const c = trboChByRec(recId);
-    return `<tr><td class="num">${trboRecDisplayNum(recId)}</td><td>${esc(c?.name || '(unnamed)')}</td>${trboChWideCells(c)}
+    return `<tr draggable="true" data-zdrag="${i}"><td class="num" style="cursor:grab" title="Drag to reorder">${i + 1}</td>${trboZoneEditCells(c)}
       <td style="white-space:nowrap">
         <button class="mini" data-zmove="up" data-zi="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
         <button class="mini" data-zmove="down" data-zi="${i}" ${i === members.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
@@ -3216,8 +3361,8 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
   const addOpts = trboChannels.filter((c) => !inZone.has(c.itemId))
     .map((c, idx) => `<option value="${c.itemId}">${trboChannels.indexOf(c) + 1}. ${esc(c.name || '(unnamed)')}</option>`).join('');
   detail.innerHTML = nameField +
-    `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s) · drag order with ↑↓ · channel parameters are read-only here — edit in the Channel editor</span></div>
-     <div style="overflow-x:auto"><table class="grid"><thead><tr>${wideHead}<th></th></tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_COLS.length + 2}" class="placeholder">No channels in this zone.</td></tr>`}</tbody></table></div>
+    `<div class="frow" style="margin-bottom:6px"><span class="muted">${members.length} channel(s) · Drag channels to desired position (or ↑↓) · edit cells in place</span></div>
+     <div style="overflow-x:auto"><table class="grid"><thead><tr>${TRBO_ZONE_EDIT_COLS.map((x) => `<th>${esc(x)}</th>`).join('')}<th></th></tr></thead><tbody>${rows || `<tr><td colspan="${TRBO_ZONE_EDIT_COLS.length + 1}" class="placeholder">No channels in this zone.</td></tr>`}</tbody></table></div>
      <div class="frow" style="margin-top:8px;gap:6px">
        <select id="znAddSel" ${addOpts ? '' : 'disabled'}>${addOpts || '<option>All channels already in zone</option>'}</select>
        <button id="znAddBtn" class="mini" ${addOpts ? '' : 'disabled'}>＋ Add to zone</button>
@@ -3229,6 +3374,19 @@ function renderTrboZoneDetail(z: { itemId: number; name: string; zoneIndex: numb
     renderTrboZoneDetail(z, selRow as HTMLElement | null);
   };
   detail.querySelectorAll<HTMLElement>('[data-zdel]').forEach((b) => b.onclick = () => { const i = Number(b.dataset.zdel); members.splice(i, 1); rerender(); });
+  wireTrboZoneEdits(detail);
+  // Drag-to-reorder (OEM "Drag channels to desired position"). Same member array + dirty flag as the ↑↓ buttons.
+  let dragFrom = -1;
+  detail.querySelectorAll<HTMLTableRowElement>('tr[data-zdrag]').forEach((tr) => {
+    tr.addEventListener('dragstart', (e) => { dragFrom = Number(tr.dataset.zdrag); e.dataTransfer?.setData('text/plain', String(dragFrom)); tr.style.opacity = '0.5'; });
+    tr.addEventListener('dragend', () => { tr.style.opacity = ''; });
+    tr.addEventListener('dragover', (e) => { e.preventDefault(); });
+    tr.addEventListener('drop', (e) => {
+      e.preventDefault(); const to = Number(tr.dataset.zdrag);
+      if (dragFrom < 0 || dragFrom === to) return;
+      const [m] = members.splice(dragFrom, 1); members.splice(to, 0, m); dragFrom = -1; rerender();
+    });
+  });
   detail.querySelectorAll<HTMLElement>('[data-zmove]').forEach((b) => b.onclick = () => {
     const i = Number(b.dataset.zi); const dir = b.dataset.zmove === 'up' ? -1 : 1; const j = i + dir;
     if (j < 0 || j >= members.length) return; [members[i], members[j]] = [members[j], members[i]]; rerender();
@@ -4705,6 +4863,7 @@ function openTrboModal(i: number): void {
       trboApplyField(c, el);
       if (el.dataset.tf === 'channelType') { openTrboModal(trboDraftIdx); return; } // re-render to toggle sections
       if (el.dataset.tf === 'name') { const t = page.querySelector('.trbo-title'); if (t) t.textContent = `Channel ${c.number} — ${c.name || '(unnamed)'}`; }
+      if (el.dataset.tf === 'colorCode' && (el as HTMLInputElement).value !== String(c.colorCode)) el.addEventListener('change', () => { (el as HTMLInputElement).value = String(c.colorCode); }, { once: true });
       if (el.dataset.tf === 'rxSquelchTy' || el.dataset.tf === 'txSquelchTy') {   // OEM greying by squelch type
         const side = el.dataset.tf.slice(0, 2); const t = c[side + 'SquelchTy'] ?? 0;
         page.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="${side}-dpl"]`).forEach((x) => { x.disabled = t !== 2; });
@@ -7227,6 +7386,7 @@ $('toolInfoClose').onclick = () => $('toolInfoModal').classList.remove('show');
 $('toolInfoModal').addEventListener('click', (e) => { if (e.target === $('toolInfoModal')) $('toolInfoModal').classList.remove('show'); });
 
 // ---- boot ----
+renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Open)
 { // MOTOTRBO Basic/Expert view: OEM default Basic, else the user's last choice — applied silently at startup.
   let v: 'basic' | 'expert' = 'basic';
   try { const st = localStorage.getItem('massi.trboView'); if (st === 'expert' || st === 'basic') v = st; } catch { /* ignore */ }

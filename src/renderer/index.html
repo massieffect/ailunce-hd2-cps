@@ -155,6 +155,15 @@
     .body { flex: 1; display: flex; min-height: 0; }
     nav.sidebar { width: 192px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 10px 10px 16px; overflow: auto; background: var(--surface); }
     .navhdr { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-muted); margin: 14px 8px 6px; font-weight: 650; }
+    /* MOTOTRBO tree (1:1 with the Motorola CPS tree) */
+    .ttree { font-size: 13px; user-select: none; }
+    .ttree .tt-row { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+    .ttree .tt-row:hover { background: var(--surface-2); }
+    .ttree .tt-row.active { background: var(--accent); color: #fff; }
+    .ttree .tt-tw { width: 16px; display: inline-flex; justify-content: center; font-size: 14px; line-height: 1; color: var(--muted); flex: 0 0 16px; }
+    .ttree .tt-row.active .tt-tw { color: #fff; }
+    .ttree .tt-folder > .tt-row .tt-lbl { font-weight: 600; }
+    .ttree .tt-kids.collapsed { display: none; }
     .navitem { padding: 8px 12px; border-radius: 9px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 500; transition: background .12s; }
     .navitem:hover { background: var(--surface-2); }
     .navitem.active { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); font-weight: 600; }
@@ -684,59 +693,8 @@
            rule). Order: Device/General/Accessories/Buttons/Text/Telemetry/Menu/Security/Network,
            Signaling Systems, Contacts, RX Group Lists, Channels, Scan, Roam, Capacity Plus. -->
       <div id="navTrbo" hidden>
-        <div class="navhdr">Motorola XPR 6550</div>
-        <div class="navitem" data-view="info">Device Information</div>
-        <div class="navitem" data-view="settings">General Settings</div>
-        <div class="navitem" data-view="accessories">Accessories</div>
-        <div class="navitem" data-view="controls">Buttons</div>
-        <div class="navitem" data-view="quicktext">Text Messages</div>
-        <div class="navitem" data-view="telemetry">Telemetry</div>
-        <div class="navitem" data-view="menu">Menu</div>
-        <div class="navitem" data-view="trbo-security">Security</div>
-        <div class="navitem" data-view="network">Network</div>
-        <div class="navgrp collapsed" data-grp="trboSig">Signaling Systems</div>
-        <div class="navsub collapsed" data-sub="trboSig">
-          <div class="navitem" data-view="digsig">Digital / Analog</div>
-          <div class="navitem" data-view="mdcsys">MDC</div>
-          <div class="navitem" data-view="qcii">Quik-Call II</div>
-          <div class="navitem" data-view="digemer">Digital Emergency</div>
-          <div class="navitem" data-view="capplus">Capacity Plus Emergency</div>
-          <div class="navitem" data-view="phone">Phone</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboCt">Contacts</div>
-        <div class="navsub collapsed" data-sub="trboCt">
-          <div class="navitem" data-view="contacts" data-ctkind="analog">MDC</div>
-          <div class="navitem" data-view="contacts" data-ctkind="qcii">Quik-Call II</div>
-          <div class="navitem" data-view="contacts" data-ctkind="digital">Digital</div>
-          <div class="navitem" data-view="contacts" data-ctkind="capplus">Capacity Plus</div>
-          <div class="navitem" data-view="contacts" data-ctkind="phone">Phone</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboRx">RX Group Lists</div>
-        <div class="navsub collapsed" data-sub="trboRx">
-          <div class="navitem" data-view="rxgroups" data-rxkind="digital">Digital</div>
-          <div class="navitem" data-view="rxgroups" data-rxkind="capplus">Capacity Plus</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboChan">Channels</div>
-        <div class="navsub collapsed" data-sub="trboChan">
-          <div class="navitem" data-view="channels">Channel List</div>
-          <div class="navitem" data-view="zones">Zone List</div>
-          <div class="navitem" data-view="chanpool">Channel Pool</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboScan">Scan</div>
-        <div class="navsub collapsed" data-sub="trboScan">
-          <div class="navitem" data-view="scanwide">Scan</div>
-          <div class="navitem" data-view="scans">Scan List</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboRoam">Roam</div>
-        <div class="navsub collapsed" data-sub="trboRoam">
-          <div class="navitem" data-view="trbo-roam">Roam List</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="trboCapP">Capacity Plus</div>
-        <div class="navsub collapsed" data-sub="trboCapP">
-          <div class="navitem" data-view="trbo-cap-voice">Voice</div>
-          <div class="navitem" data-view="trbo-cap-data">Data</div>
-          <div class="navitem" data-view="trbo-cap-sites">Sites</div>
-        </div>
+        <!-- MOTOTRBO tree = 1:1 copy of the Motorola CPS tree (built from the loaded codeplug by renderTrboTree). -->
+        <div id="trboTree" class="ttree"></div>
       </div>
 
       <!-- Baofeng DM-32UV -->

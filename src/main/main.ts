@@ -739,7 +739,8 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       'ipSiteConnect', 'ipscSlot', 'optionBoardTrunking', 'enhChannelAccess',
       'emCallInd', 'emAlarmInd', 'emAlarmAck',
       'capPlusBeacon', 'capPlusSlot1', 'capPlusSlot2', 'capPlusPrefLev',
-      'restChanAcqTot', 'phoneGateway', 'scf1', 'scf2', 'gpsRevertRef', 'txSigSysRef', 'rxSigSysRef'];
+      'restChanAcqTot', 'phoneGateway', 'scf1', 'scf2', 'gpsRevertRef', 'txSigSysRef', 'rxSigSysRef',
+      'capVoiceRef', 'capDataRef', 'siteListRef'];   // Cap+ list refs: editable in the zone grid (OEM IMG_0415)
     const byId = new Map<number, any>();
     for (const c of lastTrboChannels) byId.set(c.itemId, c);
     // Build the full ordered channel list the renderer wants: merge edited fields onto the cached

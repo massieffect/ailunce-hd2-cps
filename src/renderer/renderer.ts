@@ -195,6 +195,8 @@ declare global {
       mototrboCloneSource(): Promise<{ ok: boolean; error?: string; source?: { name: string; id: number } | null; channels?: number; zones?: number; contacts?: number }>;
       mototrboClonePreview(name: string, id: number): Promise<{ ok: boolean; error?: string; before?: { name: string; id: number } | null; after?: { name: string; id: number } | null; creates?: number; overwrites?: number; deletes?: number; keptTargetKeySlots?: boolean }>;
       mototrboCloneWrite(): Promise<{ ok: boolean; error?: string; written?: number; created?: number; deleted?: number; message?: string; name?: string; id?: number }>;
+      mototrboKeystoreGet(): Promise<{ ok: boolean; keys: Record<string, string> }>;
+      mototrboKeystoreSave(entries: Array<{ keyId: number; key: string }>): Promise<{ ok: boolean; error?: string; keys?: Record<string, string> }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1651,8 +1653,8 @@ function openTrboReports(): void {
 // Preview (reads the target, writes nothing, shows what will change) → Write clone (re-reads, refuses if
 // the radio was swapped/changed, writes, radio resets). HW-proven on 5 spare XPR 6550s 2026-12-19.
 // Copies channels/zones/contacts/lists/settings (part 0x80). Never touches serial/calibration (0x81/0x82),
-// the target's CPS password, or Enhanced Privacy key values (those live in the radio's protected store and
-// are entered in the Motorola CPS once per radio — see renderTrboSecurity).
+// or the target's CPS password. Enhanced Privacy keys are loaded from Massi's saved keys (delete→create,
+// see mototrbo_privacy.ts) when every source key has a saved value.
 async function openTrboClone(): Promise<void> {
   if (currentRadioModel() !== 'mototrbo') { setStatus('idle', 'Select the Motorola XPR 6550 radio first.'); return; }
   const { body, footer, close } = trboOverlay('Clone — Motorola XPR 6550', 620);
@@ -1675,7 +1677,7 @@ async function openTrboClone(): Promise<void> {
       <label>New Radio ID</label><input type="number" id="cloneId" min="1" max="16776415" step="1" placeholder="e.g. 105">
     </div>
     <div id="cloneOut" style="margin-top:12px;font-size:13px"></div>
-    <p class="muted" style="font-size:12px;margin-top:12px">Copies channels, zones, contacts, lists and settings. It keeps the target's serial number, factory tuning and CPS password. Privacy keys are not copied: no codeplug write can set them. Enter them in the Motorola CPS once on each new radio. If a radio already has its keys loaded, Clone leaves them alone.</p>`;
+    <p class="muted" style="font-size:12px;margin-top:12px">Copies channels, zones, contacts, lists and settings, and loads your saved privacy keys (Security screen) onto the radio. It keeps the target's serial number, factory tuning and CPS password.</p>`;
   const out = body.querySelector('#cloneOut') as HTMLElement;
   const nameEl = body.querySelector('#cloneName') as HTMLInputElement;
   const idEl = body.querySelector('#cloneId') as HTMLInputElement;
@@ -1699,7 +1701,7 @@ async function openTrboClone(): Promise<void> {
           Connected radio: <b>${esc(from)}</b><br>
           After the clone: <b>${esc(r.after?.name ?? name)} · ID ${r.after?.id ?? id}</b> with the source's codeplug<br>
           Changes: ${r.creates} added · ${r.overwrites} changed · ${r.deletes} removed<br>
-          Privacy keys: ${r.keptTargetKeySlots ? "this radio's own key slots are kept, so any keys already loaded stay as they are" : 'key slots copied from the source. Enter the key values in the Motorola CPS'}
+          Privacy keys: ${(r as any).keysLoaded ? `your ${(r as any).keysLoaded} saved keys will be loaded onto this radio` : r.keptTargetKeySlots ? "no saved keys in Massi, so this radio's own key slots are kept as they are" : 'no saved keys in Massi, so key slots are copied without values. Enter the keys on the Security screen (or open your .ctb) and Write'}
         </div>`;
       writeBtn.disabled = false;
     } finally { previewBtn.disabled = false; setBusy(false); }
@@ -2187,6 +2189,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboPrivacyKeys = ((r as any).privacyKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
   trboRasKeys = ((r as any).rasKeys ?? []) as Array<{ itemId: number; keyId: number; key: string; name: string; redacted?: boolean }>;
   trboPrivacyEdit = trboPrivacyKeys.map((k) => ({ ...k }));  // working copy for the Security screen
+  void refreshTrboSavedKeys().then(() => renderTrboSecurity());  // show saved values for keys the radio hides
   trboPrivacyDirty = false; trboPrivacySel = -1;
   trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1;
   trboZones = (r.zones ?? []) as any[];
@@ -4230,6 +4233,11 @@ function trboPrivacyTypeCur(): number {
   const f = trboSettings.find((s) => s.name === 'RC_PRVCYSVCTP');
   return f ? Number(f.value) || 0 : 0;
 }
+// Saved Enhanced Privacy keys (keyId → 10-hex), mirrored from main's local key store (~/.massi/privacy_keys.json).
+let trboSavedKeys: Record<string, string> = {};
+async function refreshTrboSavedKeys(): Promise<void> {
+  try { const r = await window.radio.mototrboKeystoreGet(); trboSavedKeys = r.keys ?? {}; } catch { trboSavedKeys = {}; }
+}
 function renderTrboSecurity(): void {
   const sec = document.getElementById('view-trbo-security'); if (!sec) return;
   const loaded = trboSettings.length > 0 || trboPrivacyKeys.length > 0 || trboPrivacyEdit.length > 0 || trboRasKeys.length > 0;
@@ -4240,16 +4248,21 @@ function renderTrboSecurity(): void {
   const pt = trboPrivacyTypeCur();
   const enh = pt === 2, basic = pt === 1;
   const dis = enh ? '' : ' disabled';
-  // READ-ONLY key table. Motorola's own field metadata (DBFile.Set.PCR.EnhancedPrivacyKeys) marks the key
-  // VALUE and ALIAS as IsVirtual on the device: they are NOT stored in the codeplug, they go to the radio's
-  // protected secure store through a separate path Massi does not drive. Writing them into the 0x0FAB item
-  // does nothing on-air (HW-proven 2026-12-19: Massi-written keys failed a radio-to-radio test, OEM-entered
-  // keys passed). So Massi never writes this table — load keys with the OEM CPS once per radio; Massi's
-  // later writes leave them alone. Privacy Type + each channel's Privacy Alias stay editable (real fields).
-  const rows = trboPrivacyEdit.map((k) => `<tr>
-      <td>${k.keyId}</td>
-      <td>${esc(k.name || '')}</td>
-      <td>${k.redacted ? '<span class="muted">Loaded in radio (hidden)</span>' : `<code>${esc(k.key)}</code> <span class="muted">(from file)</span>`}</td></tr>`).join('');
+  // Key values: the radio never returns them (like the Motorola CPS). A hidden value shows Massi's saved key
+  // for that Key ID when it has one; typing a value and Writing loads it onto the radio (delete→create, the
+  // HW-proven way the radio installs a key) and saves it in Massi.
+  const rows = trboPrivacyEdit.map((k, i) => {
+    const saved = trboSavedKeys[String(k.keyId)] ?? '';
+    const shown = k.redacted ? saved : k.key;
+    const hint = k.redacted ? (saved ? 'saved in Massi' : 'hidden by radio — type the key') : '';
+    return `<tr data-pi="${i}"${i === trboPrivacySel ? ' class="sel"' : ''}>
+      <td><input type="number" min="1" max="255" data-pk="keyId" data-help="ENHPRI_PKEYID" value="${k.keyId}"${dis}></td>
+      <td><input type="text" maxlength="16" data-pk="name" data-help="ENHPRI_PKEYALIAS" value="${esc(k.name)}"${dis}></td>
+      <td><input type="text" data-pk="key" data-help="ENHPRI_PKEY" spellcheck="false" maxlength="10" value="${esc(shown)}" placeholder="${esc(hint)}" title="${esc(hint)}"${dis}></td>
+      <td><button class="x" data-pdel="${i}" title="Delete this key"${dis}>✕</button></td></tr>`;
+  }).join('');
+  const savedCount = Object.keys(trboSavedKeys).length;
+  const canLoad = enh && !trboFileMode && trboPrivacyEdit.length > 0 && trboPrivacyEdit.every((k) => !k.redacted || trboSavedKeys[String(k.keyId)]);
   const rasRows = trboRasKeys.map((k) => `<tr>
       <td>${esc(k.name || '')}</td>
       <td>${k.redacted ? '<span class="muted">Ø (hidden by radio)</span>' : esc(k.key || '')}</td></tr>`).join('');
@@ -4262,11 +4275,16 @@ function renderTrboSecurity(): void {
       <label>Basic Privacy Key</label>
       <input type="number" min="1" max="255" id="secBasicKey" data-help="PRISVC_PKEYIND"${basic ? '' : ' disabled'} placeholder="" title="Shown blank when read from a radio — Motorola redacts the Basic Privacy Key on read.">
     </div>
+    <div style="text-align:center;margin:14px 0 10px">
+      <button id="secAddKey" data-help="BTN_ADDPRIVACY"${dis}>Add</button>
+      <button id="secDelKey" data-help="BTN_DELPRIVACY"${dis || (trboPrivacySel < 0 ? ' disabled' : '')}>Delete</button>
+      <button id="secLoadKeys"${canLoad ? '' : ' disabled'} title="${canLoad ? 'Marks every key to be written to this radio with your saved values. Then click ⬆ Write.' : 'Needs a live radio read, Privacy Type = Enhanced, and a saved value for every key.'}">Load saved keys onto radio</button>
+    </div>
     <table class="grid" id="secKeyTable" style="max-width:620px;margin:0 auto">
-      <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th></tr></thead>
-      <tbody id="secKeyRows">${rows || `<tr><td colspan="3" class="placeholder">No Enhanced Privacy keys in this codeplug.</td></tr>`}</tbody>
+      <thead><tr><th data-help="ENHPRI_PKEYID">Key ID</th><th data-help="ENHPRI_PKEYALIAS">Key Alias</th><th data-help="ENHPRI_PKEY">Key Value</th><th style="width:34px"></th></tr></thead>
+      <tbody id="secKeyRows">${rows || `<tr><td colspan="4" class="placeholder">${enh ? 'No Enhanced Privacy keys — click Add.' : 'Set Privacy Type to Enhanced to add ARC4 keys.'}</td></tr>`}</tbody>
     </table>
-    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px"><b>Enhanced Privacy keys are loaded with the Motorola CPS, once per radio.</b> The key values don't live in the codeplug. The radio keeps them in a protected store, so no codeplug write can set them or copy them to another radio, Massi's or Motorola's own clone. After you type the keys into a radio in the Motorola CPS, Massi reads and writes everything else and never touches them. Privacy Type and each channel's Privacy Alias are still set here. Values shown "(from file)" come from an opened .ctb, for reference when you enter them in the Motorola CPS.</p>
+    <p class="muted" style="max-width:620px;margin:12px auto 0;font-size:12px">Enhanced Privacy uses 40-bit ARC4 keys (10 hex digits), up to 16. Like the Motorola CPS, the radio never sends key values back, so you enter them here. Massi remembers them on this computer (${savedCount} saved), and opening a .ctb saves the keys it contains. To put keys on a radio, type them or click <b>Load saved keys onto radio</b>, then <b>⬆ Write</b>. Clone loads your saved keys onto each radio it programs. Basic Privacy Key reads blank on all radios and its write byte is not yet mapped in Massi.</p>
     <div class="trbo-secbar" id="sec-RAS" style="margin-top:28px">Restricted Access to System</div>
     <div style="text-align:center;margin:14px 0 10px">
       <button id="secRasAdd" disabled>Add</button>
@@ -4284,6 +4302,44 @@ function renderTrboSecurity(): void {
     trboDirty = true; ($('write') as HTMLButtonElement).disabled = false;
     setStatus('idle', 'Privacy Type edited — ⬆ Write to send to the radio');
     renderTrboSecurity();
+  });
+  const markKeyDirty = () => { trboPrivacyDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', 'Privacy key edited — ⬆ Write to send to the radio'); };
+  sec.querySelectorAll<HTMLElement>('#secKeyRows [data-pk]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const tr = el.closest('tr'); const i = tr ? parseInt(tr.dataset.pi || '-1', 10) : -1;
+      if (i < 0 || !trboPrivacyEdit[i]) return;
+      const fld = el.dataset.pk!; const v = (el as HTMLInputElement).value;
+      if (fld === 'keyId') trboPrivacyEdit[i].keyId = Math.max(1, Math.min(255, parseInt(v, 10) || 1));
+      else if (fld === 'name') trboPrivacyEdit[i].name = v;
+      else if (fld === 'key') {
+        const hex = v.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+        if (hex && hex.length !== 10) { setStatus('bad', 'A key value is exactly 10 hex digits (0-9, A-F).'); (el as HTMLInputElement).value = trboPrivacyEdit[i].redacted ? (trboSavedKeys[String(trboPrivacyEdit[i].keyId)] ?? '') : trboPrivacyEdit[i].key; return; }
+        trboPrivacyEdit[i].key = hex; trboPrivacyEdit[i].redacted = !hex;
+      }
+      markKeyDirty();
+    });
+  });
+  sec.querySelectorAll<HTMLElement>('#secKeyRows tr[data-pi]').forEach((tr) => {
+    tr.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('input,button')) return; trboPrivacySel = parseInt((tr as HTMLElement).dataset.pi || '-1', 10); renderTrboSecurity(); });
+  });
+  sec.querySelectorAll<HTMLElement>('[data-pdel]').forEach((b) => {
+    b.addEventListener('click', () => { const i = parseInt(b.dataset.pdel!, 10); if (i < 0) return; trboPrivacyEdit.splice(i, 1); trboPrivacySel = -1; markKeyDirty(); renderTrboSecurity(); });
+  });
+  document.getElementById('secAddKey')?.addEventListener('click', () => {
+    if (trboPrivacyEdit.length >= 16) { setStatus('idle', 'Enhanced Privacy supports at most 16 keys.'); return; }
+    const usedIds = new Set(trboPrivacyEdit.map((k) => k.keyId));
+    let nid = 1; while (usedIds.has(nid) && nid < 255) nid++;
+    trboPrivacyEdit.push({ itemId: -1, keyId: nid, key: trboSavedKeys[String(nid)] ?? '', name: 'Privacy Key' + (trboPrivacyEdit.length + 1), redacted: false });
+    trboPrivacySel = trboPrivacyEdit.length - 1; markKeyDirty(); renderTrboSecurity();
+  });
+  document.getElementById('secDelKey')?.addEventListener('click', () => {
+    if (trboPrivacySel < 0 || !trboPrivacyEdit[trboPrivacySel]) return;
+    trboPrivacyEdit.splice(trboPrivacySel, 1); trboPrivacySel = -1; markKeyDirty(); renderTrboSecurity();
+  });
+  document.getElementById('secLoadKeys')?.addEventListener('click', () => {
+    for (const k of trboPrivacyEdit) { const sv = trboSavedKeys[String(k.keyId)]; if (k.redacted && sv) { k.key = sv; k.redacted = false; } }
+    markKeyDirty(); renderTrboSecurity();
+    setStatus('idle', `${trboPrivacyEdit.length} privacy key(s) ready — click ⬆ Write to load them onto the radio`);
   });
 }
 
@@ -5612,6 +5668,10 @@ $('write').onclick = async () => {
         r = await window.radio.mototrboWrite(trboChannels, true, trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, qciiSysEditsList, mdcSysEditsList, trboPhoneEdits, telemetryEdits, zoneAssignEdits, zoneEdits, contactEdits, listEdits, true, privacyEdits, quickTextEdits, oneTouchEdits, programKeyEdits);
       }
       if (!r.ok) { setStatus('bad', 'write failed (radio restored): ' + (r.error ?? '')); return; }
+      if (trboPrivacyDirty) {  // remember the keys just written, so Clone/Write can load them on other radios
+        const ents = trboPrivacyEdit.filter((k) => !k.redacted && /^[0-9A-F]{10}$/.test(k.key)).map((k) => ({ keyId: k.keyId, key: k.key }));
+        if (ents.length) void window.radio.mototrboKeystoreSave(ents).then(() => refreshTrboSavedKeys());
+      }
       trboDirty = false; trboZonesDirty = false; trboContactsDirty = false; trboListsDirty = false; trboPrivacyDirty = false; trboQuickTextDirty = false; trboBtnListsDirty = false;
       for (const k of Object.keys(trboSettingsEdits)) delete trboSettingsEdits[k];
       for (const k of Object.keys(trboNetworkEdits)) delete trboNetworkEdits[k];

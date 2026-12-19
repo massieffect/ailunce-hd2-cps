@@ -7,12 +7,11 @@
 // What it deliberately does NOT copy:
 //  - Partitions 0x81/0x82 (serial, bootloader, per-radio frequency/power CALIBRATION). Only 0x80 is touched.
 //  - The target's CPS password (RC_CPPASSWORD @0x6C) — kept from the target.
-//  - Enhanced Privacy key VALUES. Motorola's field metadata marks ENHPRI_PKEY as IsVirtual on the device: the
-//    value lives in the radio's protected store, not the codeplug, so no clone can carry it (an air test of a
-//    clone that wrote key bytes into 0x0FAB FAILED; OEM-entered keys passed). If the target already has the
-//    same set of 0x0FAB key slots as the source, its slots are kept byte-for-byte so a clone never disturbs
-//    keys that were loaded in the Motorola CPS. Otherwise the source's slots (IDs + names) are copied so the
-//    channels' Privacy Alias references resolve; the values must then be entered in the Motorola CPS.
+//  - Enhanced Privacy key VALUES from the source read: the radio hides them (reads 0xFF). When Massi has the
+//    keys saved (privacy key store), main.ts passes useSourceKeySlots, fills the values in and writes the slots
+//    DELETE→CREATE (mototrbo_privacy.ts — the only way the radio installs a key, HW-proven). Without saved keys,
+//    a target that already has the same slot set keeps its own slots byte-for-byte (never disturbs loaded keys);
+//    otherwise the source's slots are copied so the channels' Privacy Alias references resolve.
 import { applyDynamicSize } from './mototrbo_integrity.js';
 import { channelsFromItems, zonesFromItems, MOTOTRBO_RADIO_CFG_TYPE, MOTOTRBO_ENHPRI_TYPE, type MototrboItem } from './mototrbo.js';
 
@@ -89,7 +88,7 @@ export function diffItems(desired: Item[], current: Item[]): CloneDiff {
  * the target's CPS password, the target's own key slots when compatible, and the 0x000A dynamic size
  * recomputed. `problems` non-empty → do NOT write.
  */
-export function buildClone(source: Item[], target: Item[], name: string, id: number): CloneBuild {
+export function buildClone(source: Item[], target: Item[], name: string, id: number, opts: { useSourceKeySlots?: boolean } = {}): CloneBuild {
   const problems: string[] = [];
   const before = identityOf(target);
   const src = source.filter((it) => it.part === 0x80).map(clone);
@@ -116,7 +115,9 @@ export function buildClone(source: Item[], target: Item[], name: string, id: num
   const sKeyIds = result.filter(isKey).map((it) => it.id).sort((a, b) => a - b).join(',');
   const tKeys = target.filter(isKey);
   const tKeyIds = tKeys.map((it) => it.id).sort((a, b) => a - b).join(',');
-  const keptTargetKeySlots = tKeys.length > 0 && sKeyIds === tKeyIds;
+  // useSourceKeySlots: the caller will load real key values into the source's slots (from the saved key store)
+  // and write them delete→create, so the target's own slots are replaced rather than kept.
+  const keptTargetKeySlots = !opts.useSourceKeySlots && tKeys.length > 0 && sKeyIds === tKeyIds;
   let out = result;
   if (keptTargetKeySlots) out = [...result.filter((it) => !isKey(it)), ...tKeys.map(clone)];
 

@@ -40,3 +40,36 @@ export function loadCtbKeys(): CtbKeys | null {
     return { key, iv };
   } catch { return null; }
 }
+
+// ── Enhanced Privacy key store (like the Motorola CPS's own key store) ──
+// The radio hides key values on read, so Massi remembers the keys you enter (or import from a .ctb) and
+// re-injects them whenever a key slot is rewritten (Write / Clone). Local only: ~/.massi/privacy_keys.json,
+// mode 0600, never in the repo. Format: { "keys": { "<keyId>": "<10 hex>", ... } }
+export function privacyStorePath(): string {
+  return path.join(os.homedir(), '.massi', 'privacy_keys.json');
+}
+export function loadPrivacyStore(): Map<number, string> {
+  const m = new Map<number, string>();
+  try {
+    const j = JSON.parse(fs.readFileSync(privacyStorePath(), 'utf8'));
+    for (const [k, v] of Object.entries(j.keys ?? {})) {
+      const id = parseInt(k, 10); const hex = String(v).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+      if (id >= 1 && id <= 255 && hex.length === 10) m.set(id, hex);
+    }
+  } catch { /* none saved */ }
+  return m;
+}
+/** Merge keyId→hex entries into the store (only valid 10-hex values). Returns the merged map. */
+export function savePrivacyStore(entries: Array<{ keyId: number; key: string }>): Map<number, string> {
+  const m = loadPrivacyStore();
+  for (const e of entries) {
+    const hex = String(e.key ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (e.keyId >= 1 && e.keyId <= 255 && hex.length === 10) m.set(e.keyId, hex);
+  }
+  const dir = path.dirname(privacyStorePath());
+  fs.mkdirSync(dir, { recursive: true });
+  const obj: Record<string, string> = {}; for (const [k, v] of [...m.entries()].sort((a, b) => a[0] - b[0])) obj[String(k)] = v;
+  fs.writeFileSync(privacyStorePath(), JSON.stringify({ keys: obj }, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(privacyStorePath(), 0o600); } catch { /* ignore */ }
+  return m;
+}

@@ -110,7 +110,7 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   structural write commit=true. Part 0x80 only — never 0x81/0x82 (serial/calibration); keeps target CPS password; keeps
   the target's own 0x0FAB key slots when slot IDs match. Refuses: source radio connected, duplicate source ID, config-size
   mismatch (different model/fw). Same algorithm cloned 5 of his spares on HW (IDs 100-104); in-app guards proven live
-  on Spare-04 read-only. 14 verify anchors.); **Device Info Codeplug Memory Usage** (conic-gradient
+  on Spare-04 read-only. Loads saved privacy keys delete→create. 14 verify anchors + 10 key anchors.); **Device Info Codeplug Memory Usage** (conic-gradient
   pie + Description|Percentage|Size table = OEM IMG_0430 — computed in `main.ts` from REAL live-read items: Used = Σ
   part-0x80 item `data.length`; Channels and Zones = types 0x0FFB+0x0FFC+0x0FFD; Other = rest; Total = 162740 (observed
   XPR6550 App_Partition capacity constant); shown on a LIVE read only — the `.ctb` is XML with no raw byte sizes so the
@@ -204,15 +204,18 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   handshake + radio's master-status greeting. No hub, no Windows. Mine confirmed `mototrbo.inf` binds 0cad:1021
   to RNDIS (mot.rndis5/6).
 
-## MOTOTRBO Enhanced Privacy keys — Massi NEVER writes them (2026-12-19)
-Motorola's own field metadata (decrypted `Common.Metadata.dll` resource `DBFile.Set.PCR.EnhancedPrivacyKeys`) marks
-`ENHPRI_PKEY` (key value) and `ENHPRI_PKEYALIAS` as **`IsVirtual="true"`** on the device: they are not stored in the
-codeplug; the OEM CPS loads them into the radio's protected store through a separate path. Writing key bytes into the
-0x0FAB item does nothing on-air (HW air test: Massi-written keys FAILED, OEM-entered keys passed). So the Security
-key table is READ-ONLY in Massi, main.ts ignores `privacyEdits`, and Clone keeps a target's own slots. Owner enters
-the 16 keys in the Motorola CPS once per radio. Making Massi load keys would need ONE wire capture of the OEM key-write
-(PSDT section ID + payload); never guess a secure-memory address (brick risk). `.ctb` imports show key values
-"(from file)" for reference only.
+## MOTOTRBO Enhanced Privacy keys — Massi LOADS them (HW air-test PASSED 2026-12-19)
+The 40-bit key DOES live in the codeplug: ENHPRI_CMP_TYPE (ISH 0x0FAB), `ENHPRI_PKEY` = Bch @1, 5 bytes (decrypted
+Matrix CPLayout; the OEM's `PCR.CMDBLL.SpecialLogic` copies each key into this field right before compile). **The radio
+only INSTALLS a key when the 0x0FAB item is CREATED** — an in-place OVERWRITE verifies on read-back but does NOT take
+effect on-air (that's why the early clone failed). Working method (Spare-04 ↔ Massimo clear audio): session 1 DELETE the
+slots (commit=false), session 2 CREATE them with the key bytes (commit=true). Code: `src/codeplug/mototrbo_privacy.ts`
+(`planKeyWrites` turns every 0x0FAB overwrite into a recreate, fills hidden values from the saved store, REFUSES unknown
+values — never guess), `trboRunPlannedWrite` in main.ts (two sessions + recovery session that recreates the slots if the
+second session fails). The radio hides values on read (FF on this fw, 00 on others), so Massi keeps a local key store
+`~/.massi/privacy_keys.json` (0600, never in repo) — filled by typed keys on Write and by opening a `.ctb`. Security screen
+= editable + "Load saved keys onto radio"; Clone loads saved keys onto each target. ⚠ The earlier "IsVirtual / secure
+store / Massi can't" conclusion was WRONG. ⚠ PUBLIC REPO: tests use dummy keys only — never commit real key values.
 
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.

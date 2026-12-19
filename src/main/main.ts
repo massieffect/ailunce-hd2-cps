@@ -769,10 +769,10 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
     if (mdcSysEdits) for (const s of mdcSysEdits) if (s.edits && Object.keys(s.edits).length) work = applyMdcSystem(work, s.edits, s.itemId);
     if (phoneEdits && Object.keys(phoneEdits).length) work = applyPhoneSystem(work, phoneEdits);
     if (telemetryEdits && telemetryEdits.length) work = applyTelemetry(work, telemetryEdits);
-    // Enhanced Privacy key table is NEVER written by Massi. The key value/alias are IsVirtual device fields
-    // (OEM metadata) loaded into the radio's protected store by the Motorola CPS — writing 0x0FAB here does
-    // nothing on-air and rewriting the items risks disturbing keys the owner loaded in the OEM. Ignored.
-    void privacyEdits; void applyPrivacyKeys;
+    // Enhanced Privacy key table (0x0FAB). Applied here; the write below turns any changed key slot into a
+    // DELETE→CREATE (the only way the radio installs a key — HW-proven) and fills hidden values from the saved
+    // key store. See src/codeplug/mototrbo_privacy.ts.
+    if (privacyEdits) work = applyPrivacyKeys(work, privacyEdits as any);
     // Text Messages (Quick Text, 0x0FBB): the full desired message list. Rebuilds the 0x0FBB item set
     // (overwrite existing strings, add new cloned records, drop removed) — structural when count changes.
     if (quickTextEdits) work = applyQuickText(work, quickTextEdits);
@@ -892,31 +892,75 @@ ipcMain.handle('radio:mototrboWrite', async (_e, edited: any[], commit: boolean,
       if (it.part !== 0x80) continue;
       if (!newKeys.has(`${it.type}:${it.id}`)) deletes.push({ part: 0x80, type: it.type, id: it.id, data: Buffer.from(it.data) });
     }
-    const structural = creates.length > 0 || deletes.length > 0;
     if (!creates.length && !overwrites.length && !deletes.length) return { ok: true, written: 0, message: 'no changes to write' };
+    const { planKeyWrites } = await import('../codeplug/mototrbo_privacy.js');
+    const { loadPrivacyStore } = await import('./mototrbo_keys.js');
+    const plan = planKeyWrites(creates as any, overwrites as any, deletes as any, loadPrivacyStore());
+    if (plan.missing.length) {
+      return { ok: false, error: `Enter the key value for Key ID ${plan.missing.join(', ')} on the Security screen. The radio hides key values, so Massi needs them to rewrite those key slots. Nothing was written.` };
+    }
+    // Key-slot recreates are expected delete→create pairs, not a user structural change — don't count them.
+    const structural = plan.creates.length > 0 || plan.deletes.length > 0;
     if (structural && !allowStructural) {
-      return { ok: false, error: `structural change (+${creates.length} / −${deletes.length} items) needs explicit confirmation`, needsStructuralConfirm: true, creates: creates.length, deletes: deletes.length };
+      return { ok: false, error: `structural change (+${plan.creates.length} / −${plan.deletes.length} items) needs explicit confirmation`, needsStructuralConfirm: true, creates: plan.creates.length, deletes: plan.deletes.length };
     }
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
-    const link = new MototrboLink();
-    try {
-      await link.connect();
-      const radio = new MototrboRadio(link, keys);
-      if (!(await radio.authenticate())) throw new Error('XNL authentication failed');
-      await radio.drain();
-      if (!(await radio.unlockSecurity())) throw new Error('security unlock refused by radio');
-      if (structural) {
-        const res = await radio.writeItemsStructural(creates as any, overwrites as any, deletes as any, (p, d, t) => prog(p, d, t), commit);
-        return { ok: true, written: res.written, created: res.created, deleted: res.deleted };
-      }
-      const res = await radio.writeItems(overwrites as any, (p, d, t) => prog(p, d, t), commit);
-      return { ok: true, written: res.written };
-    } finally {
-      try { await link.close(); } catch { /* ignore */ }
-    }
+    const res = await trboRunPlannedWrite(plan as any, commit, prog);
+    return { ok: true, written: res.written, created: res.created, deleted: res.deleted, keysLoaded: plan.recreate.length };
   } catch (err: any) {
     return { ok: false, error: String(err?.message ?? err) };
   }
+});
+
+// Run a planned MOTOTRBO write. Key slots in `plan.recreate` go DELETE (session 1, no reset) → CREATE (session 2,
+// together with the rest of the write) — the only way the radio installs an Enhanced Privacy key (HW-proven
+// 2026-12-19). If session 2 fails after session 1 deleted the slots, a recovery session recreates them so the
+// radio is never left without its key slots.
+async function trboRunPlannedWrite(
+  plan: { recreate: any[]; creates: any[]; overwrites: any[]; deletes: any[] }, commit: boolean,
+  prog: (p: string, d: number, t: number) => void,
+): Promise<{ written: number; created: number; deleted: number }> {
+  if (plan.recreate.length) {
+    prog('clearing privacy key slots', 0, plan.recreate.length);
+    const a = await trboOpenRadio(prog);
+    try { await a.radio.writeItemsStructural([], [], plan.recreate, (p, d, t) => prog('clearing privacy key slots', d, t), false); }
+    finally { try { await a.link.close(); } catch { /* ignore */ } }
+  }
+  const structural = plan.creates.length + plan.recreate.length + plan.deletes.length > 0;
+  try {
+    const b = await trboOpenRadio(prog);
+    try {
+      if (structural) {
+        const r = await b.radio.writeItemsStructural([...plan.recreate, ...plan.creates], plan.overwrites, plan.deletes, prog, commit);
+        return { written: r.written, created: r.created, deleted: r.deleted };
+      }
+      const r = await b.radio.writeItems(plan.overwrites, prog, commit);
+      return { written: r.written, created: 0, deleted: 0 };
+    } finally { try { await b.link.close(); } catch { /* ignore */ } }
+  } catch (err: any) {
+    if (plan.recreate.length) {
+      try {
+        const c = await trboOpenRadio(prog);
+        try { await c.radio.writeItemsStructural(plan.recreate, [], [], prog, true); }
+        finally { try { await c.link.close(); } catch { /* ignore */ } }
+        throw new Error(`${err?.message ?? err} — the privacy key slots were restored with your keys; the rest of the write was rolled back.`);
+      } catch (e2: any) {
+        if (String(e2?.message ?? '').includes('were restored')) throw e2;
+        throw new Error(`${err?.message ?? err} — AND restoring the privacy key slots failed (${e2?.message ?? e2}). Power-cycle the radio, Read it, and Write again.`);
+      }
+    }
+    throw err;
+  }
+}
+ipcMain.handle('mototrbo:keystoreGet', async () => {
+  const { loadPrivacyStore } = await import('./mototrbo_keys.js');
+  return { ok: true, keys: Object.fromEntries(loadPrivacyStore()) };
+});
+ipcMain.handle('mototrbo:keystoreSave', async (_e, entries: Array<{ keyId: number; key: string }>) => {
+  try {
+    const { savePrivacyStore } = await import('./mototrbo_keys.js');
+    return { ok: true, keys: Object.fromEntries(savePrivacyStore(entries ?? [])) };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
 // ---- MOTOTRBO radio-to-radio CLONE (Device ▸ Clone) ----
@@ -955,7 +999,7 @@ ipcMain.handle('radio:mototrboClonePreview', async (_e, name: string, id: number
   trboClonePlan = null;
   try {
     if (!lastTrboItems) return { ok: false, error: 'Read the SOURCE radio first (⬇ Read) — the clone copies the last radio read.' };
-    const { buildClone, validateCloneIdentity } = await import('../codeplug/mototrbo_clone.js');
+    const { buildClone, validateCloneIdentity, diffItems } = await import('../codeplug/mototrbo_clone.js');
     const pre = validateCloneIdentity(String(name ?? ''), Number(id), lastTrboItems as any);
     if (pre) return { ok: false, error: pre };
     const prog = (phase: string, done: number, total: number) => win?.webContents.send('read:progress', { phase, done, total });
@@ -963,10 +1007,18 @@ ipcMain.handle('radio:mototrboClonePreview', async (_e, name: string, id: number
     try {
       prog('reading target radio', 3, 4);
       const target = (await radio.readCodeplug([0x80], (p, d, t) => prog(p, d, t))) as any[];
-      const b = buildClone(lastTrboItems as any, target as any, String(name), Number(id));
+      // Saved privacy keys covering every source key slot → load them onto the target (delete→create).
+      const { loadPrivacyStore } = await import('./mototrbo_keys.js');
+      const { fillKeySlots, isKeySlot } = await import('../codeplug/mototrbo_privacy.js');
+      const saved = loadPrivacyStore();
+      const srcSlotIds = (lastTrboItems as any[]).filter(isKeySlot).map((it) => it.data[0]);
+      const haveKeys = srcSlotIds.length > 0 && srcSlotIds.every((k) => saved.has(k));
+      const b = buildClone(lastTrboItems as any, target as any, String(name), Number(id), { useSourceKeySlots: haveKeys });
       if (b.problems.length) return { ok: false, error: b.problems.join(' ') };
-      trboClonePlan = { name: String(name), id: Number(id), target: target.map((it) => ({ part: it.part, type: it.type, id: it.id, data: Buffer.from(it.data) })), result: b.result };
-      return { ok: true, before: b.before, after: b.after, creates: b.creates.length, overwrites: b.overwrites.length, deletes: b.deletes.length, keptTargetKeySlots: b.keptTargetKeySlots };
+      const result = haveKeys ? fillKeySlots(b.result as any, saved).items : b.result;
+      trboClonePlan = { name: String(name), id: Number(id), target: target.map((it) => ({ part: it.part, type: it.type, id: it.id, data: Buffer.from(it.data) })), result };
+      const d = diffItems(result as any, target as any);
+      return { ok: true, before: b.before, after: b.after, creates: d.creates.length, overwrites: d.overwrites.length, deletes: d.deletes.length, keptTargetKeySlots: b.keptTargetKeySlots, keysLoaded: haveKeys ? srcSlotIds.length : 0 };
     } finally { try { await link.close(); } catch { /* ignore */ } }
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
@@ -990,7 +1042,15 @@ ipcMain.handle('radio:mototrboCloneWrite', async () => {
       }
       const d = diffItems(plan.result, now as any);
       if (!d.creates.length && !d.overwrites.length && !d.deletes.length) { trboClonePlan = null; return { ok: true, written: 0, message: 'target already matches — nothing to write' }; }
-      const res = await radio.writeItemsStructural(d.creates as any, d.overwrites as any, d.deletes as any, (p, dn, t) => prog(p, dn, t), true);
+      try { await link.close(); } catch { /* ignore */ }
+      // Key slots go delete→create (planKeyWrites); hidden values were already filled from the saved keys.
+      const { planKeyWrites } = await import('../codeplug/mototrbo_privacy.js');
+      const { loadPrivacyStore } = await import('./mototrbo_keys.js');
+      const kplan = planKeyWrites(d.creates as any, d.overwrites as any, d.deletes as any, loadPrivacyStore());
+      // Without saved keys the source's hidden slots may still differ from the target's (e.g. names): keep the
+      // write honest — slots we can't fill are skipped from the recreate instead of installing junk keys.
+      if (kplan.missing.length) kplan.recreate = kplan.recreate.filter((it: any) => !kplan.missing.includes(it.data[0]));
+      const res = await trboRunPlannedWrite(kplan as any, true, prog);
       // The editor now mirrors the radio that was just programmed, so a later Write diffs against IT.
       lastTrboItems = plan.result as any;
       trboClonePlan = null;
@@ -1239,9 +1299,17 @@ ipcMain.handle('codeplug:openMototrboCtb', async (_e, ctbPath?: string) => {
     const xml = decodeCtb(buf, keys.key, keys.iv);
     const r = parseCtbCodeplug(xml);
     if (!r.ok) return r;
+    // A .ctb carries the real Enhanced Privacy key values (the radio never returns them) — remember them in
+    // Massi's local key store so Write/Clone can load them onto radios.
+    let keysSaved = 0;
+    try {
+      const { savePrivacyStore } = await import('./mototrbo_keys.js');
+      const pk = ((r as any).privacyKeys ?? []).filter((k: any) => String(k.key ?? '').replace(/[^0-9a-fA-F]/g, '').length === 10);
+      if (pk.length) { savePrivacyStore(pk.map((k: any) => ({ keyId: k.keyId, key: k.key }))); keysSaved = pk.length; }
+    } catch { /* key store is best-effort */ }
     // File imports don't carry the live ISH item set, so a subsequent radio WRITE has no base to merge
     // against — the renderer gates Write off for source:'file' (same as `.rdt`).
-    return { ...r, source: 'file', path: filePath };
+    return { ...r, source: 'file', path: filePath, keysSaved };
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
   }

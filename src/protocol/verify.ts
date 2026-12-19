@@ -1,7 +1,8 @@
 // Protocol self-test — prints the HD2 handshake frame and checks invariants.
 // Run:  npm run verify
 import { parseCtbCodeplug } from '../codeplug/ctb.js';
-import { buildClone as cloneBuild, encodeRadioIdBcd as cloneEncId, encodeRadioName as cloneEncName } from '../codeplug/mototrbo_clone.js';
+import { buildClone as cloneBuild, encodeRadioIdBcd as cloneEncId, encodeRadioName as cloneEncName, diffItems as cloneDiff } from '../codeplug/mototrbo_clone.js';
+import { planKeyWrites as pkPlan, keyHidden as pkHidden, fillKeySlots as pkFill } from '../codeplug/mototrbo_privacy.js';
 import {
   computeDynamicSizeBytes as trboDynSizeBytes,
   fingerprint as trboFingerprint,
@@ -1821,6 +1822,35 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const tgtOther = [{ part: 0x80, type: 0x000a, id: 0, data: new Uint8Array(300) }] as any;
   check('clone: REFUSES a different model/firmware (config size mismatch)', cloneBuild(src, tgtOther, 'X', 108).problems.some((p: string) => p.includes('different model')));
   check('clone: REFUSES empty name / out-of-range ID', cloneBuild(src, tgt, '', 109).problems.length > 0 && cloneBuild(src, tgt, 'X', 0).problems.length > 0);
+}
+
+// ── MOTOTRBO privacy key loading (mototrbo_privacy.ts) — HW-proven delete→create method ──
+// (Synthetic dummy key values only — never real keys in this public repo.)
+{
+  const slot = (id: number, keyId: number, fill: number) => { const d = Buffer.alloc(40); d[0] = keyId; d.fill(fill, 1, 6); return { part: 0x80, type: 0x0fab, id, data: d }; };
+  const ch = { part: 0x80, type: 0x0ffb, id: 1, data: Buffer.alloc(132, 3) };
+  const saved = new Map<number, string>([[1, 'AABBCCDDEE'], [2, '0123456789']]);
+  const p = pkPlan([], [slot(0, 1, 0xff), ch] as any, [], saved);
+  check('keys: a key-slot overwrite becomes delete→create', p.recreate.length === 1 && !p.overwrites.some((x: any) => x.type === 0x0fab));
+  check('keys: hidden value filled from saved key (Bch = raw hex nibbles)', Buffer.from(p.recreate[0].data).subarray(1, 6).toString('hex').toUpperCase() === 'AABBCCDDEE');
+  check('keys: non-key overwrites pass through untouched', p.overwrites.length === 1 && p.overwrites[0].type === 0x0ffb);
+  const typed = slot(1, 2, 0); typed.data.set([0x11, 0x22, 0x33, 0x44, 0x55], 1);
+  check('keys: a typed value wins over the saved one', Buffer.from(pkPlan([], [typed] as any, [], saved).recreate[0].data).subarray(1, 6).toString('hex') === '1122334455');
+  const pm = pkPlan([], [slot(2, 9, 0xff)] as any, [], saved);
+  check('keys: unknown hidden value is REPORTED missing, never guessed', pm.missing.length === 1 && pm.missing[0] === 9);
+  check('keys: all-00 also counts as hidden', pkHidden(slot(0, 1, 0).data) && pkHidden(slot(0, 1, 0xff).data) && !pkHidden(typed.data));
+  const pc = pkPlan([slot(5, 2, 0xff)] as any, [], [], saved);
+  check('keys: a new slot gets its saved key', Buffer.from(pc.creates[0].data).subarray(1, 6).toString('hex').toUpperCase() === '0123456789' && pc.recreate.length === 0);
+  const f = pkFill([slot(0, 1, 0xff), slot(1, 2, 0xff), slot(2, 3, 0xff), ch] as any, saved);
+  check('keys: fillKeySlots fills what it knows, counts slots', f.filled === 2 && f.total === 3);
+  const mkCfg = (name: string, id: number) => { const d = Buffer.alloc(372); d.set(cloneEncName(name), 0x82); d.set(cloneEncId(id), 0xa2); return d; };
+  const src = [{ part: 0x80, type: 0x000a, id: 0, data: mkCfg('Source', 7777) }, slot(0, 1, 0xff), slot(1, 2, 0xff)] as any;
+  const tgt = [{ part: 0x80, type: 0x000a, id: 0, data: mkCfg('', 1) }, slot(0, 1, 0xff), slot(1, 2, 0xff)] as any;
+  const bc = cloneBuild(src, tgt, 'Spare-05', 105, { useSourceKeySlots: true });
+  check('clone: useSourceKeySlots does not keep target slots', !bc.keptTargetKeySlots);
+  const filled = pkFill(bc.result as any, saved).items;
+  const kp = pkPlan([], cloneDiff(filled as any, tgt).overwrites as any, [], saved);
+  check('clone: saved keys → both slots recreated with real keys', kp.recreate.length === 2 && kp.recreate.every((x: any) => !pkHidden(x.data)) && kp.missing.length === 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -68,10 +68,12 @@ contextBridge.exposeInMainWorld('radio', {
   autoloadCtb: (): Promise<{ path: string; view?: string }> => ipcRenderer.invoke('app:autoloadCtb'),
   mototrboCloneSource: (): Promise<{ ok: boolean; error?: string; source?: { name: string; id: number } | null; channels?: number; zones?: number; contacts?: number }> =>
     ipcRenderer.invoke('radio:mototrboCloneSource'),
-  mototrboClonePreview: (name: string, id: number): Promise<{ ok: boolean; error?: string; before?: { name: string; id: number } | null; after?: { name: string; id: number } | null; creates?: number; overwrites?: number; deletes?: number; keptTargetKeySlots?: boolean }> =>
+  mototrboClonePreview: (name: string, id: number): Promise<{ ok: boolean; error?: string; before?: { name: string; id: number } | null; after?: { name: string; id: number } | null; creates?: number; overwrites?: number; deletes?: number; keptTargetKeySlots?: boolean; keysLoaded?: number }> =>
     ipcRenderer.invoke('radio:mototrboClonePreview', name, id),
   mototrboCloneWrite: (): Promise<{ ok: boolean; error?: string; written?: number; created?: number; deleted?: number; message?: string; name?: string; id?: number }> =>
     ipcRenderer.invoke('radio:mototrboCloneWrite'),
+  mototrboKeystoreGet: (): Promise<{ ok: boolean; keys: Record<string, string> }> => ipcRenderer.invoke('mototrbo:keystoreGet'),
+  mototrboKeystoreSave: (entries: Array<{ keyId: number; key: string }>): Promise<{ ok: boolean; error?: string; keys?: Record<string, string> }> => ipcRenderer.invoke('mototrbo:keystoreSave', entries),
   mototrboHelp: (): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }> =>
     ipcRenderer.invoke('mototrbo:help'),
   readDM32: (): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; settingsSchema?: any[]; extras?: Record<string, string[]> }> => ipcRenderer.invoke('radio:readDM32'),

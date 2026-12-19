@@ -236,7 +236,16 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
 ## Pending UI: ✅ (1) global read/write BUSY-LOCK — DONE 2026-11-29. (2) HD2 Zone List 32-ch — DONE 2026-12-01: the manual "MassiOS 32-ch zones" toggle is GONE; the zone layout (stock 48-byte/16-ch vs MassiOS 80-byte/32-ch) **auto-detects** from the data on Read/Open via `detectZoneFormat()` in `hd2.ts` (scores both layouts, picks the valid one; `zoneStatus` shows "max N channels per zone · MassiOS 32-ch (auto-detected)"). Writes reuse the detected format so they can't mismatch. `_zoneFormat` tag still written into `.json`; legacy `.json`/raw `.bin` auto-detect too.
 
 ## Constraints
-- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.9 (2026-12-18)** — MOTOTRBO
+- **PUBLIC repo** (`massieffect/ailunce-hd2-cps`) as of 2026-11-29. **v1.0.10 (2026-12-19)** — MOTOTRBO
+  **`.ctb` import dropped Radio Name + Radio ID from the General Settings screen.** `GENSET_FIELDS` keys
+  these two by their CPLayout offset names (`RC_RADIONAME` @0x82 / `RC_RADIOID` @0xa2), but the `.ctb` XML
+  tags them **`RC_RADIOALIAS` / `RC_SUBSCRIBERID`** — so the name-based XML lookup in `ctb.ts`
+  `settingsFromXmlIn` found nothing and omitted both (they showed only on the read-only Radio Information
+  screen, not on General Settings where the OEM has them). Fix: `XML_TAG_ALIAS` maps RC_RADIONAME→RC_RADIOALIAS,
+  RC_RADIOID→RC_SUBSCRIBERID. Verified vs his `MASSIMO.CTB`: General Settings now shows Radio Name=MASSIMO,
+  Radio ID=3221581. (The LIVE-radio read already populated both — `settingsFromItems` reads by OFFSET, not
+  name; `RC_RADIOID` is binary 24-bit, CPLayout max 16776415 = DMR range, NOT BCD like the contact Call ID.)
+  **v1.0.9 (2026-12-18)** — MOTOTRBO
   **digital contact DMR Call ID = packed BCD** fix (was binary → OEM **Error 1073 / HEXOUTOFRANGE**).
   The 0x0FBE digital-contact let's Call ID (byte +12, 4 bytes) is **packed BCD** (8 decimal digits, MS
   nibble first), NOT a binary u32. Ground truth: his "Massimo" contact = DMR ID 3221581 stored as bytes

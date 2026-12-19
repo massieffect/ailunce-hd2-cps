@@ -597,10 +597,14 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // (RC_SIT=5000 ms, RC_AMICREFPL=-24 dB), so scalars/bools/strings import directly — no raw→display
   // scaling. Enum fields carry a token → code via SETTINGS_ENUM_TOKENS (unmapped token → flagged, value
   // left raw, never guessed). A field absent from this codeplug's XML is simply omitted.
+  // A few General Settings fields are keyed in GENSET_FIELDS by their CPLayout offset name, which differs
+  // from the `.ctb` XML tag: Radio Name = RC_RADIOALIAS, Radio ID = RC_SUBSCRIBERID. Without this the
+  // lookup below misses them and they vanish from the General Settings screen on a .ctb import.
+  const XML_TAG_ALIAS: Record<string, string> = { RC_RADIONAME: 'RC_RADIOALIAS', RC_RADIOID: 'RC_SUBSCRIBERID' };
   const settingsFromXmlIn = (src: string, fields: readonly Record<string, any>[]): Array<Record<string, any>> => {
     const out: Array<Record<string, any>> = [];
     for (const f of fields) {
-      const raw = g(src, f.name);
+      const raw = g(src, XML_TAG_ALIAS[f.name] ?? f.name);
       if (raw == null) continue;
       let value: number | string;
       if (f.type === 'String') value = raw;

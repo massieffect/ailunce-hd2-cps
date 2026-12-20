@@ -14,7 +14,7 @@ import {
   parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
   parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
   parseDM32Settings, encodeDM32Settings, parseDM32SettingsPages, encodeDM32SettingsPages, DM32_SETTINGS_BLOCK,
-  txContactLoc, decodeTxContact, encodeTxContact, isDigital,
+  txContactLoc, decodeTxContact, encodeTxContact, isDigital, DM32_TXC_BLOCK_HI,
   parseDM32QuickText, type DM32QuickText, DM32_QT_BLOCK, DM32_QT_LEN, DM32_QT_FIRST,
   parseDM32RxGroup, type DM32RxGroup, DM32_RXG_BLOCK, DM32_RXG_LEN, DM32_RXG_FIRST,
   parseDM32Vfo, encodeDM32Vfo, defaultDM32Vfo, type DM32Vfo, DM32_VFO_BLOCK, DM32_VFO_A_OFF, DM32_VFO_B_OFF,
@@ -85,9 +85,16 @@ export function assembleVfos(pages: Map<number, { addr: number; data: Buffer }>)
   const pg = pages.get(DM32_VFO_BLOCK);
   if (!pg) return { vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2) };
   return {
-    vfoA: parseDM32Vfo(pg.data.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), 1),
-    vfoB: parseDM32Vfo(pg.data.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), 2),
+    vfoA: withVfoContact(parseDM32Vfo(pg.data.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), 1), pages, 0),
+    vfoB: withVfoContact(parseDM32Vfo(pg.data.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), 2), pages, 1),
   };
+}
+// VFO A/B TX Contact = the talk-group link table's channel slots 4093/4094 (block 0x43 @0xFFA / @0xFFC, same 2-byte format as
+// channels). Proven 2026-12-20 by OEM-saved-file diffs (VFO A: 00 01 = Arizona - 10 Min, what the OEM shows).
+export const DM32_VFO_TXC_OFF = [0xffa, 0xffc];
+function withVfoContact(v: DM32Vfo, pages: Map<number, { addr: number; data: Buffer }>, k: number): DM32Vfo {
+  const pg = pages.get(DM32_TXC_BLOCK_HI); if (!pg) return v;
+  return { ...v, txContact: decodeTxContact(pg.data[DM32_VFO_TXC_OFF[k]], pg.data[DM32_VFO_TXC_OFF[k] + 1]) };
 }
 
 export class DM32Session {
@@ -304,6 +311,12 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     const pg = working.get(DM32_VFO_BLOCK)!;
     if (edits.vfoA) encodeDM32Vfo(pg.subarray(DM32_VFO_A_OFF, DM32_VFO_A_OFF + DM32_CH_LEN), edits.vfoA).copy(pg, DM32_VFO_A_OFF, 0, DM32_CH_LEN);
     if (edits.vfoB) encodeDM32Vfo(pg.subarray(DM32_VFO_B_OFF, DM32_VFO_B_OFF + DM32_CH_LEN), edits.vfoB).copy(pg, DM32_VFO_B_OFF, 0, DM32_CH_LEN);
+    [edits.vfoA, edits.vfoB].forEach((v, k) => {   // VFO TX Contact link (block 0x43 @0xFFA/0xFFC)
+      if (!v || v.txContact === undefined || !pages.has(DM32_TXC_BLOCK_HI)) return;
+      if (!working.has(DM32_TXC_BLOCK_HI)) working.set(DM32_TXC_BLOCK_HI, Buffer.from(pages.get(DM32_TXC_BLOCK_HI)!.data));
+      const t = working.get(DM32_TXC_BLOCK_HI)!; const o = DM32_VFO_TXC_OFF[k];
+      const [b0, b1] = encodeTxContact(t[o], v.txContact, isDigital(v.mode)); t[o] = b0; t[o + 1] = b1;
+    });
   }
   return working;
 }

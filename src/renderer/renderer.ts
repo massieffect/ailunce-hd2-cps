@@ -364,6 +364,8 @@ function selectView(view: string) {
     if (sub) sub.classList.remove('collapsed');
   });
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
+  // OEM DM-32 CPS: clicking VFO A / VFO B opens the VFO dialog straight away (no intermediate table).
+  if ((view === 'dm-vfoa' || view === 'dm-vfob') && dm32Mode) setTimeout(() => openVfoModal(view === 'dm-vfoa' ? 'A' : 'B'), 0);
   if (view === 'chanpool') {
     // OEM Channels ▸ Channel Pool: the pool is Massi's isPool zone — show the Zone List and auto-select it.
     document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-zones'));
@@ -1641,6 +1643,14 @@ function renderDM32KeyFunc() {
   wireSettingInputs(host);
 }
 // DM-32 DTMF config + Five Tone config screens (own CPS tree nodes). Same mechanism as Key Function.
+// OEM Roaming Zone page right panel: Auto Roaming · Roaming Timer[min] · Roaming Zone (its list = the roam zones by name).
+function renderDM32RoamCfg() {
+  renderDM32ScreenFields('dmRoamCfg', 'roamcfg', 'Roaming');
+  const sel = document.querySelector<HTMLSelectElement>('#dmRoamCfg select[data-skey="roamZoneSel"]'); if (!sel) return;
+  const names = ((dm32Records as any)?.roamZone ?? []).map((z: any, i: number) => String(z?.name || `Roam Zone ${i + 1}`));
+  const cur = Number(v1Settings['roamZoneSel'] ?? 1);
+  sel.innerHTML = (names.length ? names : ['Roam Zone 1']).map((n: string, i: number) => `<option value="${i + 1}"${i + 1 === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
 function renderDM32ScreenFields(hostId: string, screen: string, legend: string) {
   const host = document.getElementById(hostId);
   if (!host) return;
@@ -2382,6 +2392,7 @@ function populateDM32(r: any, verb: string) {
   renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
   renderDM32ScreenFields('dmAprs', 'aprs', 'APRS'); renderDM32ScreenFields('dmTwoToneCfg', 'twotonecfg', 'Two Tone Config');
   renderDM32ScreenFields('dmBdc1200Cfg', 'bdc1200cfg', 'BDC1200 Settings');
+  renderDM32RoamCfg();
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
   setStatus('ok', r.blank ? 'DM-32 ready — open a codeplug or read the radio' : `${verb} ${channels.length} channels`);

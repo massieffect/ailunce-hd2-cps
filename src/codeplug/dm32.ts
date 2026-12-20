@@ -804,6 +804,10 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Menu', key: 'm45_enuTDMADirectMode', label: 'TDMA Direct Mode', off: 0x507, kind: 'bits', bit: 3, editable: true },
   { group: 'Menu', key: 'm46_enuAddChannel', label: 'Add Channel', off: 0x507, kind: 'bits', bit: 4, editable: true },
   // --- DTMF config (own screen; block 0x06 @0x100). Timing fields are raw dropdown indexes mapped to ms via scale/bias (two-point confirmed from new->ft2 capture). ---
+  // --- Roaming Zone page side panel (OEM CPS 1.45; offsets from OEM-saved-file diffs 2026-12-20, block 0x65 header) ---
+  { screen: 'roamcfg', block: 0x65, key: 'autoRoaming', label: 'Auto Roaming', off: 0x01, kind: 'bits', bit: 0, editable: true },
+  { screen: 'roamcfg', block: 0x65, key: 'roamTimer', label: 'Roaming Timer[min]', off: 0x02, kind: 'byte', options: Array.from({ length: 255 }, (_, i) => [i + 1, String(i + 1)]), editable: true },
+  { screen: 'roamcfg', block: 0x65, key: 'roamZoneSel', label: 'Roaming Zone', off: 0x03, kind: 'byte', options: [[1, 'Roam Zone 1']], editable: true },   // value = zone number (1-based); names filled from the list at render
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPreCarrier', label: 'Pre-Carrier Time', off: 0x100, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfFirstDigit', label: 'First Digit Time', off: 0x101, kind: 'byte', scale: 50, bias: 100, min: 100, max: 2000, unit: 'ms', editable: true },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSendDuration', label: 'Send DTMF Duration', off: 0x102, kind: 'byte', scale: 10, bias: 80, min: 80, max: 2000, unit: 'ms', editable: true },

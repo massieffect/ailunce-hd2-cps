@@ -307,8 +307,12 @@ Fixed so far:
   (file-diff proven) — Massi offered 6 invented ones. Channel grid = OEM columns/order/labels + OEM toolbar (Add/Delete/Insert/Up/
   Down/Import/Export). **Fixed a data bug: DM-32 Delete/Up/Down/Duplicate shifted channel numbers without updating zone/scan
   members** (they reference channel numbers) — `dm32ChannelOp` now re-maps by channel identity; Insert = OEM blank-at-selection.
-Open (screen audit vs the OEM pages): Roaming Zone lacks Auto Roaming / Roaming Timer / Roaming Zone; Radio Information = Serial/HW/FW dialog;
-VFO A/B are dialogs in the OEM (and the VFO TX Contact isn't decoded yet); Talk Groups OEM display is sorted by name; CSV Contacts
+- **VFO A/B TX Contact was never decoded** — it lives in the talk-group link table slots 4093/4094 (block 0x43 @0xFFA/@0xFFC;
+  OEM shows "Arizona - 10 Min" = id 1, Massi showed none). Now read + written. Nav VFO A/B opens the VFO dialog directly (OEM).
+- Roaming Zone page gained the OEM side panel: Auto Roaming (0x65+0x01), Roaming Timer[min] (+0x02 = minutes), Roaming Zone
+  (+0x03 = zone number) — offsets from OEM-saved-file diffs.
+Open (screen audit vs the OEM pages): Radio Information = OEM Serial/HW/FW dialog (its HW "6" appears to be the PSEARCH ACK byte; SN/FW blank) — owner call;
+Talk Groups OEM display is sorted by name; CSV Contacts
 is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

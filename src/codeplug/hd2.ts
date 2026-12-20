@@ -57,8 +57,9 @@ const asciiTrim = (b: Uint8Array) =>
 
 // ---- enum tables (match the Retevis CPS) ----
 export const MODE: Record<number, string> = { 0: 'Analog', 1: 'Digital' };
-export const BW: Record<number, string> = { 0: '25 kHz', 1: '20 kHz', 3: '12.5 kHz' };
-export const POWER: Record<number, string> = { 0: 'Low', 1: 'Mid', 2: 'High', 3: 'Turbo' };
+// OEM RetevisCps value tables (decompiled ChannelItems): BandWidth byte15 b0-1 = 1 12.5KHz / 3 25KHz; ChPower b2-3 = ExtraLow/Low/Middle/High.
+export const BW: Record<number, string> = { 1: '12.5KHz', 3: '25KHz' };
+export const POWER: Record<number, string> = { 0: 'Extra Low', 1: 'Low', 2: 'Middle', 3: 'High' };
 export const ADMIT: Record<number, string> = { 0: 'Always', 1: 'Color Code Match', 2: 'Channel Free', 3: 'Receive Only' };
 export const SLOT: Record<number, string> = { 0: 'Slot 1', 1: 'Slot 2' };
 export const ENCTYPE: Record<number, string> = { 0: 'None', 1: 'Basic', 2: 'Enhanced', 3: 'AES128', 4: 'AES256' };
@@ -189,22 +190,64 @@ export type ChannelEdit = Partial<Channel> & { num: number };
 
 function recOff(num: number) { return CH_REC0 + (num - 1) * CH_REC; }
 
+// OEM list serialisation (ByteFieldHelper.ToValidByteArrayFromList / ToListFromByteArray, HD2_Channel ByteModel
+// (0,198002,0,2,6002,64,3000)): u16 count = number of PROGRAMMED channels, index[k] (u16 @2+2k) = that channel's ChNum
+// (0-based slot), and the record lives at ItemStart + ChNum×64 — so a codeplug can have HOLES (the OEM's Delete blanks a
+// slot in place). Channel.num = ChNum + 1.
+function chIndexNums(blob: Buffer): number[] {
+  const count = Math.min(blob.readUInt16LE(CH_COUNT_OFF), CH_MAX);
+  const out: number[] = [];
+  for (let k = 0; k < count; k++) { const v = blob.readUInt16LE(CH_COUNT_OFF + 2 + k * 2); out.push(v < CH_MAX ? v : k); }
+  return out;
+}
+
 export function parseChannels(blob: Buffer): Channel[] {
-  const count = blob.readUInt16LE(CH_COUNT_OFF);
   const out: Channel[] = [];
-  for (let i = 0; i < Math.min(count, CH_MAX); i++) {
-    const base = CH_REC0 + i * CH_REC;
+  for (const slot of chIndexNums(blob)) {
+    const base = CH_REC0 + slot * CH_REC;
     const r = blob.subarray(base, base + CH_REC);
     const name = asciiTrim(r.subarray(0, 14));
     const rx = r.readUInt32LE(16);
     if (!name && rx === 0xffffffff) continue; // empty slot
+    out.push(parseChannelRecord(r, slot + 1));
+  }
+  return out;
+}
+
+// VFOA / VFOB channel records (block type 9 @201444; HD2_Channel ByteModel (0,200,0,2,8,64,3,1)): u16 count, 3×u16 index,
+// records from +8. The OEM shows them as the first two rows of the Channel List ("VFOA", "VFOB"). Empty array when the
+// block wasn't read (blob fill 0xff → count 0xffff).
+export const VFOCH_OFF = 201444;
+export const VFOCH_TYPE = 9;
+export const VFOCH_BLOCK_LEN = 200;
+export function parseVfoChannels(blob: Buffer): Channel[] {
+  const count = blob.readUInt16LE(VFOCH_OFF);
+  if (count < 1 || count > 3) return [];
+  const out: Channel[] = [];
+  for (let k = 0; k < Math.min(count, 2); k++) {
+    const base = VFOCH_OFF + 8 + k * CH_REC;
+    out.push(parseChannelRecord(blob.subarray(base, base + CH_REC), 3001 + k));
+  }
+  return out;
+}
+export function writeVfoChannels(blob: Buffer, vfos: ChannelEdit[]): void {
+  vfos.slice(0, 2).forEach((c, k) => {
+    const o = VFOCH_OFF + 8 + k * CH_REC;
+    if (c.raw) Buffer.from(c.raw, 'base64').subarray(0, CH_REC).copy(blob, o);
+    applyChannelAt(blob, o, c);
+  });
+}
+
+function parseChannelRecord(r: Buffer, num: number): Channel {
+    const name = asciiTrim(r.subarray(0, 14));
+    const rx = r.readUInt32LE(16);
     const tx = r.readUInt32LE(20);
     const modeCode = gb(r, 14, 4, 4);
     const bwCode = gb(r, 15, 0, 2);
     const pwCode = gb(r, 15, 2, 2);
     const tc = r[39] | (r[40] << 8) | (r[41] << 16);
-    out.push({
-      num: i + 1, name,
+    return {
+      num, name,
       rxMHz: rx === 0xffffffff ? 0 : rx / 1e6,
       txMHz: tx === 0xffffffff ? 0 : tx / 1e6,
       modeCode, mode: MODE[modeCode] ?? `mode${modeCode}`,
@@ -231,14 +274,12 @@ export function parseChannels(blob: Buffer): Channel[] {
       stunContact: c19none(r[56] | (r[57] << 8) | (r[58] << 16)),
       wakeContact: c19none(r[59] | (r[60] << 8) | (r[61] << 16)),
       raw: Buffer.from(r).toString('base64'),
-    });
-  }
-  return out;
+    };
 }
 
 /** Apply a channel edit in-place (bit-safe: only the named fields' bits change). */
-export function applyChannel(blob: Buffer, e: ChannelEdit): void {
-  const o = recOff(e.num);
+export function applyChannel(blob: Buffer, e: ChannelEdit): void { applyChannelAt(blob, recOff(e.num), e); }
+function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   const set = (b: boolean | undefined, byte: number, start: number, len: number, v: number) => { if (b) sb(blob, byte, start, len, v); };
   if (e.name !== undefined) { const nb = Buffer.alloc(14, 0); Buffer.from(e.name.slice(0, 14), 'latin1').copy(nb); nb.copy(blob, o); }
   if (e.rxMHz !== undefined) blob.writeUInt32LE(Math.round(e.rxMHz * 1e6), o + 16);
@@ -306,19 +347,20 @@ export function applyChannel(blob: Buffer, e: ChannelEdit): void {
  * records are packed in order, and unused slots are set to 0xff.
  */
 export function writeChannelData(blob: Buffer, channels: ChannelEdit[]): void {
-  const n = Math.min(channels.length, CH_MAX);
-  blob.writeUInt16LE(n, CH_COUNT_OFF);
-  for (let i = 0; i < CH_MAX; i++) blob.writeUInt16LE(i < n ? i : 0xffff, OFF.chData + 2 + i * 2);
-  for (let i = 0; i < CH_MAX; i++) {
-    const o = CH_REC0 + i * CH_REC;
-    if (i < n) {
-      const c = channels[i];
-      const raw = c.raw ? Buffer.from(c.raw, 'base64') : Buffer.alloc(CH_REC, 0);
-      Buffer.from(raw.subarray(0, CH_REC)).copy(blob, o);
-      applyChannel(blob, { ...c, num: i + 1 });
-    } else {
-      blob.fill(0xff, o, o + CH_REC);
-    }
+  // Slot-addressed like the OEM: each channel goes to slot num-1 (holes stay 0xff); index[] lists the programmed slots in
+  // ascending order. If the nums aren't a valid unique 1..3000 set (legacy callers), pack densely as before.
+  const list = channels.slice(0, CH_MAX);
+  const nums = list.map((c) => c.num);
+  const valid = nums.every((n) => Number.isInteger(n) && n >= 1 && n <= CH_MAX) && new Set(nums).size === nums.length;
+  const placed = list.map((c, i) => ({ c, slot: valid ? c.num - 1 : i })).sort((a, b) => a.slot - b.slot);
+  blob.writeUInt16LE(placed.length, CH_COUNT_OFF);
+  for (let i = 0; i < CH_MAX; i++) blob.writeUInt16LE(i < placed.length ? placed[i].slot : 0xffff, OFF.chData + 2 + i * 2);
+  for (let i = 0; i < CH_MAX; i++) blob.fill(0xff, CH_REC0 + i * CH_REC, CH_REC0 + (i + 1) * CH_REC);
+  for (const { c, slot } of placed) {
+    const o = CH_REC0 + slot * CH_REC;
+    const raw = c.raw ? Buffer.from(c.raw, 'base64') : Buffer.alloc(CH_REC, 0);
+    Buffer.from(raw.subarray(0, CH_REC)).copy(blob, o);
+    applyChannel(blob, { ...c, num: slot + 1 });
   }
 }
 
@@ -350,6 +392,8 @@ export interface Settings {
   micGain: number; agc: boolean; smartVolume: boolean; voxThreshold: number; voxDelay: number;
   // display
   backlightTime: number; brightness: number; screenLight: boolean; zoneNameDisplay: boolean; timeFormat12: boolean;
+  scanListEnable: number; // byte93 — OEM Scan Channel List "Enable Scan List" (index of the scan list)
+  region: number;        // byte90 — OEM FreqSet IARU region (2 = Region 1, 1 = Region 2, 0 = Region 3, 255 = none)
   // power
   batteryDelay: number; autoShutdown: number; batteryReport: boolean;
   // keys & radio
@@ -381,6 +425,7 @@ export function parseSettings(blob: Buffer): Settings {
     dmrTxBeep: !!(b34 & 0x80), fmTxBeep: !!(b35 & 0x20), nightMode: !!(b35 & 0x01),
     lowBatteryReminder: !!(b34 & 0x04), displayBatteryLevel: !!(b34 & 0x10),
     micGain: b(67), agc: bit(34, 6), smartVolume: bit(73, 7), voxThreshold: (b(72) >> 4) & 0x0f, voxDelay: b(72) & 0x0f,
+    region: b(90), scanListEnable: b(93),
     backlightTime: b(85), brightness: b(94), screenLight: bit(35, 3), zoneNameDisplay: bit(96, 2), timeFormat12: bit(95, 7),
     batteryDelay: (b(25) >> 4) & 0x0f, autoShutdown: b(70), batteryReport: bit(34, 3),
     keyPressTime: b(32), autoKeyLock: bit(33, 1), menuTimer: b(71), scanMode: (b(95) >> 5) & 0x03, bluetooth: bit(96, 1), tailElim: bit(91, 0), tailElimValue: (b(91) >> 1) & 0x3f,
@@ -918,6 +963,8 @@ export function applySettings(blob: Buffer, e: SettingsEdit): void {
   if (e.screenLight !== undefined) bit(35, 0x08, e.screenLight);
   if (e.zoneNameDisplay !== undefined) bit(96, 0x04, e.zoneNameDisplay);
   if (e.timeFormat12 !== undefined) bit(95, 0x80, e.timeFormat12);
+  if (e.region !== undefined) byte(90, e.region);
+  if (e.scanListEnable !== undefined) byte(93, e.scanListEnable);   // OEM HD2_Setting ByteField 93 "ScanList"   // OEM FreqSet region checkbox (HD2_Setting ByteField 90)
   // power
   if (e.batteryDelay !== undefined) nibHi(25, e.batteryDelay);
   if (e.autoShutdown !== undefined) byte(70, e.autoShutdown);
@@ -1053,10 +1100,10 @@ export function applyEncryption(blob: Buffer, keys: EncKey[]): void {
 
 export interface CodeplugJson {
   radio: string; model: string; channelCount: number; versions: RadioVersions;
-  settings: Settings; channels: Channel[]; zones: Zone[]; encryption: EncKey[]; radioIds: RadioIdEntry[]; contacts: Contact[]; rxGroups: RxGroup[]; quickText: QuickText[]; fm: FmPreset[]; oneTouch: OneTouch[]; scans: ScanList[]; dmrBasic: DmrBasic; alarms: AlarmSys[]; dtmf: DtmfSys[]; dtmfSetting: DtmfSetting; vfoScan: VfoScan; fmSetting: FmSetting;
+  settings: Settings; channels: Channel[]; zones: Zone[]; encryption: EncKey[]; radioIds: RadioIdEntry[]; contacts: Contact[]; rxGroups: RxGroup[]; quickText: QuickText[]; fm: FmPreset[]; oneTouch: OneTouch[]; vfoChannels: Channel[]; scans: ScanList[]; dmrBasic: DmrBasic; alarms: AlarmSys[]; dtmf: DtmfSys[]; dtmfSetting: DtmfSetting; vfoScan: VfoScan; fmSetting: FmSetting;
 }
 
 export function codeplugToJson(blob: Buffer): CodeplugJson {
   const channels = parseChannels(blob);
-  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, versions: radioVersions(blob), settings: parseSettings(blob), channels, zones: parseZones(blob), encryption: parseEncryption(blob), radioIds: parseRadioIds(blob), contacts: parseContacts(blob), rxGroups: parseRxGroups(blob), quickText: parseQuickText(blob), fm: parseFm(blob), oneTouch: parseOneTouch(blob), scans: parseScans(blob), dmrBasic: parseDmrBasic(blob), alarms: parseAlarms(blob), dtmf: parseDtmf(blob), dtmfSetting: parseDtmfSetting(blob), vfoScan: parseVfoScan(blob), fmSetting: parseFmSetting(blob) };
+  return { radio: 'Ailunce HD2', model: radioModel(blob), channelCount: channels.length, versions: radioVersions(blob), settings: parseSettings(blob), channels, zones: parseZones(blob), encryption: parseEncryption(blob), radioIds: parseRadioIds(blob), contacts: parseContacts(blob), rxGroups: parseRxGroups(blob), quickText: parseQuickText(blob), fm: parseFm(blob), oneTouch: parseOneTouch(blob), vfoChannels: parseVfoChannels(blob), scans: parseScans(blob), dmrBasic: parseDmrBasic(blob), alarms: parseAlarms(blob), dtmf: parseDtmf(blob), dtmfSetting: parseDtmfSetting(blob), vfoScan: parseVfoScan(blob), fmSetting: parseFmSetting(blob) };
 }

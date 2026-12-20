@@ -59,7 +59,8 @@ export interface V1Channel {
   rxAllPc?: boolean;     // +0x11 bit6
   fixedKeyDec?: boolean; // +0x11 bit5
   aesVariant?: number;   // +0x11 bits4:3 (AES sub-variant: 0 ARC4 / 1 AES128 / 2 AES256)
-  promiscuous?: boolean; // +0x29 bit0 (RxAll CC)
+  promiscuous?: boolean; // +0x29 bit0 (OEM "Rx all CC")
+  promiscuousMode?: boolean; // +0x28 bit7 (OEM "Promiscuous" — OEM-oracle 2026-12-19; a SEPARATE bit from Rx all CC)
   txAuthority?: number;  // +0x29 bits5:4 (analog: 0 Allow / 1 Channel Free / 3 Prohibit)
   dmrMode?: number;      // +0x2A low nibble bits3,1: 0=Simplex, 1=Repeater, 2=Double Slot (Work Mode)
   rxGpsInfo?: boolean;   // +0x2B bit5 (Receive GPS Info)
@@ -71,6 +72,9 @@ export interface V1Channel {
                          //   address-book member = <100000 (preserved raw). HW-confirmed 2026-12-02 (ch1/ch2).
   encFamily?: number;    // +0x28 bits6:5 (0 Off / 1 Normal / 2 Enhanced / 3 AES)
   encKey?: number;       // +0x28 low nibble (0..15; UI 1..16)
+  slotIndex?: number;    // 0-based channel SLOT on the radio (OEM table can have holes — Clear blanks a slot in place)
+  empty?: boolean;       // editor: this slot is empty (a hole)
+  src?: number;          // editor bookkeeping: original channel index (undefined = newly inserted) — drives Insert/Delete/reorder
   killCode?: number;     // +0x2C, 1-based priority-contact index (0 = None)
   wakeCode?: number;     // +0x2E, 1-based priority-contact index (0 = None)
 }
@@ -142,7 +146,7 @@ export function parseV1Slot(slot: Buffer, num: number): V1Channel | null {
     relay: (b21 & 0x80) !== 0,
     workAlone: (slot[0x20] & 0x40) !== 0,
     voxEnable: (slot[0x20] & 0x20) !== 0,
-    voxLevel: (slot[0x20] & 0x20) ? ((slot[0x20] & 0x0f) + 1) : 0,
+    voxLevel: (slot[0x20] & 0x0f) + 1,   // OEM shows the stored level even while VOX is off (OEM default ch: +0x20=0x02 → 3)
     gpsEnable: (slot[0x20] & 0x80) !== 0,
     txGps: (slot[0x20] & 0x10) !== 0,
     gpsContact: slot[0x12],
@@ -154,6 +158,7 @@ export function parseV1Slot(slot: Buffer, num: number): V1Channel | null {
     fixedKeyDec: (slot[0x11] & 0x20) !== 0,
     aesVariant: (slot[0x11] >> 3) & 0x03,
     promiscuous: (b29 & 0x01) !== 0,
+    promiscuousMode: (slot[0x28] & 0x80) !== 0,
     txAuthority: (b29 >> 4) & 0x03,
     // +0x2A low nibble bits3,1 = DMR Mode (Work Mode): bit3 -> Double Slot, else bit1 -> Repeater, else Simplex
     dmrMode: (b2a & 0x08) ? 2 : ((b2a & 0x02) ? 1 : 0),
@@ -247,10 +252,9 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   if (ch.txGps !== undefined) s[0x20] = ch.txGps ? (s[0x20] | 0x10) : (s[0x20] & ~0x10);
   if (ch.workAlone !== undefined) s[0x20] = ch.workAlone ? (s[0x20] | 0x40) : (s[0x20] & ~0x40);
   if (ch.gpsEnable !== undefined) s[0x20] = ch.gpsEnable ? (s[0x20] | 0x80) : (s[0x20] & ~0x80);
-  if (ch.voxEnable !== undefined) {
-    if (ch.voxEnable) s[0x20] = (s[0x20] & 0xd0) | 0x20 | (((ch.voxLevel ?? 1) - 1) & 0x0f); // set b5 + level, keep b4/b6/b7
-    else s[0x20] = s[0x20] & ~0x20;                                                     // clear b5, preserve nibble
-  }
+  if (ch.voxEnable !== undefined) s[0x20] = ch.voxEnable ? (s[0x20] | 0x20) : (s[0x20] & ~0x20);   // VOX on/off = b5
+  if (ch.voxLevel !== undefined && ch.voxLevel >= 1 && ch.voxLevel <= 9 && ((orig[0x20] & 0x0f) + 1) !== ch.voxLevel)
+    s[0x20] = (s[0x20] & 0xf0) | ((ch.voxLevel - 1) & 0x0f);                                         // VOX Level = low nibble (kept while VOX is off)
   // Work Mode (DMR Mode): +0x2A low-nibble bits 3,1. Preserve high nibble (color code) and bit0 (slot).
   if (ch.dmrMode !== undefined) {
     const mask = ch.dmrMode === 2 ? 0x08 : (ch.dmrMode === 1 ? 0x02 : 0x00);
@@ -270,6 +274,7 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   if (ch.dtmfSignal !== undefined) s[0x10] = (s[0x10] & ~0x7f) | (ch.dtmfSignal & 0x7f);                // Opt.Signal index (0-based)
   // Encryption: family +0x28 bits6:5 (0 Off/1 Normal/2 Enhanced/3 Special=AES); AES sub-variant +0x11
   // bits4:3 (0 ARC4/1 AES128/2 AES256, Special only); key index +0x28 low nibble (0..15, UI 1..16).
+  if (ch.promiscuousMode !== undefined) s[0x28] = ch.promiscuousMode ? (s[0x28] | 0x80) : (s[0x28] & ~0x80);   // Promiscuous
   if (ch.encFamily !== undefined) s[0x28] = (s[0x28] & ~0x60) | ((ch.encFamily & 0x3) << 5);
   if (ch.encKey !== undefined) s[0x28] = (s[0x28] & ~0x0f) | (ch.encKey & 0x0f);
   if (ch.aesVariant !== undefined) s[0x11] = (s[0x11] & ~0x18) | ((ch.aesVariant & 0x3) << 3);
@@ -347,94 +352,112 @@ export interface V1Contact { num: number; alias: string; callType: number; dmrId
 
 function ascii16(buf: Buffer): string { return buf.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim(); }
 
-export function parseV1Contacts(block: Buffer): V1Contact[] {
+// OEM-ORACLE 2026-12-19: priority contacts are ONE CONTINUOUS stream of 72-byte records from block 0x1B84 (contact 15 sits at
+// byte 1008, straddling into the next block — NOT 14 per block), over the 72 blocks up to the channel table at 0x1BCC
+// (room for 1024). The OEM stores an All Call contact's ID as 0x00FFFFFF (16777215). Empty record = id 0/0xFFFFFFFF + no alias.
+export const CONTACT_REGION_BLOCKS = 72;
+export const CONTACT_MAX = Math.floor(CONTACT_REGION_BLOCKS * 0x400 / CONTACT_REC);
+function contactEmptyAt(buf: Buffer, o: number): boolean {
+  const id = buf.readUInt32LE(o); const alias = ascii16(buf.subarray(o + 5, o + 0x15));
+  return !alias && (id === 0xffffffff || id === 0);
+}
+export function parseV1Contacts(region: Buffer): V1Contact[] {
   const out: V1Contact[] = [];
-  for (let i = 0; i < CONTACTS_PER_BLOCK; i++) {
+  for (let i = 0; i < CONTACT_MAX; i++) {
     const o = i * CONTACT_REC;
-    if (o + CONTACT_REC > block.length) break;
-    const id = block.readUInt32LE(o);
-    const type = block[o + 4];
-    const alias = ascii16(block.subarray(o + 5, o + 0x15));
-    if (id === 0xffffffff && !alias) break;
-    if (id === 0 && !alias) break; // empty slot
+    if (o + CONTACT_REC > region.length) break;
+    if (contactEmptyAt(region, o)) break;
+    const id = region.readUInt32LE(o);
+    const type = region[o + 4];
     out.push({
-      num: i + 1, alias,
+      num: i + 1, alias: ascii16(region.subarray(o + 5, o + 0x15)),
       callType: type >= 4 && type <= 6 ? type - 4 : 0,   // 0 Group / 1 Private / 2 All
       dmrId: id === 0xffffffff ? 0 : id,
-      city: ascii16(block.subarray(o + 0x15, o + 0x25)),
-      state: ascii16(block.subarray(o + 0x25, o + 0x35)),
-      country: ascii16(block.subarray(o + 0x35, o + 0x45)),
+      city: ascii16(region.subarray(o + 0x15, o + 0x25)),
+      state: ascii16(region.subarray(o + 0x25, o + 0x35)),
+      country: ascii16(region.subarray(o + 0x35, o + 0x45)),
     });
   }
   return out;
 }
 
 export function encodeV1Contacts(orig: Buffer, contacts: V1Contact[]): Buffer {
-  const s = Buffer.from(orig);
-  for (let i = 0; i < CONTACTS_PER_BLOCK; i++) {
+  const before = parseV1Contacts(orig).length;
+  const need = Math.max(contacts.length, before) * CONTACT_REC;
+  const s = orig.length >= need ? Buffer.from(orig) : Buffer.concat([orig, Buffer.alloc(need - orig.length, 0xff)]);
+  for (let i = 0; i < Math.max(contacts.length, before) && i < CONTACT_MAX; i++) {
     const o = i * CONTACT_REC;
-    if (o + CONTACT_REC > s.length) break;
     if (i < contacts.length) {
       const c = contacts[i];
       s.fill(0x00, o, o + CONTACT_REC);
-      s.writeUInt32LE((c.callType === 2 ? 0xffffffff : (c.dmrId >>> 0)), o);
+      s.writeUInt32LE((c.callType === 2 ? 0x00ffffff : (c.dmrId >>> 0)), o);   // OEM All Call id = 0x00FFFFFF
       s[o + 4] = (c.callType & 0x3) + 4;
       const put = (text: string, at: number) => { const b = Buffer.alloc(16, 0x00); Buffer.from((text || '').replace(/[^\x20-\x7e]/g, '').slice(0, 16), 'ascii').copy(b); b.copy(s, at); };
       put(c.alias, o + 5); put(c.city, o + 0x15); put(c.state, o + 0x25); put(c.country, o + 0x35);
       s.fill(0xff, o + 0x45, o + 0x48); // 3-byte terminator
     } else {
-      s.fill(0xff, o, o + CONTACT_REC); // empty slot (0xff on the radio)
+      s.fill(0xff, o, o + CONTACT_REC); // removed slot → empty (0xff on the radio)
     }
   }
   return s;
 }
 
-// --- Zones (family 0x31, block 0x2200) — list: count(u16) + index table (hdr 0x80) + 0x91 records ---
-// Record: [0]=0xff pad, [1..16]=name(16 ASCII), [17]=channel count, [18..]=channel indices u16 LE
-// (0-BASED, 0xffff term). Decode 0-diff verified against the captured codeplug.
+// --- Zones (family 0x31, block 0x2200) ---
+// OEM-ORACLE 2026-12-19 (single edits in the OEM V1.10 CPS, its own saved image): the region is a flat array of 0x91-byte
+// zone records with NO header —
+//   rec z @ z*0x91:  [+0x00] member count u8 (0 / 0xFF = none) · [+0x01..+0x7E] 63 × u16 LE channel index (0-based,
+//                    0xFFFF = empty) · [+0x7F] (kept) · [+0x80] 0xFF · [+0x81..+0x90] name, 16 bytes ASCII (0x00-padded;
+//                    all 0xFF = unused slot).
+// Evidence: moving CH1 then CH2 into Zone1 wrote `01 00 00` → `02 00 00 01 00` at region 0; adding "Zone2" wrote its name
+// at 0x112 (= 0x91 + 0x81); moving CH1 into Zone2 wrote `01 00 00` at 0x91. ⚠ The earlier codec assumed a "u16 count +
+// index table" header at 0 and members at record+17 — that read every zone with the NEXT zone's channels and its write
+// clobbered Zone 1's member list. Replaced.
 export const ZONE_BLOCK = 0x2200;
-export const ZONE_HDR = 0x80;
 export const ZONE_STRIDE = 0x91;
-export const ZONE_NAME_OFF = 1;
+export const ZONE_NAME_OFF = 0x81;
 export const ZONE_NAME_LEN = 16;
-export const ZONE_CNT_OFF = 17;
-export const ZONE_CH_OFF = 18;
-export const ZONE_MAX = 63;                                             // index-table capacity (0x80-2)/2
-export const ZONE_MAX_CH = Math.floor((ZONE_STRIDE - ZONE_CH_OFF) / 2); // 63 channels/zone
-export const ZONE_REGION_BLOCKS = 4;                                    // read 4×1024 to cover up to 63 zones
+export const ZONE_CNT_OFF = 0;
+export const ZONE_CH_OFF = 1;
+export const ZONE_MAX = 256;                                             // OEM zone list = 256 rows (oracle 2026-12-19); 256×0x91 ends at block 0x2224+0x100
+export const ZONE_MAX_CH = 63;
+export const ZONE_REGION_BLOCKS = 40;                                    // blocks 0x2200..0x2227 (the OEM image carries exactly these)
 export interface V1Zone { num: number; name: string; channels: number[] } // channels are 1-based (UI)
 
 export function parseV1Zones(region: Buffer): V1Zone[] {
-  const count = Math.min(region.readUInt16LE(0), ZONE_MAX);
   const out: V1Zone[] = [];
-  for (let z = 0; z < count; z++) {
-    const base = ZONE_HDR + z * ZONE_STRIDE;
+  for (let z = 0; z < ZONE_MAX; z++) {
+    const base = z * ZONE_STRIDE;
     if (base + ZONE_STRIDE > region.length) break;
-    const name = region.subarray(base + ZONE_NAME_OFF, base + ZONE_NAME_OFF + ZONE_NAME_LEN).toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
-    const n = region[base + ZONE_CNT_OFF];
+    const nb = region.subarray(base + ZONE_NAME_OFF, base + ZONE_NAME_OFF + ZONE_NAME_LEN);
+    if (nb.every((b) => b === 0xff)) break;                              // first unused slot ends the list
+    const name = nb.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
+    const cnt = region[base + ZONE_CNT_OFF];
+    const n = cnt === 0xff ? 0 : Math.min(cnt, ZONE_MAX_CH);
     const channels: number[] = [];
-    for (let i = 0; i < n && i < ZONE_MAX_CH; i++) { const ci = region.readUInt16LE(base + ZONE_CH_OFF + i * 2); if (ci === 0xffff) break; channels.push(ci + 1); }
+    for (let i = 0; i < n; i++) { const ci = region.readUInt16LE(base + ZONE_CH_OFF + i * 2); if (ci === 0xffff) break; channels.push(ci + 1); }
     out.push({ num: z + 1, name, channels });
   }
   return out;
 }
 
-/** Overlay edited zones onto the region (raw-baseline): count + index table + each zone's
- *  name/count/channels; untouched bytes preserved so an unedited set round-trips byte-identical. */
+/** Overlay edited zones onto the region (raw-baseline): each record's count/members/name; removed tail slots → 0xFF. */
 export function encodeV1Zones(orig: Buffer, zones: V1Zone[]): Buffer {
   const s = Buffer.from(orig);
-  s.writeUInt16LE(zones.length, 0);
-  for (let i = 0; i < ZONE_MAX; i++) s.writeUInt16LE(i < zones.length ? i : 0xffff, 2 + i * 2);
-  for (let z = 0; z < zones.length && z < ZONE_MAX; z++) {
-    const base = ZONE_HDR + z * ZONE_STRIDE;
+  const before = parseV1Zones(orig);
+  for (let z = 0; z < ZONE_MAX; z++) {
+    const base = z * ZONE_STRIDE;
     if (base + ZONE_STRIDE > s.length) break;
-    s[base] = 0xff;                                                     // leading pad byte
-    const nm = Buffer.alloc(ZONE_NAME_LEN, 0x00);
-    Buffer.from((zones[z].name || '').replace(/[^\x20-\x7e]/g, '').slice(0, ZONE_NAME_LEN), 'latin1').copy(nm);
-    nm.copy(s, base + ZONE_NAME_OFF);
-    const ch = zones[z].channels.slice(0, ZONE_MAX_CH);
+    const zz = zones[z];
+    if (!zz) { if (z < before.length) s.fill(0xff, base, base + ZONE_STRIDE); continue; }
+    const old = before[z];
+    if (old && old.name === zz.name && JSON.stringify(old.channels) === JSON.stringify(zz.channels)) continue;   // untouched → byte-identical
+    const ch = zz.channels.slice(0, ZONE_MAX_CH);
     s[base + ZONE_CNT_OFF] = ch.length;
-    for (let i = 0; i < ZONE_MAX_CH; i++) s.writeUInt16LE(i < ch.length ? (ch[i] - 1) : 0xffff, base + ZONE_CH_OFF + i * 2);
+    for (let i = 0; i < ZONE_MAX_CH; i++) s.writeUInt16LE(i < ch.length ? (ch[i] - 1) & 0xffff : 0xffff, base + ZONE_CH_OFF + i * 2);
+    s[base + 0x80] = 0xff;
+    const nm = Buffer.alloc(ZONE_NAME_LEN, 0x00);
+    Buffer.from((zz.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, ZONE_NAME_LEN), 'latin1').copy(nm);
+    nm.copy(s, base + ZONE_NAME_OFF);
   }
   return s;
 }
@@ -478,35 +501,45 @@ export function encodeV1QuickText(orig: Buffer, items: V1QuickText[]): Buffer {
 // --- Settings (family 0x0F, byte base 0x2900) — one spec table drives parse/encode/render ---
 export const SETTINGS_BASE = 0x2900;
 export const SETTINGS_LEN = 0x100; // read 0x2900..0x29FF
-// V1 Key-Function codes — FULLY CONFIRMED (2026-12-03). The OEM expanded-dropdown photos give the complete
-// 33-entry list in order (positions 0..32); two capture-diff calibration passes anchor the stored byte codes
-// (2,3,4,14,16,21..26,35). The dropdown is consecutive but the STORED bytes skip 13, 15 and 34 (reserved),
-// which is exactly why Transceive Inhibit reads back as byte 14 and Analog Monitor as byte 16. Every function
-// below is byte-exact against the OEM list — no interpolation remains.
+// V1 Key-Function codes — OEM-ORACLE 2026-12-19: every item of all six OEM V1.10 Key Setting combos was selected in
+// the running OEM CPS (CB_SETCURSEL + CBN_SELCHANGE) and the stored byte read back from the OEM's own saved image
+// (0x29a8 SK1-short, 0x29a9 SK1-long, 0x29aa SK2-short, 0x29ab SK2-long, 0x29ae Emerg-short, 0x29af Emerg-long).
+// ⚠ The 2026-12-03 table was only anchored at a few codes and interpolated the rest — codes 27..33 were WRONG
+// (Bluetooth/0.5W/Analog Call/Current Voltage/NOAA/Freq Reversal/Key Beep were each off), and TX Digital Deviation
+// (15) and Emergency (33) were missing. Code 13 is unused. The dropdown ORDER differs per list (see renderer
+// V1_KEY_LONG / V1_KEY_SHORT); the codes below are the same for every list.
 const KEYFUNC: [number, string][] = [
   [0, 'No set'], [1, 'High/Mid/Low Power Switch'], [2, 'Scan'], [3, 'Radio'], [4, 'Wake Up'], [5, 'Repeater/Talkaround'],
   [6, 'One Key1'], [7, 'One Key2'], [8, 'One Key3'], [9, 'One Key4'], [10, 'One Key5'], [11, 'One Key6'], [12, 'VOX'],
-  [14, 'Transceive Inhibit'], [16, 'Analog Monitor'],
+  [14, 'Transceive Inhibit'], [15, 'TX Digital Deviation'], [16, 'Analog Monitor'],
   [17, '1000Hz'], [18, '1450Hz'], [19, '1750Hz'], [20, '2100Hz'], [21, 'Zone Plus'], [22, 'Zone Minus'], [23, 'DMR Slot'],
-  [24, 'Promiscuous'], [25, 'Manu Dial'], [26, 'CH-Mode'], [27, 'Bluetooth Switch'], [28, '0.5W Low Power Switch'],
-  [29, 'Analog Call'], [30, 'Current Voltage'], [31, 'NOAA CH Switch'], [32, 'Freq Reversal'], [33, 'Key Beep'],
-  [35, 'Encryption'],
+  [24, 'Promiscuous'], [25, 'Manu Dial'], [26, 'CH-Mode'], [27, 'Freq Reversal'], [28, 'Bluetooth Switch'],
+  [29, '0.5W Low Power Switch'], [30, 'Analog Call'], [31, 'Current Voltage'], [32, 'NOAA CH Switch'], [33, 'Emergency'],
+  [34, 'Key Beep'], [35, 'Encryption'],
 ];
-const VFOSCANMODE: [number, string][] = [[0, 'Time Operate (TO)'], [1, 'Carrier Operate (CO)'], [2, 'Search (SE)']];
-const POWERSAVE: [number, string][] = [[0, 'Off'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']];
-const SCANMODE_V1: [number, string][] = [[0, 'Time Operate (TO)'], [1, 'Carrier Operate (CO)'], [2, 'Search (SE)']];
-const ONOFF: [number, string][] = [[0, 'Off'], [1, 'On']];
-const WAKEUPSPEED: [number, string][] = [[0, 'Slow'], [1, 'Fast']];
-const VFOLOCK: [number, string][] = [[0, 'Unlock'], [1, 'Lock']];
+const VFOSCANMODE: [number, string][] = [[0, 'TO'], [1, 'CO'], [2, 'SE']];  // OEM V1.10 item text
+const POWERSAVE: [number, string][] = [[0, 'OFF'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']];
+// ---- OEM V1.10 option lists, verbatim from the running OEM CPS (windump of frm Setting, 2026-12-19) ----
+const rng = (a: number, b: number, step = 1, fmt: (n: number) => string = String): [number, string][] => { const o: [number, string][] = []; for (let n = a; n <= b; n += step) o.push([n, fmt(n)]); return o; };
+const OFFON: [number, string][] = [[0, 'OFF'], [1, 'ON']];
+const VOICELANG: [number, string][] = [[0, 'CHINESE'], [1, 'ENGLISH']];
+// Wakeup Speed: OEM-oracle 2026-12-19 = 0x2976 high nibble (Fast=0/Medium=1/Slow=2).
+const WAKEUP3: [number, string][] = [[0, 'Fast'], [1, 'Medium'], [2, 'Slow']];
+// VOX Delay Time: OEM-oracle 2026-12-19 = 0x2976 low nibble, value = seconds×2 (0.5s=1 … 5.0s=10).
+const VOXDELAY: [number, string][] = rng(1, 10, 1, (n) => (n / 2).toFixed(1) + 's');
+const MENUEXIT: [number, string][] = [[0, 'Permanent'], [5, '5'], [10, '10'], [15, '15'], [30, '30'], [60, '60']];
+const BACKLIGHT: [number, string][] = [[0, 'Cont'], ...rng(1, 20), ...rng(25, 120, 5)];
+const MICGAIN: [number, string][] = rng(-10, 10, 1, (n) => (n > 0 ? '+' + n : String(n)));
+const VFOLOCK: [number, string][] = [[1, 'Lock'], [0, 'Unlock']];
 const EMERGMODE: [number, string][] = [[0, 'Remote Alarm'], [1, 'Local Alarm']];
 const ACTIVEBAND: [number, string][] = [[0, 'A Frequency'], [1, 'B Frequency']];
 // Date Format: OEM V1.14 full list, in dropdown order (HW-confirmed index via 0x299f bits1-3 capture 2026-12-02).
-const DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD'], [1, 'DD.MM.YYYY'], [2, 'DD/MM/YYYY'], [3, 'MM/DD/YYYY'], [4, 'YYYY-MM-DD']];
+const DATEFMT: [number, string][] = [[0, 'YYYY/MM/DD,'], [1, 'DD.MM.YYYY,'], [2, 'DD/MM/YYYY,'], [3, 'MM/DD/YYYY,'], [4, 'YYYY-MM-DD']];  // OEM text incl. its trailing commas
 const TIMEFMT: [number, string][] = [[0, '12 Hours'], [1, '24 Hours']];
 // Priv/Group Call Response: Off + levels 1..10 (OEM V1.14 dropdown). HW-confirmed offset 0x297a (set 7 -> byte 7).
-const PRIVGROUP: [number, string][] = [[0, 'Off'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']];
+const PRIVGROUP: [number, string][] = [[0, 'OFF'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']];
 // Noise Tail Elimination Mode: 2 options, stored in 0x2978 bit6 (HW-confirmed: 54.7Hz->bit6=0, reverse Code->bit6=1).
-const NOISETAILMODE: [number, string][] = [[0, '54.7Hz'], [1, 'reverse Code']];
+const NOISETAILMODE: [number, string][] = [[0, 'Reverse Code'], [1, '54.7Hz']];  // OEM order + OEM-oracle values
 const V = 'VERIFY — flip on radio + Read to confirm the byte';
 
 export interface V1SettingField {
@@ -520,23 +553,23 @@ export interface V1SettingField {
 }
 
 export const V1_SETTINGS: V1SettingField[] = [
-  { key: 'squelch', label: 'Squelch Level', off: 0x2970, kind: 'byte', min: 0, max: 9, editable: true },
-  { key: 'backlight', label: 'Backlight Time', off: 0x2972, kind: 'byte', min: 0, max: 120, unit: 's (0=always)', editable: true },
+  { key: 'squelch', label: 'Squelch Level', off: 0x2970, kind: 'byte', options: rng(0, 9), editable: true },
+  { key: 'backlight', label: 'BackLight Time(s)', off: 0x2972, kind: 'byte', options: BACKLIGHT, editable: true, note: 'OEM-oracle 2026-12-19: raw seconds (10→11 moved 0x2972 0x0a→0x0b); Cont=0' },
   { key: 'rogerBeep', label: 'Roger Beep', off: 0x2971, kind: 'bool', bit: 1, editable: true },
   { key: 'autoKeyLock', label: 'Auto Keypad Lock', off: 0x2971, kind: 'bool', bit: 2, editable: true },
   { key: 'powerOnKeylock', label: 'Keylock on Power-On', off: 0x2971, kind: 'bool', bit: 0, editable: true },
-  { key: 'voicePrompt', label: 'Voice Prompt', off: 0x2971, kind: 'bool', bit: 5, editable: true },
+  { key: 'voicePrompt', label: 'KeyPress Voice-assist', off: 0x2971, kind: 'bits', shift: 5, mask: 0x1, options: OFFON, editable: true, note: 'OEM-oracle 2026-12-19: 0x2971 bit5 (ON=1)' },
   { key: 'keyBeep', label: 'Key Beep', off: 0x2977, kind: 'bool', bit: 7, editable: true },
   { key: 'powerSave', label: 'Battery Save', off: 0x2973, kind: 'bits', shift: 5, mask: 0x7, options: POWERSAVE, editable: true },
-  { key: 'scanMode', label: 'Scan Mode', off: 0x2973, kind: 'bits', shift: 0, mask: 0x3, options: SCANMODE_V1, editable: true },
   // (removed speculative DMR TX Beep / FM TX Beep / Show Zone Name — not on the OEM Setting screen.
   //  0x2975 bit1 is No RX Info when Operating Menu; bits 0,3 are other settings, TBD.)
   // (removed speculative 'voxDelay' @0x2976 — was an UNVERIFIED V3 copy; 0x2976 is OEM-confirmed to be FM Work CH, see fmWorkCh below.)
   { key: 'timeFormat24', label: 'Time Format Selection', off: 0x299f, kind: 'bits', shift: 0, mask: 0x1, options: TIMEFMT, editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bit0 (12 Hours=0/24 Hours=1)' },
-  { key: 'englishVoice', label: 'English Voice', off: 0x2979, kind: 'bool', bit: 2, editable: true },
-  { key: 'brightness', label: 'Backlight Brightness', off: 0x299c, kind: 'byte', bias: 1, min: 1, max: 10, unit: '(1–10)', editable: true, note: 'HW-confirmed 2026-12-02: 0x299c, stored value-1 (byte7 -> OEM 8)' },
-  { key: 'micGain', label: 'Mic Gain', off: 0x299b, kind: 'sbyte', min: -10, max: 10, unit: 'dB', editable: true },
-  { key: 'menuTimer', label: 'Menu Exit Time', off: 0x299e, kind: 'byte', unit: 's (0=off)', editable: true },
+  { key: 'englishVoice', label: 'Keypress Voice Language', off: 0x2979, kind: 'bits', shift: 2, mask: 0x1, options: VOICELANG, editable: true, note: 'OEM-oracle 2026-12-19: 0x2979 bit2 (CHINESE=0/ENGLISH=1)' },
+  { key: 'brightness', label: 'Backlight Brightness Level', off: 0x299c, kind: 'byte', bias: 1, options: rng(1, 10), editable: true, note: 'HW-confirmed 2026-12-02: 0x299c, stored value-1 (byte7 -> OEM 8)' },
+  { key: 'micGain', label: 'Mic Gain', off: 0x299b, kind: 'sbyte', options: MICGAIN, editable: true },
+  { key: 'menuTimer', label: 'Menu Exit Time(s)', off: 0x299e, kind: 'byte', options: MENUEXIT, editable: true, note: 'OEM-oracle 2026-12-19: raw seconds (10→15 moved 0x299e 0x0a→0x0f)' },
+  { key: 'voxDelay', label: 'VOX Delay Time', off: 0x2976, kind: 'bits', shift: 0, mask: 0xf, options: VOXDELAY, editable: true, note: 'OEM-oracle 2026-12-19: 0x2976 low nibble = seconds×2' },
   // Key Setting — its own OEM screen. Byte order HW-confirmed 2026-12-03: 0x29a8 SK1-short, 0x29a9 SK1-long,
   // 0x29aa SK2-short, 0x29ab SK2-long, 0x29ae Emerg-short, 0x29af Emerg-long (0x29ac/0x29ad are VFO-Scan bytes).
   { key: 'key1Short', label: 'Side Key 1 — Short Press', off: 0x29a8, kind: 'byte', options: KEYFUNC, editable: true, screen: 'keysetting' },
@@ -547,13 +580,13 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'emergencyLong', label: 'Emergency Key — Long Press', off: 0x29af, kind: 'byte', options: KEYFUNC, editable: true, screen: 'keysetting' },
   // VFO Scan — its own OEM screen (Scanning Mode + VHF/UHF scan bounds + Priority Scan + Priority CH).
   // All HW-confirmed by capture-diff 2026-12-03; all live in the settings partition so they write safely.
-  { key: 'scanModeV1', label: 'Scanning Mode', off: 0x2973, kind: 'bits', shift: 0, mask: 0x3, options: VFOSCANMODE, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x2973 bits0-1 (TO=0/CO=1/SE=2)' },
-  { key: 'vfoVhfStart', label: 'VHF Scan Start', off: 0x29c0, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c0, 2-byte byte-swapped BCD ×10' },
-  { key: 'vfoVhfEnd', label: 'VHF Scan End', off: 0x29c2, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c2' },
-  { key: 'vfoUhfStart', label: 'UHF Scan Start', off: 0x29c8, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c8' },
-  { key: 'vfoUhfEnd', label: 'UHF Scan End', off: 0x29ca, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ca' },
-  { key: 'priorityScan', label: 'Priority Scan', off: 0x299d, kind: 'bool', bit: 3, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x299d bit3' },
-  { key: 'priorityScanCh', label: 'Priority Scan CH', off: 0x29ac, kind: 'byte', bias: 1, min: 1, max: 250, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ac, stored value-1 (CH number)' },
+  { key: 'scanModeV1', label: 'Scanning Mode:', off: 0x2973, kind: 'bits', shift: 0, mask: 0x3, options: VFOSCANMODE, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x2973 bits0-1 (TO=0/CO=1/SE=2)' },
+  { key: 'vfoVhfStart', label: 'VFO scan start freq(VHF):', off: 0x29c0, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c0, 2-byte byte-swapped BCD ×10' },
+  { key: 'vfoVhfEnd', label: 'VFO scan end freq(VHF):', off: 0x29c2, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c2' },
+  { key: 'vfoUhfStart', label: 'VFO scan start freq(UHF):', off: 0x29c8, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29c8' },
+  { key: 'vfoUhfEnd', label: 'VFO scan end freq(UHF):', off: 0x29ca, kind: 'bcdfreq2', min: 0, max: 600, unit: 'MHz', editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ca' },
+  { key: 'priorityScan', label: 'Priority Scan:', off: 0x299d, kind: 'bool', bit: 3, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x299d bit3' },
+  { key: 'priorityScanCh', label: 'Priority Scan CH:', off: 0x29ac, kind: 'byte', bias: 1, min: 1, max: 250, editable: true, screen: 'vfoscan', group: 'VFO Scan', note: 'HW-confirmed 2026-12-03: 0x29ac, stored value-1 (CH number)' },
 
   // ---- FM broadcast "Radio Setup" (own FM screen). Offsets pinned by single-field OEM .tw diffs
   // 2026-12-05 (fm_func/fm_mode/fm_dw each toggled ONE control; clean single-bit deltas in the settings
@@ -572,15 +605,15 @@ export const V1_SETTINGS: V1SettingField[] = [
   // represents the change as a header-blob reflow + a 1-byte seam artifact, which is why func/mode/dw diffed
   // clean but this didn't; the FLAT partition stores it as a plain byte at 0x2976. ----
   { key: 'fmRadioFunctions', label: 'Radio Functions', off: 0x2975, kind: 'bool', bit: 0, editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x2975 bit0 (On/Off)' },
-  { key: 'fmWorkMode', label: 'Work Mode', off: 0x296f, kind: 'bits', shift: 2, mask: 0x1, options: [[1, 'VFO'], [0, 'CH']], editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit2 (VFO=1/CH=0)' },
-  { key: 'fmRadioDw', label: 'Radio DW', off: 0x296f, kind: 'bool', bit: 4, editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit4 (Dual Watch On/Off)' },
-  { key: 'fmWorkCh', label: 'Work CH', off: 0x2976, kind: 'byte', min: 1, max: 16, editable: true, screen: 'v1fm', group: 'Radio Setup', note: 'OEM-CONFIRMED 2026-12-06: flat 0x2976 = active FM preset, 1-based (CH1..16). OEM screenshot of this radio showed Work CH=1 + VFO 87.50; live partition reads 0x2976=0x01 and VFO 0x3084=87.50 (same codeplug) → OEM display == flat byte. Baseline.tw=6 (CH6). On the same settings line as Radio Functions (0x2975), exactly where the fm_ch .tw change anchors.' },
+  { key: 'fmRadioDw', label: 'Radio DW:', off: 0x296f, kind: 'bits', shift: 4, mask: 0x1, options: [[0, 'OFF'], [1, 'ON']], editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit4 (Dual Watch On/Off)' },
+  { key: 'fmWorkMode', label: 'Work Mode:', off: 0x296f, kind: 'bits', shift: 2, mask: 0x1, options: [[0, 'CH'], [1, 'VFO']], editable: true, screen: 'v1fm', group: 'Radio Setup', note: '.tw-diff confirmed 2026-12-05: 0x296f bit2 (VFO=1/CH=0)' },
+  { key: 'fmWorkCh', label: 'Work CH:', off: 0x297d, kind: 'byte', bias: 1, options: rng(1, 32), editable: true, screen: 'v1fm', group: 'Radio Setup', note: 'OEM-oracle 2026-12-19: 0x297d, stored 0-based (Work CH 21 → 0x14). The 2026-12-06 0x2976 claim was wrong (0x2976 = VOX Delay + Wakeup Speed).' },
   // One Key Call screen — SMS Lead Time. Stored as seconds×10 (20.0s -> 200). Rendered on the v1onekey screen.
   { key: 'smsLeadTime', label: 'SMS Lead Time', off: 0x2997, kind: 'byte', min: 0, max: 200, editable: true, screen: 'v1onekey', note: 'HW-confirmed 2026-12-03: 0x2997, seconds×10 (raw byte 0..200)' },
-  { key: 'powerOnPwd', label: 'Power-On Password', off: 0x2989, kind: 'ascii', len: 6, editable: false, note: 'read-only (sensitive); 6-byte ASCII (bytes 0x30 = "000000"), unlike the 3-byte-BCD write/read passwords' },
+  { key: 'powerOnPwd', label: 'Power-On Password', off: 0x2989, kind: 'ascii', len: 6, editable: true, note: 'OEM-oracle 2026-12-19: 6 ASCII digits at 0x2989 ("112233" → 31 31 32 32 33 33)' },
   // Mapped from your config snapshot. Passwords are BCD: 3 bytes = 6 digits (OEM shows 0x31 0x32 0x33 as "313233").
-  { key: 'writePwd', label: 'Write Password', off: 0x2950, kind: 'bcd', len: 3, editable: false, note: 'read-only (sensitive); BCD 6 digits' },
-  { key: 'readPwd', label: 'Read Password', off: 0x2956, kind: 'bcd', len: 3, editable: false, note: 'read-only (sensitive); BCD 6 digits' },
+  { key: 'writePwd', label: 'Write Password', off: 0x2950, kind: 'bcd', len: 3, editable: true, note: 'OEM-oracle 2026-12-19: 3-byte packed BCD, 6 digits ("123456" → 12 34 56)' },
+  { key: 'readPwd', label: 'Read Password', off: 0x2956, kind: 'bcd', len: 3, editable: true, note: 'OEM-oracle 2026-12-19: 3-byte packed BCD, 6 digits ("123456" → 12 34 56)' },
 
   // ---- Rest of the stock "Setting" page. Offsets are best-guess from the config snapshot and are
   // CONFIRMED one-by-one via the flip-and-Read loop (Massi dumps the config each Read). Labels/options
@@ -588,11 +621,11 @@ export const V1_SETTINGS: V1SettingField[] = [
   // correctly today and lock in when you first turn one on. ----
   { key: 'enableWritePwd', label: 'Enable Write Password', off: 0x2971, kind: 'bool', bit: 7, editable: true, note: 'HW-confirmed 2026-12-02: 0x2971 bit7' },
   { key: 'enableReadPwd', label: 'Enable Read Password', off: 0x2971, kind: 'bool', bit: 6, editable: true, note: 'HW-confirmed 2026-12-02: 0x2971 bit6' },
-  { key: 'repeaterConnect', label: 'Repeater Connect', off: 0x299a, kind: 'byte', min: 0, max: 9, editable: true, note: 'likely — value matched; verify with Write' },
+  { key: 'repeaterConnect', label: 'Repeater Connect', off: 0x2988, kind: 'byte', options: rng(0, 10), editable: true, note: 'OEM-oracle 2026-12-19: 0x2988 raw (2→3)' },
   // 0x2974 is a SHARED byte: bits0-4 = A/B scan time, bits6-5 = Channel Dis A (Display). Both use masked
   // read-modify-write so neither clobbers the other. (Old 'byte' kind read the whole byte — looked like 42
   // when Channel Dis bits were set; real scan value is the low 5 bits.)
-  { key: 'abScanTimeDual', label: 'A/B Scan Time in Dual Band', off: 0x2974, kind: 'bits', shift: 0, mask: 0x1f, min: 0, max: 31, unit: 's', editable: true, note: 'HW-confirmed: 0x2974 bits0-4 (shares byte with channelDisA bits6-5)' },
+  { key: 'abScanTimeDual', label: 'A/B Scan Time in Dual Band(s)', off: 0x2974, kind: 'bits', shift: 0, mask: 0x1f, options: rng(1, 10), editable: true, note: 'HW-confirmed: 0x2974 bits0-4 (shares byte with channelDisA bits6-5)' },
   { key: 'channelDisA', label: 'Channel Dis (A)', off: 0x2974, kind: 'bits', shift: 5, mask: 0x3, options: [[0, 'CH'], [1, 'CH Alias'], [2, 'CH+Freq']], editable: true, note: 'HW-confirmed via OEM .tw diff 2026-12-05: 0x2974 bits6-5 (CH Alias=1, CH+Freq=2; CH=0 inferred). VFO-A display mode.' },
   // Channel Dis (B) = VFO-B display mode. HW-PROVEN 2026-12-05 by a committed raw-partition read-pair (change
   // B on the radio, re-read the 0x0F partition, diff): every B change moved ONLY 0x2978 bits1:0, stepping
@@ -600,17 +633,17 @@ export const V1_SETTINGS: V1SettingField[] = [
   // CH+Freq=2 mirror A. 0x2978 is SHARED (bit2=nightMode, bit6=noiseTailMode) so this uses masked bits0-1 only.
   // This is the field the OEM .tw never serialized (why bA/bB were identical) — it lives outside the packed region.
   { key: 'channelDisB', label: 'Channel Dis (B)', off: 0x2978, kind: 'bits', shift: 0, mask: 0x3, options: [[0, 'CH'], [1, 'CH Alias'], [2, 'CH+Freq']], editable: true, note: 'HW-PROVEN 2026-12-05 via committed raw-partition read-pair: 0x2978 bits1:0 (CH=0; B changes moved only these bits 2->1->0). VFO-B display mode.' },
-  { key: 'wakeupSpeed', label: 'Wakeup Speed From Powersave', off: 0x2979, kind: 'bits', shift: 3, mask: 0x1, options: WAKEUPSPEED, editable: true, note: 'HW-confirmed 2026-12-02: 0x2979 bit3 (Fast=1/Slow=0)' },
+  { key: 'wakeupSpeed', label: 'Wakeup Speed From Powersave', off: 0x2976, kind: 'bits', shift: 4, mask: 0xf, options: WAKEUP3, editable: true, note: 'OEM-oracle 2026-12-19: 0x2976 high nibble (Fast=0/Medium=1/Slow=2; Medium→Slow moved 0x12→0x22). The old 0x2979 bit3 claim could not hold 3 values.' },
   { key: 'privGroupResp', label: 'Priv/Group Call Response', off: 0x297a, kind: 'byte', min: 0, max: 10, options: PRIVGROUP, editable: true, note: 'HW-confirmed 2026-12-02: 0x297a (Off=0, 1..10)' },
-  { key: 'loneWorkerResp', label: 'Lone Worker Response Time', off: 0x2998, kind: 'byte', bias: 1, min: 1, max: 255, unit: 'm', editable: true, note: 'HW-confirmed 2026-12-02: 0x2998, stored value-1 (OEM 1->byte0, OEM 9->byte8)' },
-  { key: 'loneWorkerPrealarm', label: 'Lone Worker Pre-Alarm', off: 0x2999, kind: 'byte', bias: 1, min: 1, max: 255, unit: 's', editable: true, note: 'HW-confirmed 2026-12-02: 0x2999, stored value-1' },
+  { key: 'loneWorkerResp', label: 'Lone Worker Response Time(m)', options: rng(1, 255), off: 0x2998, kind: 'byte', bias: 1, min: 1, max: 255, unit: 'm', editable: true, note: 'HW-confirmed 2026-12-02: 0x2998, stored value-1 (OEM 1->byte0, OEM 9->byte8)' },
+  { key: 'loneWorkerPrealarm', label: 'Lone Worker Pre-Alarm(s)', options: rng(1, 255), off: 0x2999, kind: 'byte', bias: 1, min: 1, max: 255, unit: 's', editable: true, note: 'HW-confirmed 2026-12-02: 0x2999, stored value-1' },
   { key: 'defaultZoneA', label: 'Default Zone Band A', off: 0x29a4, kind: 'byte', min: 1, max: 63, editable: true, note: 'HW-confirmed 2026-12-02: 0x29a4 = 1-based zone row (MURS Analog=1, GMRS Analog=4)' },
   { key: 'defaultZoneB', label: 'Default Zone Band B', off: 0x29a6, kind: 'byte', min: 1, max: 63, editable: true, note: 'HW-confirmed 2026-12-02: 0x29a6 = 1-based zone row (MURS Digital=2, Net=16)' },
-  { key: 'vfoLock', label: 'VFO Lock', off: 0x297f, kind: 'byte', options: VFOLOCK, editable: false, note: V },
+  { key: 'vfoLock', label: 'VFO Lock', off: 0x299f, kind: 'bits', shift: 4, mask: 0x1, options: VFOLOCK, editable: true, note: 'OEM-oracle 2026-12-19: 0x299f bit4 (Lock=1/Unlock=0)' },
   { key: 'keyboardLock', label: 'Keyboard Lock', off: 0x299f, kind: 'bits', shift: 5, mask: 0x3, options: [[0, 'Keyboard'], [1, 'Keyboard + CH'], [2, 'Keyboard + CH + PTT']], editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bits5-6' },
-  { key: 'dateFormat', label: 'Date Format', off: 0x299f, kind: 'bits', shift: 1, mask: 0x7, options: DATEFMT, editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bits1-3 = dropdown index' },
+  { key: 'dateFormat', label: '', off: 0x299f, kind: 'bits', shift: 1, mask: 0x7, options: DATEFMT, editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bits1-3 = dropdown index' },
   { key: 'noiseTailElim', label: 'Noise Tail Elimination', off: 0x2977, kind: 'bool', bit: 2, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit2' },
-  { key: 'noiseTailMode', label: 'Noise Tail Elimination Mode', off: 0x2978, kind: 'bits', shift: 6, mask: 0x1, options: NOISETAILMODE, editable: true, note: 'HW-confirmed 2026-12-02: 0x2978 bit6 (54.7Hz=0/reverse Code=1)' },
+  { key: 'noiseTailMode', label: 'Noise Tail Elimination Mode', off: 0x2979, kind: 'bits', shift: 3, mask: 0x1, options: NOISETAILMODE, editable: true, note: 'OEM-oracle 2026-12-19: 0x2979 bit3 (Reverse Code=0 / 54.7Hz=1). The 2026-12-02 "0x2978 bit6" claim was wrong.' },
   { key: 'dualWatch', label: 'Dual Watch Band A/B (BDR)', off: 0x2977, kind: 'bool', bit: 1, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit1' },
   { key: 'acceptKill', label: 'Accept Radio Kill Cmd', off: 0x2975, kind: 'bool', bit: 6, editable: true, note: 'HW-confirmed 2026-12-02: 0x2975 bit6' },
   { key: 'acceptWakeup', label: 'Accept Radio Wakeup Cmd', off: 0x2975, kind: 'bool', bit: 7, editable: true, note: 'HW-confirmed 2026-12-02: 0x2975 bit7' },
@@ -619,16 +652,16 @@ export const V1_SETTINGS: V1SettingField[] = [
   { key: 'noRxInfoMenu', label: 'No RX Info when Operating Menu', off: 0x2975, kind: 'bool', bit: 1, editable: true, note: 'HW-confirmed 2026-12-02: 0x2975 bit1' },
   { key: 'rxInfoBright', label: 'RX Info Bright Screen', off: 0x299f, kind: 'bool', bit: 7, editable: true, note: 'HW-confirmed 2026-12-02: 0x299f bit7' },
   { key: 'missedCall', label: 'Missed Call Reminder', off: 0x299d, kind: 'bool', bit: 0, editable: true, note: 'HW-confirmed 2026-12-02: 0x299d bit0' },
-  { key: 'rxInfoDispTime', label: 'RX Info Display Time', off: 0x2990, kind: 'byte', min: 0, max: 30, unit: 's', editable: false, note: V },
+  { key: 'rxInfoDispTime', label: 'RX Info Display Time(s)', off: 0x299a, kind: 'byte', bias: 1, options: rng(1, 10), editable: true, note: 'OEM-oracle 2026-12-19: 0x299a stored value-1 (5→6 moved 0x04→0x05)' },
   { key: 'doublePTT', label: 'Double PTT', off: 0x2973, kind: 'bool', bit: 3, editable: true, note: 'HW-confirmed 2026-12-02: 0x2973 bit3' },
-  { key: 'activeBandPowerOn', label: 'Active Band At Power-On', off: 0x2977, kind: 'bits', shift: 0, mask: 0x1, options: ACTIVEBAND, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit0 (A=0/B=1)' },
+  { key: 'activeBandPowerOn', label: 'Active Band At', off: 0x2977, kind: 'bits', shift: 0, mask: 0x1, options: ACTIVEBAND, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit0 (A=0/B=1)' },
   { key: 'powerOnPwdEnable', label: 'Enable Power-on Password', off: 0x2977, kind: 'bool', bit: 3, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit3' },
   { key: 'nightMode', label: 'Night Mode Switch', off: 0x2978, kind: 'bool', bit: 2, editable: true, note: 'HW-confirmed 2026-12-02: 0x2978 bit2' },
   { key: 'pttCancelVox', label: 'Press PTT to cancel VOX', off: 0x2977, kind: 'bool', bit: 5, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit5' },
   { key: 'headsetVox', label: 'Insert Headset Activates VOX', off: 0x2977, kind: 'bool', bit: 4, editable: true, note: 'HW-confirmed 2026-12-02: 0x2977 bit4' },
   { key: 'emergencyMode', label: 'Emergency Mode', off: 0x299d, kind: 'bits', shift: 1, mask: 0x1, options: EMERGMODE, editable: true, note: 'HW-confirmed 2026-12-02: 0x299d bit1 (Remote Alarm=0 / Local Alarm=1)' },
-  { key: 'alarmTxTime', label: 'Alarm TX Time', off: 0x2984, kind: 'byte', min: 0, max: 255, unit: 's', editable: true, note: 'confirmed via OEM capture-diff 2026-12-02 (set 27 -> 0x2984=0x1b)' },
-  { key: 'alarmIdleTime', label: 'Alarm Idle Time', off: 0x2991, kind: 'byte', bias: 5, min: 5, max: 255, unit: 's', editable: true, note: 'HW-confirmed 2026-12-02: 0x2991, stored value-5' },
+  { key: 'alarmTxTime', label: 'Alarm TX Time(s)', off: 0x2990, kind: 'byte', bias: 5, options: rng(5, 30), editable: true, note: 'OEM-oracle 2026-12-19: 0x2990 stored value-5 (sibling of Alarm Idle 0x2991). The old 0x2984 claim was wrong.' },
+  { key: 'alarmIdleTime', label: 'Alarm Idle Time(s)', off: 0x2991, kind: 'byte', bias: 5, options: rng(5, 30), editable: true, note: 'HW-confirmed 2026-12-02 + OEM-oracle 2026-12-19: 0x2991, stored value-5' },
 ];
 
 export function parseV1Settings(region: Buffer, base = SETTINGS_BASE): Record<string, number | string | boolean> {
@@ -668,7 +701,15 @@ export function encodeV1Settings(orig: Buffer, values: Record<string, number | s
     if (f.kind === 'bool') s[i] = (s[i] & ~(1 << (f.bit ?? 0))) | ((v ? 1 : 0) << (f.bit ?? 0));
     else if (f.kind === 'bits') { const m = (f.mask ?? 0xff) << (f.shift ?? 0); s[i] = (s[i] & ~m) | (((Number(v) & (f.mask ?? 0xff)) << (f.shift ?? 0)) & m); }
     else if (f.kind === 'sbyte') s[i] = Number(v) & 0xff;
-    else if (f.kind === 'ascii' || f.kind === 'bcd') { /* not editable */ }
+    else if ((f.kind === 'bcd' || f.kind === 'ascii') && String(v ?? '') === String(parseV1Settings(orig, base)[f.key] ?? '')) { /* unchanged → keep the radio's bytes */ }
+    else if (f.kind === 'bcd') {        // 6-digit password → packed BCD (OEM-oracle: "123456" → 12 34 56)
+      const d = String(v ?? '').replace(/\D/g, '').padEnd((f.len ?? 3) * 2, '0').slice(0, (f.len ?? 3) * 2);
+      for (let k = 0; k < (f.len ?? 3); k++) s[i + k] = (Number(d[2 * k]) << 4) | Number(d[2 * k + 1]);
+    }
+    else if (f.kind === 'ascii') {      // power-on password: ASCII digits (OEM-oracle: "112233" → 31 31 32 32 33 33)
+      const t = String(v ?? '').replace(/[^\x20-\x7e]/g, '').padEnd(f.len ?? 1, '0').slice(0, f.len ?? 1);
+      for (let k = 0; k < (f.len ?? 1); k++) s[i + k] = t.charCodeAt(k);
+    }
     else if (f.kind === 'bcdfreq2') {
       // inverse of parse: v MHz -> v*10 -> 4-digit BCD -> store byte-swapped [lo2, hi2].
       const n = Math.max(0, Math.min(9999, Math.round(Number(v) * 10)));
@@ -831,7 +872,7 @@ export function encodeV1Encryption(set: EncSet, enc: Partial<V1Encryption>): voi
 // Layout HW-captured 2026-12-03 (cap_dtmf): one OEM "DTMF" screen = config bytes + Self ID + 5 special
 // codes + a 16-row Encode table. DTMF digits are stored one byte per digit (0-9 = 0x00-0x09, A-D = 0x0a-0x0d,
 // * = 0x0e, # = 0x0f). Config scalings verified against his capture: First Digit Time = byte×10 ms,
-// Auto Reset = byte÷10 s, Time-Lapse = byte ms, TX Time = byte×100 ms.
+// Auto Reset = byte÷10 s; TX Time = 0x4405 ×10 ms; Time-Lapse = 0x4406 ×10 ms (OEM-oracle 2026-12-19).
 export const DTMF_BASE = 0x4400;
 export const DTMF_LEN = 0x180;                         // 0x4400..0x457f (config + codes + 16-row table)
 const DTMF_DIGITS = '0123456789ABCD*#';                // index = stored byte value 0..15
@@ -861,8 +902,10 @@ export function parseV1Dtmf(region: Buffer, base = DTMF_BASE): V1Dtmf {
     intervalChar: region[at(0x4400)] ?? 0, groupCode: region[at(0x4401)] ?? 0,
     firstDigitTime: (region[at(0x4403)] ?? 0) * 10,
     autoResetTime: (region[at(0x4404)] ?? 0) / 10,
-    timeLapse: region[at(0x4405)] ?? 0,
-    txTime: (region[at(0x4406)] ?? 0) * 100,
+    // OEM-oracle 2026-12-19 (TX 50 / Lapse 2500 set in the OEM → 0x4405=5, 0x4406=0xfa): both are ms/10.
+    // The 2026-12-03 map had these two swapped (and TX ×100) — wrong.
+    txTime: (region[at(0x4405)] ?? 0) * 10,
+    timeLapse: (region[at(0x4406)] ?? 0) * 10,
     selfId: dtmfDecode(region, at(DTMF_SELFID), Math.min(DTMF_SELFID_MAX, region[at(0x4402)] ?? 0)),
     kill: specials('kill'), stun: specials('stun'), wake: specials('wake'), bot: specials('bot'), eot: specials('eot'),
     encode: Array.from({ length: DTMF_ENCODE_ROWS }, (_, r) => {
@@ -878,8 +921,8 @@ export function encodeV1Dtmf(region: Buffer, d: V1Dtmf, base = DTMF_BASE): Buffe
   s[at(0x4401)] = d.groupCode & 0xff;
   s[at(0x4403)] = Math.max(0, Math.min(255, Math.round(d.firstDigitTime / 10)));
   s[at(0x4404)] = Math.max(0, Math.min(255, Math.round(d.autoResetTime * 10)));
-  s[at(0x4405)] = Math.max(0, Math.min(255, Math.round(d.timeLapse)));
-  s[at(0x4406)] = Math.max(0, Math.min(255, Math.round(d.txTime / 100)));
+  s[at(0x4405)] = Math.max(0, Math.min(255, Math.round(d.txTime / 10)));      // DTMF Transmitting Time, ms/10
+  s[at(0x4406)] = Math.max(0, Math.min(255, Math.round(d.timeLapse / 10)));   // Time-Lapse After En., ms/10
   // Self ID: digits at 0x440a, length byte at 0x4402.
   s[at(0x4402)] = dtmfEncodeInto(s, at(DTMF_SELFID), DTMF_SELFID_MAX, d.selfId);
   // Special codes: digits at +0x00, length at +0x0e.
@@ -901,7 +944,10 @@ export function encodeV1Dtmf(region: Buffer, d: V1Dtmf, base = DTMF_BASE): Buffe
 // presence needs no separate bitmap). ⚠ The Radio Setup controls (Radio Functions / Radio DW / Work Mode /
 // Work CH) are NOT included here — their offsets are not cleanly capture-diff-confirmed and a wrong write is
 // unsafe; they need a single-field OEM capture before being made editable. See PARITY_GAPS row 11.
-export const FM_PRESET_BASE = 0x3004, FM_PRESET_COUNT = 16, FM_VFO_OFF = 0x3084;
+// OEM-ORACLE 2026-12-19: the OEM Radio CH grid has 32 presets (0x3004 + 32×4 = 0x3084 = VFO), and 0x3000..0x3003 is a
+// 32-bit PRESENCE BITMAP, LSB-first, bit CLEAR = preset present (typing 88.10 into CH1 in the OEM wrote 0x3004 = 00 00 81 08
+// AND 0x3000 FF→FE). A preset written without clearing its bit would not show on the radio.
+export const FM_PRESET_BASE = 0x3004, FM_PRESET_COUNT = 32, FM_VFO_OFF = 0x3084, FM_BITMAP = 0x3000;
 export const FM_PAGES = [0x3000, 0x3080];   // the 2 config pages the Radio CH table touches
 export interface V1Fm { vfo: number | null; presets: Array<number | null>; }
 function fmDec(get: EncGet, a: number): number | null {
@@ -918,37 +964,80 @@ export function parseV1Fm(get: EncGet): V1Fm {
   for (let k = 0; k < FM_PRESET_COUNT; k++) presets.push(fmDec(get, FM_PRESET_BASE + k * 4));
   return { vfo: fmDec(get, FM_VFO_OFF), presets };
 }
-export function encodeV1Fm(set: EncSet, fm: V1Fm): void {
+export function encodeV1Fm(set: EncSet, fm: V1Fm, get?: EncGet): void {
   fmPut(set, FM_VFO_OFF, fm.vfo);
-  for (let k = 0; k < FM_PRESET_COUNT; k++) fmPut(set, FM_PRESET_BASE + k * 4, fm.presets[k]);
+  for (let k = 0; k < FM_PRESET_COUNT; k++) fmPut(set, FM_PRESET_BASE + k * 4, fm.presets[k] ?? null);
+  // presence bitmap: bit clear = present (LSB-first). Bits of untouched slots keep the radio's value.
+  for (let byte = 0; byte < 4; byte++) {
+    let v = get ? get(FM_BITMAP + byte) : 0xff;
+    for (let bit = 0; bit < 8; bit++) { const k = byte * 8 + bit; if (fm.presets[k] != null) v &= ~(1 << bit); else v |= 1 << bit; }
+    set(FM_BITMAP + byte, v & 0xff);
+  }
 }
 
-// --- FreqSet "Frequency Range" screen (config 0x0F partition, 0x0000 region) ---
-// The 0x0F config partition keeps a 2-entry table (record ids 100000 / 100002 at 0x0000 =
-// `a0 86 01 00 a2 86 01 00` LE) of band-edge records in the 176-byte channel-record FORMAT but with
-// NO name: LOW edge @+0x14, HIGH edge @+0x18 (4-byte LE packed BCD MHz, same codec as channels/FM).
-//   VHF record @0x0080 -> lo 0x0094, hi 0x0098   (his radio: 136.0 .. 136.0/174.0)
-//   UHF record @0x0130 -> lo 0x0144, hi 0x0148   (his radio: 400.0 .. 480.0  — matches his FreqSet exactly)
-// HW-cracked 2026-12-03 from his full 0x10000 config dump (record 1 = RX 400 / TX 480, an impossible
-// 80 MHz VFO split, so these are band EDGES, not VFO channels; record 0 min==max confirms min/max pair).
-// The radio stores ONE range per band, so the OEM screen's RX and TX columns share the same band edge.
-// All three pages (0x0000/0x0080/0x0100) are already in CONFIG_PAGES, so writes go through the proven
-// whole-partition path. IARU R1/R2/R3 preset selection byte not yet located — UI presets just prefill
-// the range inputs (client-side); see PARITY_GAPS.md row 1.
-export const FREQSET_VHF_LO = 0x0094, FREQSET_VHF_HI = 0x0098, FREQSET_UHF_LO = 0x0144, FREQSET_UHF_HI = 0x0148;
-export const FREQSET_PAGES = [0x0000, 0x0080, 0x0100];
-export interface V1Freqset { vhfLo: number | null; vhfHi: number | null; uhfLo: number | null; uhfHi: number | null; }
-export function parseV1Freqset(get: EncGet): V1Freqset {
-  return {
-    vhfLo: fmDec(get, FREQSET_VHF_LO), vhfHi: fmDec(get, FREQSET_VHF_HI),
-    uhfLo: fmDec(get, FREQSET_UHF_LO), uhfHi: fmDec(get, FREQSET_UHF_HI),
-  };
+// --- VFO-A / VFO-B channel records (config 0x0F partition, 0x0000 region) ---
+// OEM-ORACLE 2026-12-19 (the OEM V1.10 CPS's own image, radio address = image offset - 0x10): the two 176-byte
+// records at 0x0080 and 0x0130 (ids 100000 / 100002 in the `a0 86 01 00 a2 86 01 00` header at 0x0000) are the
+// VFO-A and VFO-B CHANNEL records shown as the first two rows of the OEM Channel grid — same slot format as the
+// channel table (RX @+0x14, TX @+0x18, settings @+0x20.., no name). The OEM's VFO-A 145.32500 / VFO-B 435.32500
+// sit exactly at 0x0094/0x0098 and 0x0144/0x0148. ⚠ The 2026-12-03 "FreqSet band-edge table" reading of these
+// bytes was WRONG (his VFO-B happened to hold 400/480); that codec would have overwritten the VFOs. The FreqSet
+// IARU region lives elsewhere (see PARITY_GAPS.md).
+export const VFO_A_ADDR = 0x0080, VFO_B_ADDR = 0x0130;
+export interface V1Vfos { a: V1Channel | null; b: V1Channel | null }
+function vfoRecord(get: EncGet, base: number): Buffer { const b = Buffer.alloc(SLOT_STRIDE); for (let k = 0; k < SLOT_STRIDE; k++) b[k] = get(base + k); return b; }
+/** Parse one VFO record (a channel slot without a name). */
+export function parseV1VfoRecord(rec: Buffer, num: number): V1Channel | null {
+  const tmp = Buffer.from(rec); Buffer.from('VFO\0\0\0\0\0\0\0', 'latin1').copy(tmp, 0x04);   // satisfy the slot parser's name check
+  const ch = parseV1Slot(tmp, num); if (!ch) return null;
+  ch.name = ''; return ch;
 }
-export function encodeV1Freqset(set: EncSet, fs: V1Freqset): void {
-  fmPut(set, FREQSET_VHF_LO, fs.vhfLo); fmPut(set, FREQSET_VHF_HI, fs.vhfHi);
-  fmPut(set, FREQSET_UHF_LO, fs.uhfLo); fmPut(set, FREQSET_UHF_HI, fs.uhfHi);
+export function parseV1Vfos(get: EncGet): V1Vfos {
+  return { a: parseV1VfoRecord(vfoRecord(get, VFO_A_ADDR), -1), b: parseV1VfoRecord(vfoRecord(get, VFO_B_ADDR), -2) };
+}
+/** Overlay edited VFO-A/B onto their records (raw-baseline; the name bytes are kept as the radio has them). */
+export function encodeV1Vfos(get: EncGet, set: EncSet, v: Partial<V1Vfos>): void {
+  for (const [base, ch] of [[VFO_A_ADDR, v.a], [VFO_B_ADDR, v.b]] as Array<[number, V1Channel | null | undefined]>) {
+    if (!ch) continue;
+    const orig = vfoRecord(get, base);
+    const out = encodeV1Slot(orig, { ...ch, name: '' });
+    orig.subarray(0x04, 0x0e).copy(out, 0x04);                       // VFO records carry no name — preserve those bytes
+    for (let k = 0; k < SLOT_STRIDE; k++) if (out[k] !== orig[k]) set(base + k, out[k]);
+  }
 }
 
+// --- FreqSet (OEM "Freqset": 3 IARU Region checkboxes over a read-only Min/Max grid) ---
+// OEM-ORACLE 2026-12-19: ticking Region 2 / Region 3 in the OEM V1.10 CPS changes ONLY 8 little-endian u16 BCD values
+// (MHz×10) at OEM-image offset 0xB7050. The OEM's own pack routine (HD2 v1.10.exe 0x620260, disassembled) copies that
+// 16-byte table from a separate buffer that the CPS sends with a `68 0e 01 01 .. .. 10 00 00 00` frame — i.e. radio
+// BANK 0x0E, address 0 (NOT bank 0x31; an earlier same-day "block 0x1E20" guess from a linear image map was wrong and
+// was never written to a radio). Order: RX(A) min,max · TX(A) min,max · RX(B) min,max · TX(B) min,max. There is no
+// separate "region" byte. ⚠ Live radio read/write of bank 0x0E is NOT implemented (no 0x0E read seen on the wire yet) —
+// the table is read/written only inside .tw files (image 0xB7050); see PARITY_GAPS.md.
+export const FREQSET_TW_OFFSET = 0xb7050;
+export type V1FreqRange = [number, number];
+export interface V1Freqset { rxA: V1FreqRange; txA: V1FreqRange; rxB: V1FreqRange; txB: V1FreqRange }
+export const V1_IARU: Record<1 | 2 | 3, V1Freqset> = {
+  1: { rxA: [136, 174], txA: [144, 146], rxB: [400, 480], txB: [430, 440] },
+  2: { rxA: [136, 225], txA: [144, 148], rxB: [400, 480], txB: [420, 450] },
+  3: { rxA: [136, 174], txA: [144, 148], rxB: [400, 480], txB: [430, 440] },
+};
+const bcd16 = (b: Buffer, o: number): number => { const v = b.readUInt16LE(o); const t = v.toString(16).padStart(4, '0'); return /^\d{4}$/.test(t) ? Number(t) / 10 : NaN; };
+const putBcd16 = (b: Buffer, o: number, mhz: number): void => { b.writeUInt16LE(parseInt(String(Math.round(mhz * 10)).padStart(4, '0').slice(-4), 16), o); };
+export function parseV1Freqset(block: Buffer): V1Freqset {
+  const r = (o: number): V1FreqRange => [bcd16(block, o), bcd16(block, o + 2)];
+  return { rxA: r(0), txA: r(4), rxB: r(8), txB: r(12) };
+}
+export function encodeV1Freqset(block: Buffer, fs: V1Freqset): Buffer {
+  const b = Buffer.from(block);
+  [fs.rxA, fs.txA, fs.rxB, fs.txB].forEach((rg, k) => { putBcd16(b, k * 4, rg[0]); putBcd16(b, k * 4 + 2, rg[1]); });
+  return b;
+}
+/** Which IARU region a stored table equals (0 = none of the three). */
+export function v1IaruRegion(fs: V1Freqset): 0 | 1 | 2 | 3 {
+  for (const k of [1, 2, 3] as const) if (JSON.stringify(V1_IARU[k]) === JSON.stringify(fs)) return k;
+  return 0;
+}
 export interface V1ReadResult {
   channels: V1Channel[]; region: Buffer; slotOffsets: number[];
   radioIds: V1RadioId[]; radioIdRegion: Buffer;
@@ -961,7 +1050,10 @@ export interface V1ReadResult {
   encryption: V1Encryption;
   dtmf: V1Dtmf;
   fm: V1Fm;
-  freqset: V1Freqset;
+  vfos: V1Vfos;
+  freqset: V1Freqset | null;
+  config?: Map<number, Buffer>;   // the whole 0x0F config partition (CONFIG_PAGES) — lets Save compose an OEM .tw after a live Read
+  infoPage?: Buffer;              // 0x0F 0xE000 page (serial / date)
   info: { model: string; serial: string; date: string };
 }
 
@@ -1005,8 +1097,8 @@ export function encodeV1RxGroup(region: Buffer, slotStart: number, members: numb
 //   (captured lists were empty); reuse the per-channel raw refs and confirm with one list-with-member.
 export const RXGL_BLOCK = 0x21d8;
 export const RXGL_STRIDE = 0x8e;        // 142 bytes
-export const RXGL_COUNT = 25;
-export const RXGL_REGION_BLOCKS = 4;    // 142*25 = 3550 bytes -> 4 × 1024
+export const RXGL_COUNT = 256;          // OEM directory = 256 slots (delete-compaction touched slot 255, oracle 2026-12-19)
+export const RXGL_REGION_BLOCKS = 36;   // 142*256 = 36352 bytes -> blocks 0x21D8..0x21FB
 export const RXGL_NAME_OFF = 0x00;
 export const RXGL_NAME_LEN = 10;
 export const RXGL_ID_OFF = 0x0a;
@@ -1082,13 +1174,30 @@ export async function readV1(
   // Parse the continuous 176-byte slot stream from offset 0x80, recording each channel's slot offset.
   const channels: V1Channel[] = [];
   const slotOffsets: number[] = [];
-  let emptyRun = 0;
-  for (let n = 0; ; n++) {
-    const start = SLOT_OFFSET + n * SLOT_STRIDE;
-    if (start + SLOT_STRIDE > region.length) break;
-    const ch = parseV1Slot(region.subarray(start, start + SLOT_STRIDE), channels.length + 1);
-    if (ch) { ch.rxGroup = parseV1RxGroup(region, start); channels.push(ch); slotOffsets.push(start); emptyRun = 0; }
-    else { emptyRun++; if (emptyRun >= EMPTY_SLOT_STOP) break; }
+  // Presence = the channel bitmap at 0x0F 0x2000 (bit CLEAR = populated, LSB-first; OEM-oracle 2026-12-19: adding CH3 in
+  // the OEM cleared bit 2 here AND in its mirror at 0x2177). The OEM allows UNNAMED channels (alias bytes all 0x00), so a
+  // name check alone would drop them — use the bitmap when it reads, else fall back to the old name-based scan.
+  const bmParts: Buffer[] = [];
+  for (let a = 0; a < BITMAP_BYTES; a += 0x80) { const p = await session.readSmall(BITMAP_ADDR + a); if (!p) { bmParts.length = 0; break; } bmParts.push(p); }
+  const bitmap = bmParts.length ? Buffer.concat(bmParts).subarray(0, BITMAP_BYTES) : null;
+  const present = bitmap ? populatedSlots(bitmap) : null;
+  if (present && present.length) {
+    for (const n of present) {
+      const start = SLOT_OFFSET + n * SLOT_STRIDE;
+      if (start + SLOT_STRIDE > region.length) break;
+      const ch = parseV1Slot(region.subarray(start, start + SLOT_STRIDE), channels.length + 1) ?? parseV1VfoRecord(region.subarray(start, start + SLOT_STRIDE), channels.length + 1);
+      if (!ch) continue;
+      ch.slotIndex = n; ch.rxGroup = parseV1RxGroup(region, start); channels.push(ch); slotOffsets.push(start);
+    }
+  } else {
+    let emptyRun = 0;
+    for (let n = 0; ; n++) {
+      const start = SLOT_OFFSET + n * SLOT_STRIDE;
+      if (start + SLOT_STRIDE > region.length) break;
+      const ch = parseV1Slot(region.subarray(start, start + SLOT_STRIDE), channels.length + 1);
+      if (ch) { ch.rxGroup = parseV1RxGroup(region, start); channels.push(ch); slotOffsets.push(start); emptyRun = 0; }
+      else { emptyRun++; if (emptyRun >= EMPTY_SLOT_STOP) break; }
+    }
   }
 
   // Radio IDs — small bank (0x0F) at 0x4000, 512 bytes (25 records) is plenty for up to 32.
@@ -1101,7 +1210,17 @@ export async function readV1(
   const radioIds = parseRadioIds(radioIdRegion);
 
   // Priority contacts — one 1024-byte block at 0x1B84 (14 contacts; enough for typical codeplugs).
-  const contactRegion = (await session.readBlock(CONTACT_BLOCK)) ?? Buffer.alloc(0x400, 0x00);
+  // Priority contacts: read the continuous stream block by block until a block holds the end-of-list record, rounded up to a
+  // whole 4-block chunk (writes go in 4-block chunks, so every byte a write covers must have been read).
+  const cParts: Buffer[] = [];
+  for (let k = 0; k < CONTACT_REGION_BLOCKS; k++) {
+    const b = await session.readBlock(CONTACT_BLOCK + k);
+    cParts.push(b ?? Buffer.alloc(0x400, 0x00));
+    if (!b) break;
+    const buf = Buffer.concat(cParts); const n = parseV1Contacts(buf).length;
+    if ((n + 1) * CONTACT_REC <= buf.length && cParts.length % 4 === 0) break;   // terminator read + chunk-aligned
+  }
+  const contactRegion = Buffer.concat(cParts);
   const contacts = parseV1Contacts(contactRegion);
 
   // Settings — small bank 0x2900..0x29FF (two 128-byte reads).
@@ -1149,9 +1268,10 @@ export async function readV1(
 
   // FreqSet "Frequency Range" — VHF/UHF band edges in the 0x0000 region (pages 0x0000/0x0080/0x0100).
   const fsPageMap = new Map<number, Buffer>();
-  for (const a of FREQSET_PAGES) fsPageMap.set(a, (await session.readSmall(a)) ?? Buffer.alloc(0x80, 0xff));
+  for (const a of [0x0000, 0x0080, 0x0100, 0x0180]) fsPageMap.set(a, (await session.readSmall(a)) ?? Buffer.alloc(0x80, 0xff));
   const fsGet = (addr: number): number => { const p = fsPageMap.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
-  const freqset = parseV1Freqset(fsGet);
+  const vfos = parseV1Vfos(fsGet);
+  const freqset: V1Freqset | null = null;   // bank 0x0E — live read not implemented (see FreqSet note)
 
   // Radio info — serial + manufacture date at 0x0F 0xE000; model name in the settings region @0x295C.
   const clean = (b: Buffer) => b.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
@@ -1162,7 +1282,8 @@ export async function readV1(
     date: clean(infoPage.subarray(44, 60)),
   };
 
-  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, rxGroupLists, rxGroupListRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, freqset, info };
+  const config = await readConfigPartition(session).catch(() => undefined);
+  return { channels, region, slotOffsets, radioIds, radioIdRegion, contacts, contactRegion, settings, settingsRegion, zones, zoneRegion, rxGroupLists, rxGroupListRegion, quickText, qtRegion, oneKeyCall, encryption, dtmf, fm, vfos, freqset, info, config, infoPage };
 }
 
 /**
@@ -1210,7 +1331,8 @@ export function buildConfigWrite(
   enc?: Partial<V1Encryption>,
   dtmf?: V1Dtmf,
   fm?: V1Fm,
-  freqset?: V1Freqset,
+  vfos?: Partial<V1Vfos>,
+  channelCount?: number | boolean[],
 ): { addr: number; data: Buffer }[] {
   const out = new Map<number, Buffer>();
   for (const addr of CONFIG_PAGES) out.set(addr, Buffer.from(img.get(addr) ?? Buffer.alloc(0x80, 0xff)));
@@ -1229,12 +1351,19 @@ export function buildConfigWrite(
   // Overlay FM "Radio" (VFO + 16 presets, pages 0x3000/0x3080) via absolute-address accessor.
   if (fm) {
     const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
-    encodeV1Fm(set, fm);
+    const get = (addr: number): number => { const p = out.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
+    encodeV1Fm(set, fm, get);
   }
-  // Overlay FreqSet band edges (VHF/UHF lo/hi, pages 0x0000/0x0080/0x0100) via absolute-address accessor.
-  if (freqset) {
+  // Overlay VFO-A / VFO-B channel records (0x0080 / 0x0130). Bytes outside CONFIG_PAGES (VFO-B tail past 0x017F)
+  // are never edited by the codec (all editable fields are at record +0x00..+0x2F), and set() drops them anyway.
+  if (channelCount !== undefined) {   // Insert/Delete changed the channel count → both presence bitmaps
     const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
-    encodeV1Freqset(set, freqset);
+    encodeV1ChannelBitmap(set, channelCount);
+  }
+  if (vfos) {
+    const get = (addr: number): number => { const p = out.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
+    const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
+    encodeV1Vfos(get, set, vfos);
   }
   // Overlay settings + One Key Call — both live in the 0x2900..0x29FF region (two pages). Apply as a
   // raw-baseline overlay so untouched bytes round-trip byte-identical.
@@ -1272,10 +1401,11 @@ export async function writeV1Settings(
   enc?: Partial<V1Encryption>,
   dtmf?: V1Dtmf,
   fm?: V1Fm,
-  freqset?: V1Freqset,
+  vfos?: Partial<V1Vfos>,
+  channelCount?: number | boolean[],
 ): Promise<{ written: number }> {
   const img = await readConfigPartition(session, (d, t) => progress?.('reading config', d, t));
-  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm, freqset);
+  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm, vfos, channelCount);
   let written = 0;
   for (let i = 0; i < pages.length; i++) {
     const ok = await session.writeSmall(pages[i].addr, pages[i].data, i & 0xff);
@@ -1292,19 +1422,16 @@ export async function writeV1Contacts(
   baseline: V1ReadResult,
   contacts: V1Contact[],
 ): Promise<{ written: number }> {
-  const nextBlock = encodeV1Contacts(baseline.contactRegion, contacts);
-  if (nextBlock.equals(baseline.contactRegion)) return { written: 0 };
-  // 0x31 writes cover 4 blocks (4096B) at a 4-aligned address. 0x1B84 is 4-aligned (0x1B84/4=0x6E1).
-  // We only have block 0x1B84's bytes; read the other 3 to fill the chunk safely.
-  const chunk = Buffer.alloc(0x1000, 0xff);
-  nextBlock.copy(chunk, 0); // block 0x1B84 at chunk offset 0
-  for (let i = 1; i < 4; i++) {
-    const b = await session.readBlock(CONTACT_BLOCK + i);
-    if (b) b.copy(chunk, i * 0x400);
+  const next = encodeV1Contacts(baseline.contactRegion, contacts);
+  if (next.length > baseline.contactRegion.length) {   // grew past what was read → read the extra blocks first (never pad unread data)
+    const have = baseline.contactRegion.length / 0x400, want = Math.ceil(next.length / 0x1000) * 4;
+    const extra: Buffer[] = [];
+    for (let k = have; k < want; k++) { const b = await session.readBlock(CONTACT_BLOCK + k); if (!b) throw new Error('contact region read failed — nothing written'); extra.push(b); }
+    const before = Buffer.concat([baseline.contactRegion, ...extra]);
+    const after = Buffer.from(before); next.copy(after, 0);
+    return writeChangedChunks(session, CONTACT_BLOCK, before, after, 'contact');
   }
-  const ok = await session.writeBulk(CONTACT_BLOCK, chunk);
-  if (!ok) throw new Error('contact write not acknowledged');
-  return { written: 1 };
+  return writeChangedChunks(session, CONTACT_BLOCK, baseline.contactRegion, next, 'contact');
 }
 
 /** Write edited zones back (bulk 0x31, one 4-block chunk at 0x2200). Raw-baseline overlay. */
@@ -1314,12 +1441,7 @@ export async function writeV1Zones(
   zones: V1Zone[],
 ): Promise<{ written: number }> {
   const next = encodeV1Zones(baseline.zoneRegion, zones);
-  if (next.equals(baseline.zoneRegion)) return { written: 0 };
-  const chunk = Buffer.alloc(0x1000, 0xff);
-  next.copy(chunk, 0);
-  const ok = await session.writeBulk(ZONE_BLOCK, chunk);
-  if (!ok) throw new Error('zone write not acknowledged');
-  return { written: 1 };
+  return writeChangedChunks(session, ZONE_BLOCK, baseline.zoneRegion, next, 'zone');
 }
 
 /** Write edited global RX Group Lists back (bulk 0x31, one 4-block/4096B chunk at 0x21D8, which is 4-aligned).
@@ -1330,12 +1452,20 @@ export async function writeV1RxGroupLists(
   lists: V1RxGroupList[],
 ): Promise<{ written: number }> {
   const next = encodeV1RxGroupLists(baseline.rxGroupListRegion, lists);
-  if (next.equals(baseline.rxGroupListRegion)) return { written: 0 };
-  const chunk = Buffer.alloc(0x1000, 0xff);
-  next.copy(chunk, 0);
-  const ok = await session.writeBulk(RXGL_BLOCK, chunk);   // 0x21D8 % 4 === 0
-  if (!ok) throw new Error('RX group list write not acknowledged');
-  return { written: 1 };
+  return writeChangedChunks(session, RXGL_BLOCK, baseline.rxGroupListRegion, next, 'RX group list');   // 0x21D8 % 4 === 0
+}
+
+/** Write only the 4-block (4096 B) 0x31 chunks of a region that changed. `base` must be 4-aligned. */
+async function writeChangedChunks(session: C7000Session, base: number, before: Buffer, after: Buffer, what: string): Promise<{ written: number }> {
+  let written = 0;
+  for (let a = 0; a < after.length; a += 0x1000) {
+    const nb = Buffer.alloc(0x1000, 0xff); after.copy(nb, 0, a, Math.min(a + 0x1000, after.length));
+    const ob = Buffer.alloc(0x1000, 0xff); before.copy(ob, 0, a, Math.min(a + 0x1000, before.length));
+    if (nb.equals(ob)) continue;
+    if (!(await session.writeBulk(base + a / 0x400, nb))) throw new Error(`${what} write not acknowledged at block 0x${(base + a / 0x400).toString(16)}`);
+    written++;
+  }
+  return { written };
 }
 
 /** Write edited quick-text messages back (bulk 0x31, one 4-block chunk at 0x1df8). */
@@ -1371,6 +1501,43 @@ export async function writeV1RadioIds(
   return { written };
 }
 
+// OEM V1.10 "new channel" record (oracle 2026-12-19: the 0x30 bytes the OEM wrote when a channel was created by typing a
+// frequency into an empty row) — used as the starting bytes of a channel Massi inserts; the editor then sets its fields.
+// (a function, not a module-level Buffer: the renderer imports this module and has no Buffer global)
+export const v1NewChannelRec = (): Buffer => Buffer.from('ffffffff' + '00'.repeat(13) + 'f80000' + '00000000' + 'ffffffff' + 'a1860100' + '00690005' + 'ffffffff' + '00801060' + '00000000', 'hex');
+/**
+ * Re-lay the channel table after Insert / Delete / reorder, the way the OEM does: channels are CONTIGUOUS from slot 0
+ * (delete compacts, insert shifts), and slot n's per-channel RX-group area is the 0x80 bytes BEFORE its record, so each
+ * channel moves as one 0xB0-byte unit [start-0x80, start+0x30). `ch.src` = the channel's original index (undefined =
+ * new). Freed tail slots become 0xFF (as the OEM leaves them). The presence bitmaps are written separately
+ * (encodeV1ChannelBitmap, config partition).
+ */
+export function layoutV1Channels(region: Buffer, baseline: V1ReadResult, edited: V1Channel[]): Buffer {
+  const next = Buffer.from(region);
+  const unitOf = (start: number) => Buffer.from(region.subarray(start - 0x80, start + 0x30));
+  const units = edited.map((c) => (c.src !== undefined && baseline.slotOffsets[c.src] !== undefined) ? unitOf(baseline.slotOffsets[c.src]) : null);
+  for (let i = 0; i < Math.max(edited.length, baseline.channels.length); i++) {
+    const start = SLOT_OFFSET + i * SLOT_STRIDE;
+    next.fill(0xff, start - 0x80, start + 0x30);
+    if (i >= edited.length || edited[i].empty) continue;   // freed tail slot or a hole (OEM Clear) → stays 0xFF
+    const u = units[i];
+    if (u) u.copy(next, start - 0x80); else v1NewChannelRec().copy(next, start);
+    encodeV1Slot(next.subarray(start, start + SLOT_STRIDE), edited[i]).copy(next, start, 0, 0x30);
+    if (edited[i].rxGroup !== undefined) encodeV1RxGroup(next, start, edited[i].rxGroup!);
+  }
+  return next;
+}
+/** Channel presence bitmaps (0x0F 0x2000 and its mirror 0x2177, 375 bytes each): bit CLEAR = slot populated (OEM-oracle). */
+export const BITMAP_MIRROR_ADDR = 0x2177;
+export function encodeV1ChannelBitmap(set: EncSet, present: number | boolean[]): void {
+  const has = (k: number) => typeof present === 'number' ? k < present : !!present[k];
+  for (const base of [BITMAP_ADDR, BITMAP_MIRROR_ADDR])
+    for (let byte = 0; byte < BITMAP_BYTES; byte++) {
+      let v = 0xff; for (let bit = 0; bit < 8; bit++) if (has(byte * 8 + bit)) v &= ~(1 << bit);
+      set(base + byte, v);
+    }
+}
+
 /** Back-compat helper: just the channels. */
 export async function readV1Channels(session: C7000Session, progress?: (done: number, total: number) => void): Promise<V1Channel[]> {
   return (await readV1(session, progress)).channels;
@@ -1389,15 +1556,15 @@ export async function writeV1Channels(
   edited: V1Channel[],
   progress?: (phase: string, done: number, total: number) => void,
 ): Promise<{ chunksWritten: number; failed: number[] }> {
-  if (edited.length !== baseline.channels.length) {
-    throw new Error(`channel count changed (${edited.length} vs ${baseline.channels.length}); add/remove isn't supported for the V1 radio yet`);
-  }
-  // Build the new region by overlaying each edited channel onto the original bytes.
   const CHUNK = 0x1000; // 4096 bytes = 4 blocks
-  const padded = baseline.region.length % CHUNK === 0 ? baseline.region
-    : Buffer.concat([baseline.region, Buffer.alloc(CHUNK - (baseline.region.length % CHUNK), 0xff)]);
-  const next = Buffer.from(padded);
-  for (let i = 0; i < edited.length; i++) {
+  const relayout = edited.length !== baseline.channels.length || edited.some((c, i) => c.empty || (c.src !== undefined && c.src !== i)) || baseline.channels.some((c, i) => c.slotIndex !== undefined && c.slotIndex !== i);
+  // Room for every slot the new list needs (+ the freed tail), rounded to whole 4-block chunks.
+  const need = SLOT_OFFSET + Math.max(edited.length, baseline.channels.length) * SLOT_STRIDE + SLOT_STRIDE;
+  let padded = baseline.region;
+  if (padded.length < need) padded = Buffer.concat([padded, Buffer.alloc(need - padded.length, 0xff)]);
+  if (padded.length % CHUNK) padded = Buffer.concat([padded, Buffer.alloc(CHUNK - (padded.length % CHUNK), 0xff)]);
+  const next = relayout ? layoutV1Channels(padded, baseline, edited) : Buffer.from(padded);
+  for (let i = 0; i < edited.length && !relayout; i++) {
     const off = baseline.slotOffsets[i];
     encodeV1Slot(next.subarray(off, off + SLOT_STRIDE), edited[i]).copy(next, off);
     // RX Group Lists live in the 0x80 bytes before the slot (untouched by encodeV1Slot); overlay only

@@ -40,9 +40,10 @@ import {
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
 } from '../codeplug/anytone.js';
-import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1RxGroupLists, writeV1QuickText, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1RxGroupList, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm, type V1Freqset } from '../codeplug/hd2v1_radio.js';
+import { TwImageSession, twToImage, imageToTw, TW_FREQSET_OFFSET, composeImageFromRead, writeImageToRadio } from '../codeplug/hd2v1_twimage.js';
+import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1RxGroupLists, writeV1QuickText, parseV1Freqset, encodeV1Freqset, V1_IARU, CHAN_BLOCK_BASE, CONTACT_BLOCK, ZONE_BLOCK, RXGL_BLOCK, QT_BLOCK, CONFIG_PAGES, SLOT_OFFSET, SLOT_STRIDE, ZONE_REGION_BLOCKS, RXGL_REGION_BLOCKS, QT_REGION_BLOCKS, CONTACT_REGION_BLOCKS, parseV1Contacts, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1RxGroupList, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm, type V1Vfos, type V1Freqset } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
-import { codeplugToJson, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, getZoneFormat, detectZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
+import { codeplugToJson, parseVfoChannels, writeVfoChannels, VFOCH_OFF, VFOCH_TYPE, VFOCH_BLOCK_LEN, applySettings, parseSettings, parseEncryption, applyEncryption, writeChannelData, parseRadioIds, writeRadioIdData, parseZones, writeZoneData, setZoneFormat, getZoneFormat, detectZoneFormat, parseContacts, writeContactData, parseRxGroups, writeRxGroupData, parseQuickText, writeQuickTextData, QUICKTEXT_TYPE, QUICKTEXT_BLOCK_LEN, parseFm, writeFmData, FM_TYPE, FM_BLOCK_LEN, parseFmSetting, applyFmSetting, type FmSettingEdit, parseOneTouch, writeOneTouchData, ONETOUCH_TYPE, ONETOUCH_BLOCK_LEN, parseScans, writeScanData, SCAN_TYPE, SCAN_BLOCK_LEN, parseDmrBasic, applyDmrBasic, DMRBASIC_TYPE, DMRBASIC_BLOCK_LEN, parseAlarms, writeAlarmData, ALARM_TYPE, ALARM_BLOCK_LEN, parseDtmf, writeDtmfData, DTMF_TYPE, DTMF_BLOCK_LEN, type DtmfEdit, parseDtmfSetting, applyDtmfSetting, type DtmfSettingEdit, parseVfoScan, applyVfoScan, VFOSCAN_TYPE, VFOSCAN_BLOCK_LEN, type VfoScanEdit, type ScanEdit, type DmrBasicEdit, type AlarmEdit, type QuickTextEdit, type FmEdit, type OneTouchEdit, BLOB_SIZE, SETTINGDATA_TYPE, CHDATA_TYPE, CHDATA_FULL_LEN, ENCRYPT_TYPE, ENC_BLOCK_LEN, RADIOID_TYPE, RADIOID_BLOCK_LEN, ZONE_TYPE, ZONE_BLOCK_LEN, CONTACT_TYPE, CONTACT_BLOCK_LEN, RXGROUP_TYPE, RXGROUP_BLOCK_LEN, OFF, type SettingsEdit, type ChannelEdit, type EncKey, type RadioIdEdit, type ZoneEdit, type ContactEdit, type RxGroupEdit } from '../codeplug/hd2.js';
 
 // esbuild bundles this file as CommonJS, so Node provides __dirname natively.
 declare const __dirname: string;
@@ -129,7 +130,11 @@ let lastLengths: BlockLengths = {};
 let lastTw: Buffer | null = null;
 let lastTwChannels: import('../codeplug/hd2v1.js').TwChannel[] = [];
 let lastTwPath: string | null = null;
-let lastV1: V1ReadResult | null = null;   // baseline from the last live V1 radio read (for write-back)
+let lastV1: V1ReadResult | null = null;
+// OEM .tw opened as a full codeplug (decoded image + the readV1 result over it). Kept SEPARATE from lastV1 (the live
+// radio baseline) so a file is never mistaken for what is on the radio.
+let twImage: Buffer | null = null;
+let twV1: V1ReadResult | null = null;   // baseline from the last live V1 radio read (for write-back)
 let lastV1Path: string | null = null;
 
 ipcMain.handle('radio:read', async () => {
@@ -141,7 +146,7 @@ ipcMain.handle('radio:read', async () => {
     setZoneFormat(detectZoneFormat(blob));   // auto-detect stock 48-byte vs MassiOS 80-byte zones from the data (no manual toggle)
     const parsed = codeplugToJson(blob);
     lastBlob = blob; lastLengths = lengths;
-    return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+    return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
@@ -174,7 +179,7 @@ ipcMain.handle('codeplug:hd2Blank', async () => {
       if (buf.length !== BLOB_SIZE) continue;
       lastBlob = Buffer.from(buf); lastLengths = {};
       const parsed = codeplugToJson(lastBlob);
-      return { ok: true, blank: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+      return { ok: true, blank: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
     } catch { /* try next */ }
   }
   return { ok: false, error: 'no bundled default codeplug' };
@@ -210,7 +215,7 @@ ipcMain.handle('codeplug:open', async () => {
   setZoneFormat(openZoneFmt ? openZoneFmt === 'massios' : detectZoneFormat(buf));
   lastBlob = Buffer.from(buf); lastLengths = {};
   const parsed = codeplugToJson(lastBlob);
-  return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+  return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
 });
 
 // Open an older Ailunce HD2 V1 codeplug (the Retevis ".tw" format). READ-ONLY: we decode and
@@ -222,6 +227,15 @@ ipcMain.handle('codeplug:openV1', async () => {
   const fs = await import('node:fs');
   try {
     const buf = fs.readFileSync(res.filePaths[0]);
+    // Full decode: the OEM .tw is a compressed image of the whole codeplug (twcodec.ts); read it with the SAME
+    // readV1() the radio uses, over an image-backed session (hd2v1_twimage.ts).
+    try {
+      const img = twToImage(buf);
+      const r = await readV1(new TwImageSession(img) as any);
+      r.freqset = parseV1Freqset(img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16));
+      twImage = img; twV1 = r; lastTwPath = res.filePaths[0]; lastTw = null;
+      return { ...v1ReadPayload(r, ''), fullImage: true, path: res.filePaths[0] };
+    } catch (e) { twImage = null; twV1 = null; /* not a full-image .tw — fall back to the legacy record parser */ }
     const cp = parseTw(buf);
     if (cp.channelCount === 0) return { ok: false, error: 'No channels found — is this an Ailunce HD2 V1 .tw file?' };
     lastTw = buf; lastTwChannels = cp.channels; lastTwPath = res.filePaths[0];
@@ -240,6 +254,76 @@ ipcMain.handle('codeplug:openV1', async () => {
 // Save an edited V1 .tw. Overlays the grid's name/RX/TX onto the original bytes at their recorded
 // offsets (every other byte untouched → unedited channels are byte-identical). Edits that change a
 // field's byte length are refused and reported, never silently corrupting the record stream.
+// Save an OEM-format .tw opened as a full image: replay the edits onto a copy of the image with the same write
+// sequence the radio uses, put the FreqSet table at its image offset, and re-encode (byte-identical when unedited).
+ipcMain.handle('codeplug:saveV1Image', async (_e, payload: V1WritePayload, saveAs: boolean) => {
+  // After a live Read (no .tw open) compose the OEM image from what was read — the OEM can Save right after Read too.
+  let fromRead = false;
+  if (!twImage || !twV1) {
+    if (!lastV1) return { ok: false, error: 'Read the radio or open an HD2 V1 .tw first' };
+    twImage = composeImageFromRead(lastV1, payload.freqset ?? lastV1.freqset ?? V1_IARU[1], CHAN_BLOCK_BASE, CONTACT_BLOCK, ZONE_BLOCK, RXGL_BLOCK, QT_BLOCK, encodeV1Freqset);
+    twV1 = await readV1(new TwImageSession(Buffer.from(twImage)) as any);
+    twV1.freqset = parseV1Freqset(twImage.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16));
+    lastTwPath = null; fromRead = true;
+  }
+  const img = Buffer.from(twImage);
+  const sess = new TwImageSession(img);
+  try {
+    const edited = mergeV1Channels(twV1, payload);
+    await applyV1Writes(sess, twV1, { ...payload, freqset: undefined }, edited);
+    if (payload.freqset) encodeV1Freqset(img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16), payload.freqset).copy(img, TW_FREQSET_OFFSET);
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+  let p = lastTwPath ?? '';
+  if (saveAs || !p || fromRead) {
+    const { dialog } = await import('electron');
+    const r = await dialog.showSaveDialog(win!, { defaultPath: p || 'codeplug.tw', filters: [{ name: 'HD2 V1 codeplug (.tw)', extensions: ['tw'] }] });
+    if (r.canceled || !r.filePath) return { ok: false, error: 'canceled' };
+    p = r.filePath.endsWith('.tw') ? r.filePath : r.filePath + '.tw';
+  }
+  writeFileSync(p, imageToTw(img));
+  // the saved file is the new baseline
+  twImage = img; twV1 = await readV1(new TwImageSession(Buffer.from(img)) as any);
+  twV1.freqset = parseV1Freqset(img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16));
+  lastTwPath = p;
+  return { ok: true, path: p };
+});
+
+// Write the opened OEM .tw (plus Massi's edits) to the V1 radio as a whole codeplug — the OEM's Open-then-Write.
+ipcMain.handle('radio:writeV1Image', async (_e, payload: V1WritePayload) => {
+  if (!twImage || !twV1) return { ok: false, error: 'open an HD2 V1 .tw first' };
+  const img = Buffer.from(twImage);
+  try { await applyV1Writes(new TwImageSession(img), twV1, { ...payload, freqset: undefined }, mergeV1Channels(twV1, payload)); }
+  catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+  const list = await SerialPort.list();
+  const hit = list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
+  if (!hit) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let session: C7000Session | null = null;
+  try {
+    session = await C7000Session.open(toCu(hit.path));
+    await session.begin();
+    // How far the radio's channel table currently reaches, so stale slots past the file's last channel are overwritten too.
+    const radioNow = await readV1(session);
+    const fileSlots = (await readV1(new TwImageSession(img) as any)).channels.reduce((m, c) => Math.max(m, (c.slotIndex ?? 0) + 1), 0);
+    const radioSlots = radioNow.channels.reduce((m, c) => Math.max(m, (c.slotIndex ?? 0) + 1), 0);
+    const chanBlocks = Math.ceil((SLOT_OFFSET + Math.max(fileSlots, radioSlots, 1) * SLOT_STRIDE) / 0x400);
+    const contactBlocks = Math.min(CONTACT_REGION_BLOCKS, Math.ceil((Math.max(parseV1Contacts(Buffer.concat(Array.from({ length: CONTACT_REGION_BLOCKS }, (_, k) => img.subarray(0x10050 + k * 0x400, 0x10050 + (k + 1) * 0x400)))).length, radioNow.contacts.length) + 1) * 72 / 0x400));
+    await session.writeEnable();
+    const r = await writeImageToRadio(session, img, CONFIG_PAGES, [
+      { base: CHAN_BLOCK_BASE, blocks: chanBlocks, what: 'channels' },
+      { base: CONTACT_BLOCK, blocks: contactBlocks, what: 'contacts' },
+      { base: ZONE_BLOCK, blocks: ZONE_REGION_BLOCKS, what: 'zones' },
+      { base: RXGL_BLOCK, blocks: RXGL_REGION_BLOCKS, what: 'RX group lists' },
+      { base: QT_BLOCK, blocks: QT_REGION_BLOCKS, what: 'quick text' },
+    ], (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }));
+    await session.end(); session = null;
+    return { ok: true, chunksWritten: r.written };
+  } catch (e: any) {
+    try { await session?.end(); } catch { /* ignore */ }
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+
 ipcMain.handle('codeplug:saveV1', async (_e, edits: Array<{ name: string; rxMHz: number; txMHz: number }>) => {
   if (!lastTw || lastTwChannels.length === 0) return { ok: false, error: 'open a .tw first' };
   if (edits.length !== lastTwChannels.length) return { ok: false, error: `channel count changed (${edits.length} vs ${lastTwChannels.length}); add/remove isn’t supported for .tw yet` };
@@ -254,6 +338,27 @@ ipcMain.handle('codeplug:saveV1', async (_e, edits: Array<{ name: string; rxMHz:
   fs.writeFileSync(p, buf);
   return { ok: true, path: p, skipped };
 });
+
+// Shared by the live radio read and the OEM .tw file open: the renderer payload for a V1ReadResult.
+function v1ReadPayload(res: V1ReadResult, version: string) {
+  // Place each channel at its real SLOT (the OEM table can have holes); holes become empty placeholders.
+  const chans: V1Channel[] = [];
+  res.channels.forEach((c, i) => { const at = c.slotIndex ?? i; while (chans.length < at) chans.push({ num: chans.length + 1, name: '', rxMHz: 0, txMHz: 0, modeCode: 0, bwCode: 1, pwCode: 3, rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 1, slot: 0, scanAdd: false, empty: true }); chans.push({ ...c, src: i }); });
+  // Map to the grid's channel shape. Spread the full parsed channel so EVERY extended field
+  // (tot, vox, workAlone, relay, gps*, dmrMode, txAuthority, pttId, enc*, kill/wake, contact, ...)
+  // reaches the renderer's channel editor — otherwise the modal shows defaults, not the radio's values.
+  const channels = chans.map((c, i) => ({
+    ...c,
+    num: i + 1, mode: c.modeCode ? 'Digital' : 'Analog', src: c.empty ? undefined : c.src,
+    bandwidth: '', power: '',
+    txContact: c.contact ?? 0, encrypt: (c.encFamily ?? 0) !== 0, encryptType: c.encFamily ?? 0,
+    autoScan: c.scanAdd,   // HD2 V1 "Scan Add" shows as the Auto Scan checkbox
+    rxGroup: 0, rxGroupMembers: c.rxGroup ?? [],   // V1 rxGroup is a MEMBER LIST (number[]); expose separately (renderer rxGroup is a numeric id for other radios)
+  }));
+  const radioIds = res.radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
+  const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
+  return { ok: true as const, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, rxGroupLists: res.rxGroupLists, quickText: res.quickText, oneKeyCall: res.oneKeyCall, encryption: res.encryption, dtmf: res.dtmf, fm: res.fm, vfos: res.vfos, freqset: res.freqset, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
+}
 
 // Read the older HD2 (V1) live over the C7000 serial protocol. READ-ONLY.
 ipcMain.handle('radio:readV1', async () => {
@@ -271,6 +376,7 @@ ipcMain.handle('radio:readV1', async () => {
     });
     await session.end(); session = null;
     lastV1 = res;                      // keep the baseline so Write can overlay onto it
+    twImage = null; twV1 = null;       // a fresh radio read replaces any open/composed .tw document
     lastV1Path = hit.path;
     // DEBUG CAPTURE: dump the raw config region on every read so field offsets can be found by
     // diffing two reads (change a setting on the radio/CPS, read again, diff). Writes to Desktop/V1.
@@ -281,21 +387,7 @@ ipcMain.handle('radio:readV1', async () => {
       writeFileSync(path.join(os.homedir(), 'massi-config-latest.bin'), res.settingsRegion);
       try { const dir = path.join(os.homedir(), 'Desktop', 'V1'); mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, 'massi-config-latest.bin'), res.settingsRegion); } catch { /* Desktop may be TCC-blocked */ }
     } catch { /* non-fatal */ }
-    const chans = res.channels;
-    // Map to the grid's channel shape. Spread the full parsed channel so EVERY extended field
-    // (tot, vox, workAlone, relay, gps*, dmrMode, txAuthority, pttId, enc*, kill/wake, contact, ...)
-    // reaches the renderer's channel editor — otherwise the modal shows defaults, not the radio's values.
-    const channels = chans.map((c, i) => ({
-      ...c,
-      num: i + 1, mode: c.modeCode ? 'Digital' : 'Analog',
-      bandwidth: '', power: '',
-      txContact: c.contact ?? 0, encrypt: (c.encFamily ?? 0) !== 0, encryptType: c.encFamily ?? 0,
-      autoScan: c.scanAdd,   // HD2 V1 "Scan Add" shows as the Auto Scan checkbox
-      rxGroup: 0, rxGroupMembers: c.rxGroup ?? [],   // V1 rxGroup is a MEMBER LIST (number[]); expose separately (renderer rxGroup is a numeric id for other radios)
-    }));
-    const radioIds = res.radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
-    const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
-    return { ok: true, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, rxGroupLists: res.rxGroupLists, quickText: res.quickText, oneKeyCall: res.oneKeyCall, encryption: res.encryption, dtmf: res.dtmf, fm: res.fm, freqset: res.freqset, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
+    return v1ReadPayload(res, version);
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
@@ -356,19 +448,68 @@ ipcMain.handle('radio:writeV1Logo', async (_e, b64: string, blockOffset: number)
 // Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
 // (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
 // isn't supported here. Requires a prior live Read (the baseline it overlays onto).
-ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; freqset?: V1Freqset }) => {
-  if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
-  const path = lastV1Path;
-  if (!path) return { ok: false, error: 'no radio port — read again' };
-  const lv = lastV1;
+type V1WritePayload = { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset };
+// The V1 write sequence, shared by the live radio (C7000Session) and .tw Save (TwImageSession over the image).
+async function applyV1Writes(session: any, lv: V1ReadResult, payload: V1WritePayload, edited: V1Channel[]): Promise<number> {
   const chEdits = payload.channels;
-  const edited: V1Channel[] = chEdits
-    ? lv.channels.map((base, i) => {
+  let chunks = 0;
+  if (chEdits) {
+    const res = await writeV1Channels(session, lv, edited, (phase, done, total) => {
+      win?.webContents.send('read:progress', { phase, done, total });
+    });
+    if (res.failed.length) throw new Error(`some channel blocks were not acknowledged: ${res.failed.map((b) => '0x' + b.toString(16)).join(', ')}`);
+    chunks += res.chunksWritten;
+  }
+  if (payload.contacts) {
+    const r = await writeV1Contacts(session, lv, payload.contacts);
+    chunks += r.written;
+  }
+  if (payload.zones) {
+    const r = await writeV1Zones(session, lv, payload.zones);
+    chunks += r.written;
+  }
+  if (payload.rxGroupLists) {
+    const r = await writeV1RxGroupLists(session, lv, payload.rxGroupLists);
+    chunks += r.written;
+  }
+  if (payload.quickText) {
+    const r = await writeV1QuickText(session, lv, payload.quickText);
+    chunks += r.written;
+  }
+  // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
+  // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
+  // edits, write all 111 pages). A partial write silently corrupts the committed config.
+  if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.vfos || v1Presence(lv, edited)) {
+    const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
+      win?.webContents.send('read:progress', { phase, done, total });
+    }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.vfos, v1Presence(lv, edited));
+    chunks += r.written;
+  }
+  return chunks;
+}
+
+// Per-slot presence for the channel bitmaps when the table's shape changed (count, holes, or order); undefined = unchanged.
+function v1Presence(lv: V1ReadResult, edited: V1Channel[]): boolean[] | undefined {
+  const before = lv.channels.map((c, i) => c.slotIndex ?? i);
+  const after: number[] = []; edited.forEach((c, i) => { if (!c.empty) after.push(i); });
+  if (JSON.stringify(before) === JSON.stringify(after)) return undefined;
+  return edited.map((c) => !c.empty);
+}
+function mergeV1Channels(lv: V1ReadResult, payload: V1WritePayload): V1Channel[] {
+  const chEdits = payload.channels;
+  // Each edit carries `src` (its original index) once the list was re-ordered/inserted/deleted; a channel without a src
+  // is new and starts from an empty analog channel (the codec lays it on the OEM new-channel record).
+  const hasLayout = !!chEdits && (chEdits.length !== lv.channels.length || chEdits.some((e, i) => e.empty || (e.src !== undefined && e.src !== i)) || lv.channels.some((c, i) => c.slotIndex !== undefined && c.slotIndex !== i));
+  const blank: V1Channel = { num: 0, name: '', rxMHz: 0, txMHz: 0, modeCode: 0, bwCode: 1, pwCode: 3, rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 1, slot: 0, scanAdd: false };
+  return chEdits
+    ? (hasLayout ? chEdits.map((e) => (e.src !== undefined && lv.channels[e.src] ? lv.channels[e.src] : blank)) : lv.channels).map((base, i) => {
       const e = chEdits[i] ?? {};
+      if (e.empty) return { ...blank, empty: true };
       return {
         ...base,
+        src: hasLayout ? e.src : undefined,
         name: e.name ?? base.name, rxMHz: e.rxMHz ?? base.rxMHz, txMHz: e.txMHz ?? base.txMHz,
-        modeCode: e.modeCode ?? base.modeCode, bwCode: e.bwCode ?? base.bwCode,
+        modeCode: e.modeCode ?? base.modeCode, bwCode: e.bwCode ?? base.bwCode, pwCode: e.pwCode ?? base.pwCode,   // pwCode was missing → TX Power edits were dropped (fixed 2026-12-19)
         rxTone: e.rxTone ?? base.rxTone, txTone: e.txTone ?? base.txTone,
         colorCode: e.colorCode ?? base.colorCode, slot: e.slot ?? base.slot,
         scanAdd: e.scanAdd ?? base.scanAdd,
@@ -378,7 +519,7 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
         tot: e.tot ?? base.tot, voxEnable: e.voxEnable ?? base.voxEnable, voxLevel: e.voxLevel ?? base.voxLevel,
         dmrMode: e.dmrMode ?? base.dmrMode, rxGpsInfo: e.rxGpsInfo ?? base.rxGpsInfo, txAuthDigital: e.txAuthDigital ?? base.txAuthDigital,
         txAuthority: e.txAuthority ?? base.txAuthority, pttId: e.pttId ?? base.pttId, fixedKeyDec: e.fixedKeyDec ?? base.fixedKeyDec,
-        rxAllPc: e.rxAllPc ?? base.rxAllPc, promiscuous: e.promiscuous ?? base.promiscuous, gpsTiming: e.gpsTiming ?? base.gpsTiming,
+        rxAllPc: e.rxAllPc ?? base.rxAllPc, promiscuous: e.promiscuous ?? base.promiscuous, promiscuousMode: e.promiscuousMode ?? base.promiscuousMode, gpsTiming: e.gpsTiming ?? base.gpsTiming,
         encFamily: e.encFamily ?? base.encFamily, aesVariant: e.aesVariant ?? base.aesVariant, encKey: e.encKey ?? base.encKey,
         contact: e.contact ?? base.contact, killCode: e.killCode ?? base.killCode, wakeCode: e.wakeCode ?? base.wakeCode,
         gpsContact: e.gpsContact ?? base.gpsContact, idSetting: e.idSetting ?? base.idSetting,
@@ -387,6 +528,16 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
       };
     })
     : lv.channels;
+}
+
+ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset }) => {
+  if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
+  // FreqSet lives in radio bank 0x0E (OEM pack routine); live 0x0E writes are not implemented → refuse up front, never guess.
+  if (payload.freqset) return { ok: false, error: 'FreqSet cannot be written to the radio yet (bank 0x0E is not implemented) — nothing was written. It is saved in .tw files.' };
+  const path = lastV1Path;
+  if (!path) return { ok: false, error: 'no radio port — read again' };
+  const lv = lastV1;
+  const edited = mergeV1Channels(lv, payload);
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let session: C7000Session | null = null;
   try {
@@ -395,42 +546,10 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
     // Open the 0x0F write gate (also sets the radio clock). REQUIRED or config-partition writes
     // (settings, radio IDs) ACK but silently revert on the end()/reboot. See SETTINGS_WRITE_PROTOCOL.md.
     await session.writeEnable();
-    let chunks = 0;
-    if (chEdits) {
-      const res = await writeV1Channels(session, lv, edited, (phase, done, total) => {
-        win?.webContents.send('read:progress', { phase, done, total });
-      });
-      if (res.failed.length) throw new Error(`some channel blocks were not acknowledged: ${res.failed.map((b) => '0x' + b.toString(16)).join(', ')}`);
-      chunks += res.chunksWritten;
-    }
-    if (payload.contacts) {
-      const r = await writeV1Contacts(session, lv, payload.contacts);
-      chunks += r.written;
-    }
-    if (payload.zones) {
-      const r = await writeV1Zones(session, lv, payload.zones);
-      chunks += r.written;
-    }
-    if (payload.rxGroupLists) {
-      const r = await writeV1RxGroupLists(session, lv, payload.rxGroupLists);
-      chunks += r.written;
-    }
-    if (payload.quickText) {
-      const r = await writeV1QuickText(session, lv, payload.quickText);
-      chunks += r.written;
-    }
-    // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
-    // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
-    // edits, write all 111 pages). A partial write silently corrupts the committed config.
-    if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.freqset) {
-      const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
-        win?.webContents.send('read:progress', { phase, done, total });
-      }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.freqset);
-      chunks += r.written;
-    }
+    const chunks = await applyV1Writes(session, lv, payload, edited);
     await session.end(); session = null;   // END commits + reboots the radio
     // Refresh the baseline so the grid reflects what's now on the radio.
-    lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, rxGroupLists: payload.rxGroupLists ?? lv.rxGroupLists, quickText: payload.quickText ?? lv.quickText, oneKeyCall: payload.oneKeyCall ?? lv.oneKeyCall, encryption: payload.enc ? { ...lv.encryption, ...payload.enc } : lv.encryption, dtmf: payload.dtmf ?? lv.dtmf, fm: payload.fm ?? lv.fm, freqset: payload.freqset ?? lv.freqset };
+    lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, rxGroupLists: payload.rxGroupLists ?? lv.rxGroupLists, quickText: payload.quickText ?? lv.quickText, oneKeyCall: payload.oneKeyCall ?? lv.oneKeyCall, encryption: payload.enc ? { ...lv.encryption, ...payload.enc } : lv.encryption, dtmf: payload.dtmf ?? lv.dtmf, fm: payload.fm ?? lv.fm, vfos: payload.vfos ? { a: payload.vfos.a ?? lv.vfos.a, b: payload.vfos.b ?? lv.vfos.b } : lv.vfos, freqset: payload.freqset ?? lv.freqset };
     return { ok: true, chunksWritten: chunks };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
@@ -1621,17 +1740,25 @@ ipcMain.handle('codeplug:save', async () => {
   return { ok: true, path: jsonPath };
 });
 
-ipcMain.handle('radio:writeChannels', async (_e, edits: ChannelEdit[]) => {
+ipcMain.handle('radio:writeChannels', async (_e, edits: ChannelEdit[], vfos?: ChannelEdit[]) => {
   try {
     if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
     if (!lastBlob) return { ok: false, error: 'read the radio first' };
-    // Rebuild the whole block from the (possibly reordered/resized) array, then write it all.
+    // Rebuild the whole block from the slot-numbered array (holes allowed, as the OEM), then write it all.
     writeChannelData(lastBlob, edits);
     const data = lastBlob.subarray(OFF.chData, OFF.chData + CHDATA_FULL_LEN);
     await writeBlock(port, CHDATA_TYPE, Buffer.from(data), (phase, done, total) => {
       win?.webContents.send('read:progress', { phase, done, total });
     });
-    return { ok: true, channels: codeplugToJson(lastBlob).channels };
+    // VFOA/VFOB records (block 9) — only when edited AND the block was read (count 1..3), never onto an unread 0xff block.
+    if (vfos && vfos.length && parseVfoChannels(lastBlob).length) {
+      writeVfoChannels(lastBlob, vfos);
+      await writeBlock(port, VFOCH_TYPE, Buffer.from(lastBlob.subarray(VFOCH_OFF, VFOCH_OFF + VFOCH_BLOCK_LEN)), (phase, done, total) => {
+        win?.webContents.send('read:progress', { phase, done, total });
+      });
+    }
+    const j = codeplugToJson(lastBlob);
+    return { ok: true, channels: j.channels, vfoChannels: j.vfoChannels };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
@@ -1733,20 +1860,20 @@ ipcMain.handle('radio:writeDtmfSetting', async (_e, edit: DtmfSettingEdit) => {
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
-ipcMain.handle('radio:writeAddrBook', async (_e, contacts: AddrBookEntry[]) => {
+ipcMain.handle('radio:writeAddrBook', async (_e, contacts: AddrBookEntry[], pwd?: string) => {
   try {
     if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
     if (!Array.isArray(contacts)) return { ok: false, error: 'no contacts' };
     if (contacts.length > 100000) return { ok: false, error: 'too many contacts (max 100000)' };
-    await writeAddrBook(port, contacts, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }));
+    await writeAddrBook(port, contacts, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }), pwd);
     return { ok: true, written: contacts.length };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
-ipcMain.handle('radio:readAddrBook', async (_e, limit?: number) => {
+ipcMain.handle('radio:readAddrBook', async (_e, limit?: number, pwd?: string) => {
   try {
     if (!port || !port.isOpen) return { ok: false, error: 'not connected' };
-    const r = await readAddrBook(port, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }), limit ?? 0);
+    const r = await readAddrBook(port, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }), limit ?? 0, pwd);
     return { ok: true, total: r.total, addrBook: r.contacts };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });

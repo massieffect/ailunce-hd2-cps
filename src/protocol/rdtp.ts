@@ -53,6 +53,18 @@ function radioIdField(radioId: string): Uint8Array {
  * Build the handshake frame. For the HD2, radioId is "HD2  " (HD2 + two spaces).
  * pwd is the optional radio password (truncated to 18 chars by the vendor CPS).
  */
+/**
+ * Handshake carrying the radio's read/write password, exactly as the OEM RetevisCps does (PasswordUtil.GetPwd +
+ * RDTP GetHandshakeStr): after the radio-id field, one op byte (0x00 = read, 0x01 = write) then the password's ASCII,
+ * zero-padded to 8 bytes. Only used when the radio refused the plain handshake (reply byte 20 == 1 = wrong password).
+ */
+export function buildHandshakePwd(radioId: string, pwd: string, write: boolean): Uint8Array {
+  const pw = new Uint8Array(8); const a = ascii(pwd.slice(0, 8)); pw.set(a.subarray(0, 8));
+  const body = concat(new Uint8Array([0x00, 0x00, 0x00, 0x00, 0x01, 0x00]), radioIdField(radioId), new Uint8Array([write ? 1 : 0]), pw);
+  return buildFrame(body);
+}
+/** True when a handshake reply says the password was wrong / required (OEM: buffer[20] == 1). */
+export const handshakePwdRejected = (reply: Uint8Array | null): boolean => !!reply && reply.length > 20 && reply[20] === 1;
 export function buildHandshake(radioId: string, pwd: string = ''): Uint8Array {
   const body = concat(
     new Uint8Array([0x00, 0x00, 0x00, 0x00, 0x01, 0x00]),

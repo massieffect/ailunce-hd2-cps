@@ -11,7 +11,7 @@ import {
   type Fingerprint as TrboFingerprint,
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
-import { buildHandshake, HD2_RADIO_ID, buildFrame } from './rdtp.js';
+import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
@@ -119,6 +119,9 @@ import {
   MOTOTRBO_RADIO_CFG_TYPE,
 } from '../codeplug/mototrbo.js';
 import { buildDeviceFeatures, CFS_FEATURE_ORDER, CFS_LABELS } from '../codeplug/mototrbo_tables.js';
+import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
+import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
+import { parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
 const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -1934,6 +1937,158 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const zi = (id: number) => { const it = moved.find((x: any) => x.id === id)!; return (it.data[46] << 8) | it.data[47]; };
   check('zones: drag reorders ZP_ZI 1..n (pool is a row too)', zi(5) === 1 && zi(0) === 2 && zi(1) === 3);
   check('zones: only the index bytes change', moved.find((x: any) => x.id === 5)!.data[12] === 70);
+}
+
+// ── HD2 V1 settings offsets — OEM-ORACLE 2026-12-19 (the OEM V1.10 CPS's own saved image) ──
+{
+  const r = Buffer.alloc(0x100, 0);
+  const at = (a: number) => a - SETTINGS_BASE;
+  r[at(0x2976)] = 0x12; r[at(0x2990)] = 1; r[at(0x2991)] = 1; r[at(0x299a)] = 4; r[at(0x2988)] = 3; r[at(0x299f)] = 0x10; r[at(0x299e)] = 15;
+  const v = parseV1Settings(r);
+  check('V1 settings: 0x2976 hi nibble = Wakeup Speed (0x12 → Medium)', v.wakeupSpeed === 1);
+  check('V1 settings: 0x2976 lo nibble = VOX Delay (2 → 1.0s)', v.voxDelay === 2);
+  check('V1 settings: Alarm TX Time = 0x2990 + 5', v.alarmTxTime === 6 && v.alarmIdleTime === 6);
+  check('V1 settings: RX Info Display Time = 0x299a + 1', v.rxInfoDispTime === 5);
+  check('V1 settings: Repeater Connect = 0x2988 raw', v.repeaterConnect === 3);
+  check('V1 settings: VFO Lock = 0x299f bit4', v.vfoLock === 1);
+  check('V1 settings: Menu Exit Time = raw seconds', v.menuTimer === 15);
+  const e = encodeV1Settings(r, { ...v, wakeupSpeed: 2 });
+  check('V1 settings: Wakeup Slow → 0x22, VOX nibble kept', e[at(0x2976)] === 0x22);
+  const e2 = encodeV1Settings(r, { ...v, voxDelay: 10 });
+  check('V1 settings: VOX 5.0s → 0x1a, Wakeup nibble kept', e2[at(0x2976)] === 0x1a);
+  check('V1 settings: no-op encode byte-identical', encodeV1Settings(r, v).equals(r));
+  const pw = encodeV1Settings(r, { ...v, writePwd: '123456', readPwd: '654321', powerOnPwd: '112233' });
+  check('V1 settings: write/read password = packed BCD (OEM 12 34 56 / 65 43 21)', pw.subarray(at(0x2950), at(0x2953)).toString('hex') === '123456' && pw.subarray(at(0x2956), at(0x2959)).toString('hex') === '654321');
+  check('V1 settings: power-on password = ASCII digits', pw.subarray(at(0x2989), at(0x298f)).toString('latin1') === '112233');
+  r[at(0x2979)] = 0x08; check('V1 settings: Noise Tail Mode = 0x2979 bit3 (1 = 54.7Hz)', parseV1Settings(r).noiseTailMode === 1);
+}
+// ── HD2 V1 DTMF timings — the bytes the OEM wrote for First 70 / Reset 2.5 / TX 50 / Lapse 2500 ──
+{
+  const reg = Buffer.alloc(0x180, 0); reg[3] = 7; reg[4] = 0x19; reg[5] = 5; reg[6] = 0xfa;
+  const d = parseV1Dtmf(reg);
+  check('V1 DTMF: First Digit 70 / Auto Reset 2.5 / TX 50 / Lapse 2500', d.firstDigitTime === 70 && d.autoResetTime === 2.5 && d.txTime === 50 && d.timeLapse === 2500);
+  const e = encodeV1Dtmf(reg, { ...d, txTime: 2500, timeLapse: 10 });
+  check('V1 DTMF: TX 2500 → 0x4405=250, Lapse 10 → 0x4406=1', e[5] === 250 && e[6] === 1);
+}
+// ── HD2 V1 FM: 32 presets + presence bitmap @0x3000 (OEM: CH1 = 88.10 → 0x3004 = 00 00 81 08, 0x3000 FF→FE) ──
+{
+  const mem = new Map<number, number>(); const get = (a: number) => mem.get(a) ?? 0xff; const set = (a: number, v: number) => { mem.set(a, v); };
+  const pres = Array.from({ length: 32 }, () => null as number | null); pres[0] = 88.1;
+  encodeV1Fm(set, { vfo: 87.5, presets: pres }, get);
+  check('V1 FM: preset 1 bytes + bitmap bit0 cleared', get(0x3004) === 0 && get(0x3005) === 0 && get(0x3006) === 0x81 && get(0x3007) === 0x08 && get(0x3000) === 0xfe && get(0x3003) === 0xff);
+  pres[31] = 107.9; encodeV1Fm(set, { vfo: 87.5, presets: pres }, get);
+  check('V1 FM: preset 32 at 0x3080 + bitmap bit31', parseV1Fm(get).presets[31] === 107.9 && get(0x3003) === 0x7f);
+}
+// ── HD2 V1 zones — OEM layout (count u8 + 63×u16 members at rec+0, name at rec+0x81, stride 0x91) ──
+{
+  const reg = Buffer.alloc(0x1000, 0xff);
+  Buffer.from('020000010' + '0', 'hex').copy(reg, 0); Buffer.from('Zone1\0\0\0\0\0\0\0\0\0\0\0', 'latin1').copy(reg, 0x81);
+  Buffer.from('010000', 'hex').copy(reg, 0x91); Buffer.from('Zone2\0\0\0\0\0\0\0\0\0\0\0', 'latin1').copy(reg, 0x112);
+  const z = parseV1Zones(reg);
+  check('V1 zones: OEM bytes → Zone1 [1,2], Zone2 [1]', z.length === 2 && z[0].name === 'Zone1' && JSON.stringify(z[0].channels) === '[1,2]' && z[1].name === 'Zone2' && JSON.stringify(z[1].channels) === '[1]');
+  check('V1 zones: no-op encode byte-identical', encodeV1Zones(reg, z).equals(reg));
+  const e = encodeV1Zones(reg, [z[0], { ...z[1], channels: [2] }]);
+  check('V1 zones: edit Zone2 members only touches rec 1', e.readUInt16LE(0x92) === 1 && e.subarray(0, 0x91).equals(reg.subarray(0, 0x91)));
+}
+// ── HD2 V1 channel presence bitmaps (0x2000 + mirror 0x2177): OEM 3 channels → f8 ff, 2 → fc ff ──
+{
+  const m = new Map<number, number>(); const set = (a: number, v: number) => { m.set(a, v); };
+  encodeV1ChannelBitmap(set, 3);
+  check('V1 bitmap: 3 channels → 0x2000 = f8, mirror 0x2177 = f8, rest ff', m.get(0x2000) === 0xf8 && m.get(0x2177) === 0xf8 && m.get(0x2001) === 0xff && m.get(0x2177 + 374) === 0xff);
+  encodeV1ChannelBitmap(set, 2); check('V1 bitmap: 2 channels → fc', m.get(0x2000) === 0xfc && m.get(0x2177) === 0xfc);
+}
+// ── HD2 V1 FreqSet (0x31 block 0x1E20) — the exact bytes the OEM wrote for IARU Region 2 ──
+{
+  const blk = Buffer.alloc(0x400, 0xff);
+  const r2 = encodeV1Freqset(blk, V1_IARU[2]);
+  check('V1 FreqSet: Region 2 table == OEM bytes', r2.subarray(0, 16).toString('hex') === '6013502240148014004000480042004' + '5');
+  check('V1 FreqSet: rest of block untouched', r2.subarray(16).every((b) => b === 0xff));
+  check('V1 FreqSet: parse → Region 2', v1IaruRegion(parseV1Freqset(r2)) === 2);
+  check('V1 FreqSet: Region 1 table parses as Region 1', v1IaruRegion(parseV1Freqset(encodeV1Freqset(blk, V1_IARU[1]))) === 1);
+}
+// ── HD2 V1 VFO-A/B records at 0x0080 / 0x0130 (NOT FreqSet band edges) ──
+{
+  const pages = new Map<number, Buffer>([[0x0000, Buffer.alloc(0x80, 0xff)], [0x0080, Buffer.alloc(0x80, 0xff)], [0x0100, Buffer.alloc(0x80, 0xff)], [0x0180, Buffer.alloc(0x80, 0xff)]]);
+  const get = (a: number) => pages.get(a - (a % 0x80))![a % 0x80];
+  const set = (a: number, v: number) => { pages.get(a - (a % 0x80))![a % 0x80] = v; };
+  const rec = Buffer.from('ffffffff00000000000000000000000000000000002553140025531' + '4a1860100014800' + '0cffffffff00000040', 'hex');
+  rec.forEach((b, k) => set(VFO_A_ADDR + k, b));
+  const vf = parseV1Vfos(get);
+  check('V1 VFO-A: RX/TX 145.325 parsed from 0x0094/0x0098', !!vf.a && vf.a.rxMHz === 145.325 && vf.a.txMHz === 145.325);
+  const before = [0x0080, 0x0100].map((a) => Buffer.from(pages.get(a)!));
+  encodeV1Vfos(get, set, { a: { ...vf.a!, rxMHz: 146.52 } });
+  const changed: number[] = []; [0x0080, 0x0100].forEach((a, k) => pages.get(a)!.forEach((b, i) => { if (b !== before[k][i]) changed.push(a + i); }));
+  check('V1 VFO-A: editing RX only touches 0x0094..0x0097', changed.length > 0 && changed.every((a) => a >= 0x94 && a <= 0x97));
+}
+
+// ── HD2 V1 .tw codec (OEM "Comp_Eliminator" loop) — synthetic image round-trip ──
+{
+  const img = new Uint8Array(1055489).fill(0xff);
+  let x = 12345; const rnd = () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x; };
+  for (let i = 0; i < 6000; i++) img[0x10 + (rnd() % 0x10000)] = rnd() & 0xff;
+  img.set([0x53, 0x4c, 0x51, 0x46, 0x45, 0x4f], 0);
+  const tw = encodeTw(img);
+  check('V1 .tw: encode shrinks a mostly-0xFF image', tw.length < img.length / 10);
+  check('V1 .tw: decode(encode(img)) == img', Buffer.from(decodeTw(tw)).equals(Buffer.from(img)));
+}
+
+// ── renderer bundle must not touch Node's Buffer at init (it runs in the browser — a top-level Buffer aborted renderer
+//    init on 2026-12-19 and broke radio selection). Evaluate dist/renderer.js's module scope in a VM with no Buffer. ──
+{
+  const fs = await import('node:fs'); const vm = await import('node:vm');
+  const code = fs.existsSync('dist/renderer.js') ? fs.readFileSync('dist/renderer.js', 'utf8') : '';
+  let bufErr = '';
+  if (code) {
+    const stub: any = new Proxy(function () { return stub; }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator ? function* () {} : stub), apply: () => stub, construct: () => stub });
+    try { vm.runInNewContext(code, { window: stub, document: stub, localStorage: stub, navigator: stub, setTimeout: () => 0, setInterval: () => 0, console: { log() {}, warn() {}, error() {} } }, { timeout: 5000 }); }
+    catch (e: any) { bufErr = String(e?.message ?? e); }
+  }
+  check('renderer bundle: no top-level Buffer use (browser context)', code !== '' && !/Buffer is not defined/.test(bufErr));
+  // Any other init-time throw (e.g. a `const f = () =>` called by an init render before its line ran → "f is not a
+  // function", 2026-12-19 isV3) aborts the rest of renderer init = dead UI. The DOM is a permissive stub, so a throw here
+  // is a real ordering bug.
+  check(`renderer bundle: module init runs to the end${bufErr ? ' — ' + bufErr : ''}`, code !== '' && bufErr === '');
+}
+
+// ── HD2 V3 password handshake = OEM PasswordUtil.GetPwd ("01"+hex(ascii pwd) padded) after the 32-byte radio-id field ──
+{
+  const plain = buildHandshake(HD2_RADIO_ID); const pw = buildHandshakePwd(HD2_RADIO_ID, '1234', true);
+  const tail = Buffer.from(pw).subarray(plain.length - 3, plain.length - 3 + 9).toString('hex');   // frame = … body … CRC(2) FF
+  check('V3 pwd handshake: op 01 + "1234" ASCII + zero pad after the radio-id field', tail === '013132333400000000');
+  check('V3 pwd handshake: reply byte 20 == 1 → password rejected', handshakePwdRejected(Object.assign(new Uint8Array(30), { 20: 1 })) && !handshakePwdRejected(new Uint8Array(30)));
+}
+
+// ── HD2 V3 channel block = OEM slot-addressed list (count = programmed, index[k] = ChNum, record @ 6002 + ChNum×64) ──
+{
+  const fs = await import('node:fs');
+  const blob = Buffer.alloc(1065300, 0xff);
+  const mk = (num: number, name: string, rx: number) => ({ num, name, rxMHz: rx, txMHz: rx, modeCode: 0, bwCode: 1, pwCode: 3, raw: '' } as any);
+  v3WriteCh(blob, [mk(1, 'A', 145.5), mk(2, 'B', 146.5), mk(5, 'E', 147.5)]);   // hole at slots 3-4 (OEM Delete blanks in place)
+  const C = V3_OFF.chData;
+  check('V3 channels: count = 3 programmed, index = 0,1,4 (ChNum), rest 0xffff', blob.readUInt16LE(C) === 3 && blob.readUInt16LE(C + 2) === 0 && blob.readUInt16LE(C + 4) === 1 && blob.readUInt16LE(C + 6) === 4 && blob.readUInt16LE(C + 8) === 0xffff);
+  check('V3 channels: slot-5 record at ItemStart + 4×64, slot 3 left 0xff', blob.subarray(C + 6002 + 4 * 64, C + 6002 + 4 * 64 + 1).toString() === 'E' && blob[C + 6002 + 2 * 64] === 0xff);
+  const back = v3ParseCh(blob);
+  check('V3 channels: parse follows the index → nums 1,2,5 (old parser lost ch5)', back.map((c) => c.num).join(',') === '1,2,5' && back[2].name === 'E');
+  const b2 = Buffer.from(blob); v3WriteCh(b2, back);
+  check('V3 channels: sparse no-op rewrite byte-identical', b2.subarray(C, C + 198002).equals(blob.subarray(C, C + 198002)));
+  if (fs.existsSync('hd2-default.bin')) {   // real radio read (local only, gitignored)
+    const real = fs.readFileSync('hd2-default.bin'); const r2 = Buffer.from(real);
+    v3WriteCh(r2, v3ParseCh(real));
+    check('V3 channels: real codeplug channel block no-op byte-identical', r2.subarray(C, C + 198002).equals(real.subarray(C, C + 198002)));
+    const vf = v3ParseVfo(real); const r3 = Buffer.from(real); v3WriteVfo(r3, vf);
+    check('V3 VFOA/VFOB: block 9 parses 2 records (VFO-1/VFO-2) and re-encodes byte-identical', vf.length === 2 && vf[0].name === 'VFO-1' && vf[1].name === 'VFO-2' && r3.subarray(V3_VFOCH_OFF, V3_VFOCH_OFF + 200).equals(real.subarray(V3_VFOCH_OFF, V3_VFOCH_OFF + 200)));
+  }
+  { // Settings byte 90 (FreqSet Region) + byte 93 (Scan "Enable Scan List") — only those bytes move
+    const sb = fs.existsSync('hd2-default.bin') ? fs.readFileSync('hd2-default.bin') : Buffer.alloc(1065300, 0x11);
+    const S = V3_OFF.settingData; const e2 = Buffer.from(sb);
+    v3ApplySet(e2, { region: 1, scanListEnable: 3 } as any);
+    const diff: number[] = []; for (let i = 0; i < e2.length; i++) if (e2[i] !== sb[i]) diff.push(i - S);
+    const ps = v3ParseSet(e2) as any;
+    check('V3 settings: Region → byte 90, Enable Scan List → byte 93, nothing else changes', ps.region === 1 && ps.scanListEnable === 3 && diff.every((d) => d === 90 || d === 93));
+    const e3 = Buffer.from(sb); v3ApplySet(e3, v3ParseSet(sb) as any);
+    check('V3 settings: no-op parse→apply byte-identical (incl. 90/93)', e3.equals(sb));
+  }
+  check('V3 VFOA/VFOB: unread block (0xff) → no VFO rows (never written)', v3ParseVfo(Buffer.alloc(1065300, 0xff)).length === 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

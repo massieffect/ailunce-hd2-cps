@@ -1,6 +1,7 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
-import { BUTTON_ENUMS } from '../codeplug/mototrbo_tables.js';  // per-button feature value lists (MOTOTRBO Control Buttons)
+import { BUTTON_ENUMS } from '../codeplug/mototrbo_tables.js';
+import { V1_SETTINGS } from '../codeplug/hd2v1_radio.js';  // V1 settings schema: render the OEM screens up front, before any Read  // per-button feature value lists (MOTOTRBO Control Buttons)
 
 type Tone =
   | { type: 'off' }
@@ -27,7 +28,7 @@ interface Channel {
 const PTTID_TYPES: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End (EOT)'], [3, 'Both']];
 const SHIFT_DIRS: [number, string][] = [[0, 'Off'], [1, '+ (up)'], [2, '− (down)']];
 const TAILELIM: [number, string][] = [[0, '55°'], [1, '120°'], [2, '180°'], [3, '240°']]; // HD2 TailEliminationList (0=55, not Off)
-const GPS_INTERVAL: [number, string][] = [[0, 'Off'], ...Array.from({ length: 99 }, (_, i): [number, string] => [i + 1, `${i * 10 + 20} s`])]; // GpsInfoTxIntervalList
+const GPS_INTERVAL: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 98 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 10 + 20}s`])]; // OEM GpsInfoTxIntervalList (1 = 30s)
 interface Zone { name: string; channels: number[]; raw?: string; hidden?: boolean }
 interface RadioIdEntry { num: number; alias: string; id: number; raw?: string }
 interface V1SettingField { key: string; label: string; off: number; kind: 'byte' | 'bits' | 'bool' | 'ascii' | 'sbyte' | 'bcd' | 'bcd16' | 'flag' | 'digits' | 'freq10' | 'freqle' | 'bcdfreq2' | 'melody'; bit?: number; shift?: number; mask?: number; len?: number; min?: number; max?: number; options?: [number, string][]; unit?: string; editable?: boolean; note?: string; group?: string; screen?: string; bias?: number; block?: number; scale?: number }
@@ -55,20 +56,20 @@ const OT_CALLLISTTYPE: [number, string][] = [[255, 'None'], [0, 'Priority'], [1,
 const OT_CALLTYPE: [number, string][] = [[255, 'None'], [0, 'Voice Call'], [1, 'Quick Text']]; // b1
 // Region / sale area (vendor HD2 Info SaleAreaList: Region_US=0, Region_EU=1).
 const REGION_LABELS: Record<number, string> = { 0: 'US', 1: 'EU' };
-const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & Voice']]; // AlarmTypeList
-const ALARM_MODES: [number, string][] = [[0, 'Alarm'], [1, 'Call'], [2, 'Alarm & Call']]; // AlarmModeList
+const ALARM_TYPES: [number, string][] = [[0, 'Siren'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent & w/Voice']]; // AlarmTypeList
+const ALARM_MODES: [number, string][] = [[0, 'Emergency Alarm'], [1, 'Emergency w/Call'], [2, 'Emergency Alarm & w/Call']]; // AlarmModeList
 const ALARM_TONE: [number, string][] = [[0, 'Carrier Wave'], [1, 'CTCSS / DCS']]; // AlarmToneModeList
-const ALARM_DURATION: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]); // AlarmDurationList: (i+1)*5
-const ALARM_MIC: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]);       // AlarmMICTimeList
-const ALARM_CYCLE: [number, string][] = [[0, 'Infinite'] as [number, string], ...Array.from({ length: 13 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5} s`])]; // AlarmCycleList
-const ALARM_INTERVAL: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5} s`]);     // AlarmIntervalList: (i+1)*5
+const ALARM_DURATION: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5}`]); // AlarmDurationList: (i+1)*5
+const ALARM_MIC: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5}`]);       // AlarmMICTimeList
+const ALARM_CYCLE: [number, string][] = [[0, 'Infinite'] as [number, string], ...Array.from({ length: 13 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5}`])]; // AlarmCycleList
+const ALARM_INTERVAL: [number, string][] = Array.from({ length: 6 }, (_, i): [number, string] => [i, `${(i + 1) * 5}`]);     // AlarmIntervalList: (i+1)*5
 const SCAN_HANG: [number, string][] = Array.from({ length: 16 }, (_, i): [number, string] => [i, `${i + 1}`]); // ScanHangTimeList: (i+1)
 interface FmPreset { num: number; name: string; freqMHz: number; raw?: string }
 interface OneTouch { num: number; enabled: boolean; callType: number; quickText: number; contact: number; contactType: number; raw?: string }
 const CALL_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call'], [2, 'All Call']];
 interface EncKey { keyType: number; index: number; enabled: boolean; alias: string; keyHex: string; length: number; id: number; typeByte: number; raw: string; dirty?: boolean; }
 const ENC_TYPE_NAMES = ['Basic', 'Enhanced', 'ARC4', 'AES128', 'AES256'];
-const SETTING_NUMS = ['squelch', 'batterySave', 'micGain', 'voxThreshold', 'voxDelay', 'backlightTime', 'brightness', 'batteryDelay', 'autoShutdown', 'keyPressTime', 'menuTimer', 'tailElimValue', 'topKeyShort', 'topKeyLong', 'side1Short', 'side1Long', 'side2Short', 'side2Long',
+const SETTING_NUMS = ['region', 'scanListEnable', 'squelch', 'batterySave', 'micGain', 'voxThreshold', 'voxDelay', 'backlightTime', 'brightness', 'batteryDelay', 'autoShutdown', 'keyPressTime', 'menuTimer', 'tailElimValue', 'topKeyShort', 'topKeyLong', 'side1Short', 'side1Long', 'side2Short', 'side2Long',
   'dateFormat', 'keyboardLock', 'timeZone', 'txAliasFormat', 'loneWorkerReminder', 'loneWorkerResponse',
   'aType', 'aZone', 'aCh', 'aPwrOn', 'aDisp', 'bType', 'bZone', 'bCh', 'bPwrOn', 'bDisp'] as const;
 const SETTING_BOOLS = ['rogerBeep', 'keyBeep', 'voicePrompts', 'dmrTxBeep', 'fmTxBeep', 'nightMode', 'lowBatteryReminder', 'displayBatteryLevel', 'agc', 'smartVolume', 'screenLight', 'zoneNameDisplay', 'timeFormat12', 'batteryReport', 'autoKeyLock', 'bluetooth', 'tailElim',
@@ -77,41 +78,45 @@ const SETTING_STRS = ['pwdRead', 'pwdWrite', 'pwdPowerOn', 'machineId', 'machine
 const SCAN_MODES = ['Carrier', 'Time', 'Search'];
 const numRange = (a: number, b: number): [number, string][] => { const o: [number, string][] = []; for (let i = a; i <= b; i++) o.push([i, String(i)]); return o; };
 // Authoritative HD2 programmable-key functions (decompiled RetevisCps.Pages.HD2.KeySetting: SkList1=long, SkList2=short)
+// HD2 V3 key functions = OEM RetevisCps KeySetting SkList1 (long) / SkList2 (short), in OEM order with the OEM's English
+// labels (captured from the real UI). Top Key lists = the same + "Alarm" (29); side keys never offer Alarm.
 const KEYFUNC_LONG: [number, string][] = [
-  [0, 'None'], [1, 'Power Switch'], [2, 'Scan'], [3, 'FM Radio'], [4, 'Wake Up'], [5, 'Repeater / Talkaround'],
-  [6, 'One Touch 1'], [7, 'One Touch 2'], [8, 'One Touch 3'], [9, 'One Touch 4'], [10, 'One Touch 5'], [11, 'One Touch 6'],
+  [0, 'No Set'], [1, 'TX Power'], [2, 'Scan'], [3, 'FM Radio'], [4, 'Wake Up'], [5, 'Repeater/Talkaround'],
+  [6, 'One Key1'], [7, 'One Key2'], [8, 'One Key3'], [9, 'One Key4'], [10, 'One Key5'], [11, 'One Key6'],
   [12, 'VOX'], [13, 'Radio Kill'], [14, 'TX Digital Deviation'], [15, 'Analog Monitor'],
-  [16, '1000 Hz'], [17, '1450 Hz'], [18, '1750 Hz'], [19, '2100 Hz'],
-  [20, 'Zone +'], [21, 'Zone −'], [22, 'DMR Slot'], [23, 'Promiscuous'], [24, 'Manual Dial'], [25, 'Channel Mode'],
-  [29, 'Alarm'],
-  [34, 'NOAA Weather'], [37, 'Bluetooth'], [38, 'Half Power (0.5 W)'], [39, 'Analog Call'], [40, 'Voltage'],
-  [41, 'Key Beep'], [42, 'Encryption'], [43, 'Freq Reversal'],
+  [16, '1000Hz'], [17, '1450Hz'], [18, '1750Hz'], [19, '2100Hz'],
+  [20, 'Zone Plus'], [21, 'Zone Minus'], [22, 'DMR Slot'], [23, 'Promiscuous'], [24, 'Manu Dial'], [25, 'CH-Mode'],
+  [37, 'BlueTooth'], [38, '0.5W Power'], [39, 'Alog Call'], [40, 'Voltage'], [34, 'NOAA'], [43, 'Freq Reversal'],
+  [41, 'Key Beep'], [42, 'Encryption'],
 ];
 const KEYFUNC_SHORT: [number, string][] = KEYFUNC_LONG.filter(([id]) => id < 14 || id >= 20); // SkList2 omits 14–19
+const TKFUNC_LONG: [number, string][] = [...KEYFUNC_LONG, [29, 'Alarm']];
+const TKFUNC_SHORT: [number, string][] = [...KEYFUNC_SHORT, [29, 'Alarm']];
 // real option lists from the CPS where known, sensible ranges otherwise
 const SETTING_OPTIONS: Record<string, [number, string][]> = {
-  topKeyShort: KEYFUNC_SHORT, side1Short: KEYFUNC_SHORT, side2Short: KEYFUNC_SHORT,
-  topKeyLong: KEYFUNC_LONG, side1Long: KEYFUNC_LONG, side2Long: KEYFUNC_LONG,
-  squelch: [[0, 'Always Open'], ...numRange(1, 9)],
-  batterySave: [[0, 'Off'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']], // HD2 BatteryModeList
-  scanMode: [[0, 'Carrier Wave'], [1, 'Time'], [2, 'Search']], // HD2 ScanModeList
-  tailElimValue: [[0, '55°'], [1, '120°'], [2, '180°'], [3, '240°']], // HD2 TailEliminationList
-  dateFormat: [[0, 'YYYY/MM/DD'], [1, 'DD/MM/YYYY'], [2, 'MM/DD/YYYY']], // DateFormatList
-  keyboardLock: [[1, 'Keyboard'], [5, 'Keyboard + CH Lock'], [7, 'Keyboard + CH + PTT']], // KeyBoardLockList
-  txAliasFormat: [[0, 'ISO 7-bit'], [1, 'ISO 8-bit'], [2, 'UTF-8'], [3, 'UTF-16']], // TxAliasFormatList
-  timeZone: Array.from({ length: 25 }, (_, j): [number, string] => [j, `UTC ${j < 12 ? '' : '+'}${j - 12}:00`]), // TimeZoneList
-  aType: [[0, 'Channel'], [1, 'VFO / Frequency']], bType: [[0, 'Channel'], [1, 'VFO / Frequency']], // ChannelTypeList
-  aPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], bPwrOn: [[0, 'Last active channel'], [1, 'Designated channel']], // PowerOnList
-  aDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], bDisp: [[0, 'Frequency'], [1, 'Channel number'], [2, 'Channel name']], // ChannelDisplayList
-  // HD2 BacklightTimeList: seconds, value≤20 → N s, above → 20+(N-20)*5 s
-  backlightTime: Array.from({ length: 33 }, (_, j): [number, string] => [j, `${j <= 20 ? j : 20 + (j - 20) * 5} s`]),
-  brightness: numRange(0, 16),      // BacklightBrightnessList: 0–16
-  voxThreshold: numRange(0, 15),    // Threshold_VoxList: 0–15
-  voxDelay: Array.from({ length: 16 }, (_, v): [number, string] => [v, `${(v + 1) * 0.5} s`]),   // DelayTime_VoxList: (i+1)*0.5 s
-  batteryDelay: Array.from({ length: 16 }, (_, v): [number, string] => [v, `${(v + 1) * 5} s`]), // BatteryDelayTimeList: (i+1)*5 s
-  micGain: Array.from({ length: 21 }, (_, v): [number, string] => [v, `${v - 10} dB`]),          // MICList: {j-10}db (yours 10 = 0 dB)
+  topKeyShort: TKFUNC_SHORT, side1Short: KEYFUNC_SHORT, side2Short: KEYFUNC_SHORT,
+  topKeyLong: TKFUNC_LONG, side1Long: KEYFUNC_LONG, side2Long: KEYFUNC_LONG,
+  // OEM RetevisCps HD2 Settings option lists (text + stored values; captured from the real UI + decompiled lists, 2026-12-19)
+  squelch: numRange(0, 9),
+  batterySave: [[0, '0(Off)'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']],
+  scanMode: [[0, 'Carrier'], [1, 'Time'], [2, 'Search']],
+  tailElimValue: [[0, '55HZ'], [1, '120°'], [2, '180°'], [3, '240°']],
+  dateFormat: [[0, 'yyyy/mm/dd'], [1, 'dd/mm/yyyy'], [2, 'mm/dd/yyyy']],
+  keyboardLock: [[1, 'Keyboard'], [5, 'KeyBoard+CH Lock'], [7, 'KeyBoard+Ch+PTT']],
+  txAliasFormat: [[0, 'ISO 7Bit'], [1, 'ISO 8Bit'], [2, 'UTF-8'], [3, 'UTF-16']],
+  timeZone: Array.from({ length: 25 }, (_, j): [number, string] => [j, `UTC ${j < 12 ? '' : '+'}${j - 12}:00`]),
+  aType: [[0, 'Channel'], [1, 'VFO Frequency']], bType: [[0, 'Channel'], [1, 'VFO Frequency']],
+  aPwrOn: [[0, 'Last Active Channel'], [1, 'Designated Channel']], bPwrOn: [[0, 'Last Active Channel'], [1, 'Designated Channel']],
+  aDisp: [[0, 'Channel Frequency'], [2, 'Channel Name'], [1, 'Channel Number']], bDisp: [[0, 'Channel Frequency'], [2, 'Channel Name'], [1, 'Channel Number']],
+  backlightTime: [[0, 'Always'], ...Array.from({ length: 40 }, (_, k): [number, string] => { const j = k + 1; return [j, `${j <= 20 ? j : 20 + (j - 20) * 5}s`]; })],
+  brightness: numRange(1, 10),
+  voxThreshold: numRange(0, 15),
+  voxDelay: Array.from({ length: 10 }, (_, v): [number, string] => [v, `${(v + 1) * 0.5}s`.replace('.0s', 's')]),
+  batteryDelay: Array.from({ length: 16 }, (_, v): [number, string] => [v, `${(v + 1) * 5}s`]),
+  micGain: Array.from({ length: 21 }, (_, v): [number, string] => [v, `${v - 10}db`]),
   keyPressTime: numRange(0, 20),
-  menuTimer: [[0, 'Off'] as [number, string], ...Array.from({ length: 16 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5} s`])], // MenuExitDelayTimeList: Off + (i)*5 s
+  menuTimer: [[0, 'OFF'] as [number, string], ...Array.from({ length: 12 }, (_, i): [number, string] => [i + 1, `${(i + 1) * 5}s`])],
+  loneWorkerReminder: numRange(1, 255), loneWorkerResponse: numRange(1, 255),
   region: numRange(0, 15),
 };
 // fill a <select> with options, guaranteeing the current value is present (so no-op preserves it)
@@ -148,19 +153,21 @@ declare global {
       writeDtmfSetting(edit: DtmfSetting): Promise<{ ok: boolean; error?: string; dtmfSetting?: DtmfSetting }>;
       writeVfoScan(edit: VfoScan): Promise<{ ok: boolean; error?: string; vfoScan?: VfoScan }>;
       writeFmSetting(edit: FmSetting): Promise<{ ok: boolean; error?: string; fmSetting?: FmSetting }>;
-      readAddrBook(limit?: number): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: AddrBookEntry[] }>;
-      writeAddrBook(contacts: AddrBookEntry[]): Promise<{ ok: boolean; error?: string; written?: number }>;
+      readAddrBook(limit?: number, pwd?: string): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: AddrBookEntry[] }>;
+      writeAddrBook(contacts: AddrBookEntry[], pwd?: string): Promise<{ ok: boolean; error?: string; written?: number }>;
       writeAlarms(items: AlarmSys[]): Promise<{ ok: boolean; error?: string; alarms?: AlarmSys[] }>;
       writeDtmf(items: DtmfSys[]): Promise<{ ok: boolean; error?: string; dtmf?: DtmfSys[] }>;
       writeFm(items: FmPreset[]): Promise<{ ok: boolean; error?: string; fm?: FmPreset[] }>;
       writeOneTouch(items: OneTouch[]): Promise<{ ok: boolean; error?: string; oneTouch?: OneTouch[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
-      writeChannels(edits: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[] }>;
+      writeChannels(edits: Channel[], vfos?: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[]; vfoChannels?: Channel[] }>;
       open(): Promise<{ ok: boolean; error?: string; zoneFormat?: 'massios' | 'stock'; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       openV1(): Promise<{ ok: boolean; error?: string; readOnly?: boolean; model?: string; channelCount?: number; channels?: Channel[] }>;
+      saveV1Image(payload: Record<string, unknown>, saveAs: boolean): Promise<{ ok: boolean; error?: string; path?: string }>;
+      writeV1Image(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       saveV1(edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }>;
-      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[]; rxGroupLists?: Array<{ num: number; name: string; id: number; members: number[] }> }>;
+      readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; vfos?: { a: Channel | null; b: Channel | null }; freqset?: { rxA: [number, number]; txA: [number, number]; rxB: [number, number]; txB: [number, number] } | null; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[]; rxGroupLists?: Array<{ num: number; name: string; id: number; members: number[] }> }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
       readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
@@ -210,7 +217,7 @@ declare global {
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
-      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; rxGroupLists?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
+      writeV1(payload: { channels?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; settings?: Record<string, number | string | boolean>; zones?: Array<Record<string, unknown>>; rxGroupLists?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; oneKeyCall?: Array<Record<string, unknown>>; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; vfos?: { a?: Channel | null; b?: Channel | null }; freqset?: typeof v1Fs }): Promise<{ ok: boolean; error?: string; chunksWritten?: number }>;
       save(): Promise<{ ok: boolean; error?: string; path?: string }>;
       fwPickBase(): Promise<{ ok: boolean; error?: string; path?: string; name?: string; powerOnTone?: boolean }>;
       fwSavePatched(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -260,8 +267,10 @@ const CT_RING: Record<number, string> = { 0: 'No Style', 1: 'Ringer 1', 2: 'Ring
 const CT_ROUTE: Record<number, string> = { 0: 'Regular', 1: 'Option Board', 2: 'Non-IP Peripheral', 3: 'Broadcast' };
 const CT_TXTALERT: Record<number, string> = { 0: 'Momentary', 1: 'Repetitive' };
 const MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital']];
-const BWS: [number, string][] = [[0, '25 kHz'], [1, '20 kHz'], [3, '12.5 kHz']];
-const PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
+// HD2 V3 value→label tables = the decompiled OEM RetevisCps (ChannelItems / HD2 pages), byte fields per HD2_Channel ByteField.
+// (2026-12-19 audit: several old labels named the wrong stored value — e.g. bwCode 3 shown as "12.5 kHz", OEM = 25KHz.)
+const BWS: [number, string][] = [[1, '12.5KHz'], [3, '25KHz']];   // byte15 b0-1 (OEM BandWidthList)
+const PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Middle'], [3, 'High']];   // byte15 b2-3 (OEM PowerELLMHList)
 // V1 (C7000) radio has four TX power levels (Extra Low / Low / Mid / High) with its own encoding.
 const V1_PWS: [number, string][] = [[0, 'Extra Low'], [1, 'Low'], [2, 'Mid'], [3, 'High']];
 // HD2 V1 Time-Out Timer: byte 0 = Endless, byte N = N*15 s (15..600). Verified on HW (byte 2 = 30 s).
@@ -302,16 +311,17 @@ const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
 const ANY_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
 const ANY_BWS: [number, string][] = [[0, '12.5 kHz'], [1, '25 kHz']];
 const ANY_MODES: [number, string][] = [[0, 'A-Analog'], [1, 'D-Digital'], [2, 'A+D TX A'], [3, 'D+A TX D']];
-const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Color Code Match'], [2, 'Channel Free'], [3, 'Receive Only']];
+const ADMITS: [number, string][] = [[0, 'Always'], [1, 'Channel Free'], [2, 'Color Code'], [3, 'Prohibit TX']];        // digital (OEM LaunchPermissions)
+const ADMITS_ANA: [number, string][] = [[0, 'Always'], [1, 'Channel Free'], [2, 'Code Match'], [3, 'Prohibit TX']];   // analog — same byte29 b6-7
 const SLOTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
-const ENCTYPES: [number, string][] = [[0, 'None'], [1, 'Normal'], [2, 'Enhanced'], [3, 'AES128'], [4, 'AES256']];
+const ENCTYPES: [number, string][] = [[1, 'Normal'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];   // byte43 b0-3 (OEM EncryptType)
 const STEPS: [number, string][] = [[0, '2.5'], [1, '5'], [2, '6.25'], [3, '10'], [4, '12.5'], [5, '20'], [6, '25'], [7, '50']];
-const HD2_STEP: [number, string][] = [[0, '2.5K'], [1, '5K'], [2, '6.25K'], [3, '10K'], [4, '12.5K'], [5, '25K'], [6, '50K'], [7, '100K']]; // HD2 channel VFO step (byte31 b4-7; CPS "VFO Step Fre", default 2.5K)
+const HD2_STEP: [number, string][] = [[0, '2.5K'], [1, '5K'], [2, '6.25K'], [3, '10K'], [4, '12.5K'], [5, '20K'], [6, '25K'], [7, '30K'], [8, '50K']];   // byte31 b4-7 (OEM VFOFreStepList) // HD2 channel VFO step (byte31 b4-7; CPS "VFO Step Fre", default 2.5K)
 const CONTACT_TYPES: [number, string][] = [[0, 'Group Call'], [1, 'Private Call']];
 // HD2 channel "TX Contact Name Type" (TxContactType bit19): 0=Priority Contacts, 1=Normal/Address-Book Contacts (per decompiled CPS).
 const TXCONTACT_NAMETYPE: [number, string][] = [[0, 'Priority Contacts'], [1, 'Normal Contacts']];
-const DMR_MODES: [number, string][] = [[0, 'Simplex'], [1, 'Repeater'], [2, 'Dual Slot']];
-const TALKAROUND: [number, string][] = [[0, 'Off'], [1, 'Talkaround'], [2, 'Reversal']];
+const DMR_MODES: [number, string][] = [[0, 'Simplex'], [1, 'Repeater'], [2, 'Double Slot']];
+const TALKAROUND: [number, string][] = [[0, 'OFF'], [1, 'Freq Reversal'], [2, 'Talk Around']];   // byte30 b3-4 (OEM IsOffline_ReversalEnable)
 const CTCSS_HZ = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
 const DCS_CODES = [23, 25, 26, 31, 32, 36, 43, 47, 51, 53, 54, 65, 71, 72, 73, 74, 114, 115, 116, 122, 125, 131, 132, 134, 143, 145, 152, 155, 156, 162, 165, 172, 174, 205, 212, 223, 225, 226, 243, 244, 245, 246, 251, 252, 255, 261, 263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332, 343, 346, 351, 356, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 446, 452, 454, 455, 462, 464, 465, 466, 503, 506, 516, 523, 526, 532, 546, 565, 606, 612, 624, 627, 631, 632, 654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754];
 
@@ -968,6 +978,7 @@ function applyPageVisibility(model: string) {
   // Record/Firmware/Picture/etc. tools mirror its CPS; the HD2 uses its own left-nav Firmware page).
   // data-tool-radio may list several models (space-separated), e.g. the Anytone pair "d878 gdat10g".
   document.querySelectorAll<HTMLElement>('[data-tool-radio]').forEach((el) => { el.hidden = !(el.dataset.toolRadio ?? '').split(/\s+/).includes(model); });
+  document.querySelectorAll<HTMLElement>('[data-hide-radio]').forEach((el) => { el.hidden = (el.dataset.hideRadio ?? '').split(/\s+/).includes(model); });
   const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : trbo ? TRBO_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
@@ -1013,7 +1024,8 @@ async function refresh() {
 $('refresh').onclick = refresh;
 let progressTarget: { btn: HTMLButtonElement; label: string } | null = null; // shows % on a button during a transfer
 let codeplugLoaded = false; // true once a codeplug has been read or opened (so Write can re-flash it)
-let v1Mode = false;         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
+let v1Mode = false;
+let v1TwImage = false;       // the open V1 document is a full OEM .tw image (Save re-encodes the whole codeplug)         // true when a V1 (.tw) codeplug is loaded — Save writes a .tw, not .json
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
 let bfDtmf: { codes: string[]; ani: string; alarm: string } = { codes: [], ani: '', alarm: '' };  // BF DTMF code table
 let bfDtmfDirty = false;
@@ -1112,7 +1124,8 @@ function settingControl(f: V1SettingField): string {
   if (settingIsBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
   if (f.options) {
     // Show the live value even if its code isn't labelled yet (e.g. an un-mapped key-function code).
-    const opts = f.options.some((o) => o[0] === v) ? f.options : [...f.options, [Number(v), `(code ${Number(v)})`] as [number, string]];
+    // Before any Read (v undefined) just show the list — never a bogus "(code NaN)" entry.
+    const opts = v === undefined || f.options.some((o) => o[0] === v) ? f.options : [...f.options, [Number(v), `(code ${Number(v)})`] as [number, string]];
     return `<select data-skey="${f.key}">${opts.map((o) => `<option value="${o[0]}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
   }
   return `<input type="number" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 255}"${f.scale ? ` step="${f.scale}"` : ''}>`;
@@ -1126,7 +1139,7 @@ function wireSettingInputs(host: HTMLElement) {
       const input = el as HTMLInputElement;
       let val: number | boolean | string;
       if (input.type === 'checkbox') val = input.checked;
-      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'melody') val = input.value;
+      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'melody' || f.kind === 'bcd') val = input.value;
       else val = Number(input.value);
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;
@@ -1138,7 +1151,81 @@ function wireSettingInputs(host: HTMLElement) {
     });
   });
 }
+// ── HD2 V1 "Setting" screen = 1:1 the RETEVIS Ailunce HD2 V1.10 CPS (captured from the real CPS under Wine,
+// 2026-12-19: screenshot + every control's exact item list via the Win32 control dump). Five group boxes, two label |
+// control columns, labels VERBATIM (incl. the OEM's colon/no-colon and unit spelling), option lists in OEM order.
+// Row = [left key, right key]; null = empty cell. '#date' / '#ponpwd' render without a label (as in the OEM).
+const V1_SETTING_LAYOUT: Array<{ legend: string; rows: Array<[string | null, string | null]> }> = [
+  { legend: 'Password Setting', rows: [['enableWritePwd', 'enableReadPwd'], ['writePwd', 'readPwd']] },
+  { legend: 'Basic Attributes', rows: [
+    ['voicePrompt', 'noiseTailMode'], ['englishVoice', 'noiseTailElim'], ['squelch', 'powerOnKeylock'], ['repeaterConnect', 'autoKeyLock'],
+    ['abScanTimeDual', 'keyBeep'], ['powerSave', 'rogerBeep'], ['wakeupSpeed', 'dualWatch'], ['privGroupResp', 'acceptKill'],
+    ['loneWorkerResp', 'acceptWakeup'], ['loneWorkerPrealarm', 'talkPermitDigital'], ['defaultZoneA', 'talkPermitAnalog'],
+    ['defaultZoneB', 'noRxInfoMenu'], ['vfoLock', 'rxInfoBright'], ['keyboardLock', 'missedCall'], ['timeFormat24', 'rxInfoDispTime'],
+    ['dateFormat', 'menuTimer'], [null, 'doublePTT']] },
+  { legend: 'Display', rows: [['activeBandPowerOn', 'powerOnPwdEnable'], ['backlight', 'powerOnPwd'], ['brightness', 'nightMode']] },
+  { legend: 'Mic Setting', rows: [['voxDelay', 'pttCancelVox'], ['micGain', 'headsetVox']] },
+  { legend: 'Emergency', rows: [['emergencyMode', 'alarmTxTime'], [null, 'alarmIdleTime']] },
+];
+// OEM label text per key (verbatim from the OEM screen). '' = the OEM shows no label for that control.
+const V1_SETTING_LABELS: Record<string, string> = {
+  enableWritePwd: 'Enable Write Password', enableReadPwd: 'Enable Read Password', writePwd: 'Write Password', readPwd: 'Read Password',
+  voicePrompt: 'KeyPress Voice-assist', noiseTailMode: 'Noise Tail Elimination Mode:', englishVoice: 'Keypress Voice Language:',
+  noiseTailElim: 'Noise Tail Elimination', squelch: 'Squelch Level:', powerOnKeylock: 'Keylock at Power-on:', repeaterConnect: 'Repeater Connect',
+  autoKeyLock: 'Auto Keylock After 15sec:', abScanTimeDual: 'A/B Scan Time in Dual Band(s):', keyBeep: 'Key Beep Tones:',
+  powerSave: 'Battery Powersave Mode:', rogerBeep: 'Roger Beep:', wakeupSpeed: 'Wakeup Speed From Powersave:', dualWatch: 'Dual Watch Band A/B(BDR):',
+  privGroupResp: 'Priv/Group Call Response', acceptKill: 'Accept Radio Kill Cmd:', loneWorkerResp: 'Lone Worker Response Time(m)',
+  acceptWakeup: 'Accept Radio Wakeup Cmd:', loneWorkerPrealarm: 'Lone Worker Pre-Alarm(s):', talkPermitDigital: 'Talk Permit Tone(Digital):',
+  defaultZoneA: 'Default Zone Band A:', talkPermitAnalog: 'Talk Permit Tone(Analogue):', defaultZoneB: 'Default Zone Band B:',
+  noRxInfoMenu: 'No RX Info when Operating Menu:', vfoLock: 'VFO Lock:', rxInfoBright: 'RX Info Bright Screen:', keyboardLock: 'Keyboard Lock:',
+  missedCall: 'Missed Call Reminder', timeFormat24: 'Time Format Selection', rxInfoDispTime: 'RX Info Display Time(s):', dateFormat: '',
+  menuTimer: 'Menu Exit Time(s):', doublePTT: 'Double PTT:', activeBandPowerOn: 'Active Band At', powerOnPwdEnable: 'Power-on Password',
+  backlight: 'BackLight Time(s)', powerOnPwd: '', brightness: 'Backlight Brightness Level:', nightMode: 'Night Mode Switch:',
+  voxDelay: 'VOX Delay Time:', pttCancelVox: 'Press PTT to cancel VOX:', micGain: 'Mic Gain:', headsetVox: 'Insert Headset Activates VOX:',
+  emergencyMode: 'Emergency Mode:', alarmTxTime: 'Alarm TX Time(s):', alarmIdleTime: 'Alarm Idle Time(s):',
+};
+// OEM greying (from the dump's enabled flags): each password box is enabled only while its checkbox is ticked.
+const V1_SETTING_ENABLE: Record<string, string> = { writePwd: 'enableWritePwd', readPwd: 'enableReadPwd', powerOnPwd: 'powerOnPwdEnable' };
+function renderV1SettingOem(): void {
+  const host = document.getElementById('view-settings'); if (!host) return;
+  const byKey = new Map(v1SettingsSchema.map((f) => [f.key, f] as const));
+  const cell = (k: string | null): string => {
+    if (!k) return '<span></span><span></span>';
+    const f = byKey.get(k); if (!f) return '<span></span><span></span>';
+    const lab = V1_SETTING_LABELS[k] ?? f.label;
+    // Default Zone Band A/B: OEM list = "No Zone" + the codeplug's zones (0 = No Zone, n = zone row n).
+    const ff = (k === 'defaultZoneA' || k === 'defaultZoneB') ? { ...f, options: [[0, 'No Zone'], ...zones.map((z, i) => [i + 1, z.name] as [number, string])] as [number, string][] } : f;
+    let ctl = settingControl(ff);
+    // Password boxes: the OEM shows a 6-character text box (default "000000").
+    if (k === 'writePwd' || k === 'readPwd' || k === 'powerOnPwd') {
+      const pv = String(v1Settings[k] ?? '') || '000000';
+      ctl = `<input type="text" data-skey="${k}" maxlength="6" value="${esc(pv)}"${f.editable ? '' : ' readonly title="Password encoding not yet verified against the OEM — read-only"'}>`;
+    }
+    const en = V1_SETTING_ENABLE[k];
+    if (en && !v1Settings[en]) ctl = ctl.replace(/^<(input|select)/, '<$1 disabled');
+    return `<label>${esc(lab)}</label>${ctl}`;
+  };
+  host.innerHTML = `<div class="v1-oem-title">Setting</div>` + V1_SETTING_LAYOUT.map((g) =>
+    `<fieldset class="v1-oem-grp"><legend>${esc(g.legend)}</legend><div class="v1-oem-form">${g.rows.map(([l, r]) => cell(l) + cell(r)).join('')}</div></fieldset>`).join('');
+  wireSettingInputs(host);
+  // live greying: toggling an Enable checkbox enables/disables its password box
+  for (const [box, chk] of Object.entries(V1_SETTING_ENABLE)) {
+    const c = host.querySelector<HTMLInputElement>(`[data-skey="${chk}"]`), t = host.querySelector<HTMLInputElement>(`[data-skey="${box}"]`);
+    if (c && t) c.addEventListener('change', () => { t.disabled = !c.checked; });
+  }
+}
+// ── HD2 V1 "Basic Information" = 1:1 the OEM V1.10 form: three DISABLED text boxes, in OEM order, shown up front
+// (empty) and filled by a Read. No Model/Channels/Zones rows (not on the OEM screen).
+let v1Info: { serial: string; date: string; firmware: string } = { serial: '', date: '', firmware: '' };
+function renderV1BasicInfo(): void {
+  const box = document.getElementById('infoBox'); if (!box) return;
+  const t = document.getElementById('infoTitle'); if (t) { t.textContent = 'Basic Information'; t.className = 'v1-oem-title'; }
+  box.className = '';
+  const row = (lab: string, v: string) => `<label>${esc(lab)}</label><input type="text" disabled value="${esc(v)}">`;
+  box.innerHTML = `<div class="v1-oem-info">${row('Serial No:', v1Info.serial)}${row('Version Date:', v1Info.date)}${row('Firmware Version:', v1Info.firmware)}</div>`;
+}
 function renderV1Settings() {
+  if (v1Mode) { renderV1SettingOem(); return; }
   const host = document.getElementById('view-settings');
   if (!host) return;
   // Group fields into CPS-style categories (fieldsets), like the HD2 V3 settings page.
@@ -1170,8 +1257,44 @@ function renderV1ScreenFields(viewId: string, screen: string, title: string, int
     <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>`;
   wireSettingInputs(host);
 }
-function renderV1KeySetting() { renderV1ScreenFields('view-v1keysetting', 'keysetting', 'Key Setting', 'Side Key 1, Side Key 2 and the Emergency key, each with a Short-press and Long-press function. Function list + byte codes are 1:1 with the OEM HD2 V1 CPS.'); }
-function renderV1VfoScan() { renderV1ScreenFields('view-v1vfoscan', 'vfoscan', 'VFO Scan / Priority CH', 'Scanning mode, VHF/UHF scan frequency bounds, Priority Scan and its channel. A scan bound of 0 = off.'); }
+// ── HD2 V1 "Key Setting" = 1:1 the OEM screen: a 3×2 grid (rows Side Key 1 / Side Key 2 / Emergency Key; columns
+// Long Press (left) | Short Press (right)). Option lists VERBATIM from the OEM control dump, in OEM order — the Long list
+// carries Analog Monitor + the 4 tone keys, the Short list doesn't; the Emergency Key lists add "Emergency". Each name
+// maps to the radio's stored byte via V1 KEYFUNC (codes HW-/oracle-confirmed).
+const V1_KEY_LONG = ['No set', 'High/Mid/Low Power Switch', 'Scan', 'Radio', 'Wake Up', 'Repeater/Talkaround', 'One Key1', 'One Key2', 'One Key3', 'One Key4', 'One Key5', 'One Key6', 'VOX', 'Transceive Inhibit', 'TX Digital Deviation', 'Analog Monitor', '1000Hz', '1450Hz', '1750Hz', '2100Hz', 'Zone Plus', 'Zone Minus', 'DMR Slot', 'Promiscuous', 'Manu Dial', 'CH-Mode', 'Bluetooth Switch', '0.5W Low Power Switch', 'Analog Call', 'Current Voltage', 'NOAA CH Switch', 'Freq Reversal', 'Key Beep', 'Encryption'];
+const V1_KEY_SHORT = ['No set', 'High/Mid/Low Power Switch', 'Scan', 'Radio', 'Wake Up', 'Repeater/Talkaround', 'One Key1', 'One Key2', 'One Key3', 'One Key4', 'One Key5', 'One Key6', 'VOX', 'Transceive Inhibit', 'Zone Plus', 'Zone Minus', 'DMR Slot', 'Promiscuous', 'Manu Dial', 'CH-Mode', 'Bluetooth Switch', '0.5W Low Power Switch', 'Analog Call', 'Current Voltage', 'NOAA CH Switch', 'TX Digital Deviation', 'Freq Reversal', 'Key Beep', 'Encryption'];
+function renderV1KeySettingOem(): void {
+  const host = document.getElementById('view-v1keysetting'); if (!host) return;
+  const byKey = new Map(v1SettingsSchema.map((f) => [f.key, f] as const));
+  const codeOf = new Map<string, number>(); for (const f of v1SettingsSchema) if (f.screen === 'keysetting') for (const [c, n] of f.options ?? []) codeOf.set(n, c);
+  const sel = (key: string, names: string[]) => {
+    const f = byKey.get(key); const v = Number(v1Settings[key] ?? 0);
+    const opts = names.filter((n) => codeOf.has(n)).map((n) => [codeOf.get(n)!, n] as [number, string]);
+    if (!opts.some(([c]) => c === v)) opts.push([v, `(code ${v})`]);
+    return `<select data-skey="${key}"${f ? '' : ' disabled'}>${opts.map(([c, n]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  };
+  const row = (lab: string, longKey: string, shortKey: string, emer: boolean) =>
+    `<label>${lab}</label>${sel(longKey, emer ? [...V1_KEY_LONG, 'Emergency'] : V1_KEY_LONG)}${sel(shortKey, emer ? [...V1_KEY_SHORT, 'Emergency'] : V1_KEY_SHORT)}`;
+  host.innerHTML = `<div class="v1-oem-title">Key Setting</div>
+    <div class="v1-oem-keygrid"><span></span><b>Long Press</b><b>Short Press</b>
+      ${row('Side Key 1:', 'key1Long', 'key1Short', false)}${row('Side Key 2:', 'key2Long', 'key2Short', false)}${row('Emergency Key:', 'emergencyLong', 'emergencyShort', true)}</div>`;
+  wireSettingInputs(host);
+}
+function renderV1KeySetting() {
+  if (v1Mode) { renderV1KeySettingOem(); return; } renderV1ScreenFields('view-v1keysetting', 'keysetting', 'Key Setting', 'Side Key 1, Side Key 2 and the Emergency key, each with a Short-press and Long-press function. Function list + byte codes are 1:1 with the OEM HD2 V1 CPS.'); }
+// HD2 V1 "VFO Scan / Priority CH" = 1:1 the OEM V1.10 form: one plain label|control column, OEM labels and order,
+// rendered up front (OEM defaults 136/174/400/470, TO) and filled by a Read.
+const V1_VFOSCAN_DEFAULTS: Record<string, number | boolean> = { scanModeV1: 0, vfoVhfStart: 136, vfoVhfEnd: 174, vfoUhfStart: 400, vfoUhfEnd: 470, priorityScan: false };
+function renderV1VfoScan() {
+  const host = document.getElementById('view-v1vfoscan'); if (!host) return;
+  for (const [k, v] of Object.entries(V1_VFOSCAN_DEFAULTS)) if (v1Settings[k] === undefined) v1Settings[k] = v;
+  const fields = v1SettingsSchema.filter((f) => f.screen === 'vfoscan');
+  const ctl = (f: V1SettingField) => f.kind === 'bcdfreq2'
+    ? `<input type="text" data-skey="${f.key}" value="${Number(v1Settings[f.key]) || ''}" style="width:160px">`
+    : f.key === 'priorityScanCh' ? `<input type="text" data-skey="${f.key}" value="${v1Settings[f.key] ?? ''}" style="width:160px">` : settingControl(f);
+  host.innerHTML = `<div class="v1-oem-title">VFO Scan / Priority CH</div><div class="v1-oem-info">${fields.map((f) => `<label>${esc(f.label)}</label>${ctl(f)}`).join('')}</div>`;
+  wireSettingInputs(host);
+}
 // HD2 V1 One Key Call screen (6-slot call table + SMS lead time + 16 one-key messages). Matches the
 // OEM "One Key Call" screen 1:1. Codec = parse/encodeV1OneKeyCall (config 0x29D0, 7 bytes/slot).
 // Call Mode = 0 None / 1 Digital. contactRef (u32 LE) encodes Call List: 0=None, 1..N=Address Book idx,
@@ -1179,7 +1302,7 @@ function renderV1VfoScan() { renderV1ScreenFields('view-v1vfoscan', 'vfoscan', '
 // HW-confirmed, so those two controls are display-only (disabled) until a capture-diff pins them.
 const V1OKC_MODE: [number, string][] = [[0, 'None'], [1, 'Digital']];
 const V1OKC_CALLLIST: [number, string][] = [[0, 'None'], [1, 'Priority'], [2, 'Address Book']];
-const V1OKC_CALLTYPE: [number, string][] = [[0, 'None'], [1, 'Voice Call'], [2, 'Quick Text']]; // byte values HW-confirmed 2026-12-03
+const V1OKC_CALLTYPE: [number, string][] = [[0, 'None'], [1, 'Call'], [2, 'Message']]; // byte values HW-confirmed 2026-12-03; labels = OEM in-cell list (oracle 2026-12-19)
 function okcDeriveList(ref: number): number { return ref === 0 ? 0 : ref >= 100001 ? 1 : 2; }
 function okcRef(callList: number, pri: number, addr: number): number {
   if (callList === 1) return pri > 0 ? 100000 + pri : 0;   // Priority
@@ -1188,9 +1311,13 @@ function okcRef(callList: number, pri: number, addr: number): number {
 }
 function renderV1OneKey() {
   const host = document.getElementById('okcRows'); if (!host) return;
+  // OEM shows all 6 slots up front, every cell "None" (= an all-zero slot) until a Read fills them.
+  while (v1OneKey.length < 6) v1OneKey.push({ num: v1OneKey.length + 1, mode: 0, contactRef: 0, callType: 0, quickMsg: 0 });
   const sel = (opts: [number, string][], v: number) => opts.map(([val, l]) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  const priOpts: [number, string][] = [[0, '—'], ...contacts.map((c, i): [number, string] => [i + 1, `${i + 1} — ${c.alias || '(no alias)'}`])];
-  const addrOpts: [number, string][] = [[0, '—']];  // address book read as empty on this radio
+  // OEM (oracle 2026-12-19): Priority lists the non-All-Call priority contacts by alias (no None); cells are gated — Call Mode
+  // None ⇒ Call List / Call Type / Quick Message offer only None; Call List None ⇒ Call Type only None.
+  const priOpts: [number, string][] = contacts.map((c, i): [number, string] => [i + 1, c.alias || `CALL${i + 1}`]).filter(([i]) => contacts[i - 1].callType !== 2);
+  const addrOpts: [number, string][] = [[0, '']];  // address book entries are typed by number in the OEM
   host.innerHTML = v1OneKey.map((o, i) => {
     const list = okcDeriveList(o.contactRef);
     const pri = o.contactRef >= 100001 ? o.contactRef - 100000 : 0;
@@ -1198,23 +1325,26 @@ function renderV1OneKey() {
     return `<tr data-i="${i}">
     <td class="num">${o.num}</td>
     <td><select class="okc-mode">${sel(V1OKC_MODE, o.mode)}</select></td>
-    <td><select class="okc-list">${sel(V1OKC_CALLLIST, list)}</select></td>
+    <td><select class="okc-list">${sel(o.mode ? V1OKC_CALLLIST : [[0, 'None']], list)}</select></td>
     <td><select class="okc-pri"${list === 1 ? '' : ' disabled'}>${sel(priOpts, pri)}</select></td>
-    <td><select class="okc-addr"${list === 2 ? '' : ' disabled'}>${sel(addrOpts, addr)}</select></td>
-    <td><select class="okc-ctype">${sel(V1OKC_CALLTYPE, o.callType)}</select></td>
-    <td><select class="okc-qmsg"${o.callType === 2 ? '' : ' disabled'} title="${o.callType === 2 ? '' : 'Call Type must be Quick Text'}">${sel([[0, 'None'], ...quickText.map((q, k): [number, string] => [k + 1, `${k + 1} — ${q.text || '(empty)'}`])], o.quickMsg)}</select></td></tr>`;
-  }).join('') || '<tr><td colspan="7" class="placeholder">No one-key call slots.</td></tr>';
+    <td>${list === 2 ? `<input class="okc-addr" type="text" value="${addr || ''}" style="width:80px">` : `<select class="okc-addr" disabled>${sel(addrOpts, 0)}</select>`}</td>
+    <td><select class="okc-ctype">${sel(o.mode && list ? V1OKC_CALLTYPE : [[0, 'None']], o.callType)}</select></td>
+    <td><select class="okc-qmsg"${o.callType === 2 ? '' : ' disabled'}>${sel([[0, 'None'], ...(o.mode && o.callType === 2 ? quickText.map((q, k): [number, string] => [k + 1, q.text || String(k + 1)]).filter(([, t]) => t) : [])], o.quickMsg)}</select></td></tr>`;
+  }).join('');
   host.querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const o = v1OneKey[parseInt(tr.dataset.i!, 10)];
     const recompute = () => {
       const list = parseInt(tr.querySelector<HTMLSelectElement>('.okc-list')!.value, 10);
-      const pri = parseInt(tr.querySelector<HTMLSelectElement>('.okc-pri')!.value, 10) || 0;
-      const addr = parseInt(tr.querySelector<HTMLSelectElement>('.okc-addr')!.value, 10) || 0;
+      let pri = parseInt(tr.querySelector<HTMLSelectElement>('.okc-pri')!.value, 10) || 0;
+      let addr = parseInt(tr.querySelector<HTMLSelectElement>('.okc-addr')!.value, 10) || 0;
+      if (list === 1 && !pri) pri = priOpts[0]?.[0] ?? 1;   // OEM: the Priority cell always holds a contact
+      if (list === 2 && !addr) addr = 1;
       o.contactRef = okcRef(list, pri, addr);
+      if (list === 0) { o.callType = 0; o.quickMsg = 0; }   // OEM cascade
       v1OneKeyDirty = true;
       renderV1OneKey();  // re-render to enable/disable the Priority/Address Book cells
     };
-    tr.querySelector<HTMLSelectElement>('.okc-mode')!.addEventListener('input', (e) => { o.mode = parseInt((e.target as HTMLSelectElement).value, 10); v1OneKeyDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.okc-mode')!.addEventListener('input', (e) => { o.mode = parseInt((e.target as HTMLSelectElement).value, 10); if (!o.mode) { o.contactRef = 0; o.callType = 0; o.quickMsg = 0; } v1OneKeyDirty = true; renderV1OneKey(); });   // OEM cascade
     tr.querySelector<HTMLSelectElement>('.okc-list')!.addEventListener('input', recompute);
     tr.querySelector<HTMLSelectElement>('.okc-pri')!.addEventListener('input', recompute);
     tr.querySelector<HTMLSelectElement>('.okc-addr')!.addEventListener('input', recompute);
@@ -1229,30 +1359,29 @@ function renderV1OneKey() {
   // 16 one-key messages (shared with the quickText store) — editable inline, matching the OEM screen.
   const mhost = document.getElementById('okcMsgRows');
   if (mhost) {
-    mhost.innerHTML = quickText.length
-      ? quickText.map((q, i) => `<tr><td class="num">${i + 1}</td><td><input class="okc-msg" data-i="${i}" value="${esc(q.text)}" maxlength="32" style="width:100%"></td></tr>`).join('')
-      : '<tr><td colspan="2" class="placeholder">No one-key messages.</td></tr>';
+    // OEM: 16 fixed rows, blank until filled. Typing into a row past the stored list extends the list to it.
+    mhost.innerHTML = Array.from({ length: 16 }, (_, i) => `<tr><td class="num">${i + 1}</td><td><input class="okc-msg" data-i="${i}" value="${esc(quickText[i]?.text ?? '')}" maxlength="32" style="width:100%"></td></tr>`).join('');
     mhost.querySelectorAll<HTMLInputElement>('input.okc-msg').forEach((inp) => {
-      inp.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; quickText[parseInt(t.dataset.i!, 10)].text = t.value; quickTextDirty = true; });
+      inp.addEventListener('input', (e) => {
+        const t = e.target as HTMLInputElement; const i = parseInt(t.dataset.i!, 10);
+        while (quickText.length <= i) quickText.push({ num: quickText.length + 1, text: '' });
+        quickText[i].text = t.value; quickTextDirty = true;
+      });
     });
   }
   // SMS Lead Time — stored at 0x2997 as seconds×10 (HW-confirmed 2026-12-03). v1Settings.smsLeadTime is the
   // raw byte; show byte/10, write back round(value×10). Flows through the normal settings write (settingsDirty).
-  const lead = document.getElementById('okcSmsLead') as HTMLInputElement | null;
+  // OEM = a dropdown 0.0 … 20.0 (201 items).
+  const lead = document.getElementById('okcSmsLead') as HTMLSelectElement | null;
   if (lead) {
-    const raw = Number(v1Settings['smsLeadTime'] ?? 0);
-    lead.value = (raw / 10).toFixed(1);
-    lead.oninput = () => {
-      let s = parseFloat(lead.value); if (!Number.isFinite(s)) s = 0;
-      s = Math.max(0, Math.min(20, s));
-      v1Settings['smsLeadTime'] = Math.round(s * 10);
-      settingsDirty = true;
-    };
+    const raw = Math.max(0, Math.min(200, Number(v1Settings['smsLeadTime'] ?? 0) || 0));
+    lead.innerHTML = Array.from({ length: 201 }, (_, n) => `<option value="${n}"${n === raw ? ' selected' : ''}>${(n / 10).toFixed(1)}</option>`).join('');
+    lead.onchange = () => { v1Settings['smsLeadTime'] = parseInt(lead.value, 10); settingsDirty = true; };
   }
 }
 // HD2 V1 Encryption screen — all 5 OEM tabs, each a 16-key table (HW-validated byte-exact 2026-12-03).
 // Normal = 4-digit decimal; Enhanced = up to 32 decimal digits; ARC4/AES128/AES256 = hex (14/32/64 chars).
-const V1ENC_TABS: [string, string][] = [['normal', 'Normal'], ['enhanced', 'Enhanced'], ['arc4', 'ARC4'], ['aes128', 'AES128'], ['aes256', 'AES256']];
+const V1ENC_TABS: [string, string][] = [['normal', 'Normal Encryption'], ['enhanced', 'Enhanced Encryption'], ['arc4', 'ARC4 Algorithm'], ['aes128', 'AES128 Algorithm'], ['aes256', 'AES256 Algorithm']];  // OEM tab captions
 // per-tab: field key, input filter (number|hex), max chars, column hint
 const V1ENC_SPEC: Record<string, { kind: 'num' | 'hex'; max: number; hint: string }> = {
   normal:   { kind: 'num', max: 4,  hint: '4 digits (0000–9999)' },
@@ -1269,7 +1398,7 @@ function renderV1Enc() {
   const tabs = document.getElementById('v1encTabs'); const body = document.getElementById('v1encBody');
   if (!tabs || !body) return;
   tabs.innerHTML = V1ENC_TABS.map(([id, label]) =>
-    `<button class="v1enc-tab${id === v1EncTab ? ' primary' : ''}" data-tab="${id}">${esc(label)}</button>`).join('');
+    `<button class="v1enc-tab oem-tab${id === v1EncTab ? ' active' : ''}" data-tab="${id}">${esc(label)}</button>`).join('');
   tabs.querySelectorAll<HTMLButtonElement>('.v1enc-tab').forEach((btn) => {
     btn.addEventListener('click', () => { v1EncTab = btn.dataset.tab!; renderV1Enc(); });
   });
@@ -1278,9 +1407,9 @@ function renderV1Enc() {
   const disp = (v: number | string | null): string => v == null ? '' : (v1EncTab === 'normal' ? String(v).padStart(4, '0') : String(v));
   const font = spec.kind === 'hex' ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.5px;' : '';
   body.innerHTML = `<div class="gridwrap" style="max-height:calc(100vh - 240px)">
-    <table class="grid"><thead><tr><th class="num">Key No.</th><th>Key Value <span class="muted" style="font-weight:400">(${esc(spec.hint)}, blank = empty)</span></th></tr></thead>
+    <table class="grid"><thead><tr><th class="num">Key No.</th><th>Key Value</th></tr></thead>
     <tbody id="v1encRows">${rows.map((v, i) =>
-      `<tr><td class="num">${i + 1}</td><td><input class="v1enc-key" data-i="${i}" inputmode="${spec.kind === 'num' ? 'numeric' : 'text'}" maxlength="${spec.max}" value="${esc(disp(v))}" placeholder="—" style="width:${width}px;${font}"></td></tr>`).join('')}
+      `<tr><td class="num">${i + 1}</td><td><input class="v1enc-key" data-i="${i}" inputmode="${spec.kind === 'num' ? 'numeric' : 'text'}" maxlength="${spec.max}" value="${esc(disp(v))}" style="width:${width}px;${font}"></td></tr>`).join('')}
     </tbody></table></div>`;
   body.querySelectorAll<HTMLInputElement>('input.v1enc-key').forEach((inp) => {
     inp.addEventListener('input', (e) => {
@@ -1309,37 +1438,46 @@ function renderV1Dtmf() {
     (withOff ? ['OFF', ...DTMF_SEP] : DTMF_SEP).map((c) => `<option value="${esc(c)}"${c === sel ? ' selected' : ''}>${esc(c)}</option>`).join('');
   const intervalSel = charVal(d.intervalChar) || 'A';
   const groupSel = (d.groupCode >= 0 && d.groupCode < 16) ? DTMF_CHARSET[d.groupCode] : 'OFF';
-  const num = (id: string, val: number, step: string, max: number) =>
-    `<input id="${id}" type="number" min="0" max="${max}" step="${step}" value="${val}" style="width:110px">`;
-  const txt = (id: string, val: string, max: number, ph = 'DTMF digits') =>
-    `<input id="${id}" maxlength="${max}" value="${esc(val)}" placeholder="${esc(ph)}" spellcheck="false" style="width:200px;font-family:ui-monospace,Menlo,monospace">`;
-  host.innerHTML = `<h2>DTMF</h2>
+  // OEM V1.10: the four timing fields are dropdowns (item lists verbatim from the OEM control dump).
+  const pick = (id: string, list: number[], val: number, fmt: (n: number) => string = String) => {
+    const has = list.some((n) => Math.abs(n - val) < 1e-6);
+    const opts = has ? list : [val, ...list];
+    return `<select id="${id}" style="width:113px">${opts.map((n) => `<option value="${n}"${Math.abs(n - val) < 1e-6 ? ' selected' : ''}>${fmt(n)}</option>`).join('')}</select>`;
+  };
+  const r10 = (a: number, b: number) => { const o: number[] = []; for (let n = a; n <= b; n += 10) o.push(n); return o; };
+  const resetList = Array.from({ length: 251 }, (_, k) => k / 10);
+  const txt = (id: string, val: string, max: number) =>
+    `<input id="${id}" maxlength="${max}" value="${esc(val)}" spellcheck="false" style="width:200px">`;
+  host.innerHTML = `<div class="v1-oem-title">DTMF</div>
     <div class="frow" style="align-items:flex-start;gap:28px;flex-wrap:wrap">
-      <div class="form2" style="max-width:420px">
-        <label>Self ID</label>${txt('v1dtmfSelfId', d.selfId, 4)}
-        <label>DTMF Interval Character</label><select id="v1dtmfInterval" style="width:110px">${sepOpts(intervalSel, false)}</select>
-        <label>Group Code</label><select id="v1dtmfGroup" style="width:110px">${sepOpts(groupSel, true)}</select>
-        <label>DTMF Transmitting Time (ms)</label>${num('v1dtmfTx', d.txTime, '100', 25500)}
-        <label>First Digit Time (ms)</label>${num('v1dtmfFirst', d.firstDigitTime, '10', 2550)}
-        <label>Auto Reset Time (s)</label>${num('v1dtmfReset', d.autoResetTime, '0.1', 25.5)}
-        <label>Time-Lapse After En. (ms)</label>${num('v1dtmfLapse', d.timeLapse, '1', 255)}
-        <label>PTT ID Starting (BOT)</label>${txt('v1dtmfBot', d.bot, 14)}
-        <label>PTT ID Ending (EOT)</label>${txt('v1dtmfEot', d.eot, 14)}
-        <label>Remotely Kill</label>${txt('v1dtmfKill', d.kill, 14)}
-        <label>Remotely Stun</label>${txt('v1dtmfStun', d.stun, 14)}
-        <label>Remotely Wake Up</label>${txt('v1dtmfWake', d.wake, 14)}
-      </div>
-      <div style="min-width:300px">
-        <div style="font-weight:600;margin-bottom:6px">DTMF Encode <span class="muted" style="font-weight:400">(Input 0–9, A, B, C, D, *, #)</span></div>
-        <div class="gridwrap" style="max-height:calc(100vh - 220px)">
-          <table class="grid"><thead><tr><th class="num">No.</th><th>DTMF Encode</th></tr></thead>
-          <tbody>${d.encode.map((v, i) =>
-            `<tr><td class="num">${i + 1}</td><td><input class="v1dtmf-enc" data-i="${i}" maxlength="14" value="${esc(v)}" placeholder="—" spellcheck="false" style="width:220px;font-family:ui-monospace,Menlo,monospace"></td></tr>`).join('')}
-          </tbody></table>
+      <div>
+        <div class="v1-oem-info" style="margin:6px 0 10px 0">
+          <label>Self ID:</label>${txt('v1dtmfSelfId', d.selfId, 4)}
+          <label>DTMF Interval Character:</label><select id="v1dtmfInterval" style="width:113px">${sepOpts(intervalSel, false)}</select>
+          <label>Group Code:</label><select id="v1dtmfGroup" style="width:113px">${sepOpts(groupSel, true)}</select>
+          <label>DTMF Transmitting Time(ms)</label>${pick('v1dtmfTx', r10(0, 2500), d.txTime)}
+          <label>First Digit Time(ms)</label>${pick('v1dtmfFirst', r10(0, 2500), d.firstDigitTime)}
+          <label>Auto Reset Time(s)</label>${pick('v1dtmfReset', resetList, d.autoResetTime, (n) => n.toFixed(1))}
+          <label>Time-Lapse After En.(ms)</label>${pick('v1dtmfLapse', r10(10, 2500), d.timeLapse)}
+        </div>
+        <div class="v1-dtmf-codes">
+          <div><label>PTT ID Starting(BOT)</label>${txt('v1dtmfBot', d.bot, 14)}</div>
+          <div><label>PTT ID Ending(EOT)</label>${txt('v1dtmfEot', d.eot, 14)}</div>
+          <div><label>Remotely Kill</label>${txt('v1dtmfKill', d.kill, 14)}</div>
+          <div><label>Remotely Stun</label>${txt('v1dtmfStun', d.stun, 14)}</div>
+          <div><label>Remotely Wake Up</label>${txt('v1dtmfWake', d.wake, 14)}</div>
         </div>
       </div>
-    </div>
-    <div class="frow" style="margin-top:10px"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>`;
+      <fieldset class="v1-oem-grp" style="min-width:300px"><legend>DTMF Encode</legend>
+        <div class="gridwrap" style="max-height:calc(100vh - 260px)">
+          <table class="grid"><thead><tr><th class="num">No.</th><th>DTMF Encode</th></tr></thead>
+          <tbody>${d.encode.map((v, i) =>
+            `<tr><td class="num">${i + 1}</td><td><input class="v1dtmf-enc" data-i="${i}" maxlength="14" value="${esc(v)}" spellcheck="false" style="width:220px"></td></tr>`).join('')}
+          </tbody></table>
+        </div>
+        <div style="margin-top:6px">Please Input 0~9,A,B,C,D,*,#</div>
+      </fieldset>
+    </div>`;
   // wiring
   const cleanDtmf = (s: string) => s.toUpperCase().split('').filter((c) => DTMF_CHARSET.includes(c)).join('');
   const bindTxt = (id: string, set: (v: string) => void) => {
@@ -1368,34 +1506,33 @@ function renderV1Dtmf() {
 // Work CH OEM-confirmed 2026-12-06 at flat 0x2976, 1-based CH1..16 — the OEM screenshot's "Work CH 1" matched
 // the live partition byte; all screen:'v1fm' in V1_SETTINGS). See PARITY_GAPS row 11.
 function renderV1Fm() {
+  // HD2 V1 "Radio" = 1:1 the OEM V1.10 form: [Radio CH] grid (CH No. | Frequency(MHz), 2 decimals) + [Radio Setup]
+  // (Radio Functions ▸ Radio DW ▸ Work Mode ▸ Work CH, OEM order). Rendered up front; a Read fills it.
   const host = document.getElementById('view-v1fm');
   if (!host) return;
   const fm = v1Fm;
-  const fv = (v: number | null) => v == null ? '' : v.toFixed(1);
+  const fv = (v: number | null) => v == null ? '' : v.toFixed(2);
   const row = (label: string, id: string, v: number | null) =>
-    `<tr><td class="num">${esc(label)}</td><td><input class="v1fm-freq" data-id="${id}" type="number" min="64" max="108" step="0.1" value="${fv(v)}" placeholder="—" style="width:120px"> <span class="muted">MHz</span></td></tr>`;
-  host.innerHTML = `<h2>Radio <span class="muted" style="font-weight:400;font-size:13px">(FM broadcast)</span></h2>
+    `<tr><td class="num">${esc(label)}</td><td><input class="v1fm-freq" data-id="${id}" type="text" value="${fv(v)}" style="width:120px"></td></tr>`;
+  host.innerHTML = `<div class="v1-oem-title">Radio</div>
     <div class="frow" style="align-items:flex-start;gap:28px;flex-wrap:wrap">
-      <div style="min-width:320px">
-        <div style="font-weight:600;margin-bottom:6px">Radio CH</div>
+      <fieldset class="v1-oem-grp" style="min-width:300px"><legend>Radio CH</legend>
         <div class="gridwrap" style="max-height:calc(100vh - 220px)">
-          <table class="grid"><thead><tr><th class="num">CH No.</th><th>Frequency (MHz)</th></tr></thead>
+          <table class="grid"><thead><tr><th class="num">CH No.</th><th>Frequency(MHz)</th></tr></thead>
           <tbody>${row('VFO', 'vfo', fm.vfo)}${fm.presets.map((p, i) => row(String(i + 1), 'p' + i, p)).join('')}</tbody></table>
         </div>
-      </div>
-      <div style="max-width:380px">
-        <div style="font-weight:600;margin-bottom:6px">Radio Setup</div>
-        <div class="form4">${v1SettingsSchema.filter((f) => f.screen === 'v1fm').map((f) => `<label title="${esc(f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div>
-        <p class="muted" style="font-size:12px;line-height:1.5;margin-top:10px">FM band 64–108 MHz. An empty frequency removes that preset. Edit, then click <b>⬆ Write</b> at the top.<br><br>
-        <b>Work CH</b> is the active preset (CH1–16).</p>
-      </div>
+      </fieldset>
+      <fieldset class="v1-oem-grp" style="min-width:300px"><legend>Radio Setup</legend>
+        <div class="v1-oem-info" style="margin:8px 0 0 8px">${v1SettingsSchema.filter((f) => f.screen === 'v1fm').map((f) => `<label>${esc(f.label)}</label>${settingControl(f)}`).join('')}</div>
+      </fieldset>
     </div>`;
   wireSettingInputs(host);
   host.querySelectorAll<HTMLInputElement>('input.v1fm-freq').forEach((inp) => {
-    inp.addEventListener('input', () => {
+    inp.addEventListener('change', () => {
       const id = inp.dataset.id!;
       const n = inp.value.trim() === '' ? null : parseFloat(inp.value);
-      const val = (n != null && Number.isFinite(n)) ? n : null;
+      const val = (n != null && Number.isFinite(n) && n >= 64 && n <= 108) ? n : null;
+      if (val == null) inp.value = '';
       if (id === 'vfo') fm.vfo = val; else fm.presets[parseInt(id.slice(1), 10)] = val;
       v1FmDirty = true;
     });
@@ -1415,7 +1552,43 @@ function freqsetFmt(v: number | null): string {
   if (v == null) return '';
   return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(5)));
 }
+// HD2 V1 "Freqset" = 1:1 the OEM V1.10 form: three mutually-exclusive IARU Region checkboxes (text verbatim) over a
+// READ-ONLY Min/Max grid (RX/TX × A/B-Freq). The radio stores exactly that 8-value table (0x31 block 0x1E20, see
+// hd2v1_radio.ts FreqSet) — ticking a region writes its table, as the OEM does. Before a Read the OEM default
+// (Region 1) is shown.
+const V1_IARU_TABLE: Record<1 | 2 | 3, { rxA: [number, number]; txA: [number, number]; rxB: [number, number]; txB: [number, number] }> = {
+  1: { rxA: [136, 174], txA: [144, 146], rxB: [400, 480], txB: [430, 440] },
+  2: { rxA: [136, 225], txA: [144, 148], rxB: [400, 480], txB: [420, 450] },
+  3: { rxA: [136, 174], txA: [144, 148], rxB: [400, 480], txB: [430, 440] },
+};
+const V1_IARU_TEXT: Record<1 | 2 | 3, string> = {
+  1: 'IARU Region 1: TX:144-146Mhz 430-440Mhz;  RX:136-174Mhz,400-480Mhz',
+  2: 'IARU Region 2:TX:144-148Mhz,222-225MHz,420-450Mhz; RX:136-225Mhz,400-480Mhz',
+  3: 'IARU Region 3 :TX:144-148Mhz,430-440Mhz; RX:136-174Mhz,400-480Mhz',
+};
+let v1Fs: { rxA: [number, number]; txA: [number, number]; rxB: [number, number]; txB: [number, number] } = JSON.parse(JSON.stringify(V1_IARU_TABLE[1]));
+let v1FsDirty = false;
+function renderV1Freqset() {
+  const host = document.getElementById('fsV1'); if (!host) return;
+  host.hidden = false; for (const id of ['fsGenTitle', 'fsGenSet', 'fsGenNote']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  const region = ([1, 2, 3] as const).find((k) => JSON.stringify(V1_IARU_TABLE[k]) === JSON.stringify(v1Fs)) ?? 0;
+  const fmt = (n: number) => Number.isFinite(n) ? String(n) : '';
+  const row = (lab: string, r: [number, number]) => `<tr><td style="color:#1a3cff">${lab}</td><td>${fmt(r[0])}</td><td>${fmt(r[1])}</td></tr>`;
+  host.innerHTML = `<div class="v1-oem-title">Freqset</div>
+    <div style="margin:18px 0 0 24px">
+      ${([1, 2, 3] as const).map((k) => `<label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" data-iaru="${k}"${k === region ? ' checked' : ''}>${esc(V1_IARU_TEXT[k])}</label>`).join('')}
+      <table class="grid" style="width:320px;margin-top:14px;text-align:center"><thead><tr><th></th><th>Min</th><th>Max</th></tr></thead>
+        <tbody>${row('RX (A-Freq)', v1Fs.rxA)}${row('TX (A-Freq)', v1Fs.txA)}${row('RX (B-Freq)', v1Fs.rxB)}${row('TX (B-Freq)', v1Fs.txB)}</tbody></table>
+    </div>`;
+  host.querySelectorAll<HTMLInputElement>('input[data-iaru]').forEach((cb) => cb.addEventListener('change', () => {
+    const k = parseInt(cb.dataset.iaru!, 10) as 1 | 2 | 3;
+    if (!cb.checked) { cb.checked = true; return; }               // exactly one region is always ticked (OEM)
+    v1Fs = JSON.parse(JSON.stringify(V1_IARU_TABLE[k])); v1FsDirty = true; renderV1Freqset();
+  }));
+}
 function renderFreqset() {
+  if (v1Mode) { renderV1Freqset(); return; }
+  { const v = document.getElementById('fsV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['fsGenTitle', 'fsGenSet', 'fsGenNote']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
   const host = document.getElementById('view-freqset');
   if (!host) return;
   // Fill every cell from the single underlying band edge it maps to (RX and TX share the edge).
@@ -1488,6 +1661,7 @@ function markAllDirty() {
   channelsDirty = settingsDirty = encDirty = zonesDirty = radioIdsDirty = contactsDirty = rxGroupsDirty =
     quickTextDirty = fmDirty = oneTouchDirty = scansDirty = dmrBasicDirty = alarmsDirty = dtmfDirty =
     dtmfSettingDirty = vfoScanDirty = fmSettingDirty = true;
+  v3VfoDirty = v3Vfos.length > 0;   // a whole-codeplug re-flash also sends the VFOA/VFOB records (block 9)
 }
 
 // ---- Radio model selector: never run one radio's protocol/format against another ----
@@ -1526,10 +1700,16 @@ function applyRadioModel() {
     renderV1Settings();
   }
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
-  if (v1) { renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
+  if (!v1 && !bf && !any && !dm && !rt && !trbo) renderV3UpFront();
+  if (v1) { v1Info = { serial: '', date: '', firmware: '' }; v1Fs = JSON.parse(JSON.stringify(V1_IARU_TABLE[1])); v1Vfos = { a: null, b: null }; renderRadioIds(); renderContacts(); renderAddrBook(); renderZones(); renderRxGroups(); v1SettingsSchema = V1_SETTINGS as V1SettingField[]; v1Settings = {}; renderV1Settings(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); }
+  // HD2 V1: these buttons speak the V3 RDTP protocol — never offer them on the V1 (audit 2026-12-19).
+  for (const id of ['ct-load', 'rg-load', 'ab-read', 'ab-write']) { const b = document.getElementById(id); if (b) b.hidden = v1; }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
   if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) { it.textContent = trbo ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
+  if (v1) renderV1BasicInfo();
+  else if (!bf && !any && !dm && !rt && !trbo) renderV3Info();
+  else { const ib = document.getElementById('infoBox'); if (ib && ib.querySelector('.v1-oem-info')) { ib.className = 'muted'; ib.textContent = 'Read the radio to see model / codeplug info.'; } }
   setTrboHelpVisible(trbo);                                            // OEM-style context-help dock, MOTOTRBO only
   try { localStorage.setItem('massi.radioModel', model); } catch { /* ignore */ }
   $<HTMLButtonElement>('read').disabled = false;
@@ -1611,6 +1791,7 @@ function runMenuAction(act: string) {
     case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else { clickBtn('open'); } break;
     case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;
+    case 'saveas': if (v1Mode && (v1TwImage || v1FromRadio)) void saveV1Image(true); else clickBtn('save'); break;
     case 'write': clickBtn('write'); break;
     case 'radios': showRadioSelect(); break;
     case 'rt97Factory': rt97FactoryReset(); break;
@@ -1908,6 +2089,15 @@ document.querySelectorAll<HTMLElement>('.menubar .menu').forEach((m) => {
 });
 document.addEventListener('click', () => document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')));
 // MOTOTRBO icon-toolbar buttons (not .menu-drop items) dispatch through the same runMenuAction.
+// HD2 V1 Window menu: the OEM lists its open MDI windows here; Massi lists the V1 screens (one is shown at a time) — picking one
+// switches to it, like activating that window in the OEM.
+{ const wm = document.getElementById('v1WindowMenu');
+  if (wm) for (const it of Array.from(document.querySelectorAll<HTMLElement>('#navV1 .navitem[data-view]'))) {
+    const d = document.createElement('div'); d.className = 'mitem'; d.textContent = it.textContent ?? '';
+    d.addEventListener('click', () => { document.querySelectorAll('#navV1 .collapsed').forEach((e) => e.classList.remove('collapsed')); it.click(); });
+    wm.appendChild(d);
+  } }
+document.querySelectorAll<HTMLButtonElement>('.v1-tbar .tbtn[data-act]').forEach((b) => b.addEventListener('click', () => runMenuAction(b.dataset.act!)));
 document.querySelectorAll<HTMLButtonElement>('#trboToolbar .tbtn[data-act]').forEach((b) =>
   b.addEventListener('click', () => { if (b.disabled) return; runMenuAction(b.dataset.act!); }));
 // keyboard shortcuts
@@ -1952,6 +2142,9 @@ updateCurRadio();
 // ---- channel state ----
 let channels: Channel[] = [];
 let selIdx = -1;
+// HD2 V3 Channel List = the OEM fixed-slot grid: v3Slot = selected row (1..3000 = slot, -1 = VFOA, -2 = VFOB, 0 = none);
+// v3Vfos = the VFOA/VFOB records (block 9); v3Copy = Ctrl+C / Insert Copy source.
+let v3Slot = 0; let v3Vfos: Channel[] = []; let v3VfoDirty = false; let v3Copy: Channel | null = null;
 let zones: Zone[] = [];
 let radioIds: RadioIdEntry[] = [];
 let contacts: Contact[] = [];
@@ -1977,10 +2170,12 @@ let v1Dtmf: V1DtmfData = emptyDtmf();
 let v1DtmfDirty = false;
 // HD2 V1 FM broadcast "Radio" (config 0x3000: VFO @0x3084 + 16 presets @0x3004, HW-confirmed freq codec).
 interface V1FmData { vfo: number | null; presets: Array<number | null>; }
-let v1Fm: V1FmData = { vfo: null, presets: Array.from({ length: 16 }, () => null) };
+let v1Fm: V1FmData = { vfo: null, presets: Array.from({ length: 32 }, () => null) };
 let v1FmDirty = false;
 interface V1FreqsetData { vhfLo: number | null; vhfHi: number | null; uhfLo: number | null; uhfHi: number | null; }
 let v1Freqset: V1FreqsetData = { vhfLo: null, vhfHi: null, uhfLo: null, uhfHi: null };
+let v1Vfos: { a: Channel | null; b: Channel | null } = { a: null, b: null };   // VFO-A/B channel records (0x0080/0x0130)
+let v1VfoDirty = false;
 let v1FreqsetDirty = false;
 let scans: ScanList[] = [];
 let dmrBasic: DmrBasic | null = null;
@@ -2483,6 +2678,82 @@ async function openMototrboFile(ctbPath?: string): Promise<void> {
 }
 
 
+// The HD2 V1 edit payload — shared by radio Write and .tw Save (forFile adds FreqSet, which has no radio write yet).
+function buildV1Payload(forFile: boolean) {
+  const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; rxGroupLists?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; vfos?: { a?: Channel | null; b?: Channel | null }; freqset?: typeof v1Fs } = {};
+  // Send every channel field (the main process picks the ones it writes) + src for Insert/Delete/reorder. The old
+  // hand-picked list silently dropped TX Power, ID Setting, GPS TX Contacts, Opt.Signal and the RX-group members.
+  if (channelsDirty) payload.channels = channels.map((c) => ({ ...(c as any) }));
+  if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
+  if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
+  if (settingsDirty) payload.settings = v1Settings;
+  if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
+  if (rxGroupsDirty) payload.rxGroupLists = rxGroups
+    .map((g) => {
+      let raw: { id?: number; abook?: number[] } = {};
+      try { raw = JSON.parse(g.raw || '{}'); } catch { /* keep empty */ }
+      // Encode members with the HW-confirmed per-channel RX-group scheme: priority member =
+      // 100000 + 0-based contact index. Preserved address-book refs (<100000) are re-appended untouched.
+      const refs = [...g.members.map((idx) => 100000 + idx), ...(raw.abook ?? [])];
+      return { num: 0, name: g.name, id: raw.id ?? 0xffffffff, members: refs };
+    })
+    // OEM-oracle 2026-12-19: the OEM adds a list by writing only its name into the next directory slot (id stays
+    // 0xFFFFFFFF) and deletes by compacting the directory — so lists go back in order, slot = position.
+    .map((g: any, i: number) => ({ ...g, num: i + 1 }));
+  if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
+  if (v1OneKeyDirty) payload.oneKeyCall = v1OneKey.map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
+  if (v1EncDirty) payload.enc = { normal: v1Enc.normal, enhanced: v1Enc.enhanced, arc4: v1Enc.arc4, aes128: v1Enc.aes128, aes256: v1Enc.aes256 };
+  if (v1DtmfDirty) payload.dtmf = v1Dtmf;
+  if (v1FmDirty) payload.fm = v1Fm;
+  if (v1VfoDirty) payload.vfos = v1Vfos;
+  if (forFile && v1FsDirty) payload.freqset = v1Fs;
+  return payload;
+}
+function clearV1Dirty() { channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1VfoDirty = false; v1FsDirty = false; }
+async function saveV1Image(saveAs: boolean) {
+  const r = await window.radio.saveV1Image(buildV1Payload(true) as Record<string, unknown>, saveAs);
+  if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'save failed: ' + (r.error ?? '')); return; }
+  clearV1Dirty();
+  setStatus('ok', `saved ✓ ${String(r.path ?? '').split('/').pop()}`);
+}
+// Populate every HD2 V1 screen from a V1 read payload — shared by the live radio Read and the OEM .tw Open.
+function applyV1Payload(r: any, fromRadio: boolean) {
+  channels = (r.channels ?? []) as Channel[];
+  channels.forEach((c, i) => { (c as any).src = i; });   // original position — lets Insert/Delete/reorder re-lay slots on Write/Save
+  radioIds = r.radioIds ?? [];
+  contacts = r.contacts ?? [];
+  zones = r.zones ?? [];
+  quickText = r.quickText ?? [];
+  v1Settings = r.v1Settings ?? {}; v1SettingsSchema = r.v1SettingsSchema ?? [];
+  selIdx = channels.length ? 0 : -1;
+  v1OneKey = (r.oneKeyCall ?? []).map((o: any) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
+  v1Enc = r.encryption ? { normal: r.encryption.normal.slice(), enhanced: r.encryption.enhanced.slice(), arc4: r.encryption.arc4.slice(), aes128: r.encryption.aes128.slice(), aes256: r.encryption.aes256.slice() } : { normal: [], enhanced: [], arc4: [], aes128: [], aes256: [] };
+  v1Dtmf = r.dtmf ? { ...r.dtmf, encode: r.dtmf.encode.slice() } : emptyDtmf();
+  v1Fm = r.fm ? { vfo: r.fm.vfo, presets: r.fm.presets.slice() } : { vfo: null, presets: Array.from({ length: 32 }, () => null) };
+  v1Vfos = { a: (r.vfos?.a ?? null) as Channel | null, b: (r.vfos?.b ?? null) as Channel | null }; v1VfoDirty = false;
+  if (r.freqset) v1Fs = r.freqset; v1FsDirty = false;
+  // Global RX Group Lists (V1 0x21D8). Names + list structure are HW-verified; members are kept as raw refs
+  // in `raw` (id + 4B member refs) and passed back untouched on Write, until the member-ref value encoding
+  // is HW-confirmed with a list that has members. So renaming/add/delete is safe; member edits are deferred.
+  // Decode the raw member refs into contact-pool indices using the HW-confirmed per-channel RX-group
+  // encoding: priority member = 100000 + 0-based contact index; address-book member = ref < 100000
+  // (preserved untouched since his address book is empty / out of this pool).
+  rxGroups = (r.rxGroupLists ?? []).map((g: any) => {
+    const members: number[] = [];
+    const abook: number[] = [];
+    for (const ref of g.members ?? []) {
+      if (ref >= 100000) members.push(ref - 100000);   // priority contact index
+      else abook.push(ref);                             // address-book member — preserve raw
+    }
+    return { num: g.num, name: g.name, members, raw: JSON.stringify({ id: g.id, abook }) };
+  });
+  rgSel = -1;
+  channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = fromRadio;
+  const ri = r.radioInfo;
+  if (ri) v1Info = { serial: ri.serial ?? '', date: ri.date ?? '', firmware: ri.firmware ?? '' };
+  renderV1BasicInfo();
+  renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderRxGroups(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+}
 $('read').onclick = async () => {
   if (isBusy()) return; setBusy(true);                               // global busy-lock during the transfer
   // Motorola XPR 6550 (MOTOTRBO): native RNDIS/XNL read + 1:1 channel decode (read-only).
@@ -2597,49 +2868,11 @@ $('read').onclick = async () => {
     const r = await window.radio.readV1();
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    channels = (r.channels ?? []) as Channel[];
-    radioIds = r.radioIds ?? [];
-    contacts = r.contacts ?? [];
-    zones = r.zones ?? [];
-    quickText = r.quickText ?? [];
-    v1Settings = r.v1Settings ?? {}; v1SettingsSchema = r.v1SettingsSchema ?? [];
-    selIdx = channels.length ? 0 : -1;
-    v1OneKey = (r.oneKeyCall ?? []).map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
-    v1Enc = r.encryption ? { normal: r.encryption.normal.slice(), enhanced: r.encryption.enhanced.slice(), arc4: r.encryption.arc4.slice(), aes128: r.encryption.aes128.slice(), aes256: r.encryption.aes256.slice() } : { normal: [], enhanced: [], arc4: [], aes128: [], aes256: [] };
-    v1Dtmf = r.dtmf ? { ...r.dtmf, encode: r.dtmf.encode.slice() } : emptyDtmf();
-    v1Fm = r.fm ? { vfo: r.fm.vfo, presets: r.fm.presets.slice() } : { vfo: null, presets: Array.from({ length: 16 }, () => null) };
-    v1Freqset = r.freqset ? { ...r.freqset } : { vhfLo: null, vhfHi: null, uhfLo: null, uhfHi: null };
-    // Global RX Group Lists (V1 0x21D8). Names + list structure are HW-verified; members are kept as raw refs
-    // in `raw` (id + 4B member refs) and passed back untouched on Write, until the member-ref value encoding
-    // is HW-confirmed with a list that has members. So renaming/add/delete is safe; member edits are deferred.
-    // Decode the raw member refs into contact-pool indices using the HW-confirmed per-channel RX-group
-    // encoding: priority member = 100000 + 0-based contact index; address-book member = ref < 100000
-    // (preserved untouched since his address book is empty / out of this pool).
-    rxGroups = (r.rxGroupLists ?? []).map((g) => {
-      const members: number[] = [];
-      const abook: number[] = [];
-      for (const ref of g.members ?? []) {
-        if (ref >= 100000) members.push(ref - 100000);   // priority contact index
-        else abook.push(ref);                             // address-book member — preserve raw
-      }
-      return { num: g.num, name: g.name, members, raw: JSON.stringify({ id: g.id, abook }) };
-    });
-    rgSel = -1;
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1Mode = true; v1FromRadio = true;
-    const ri = r.radioInfo;
-    $('infoBox').innerHTML = ri
-      ? `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(ri.model)}</div>
-         <div class="frow"><b style="display:inline-block;width:150px">Serial Number</b>${esc(ri.serial)}</div>
-         <div class="frow"><b style="display:inline-block;width:150px">Firmware Version</b>${esc(ri.firmware)}</div>
-         <div class="frow"><b style="display:inline-block;width:150px">Manufacture Date</b>${esc(ri.date)}</div>
-         <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
-         <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>`
-      : $('infoBox').innerHTML;
-    renderGrid(); renderRadioIds(); renderContacts(); renderV1Settings(); renderZones(); renderRxGroups(); renderQuickText(); renderV1OneKey(); renderV1Enc(); renderV1KeySetting(); renderV1VfoScan(); renderV1Dtmf(); renderV1Fm(); renderFreqset(); setCount('c-channels', String(channels.length)); setCount('c-radioIds', String(radioIds.length));
+    applyV1Payload(r, true);
     selectView('channels');
     setStatus('ok', `Read ${r.channelCount} channels from ${r.version ?? 'the V1 radio'} — edit, then ⬆ Write`);
     $('progress').textContent = '';
-    ($('save') as HTMLButtonElement).disabled = true;              // no .tw template from a live read
+    ($('save') as HTMLButtonElement).disabled = false;             // Save composes an OEM .tw from the live read (as the OEM does)
     ($('write') as HTMLButtonElement).disabled = false;           // Write edits back to the V1 radio
     // Enable Add/Delete for the simple list sections (radio IDs, zones, quick text). Channel
     // add/remove stays guarded (it rewrites the presence bitmap) — handled in v1Blocked().
@@ -2666,6 +2899,7 @@ $('read').onclick = async () => {
 interface Versions { model: string; serial: string; firmware: string; hardware: string; }
 function populate(r: { zoneFormat?: 'massios' | 'stock'; model?: string; versions?: Versions; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[]; dtmfSetting?: DtmfSetting; vfoScan?: VfoScan }) {
   channels = r.channels ?? [];
+  v3Vfos = ((r as any).vfoChannels ?? []) as Channel[]; v3VfoDirty = false; v3Slot = 0;
   encryption = r.encryption ?? [];
   zones = r.zones ?? [];
   radioIds = r.radioIds ?? [];
@@ -2718,7 +2952,8 @@ function populate(r: { zoneFormat?: 'massios' | 'stock'; model?: string; version
       row('VHF RX / TX', `${rng(s.rxRange?.vhf)} &nbsp;/&nbsp; ${rng(s.txRange?.vhf)}`) +
       row('UHF RX / TX', `${rng(s.rxRange?.uhf)} &nbsp;/&nbsp; ${rng(s.txRange?.uhf)}`)
     : '';
-  $('infoBox').innerHTML = v
+  if (currentRadioModel() === 'v3') renderV3Info(v ?? { model: r.model });   // OEM Model Information: 4 boxes only
+  else $('infoBox').innerHTML = v
     ? row('Model', esc(v.model)) + row('Serial Number', esc(v.serial)) +
       row('Firmware Version', esc(v.firmware)) + row('Hardware Version', esc(v.hardware)) +
       row('Channels', String(channels.length)) + row('Zones', String(zones.length)) + freqRows
@@ -2726,8 +2961,86 @@ function populate(r: { zoneFormat?: 'massios' | 'stock'; model?: string; version
   if (r.settings) populateSettings(r.settings);
 }
 
+// HD2 V1 "Channel Information" = 1:1 the OEM V1.10 grid: a button column (Import, Export, Up, Down, Insert, Insert copy
+// [greyed, as in the OEM], Delete, Clear) beside a grid CH No. | RX Frequency | TX Frequency | Channel Type | Dec QT/DQT |
+// Enc QT/DQT | TX Power | Scan Add | Bandwidth | CH Alias | More.. with VFO-A / VFO-B as the first two rows and every
+// channel number shown (empty slots blank). ">>" (or a double-click) opens "Channel Information - N".
+const V1_CH_SLOTS = 250;
+function v1ToneCell(c: Channel, t: Tone) { return c.modeCode === 1 || t.type === 'off' ? '' : toneLabel(t); }
+function v1GridRow(key: string, numLabel: string, c: Channel | null, sel: boolean): string {
+  if (!c) return `<tr data-k="${key}"${sel ? ' class="sel"' : ''}><td class="chno">${numLabel}</td>${'<td></td>'.repeat(9)}<td class="more">&gt;&gt;</td></tr>`;
+  return `<tr data-k="${key}"${sel ? ' class="sel"' : ''}><td class="chno">${numLabel}</td>
+    <td class="num">${c.rxMHz ? c.rxMHz.toFixed(5) : ''}</td><td class="num">${c.txMHz ? c.txMHz.toFixed(5) : ''}</td>
+    <td>${c.modeCode === 1 ? 'Digital CH' : 'Analog CH'}</td><td>${esc(v1ToneCell(c, c.rxTone))}</td><td>${esc(v1ToneCell(c, c.txTone))}</td>
+    <td>${esc(label(V1_PWS_OEM, c.pwCode))}</td><td>${(c as any).scanAdd ? 'Yes' : ''}</td><td>${c.modeCode === 1 ? '' : esc(label(V1_BWS, c.bwCode))}</td>
+    <td>${esc(c.name)}</td><td class="more">&gt;&gt;</td></tr>`;
+}
+function renderV1Grid() {
+  const host = document.getElementById('chV1'); if (!host) return;
+  host.hidden = false; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  const rows = [v1GridRow('A', 'VFO-A', v1Vfos.a, selIdx === -2), v1GridRow('B', 'VFO-B', v1Vfos.b, selIdx === -3)];
+  for (let i = 0; i < Math.max(V1_CH_SLOTS, channels.length); i++) { const c = channels[i]; rows.push(v1GridRow(String(i), String(i + 1), c && !(c as any).empty ? c : null, i === selIdx)); }
+  host.innerHTML = `<div class="v1-oem-title">Channel Information</div>
+    <div class="v1chgrid">
+      <div class="v1chbtns"><button id="v1ch-import">Import</button><button id="v1ch-export">Export</button><div class="gap"></div>
+        <button id="v1ch-up">Up</button><button id="v1ch-down">Down</button><button id="v1ch-ins">Insert</button><button id="v1ch-inscopy" disabled>Insert copy</button>
+        <button id="v1ch-del">Delete</button><button id="v1ch-clear">Clear</button></div>
+      <div class="gridwrap"><table class="grid" id="v1chTable"><thead><tr><th>CH No.</th><th>RX Frequency</th><th>TX Frequency</th><th>Channel Type</th><th>Dec QT/DQT</th><th>Enc QT/DQT</th><th>TX Power</th><th>Scan Add</th><th>Bandwidth</th><th>CH Alias</th><th>More..</th></tr></thead>
+        <tbody>${rows.join('')}</tbody></table></div>
+    </div>`;
+  const open = (k: string) => {
+    if (k === 'A' || k === 'B') { openV1VfoModal(k); return; }
+    const i = parseInt(k, 10);
+    if (i < channels.length && !(channels[i] as any).empty) { openModal(i); return; }
+    // empty row → a new channel IN THAT SLOT (the OEM creates the channel on the row you fill; earlier holes stay empty)
+    const near = channels.slice(0, i).reverse().find((c) => !(c as any).empty);
+    v1ChannelOp(() => { while (channels.length <= i) channels.push(v1EmptySlot()); channels[i] = v1NewChannel(near); }); selIdx = i; openModal(i);
+  };
+  host.querySelectorAll<HTMLTableRowElement>('#v1chTable tbody tr').forEach((tr) => {
+    const k = tr.dataset.k!;
+    tr.addEventListener('click', () => { selIdx = k === 'A' ? -2 : k === 'B' ? -3 : parseInt(k, 10); host.querySelectorAll('#v1chTable tbody tr').forEach((t) => t.classList.toggle('sel', t === tr)); });
+    tr.addEventListener('dblclick', () => open(k));
+    tr.querySelector('.more')!.addEventListener('click', (e) => { e.stopPropagation(); open(k); });
+  });
+  ($('v1ch-import') as HTMLButtonElement).onclick = (e) => ($('tb-import') as HTMLButtonElement).onclick?.call($('tb-import') as HTMLButtonElement, e);
+  ($('v1ch-export') as HTMLButtonElement).onclick = (e) => ($('tb-export') as HTMLButtonElement).onclick?.call($('tb-export') as HTMLButtonElement, e);
+  ($('v1ch-up') as HTMLButtonElement).onclick = (e) => ($('tb-up') as HTMLButtonElement).onclick?.call($('tb-up') as HTMLButtonElement, e);
+  ($('v1ch-down') as HTMLButtonElement).onclick = (e) => ($('tb-down') as HTMLButtonElement).onclick?.call($('tb-down') as HTMLButtonElement, e);
+  ($('v1ch-ins') as HTMLButtonElement).onclick = (e) => ($('tb-add') as HTMLButtonElement).onclick?.call($('tb-add') as HTMLButtonElement, e);   // the generic toolbar buttons may be disabled — call the handler, don't .click()
+  ($('v1ch-del') as HTMLButtonElement).onclick = (e) => ($('tb-del') as HTMLButtonElement).onclick?.call($('tb-del') as HTMLButtonElement, e);
+  // OEM Clear (oracle 2026-12-19): blanks the selected slot IN PLACE (no shift; bitmap bit set) — refused while a zone uses it.
+  ($('v1ch-clear') as HTMLButtonElement).onclick = () => {
+    if (selIdx < 0 || selIdx >= channels.length || (channels[selIdx] as any).empty) return;
+    if (v1ZoneBlocks(selIdx)) return;
+    const at = selIdx; v1ChannelOp(() => { channels[at] = v1EmptySlot(); while (channels.length && (channels[channels.length - 1] as any).empty) channels.pop(); });
+    selIdx = at; renderGrid();
+  };
+}
+// VFO-A / VFO-B rows open the same Channel Information dialog on their record; closing applies (as the OEM).
+function openV1VfoModal(which: 'A' | 'B') {
+  const src = which === 'A' ? v1Vfos.a : v1Vfos.b;
+  if (!src) { setStatus('idle', 'Read the radio first — the VFO records come from the radio.'); return; }
+  vfoModalWhich = which; draftIdx = -1; pendingNewIdx = -1;
+  draft = JSON.parse(JSON.stringify(src));
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
+  $('mTitle').textContent = `Channel Information - VFO-${which}`;
+  v1ModalChrome(0); $('mV1Cap').textContent = `Channel Information - VFO-${which}`;
+  $('mBody').innerHTML = v1ModalBody(draft!, chk);
+  $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) => el.addEventListener('input', () => onModalField(el)));
+  dimModal(); wireV1RxPanel();
+  $('chModal').classList.add('show');
+}
 function renderGrid() {
-  document.getElementById('chGrid')?.classList.toggle('rt97', rt97Mode);  // hide DMR columns for the GMRS repeater
+  if (v1Mode) { renderV1Grid(); return; }
+  if (currentRadioModel() === 'v3' && !rt97Mode && !bffMode && !anytoneMode && !dm32Mode) { renderV3Grid(); return; }
+  { const b = document.getElementById('chV3Bar'); if (b) b.hidden = true; const gb = document.getElementById('chGenBar'); if (gb) gb.hidden = false; }
+  { const v = document.getElementById('chV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
+  document.getElementById('chGrid')?.classList.toggle('rt97', rt97Mode);
+  const isV3 = !rt97Mode && !bffMode && !anytoneMode && !dm32Mode && !v1Mode && currentRadioModel() === 'v3';
+  document.getElementById('chGrid')?.classList.toggle('v3', isV3);   // OEM V3 grid: no CC/Slot/Contact/Enc columns, OEM header names
+  { const th = document.querySelector('#chGrid thead tr'); if (th) th.innerHTML = isV3
+      ? '<th class="num">No.</th><th>Rx Freq[MHz]</th><th>Tx Freq[MHz]</th><th class="col-dmr">Channel Name</th><th class="col-dmr">Channel Type</th><th>Band Width</th><th>TX Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th class="col-dmr col-x3">CC</th><th class="col-dmr col-x3">Slot</th><th class="col-dmr col-x3">Contact</th><th class="col-dmr col-x3">Enc</th><th>Operation</th>'
+      : '<th class="num">#</th><th>RX (MHz)</th><th>TX (MHz)</th><th class="col-dmr">Name</th><th class="col-dmr">Type</th><th>Bandwidth</th><th>Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th class="col-dmr">CC</th><th class="col-dmr">Slot</th><th class="col-dmr">Contact</th><th class="col-dmr">Enc</th><th></th>'; }  // hide DMR columns for the GMRS repeater
   const f5 = (n: number) => n ? n.toFixed(5) : '';
   $('rows').innerHTML = channels.map((c, i) => {
     const dig = c.modeCode === 1;
@@ -2741,10 +3054,10 @@ function renderGrid() {
       <td>${esc(label(bffMode ? BF_PWS : dm32Mode ? DM32_PWS : rt97Mode ? RT97_PWS : anytoneMode ? ANY_PWS : v1Mode ? V1_PWS : PWS, c.pwCode))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
-      <td class="num col-dmr">${dig ? c.colorCode : ''}</td>
-      <td class="col-dmr">${dig ? 'TS' + (c.slot + 1) : ''}</td>
-      <td class="col-dmr">${dig ? esc((c as any).txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : (c as any).txContactValid ? String(c.txContact) : '—') : ''}</td>
-      <td class="col-dmr">${dig && c.encrypt ? esc(label(ENCTYPES, c.encryptType)) : ''}</td>
+      <td class="num col-dmr col-x3">${dig ? c.colorCode : ''}</td>
+      <td class="col-dmr col-x3">${dig ? 'TS' + (c.slot + 1) : ''}</td>
+      <td class="col-dmr col-x3">${dig ? esc((c as any).txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : (c as any).txContactValid ? String(c.txContact) : '—') : ''}</td>
+      <td class="col-dmr col-x3">${dig && c.encrypt ? esc(label(ENCTYPES, c.encryptType)) : ''}</td>
       <td class="pencil" title="Edit">✎</td>
     </tr>`;
   }).join('') || '<tr><td colspan="14" class="placeholder">No channels.</td></tr>';
@@ -2757,6 +3070,177 @@ function renderGrid() {
   });
   updateToolbar();
 }
+
+// ── HD2 V3 Channel List = the OEM grid (RetevisCps Channel.cs + HD2_ChannelComm.cs) ──
+// Rows: VFOA, VFOB, then fixed slots 1..3000 (a slot is empty until it has an Rx Freq). Click a row → inline editors
+// (Rx/Tx Freq, Channel Name, Channel Type, Band Width + tones disabled for Digital, TX Power). Typing an Rx Freq into an
+// empty slot creates the channel with the OEM defaults. `channels` stays the list of PROGRAMMED channels with num = slot;
+// every op re-points zone / scan / Band A-B / alarm channel references exactly like HD2_ChannelComm.
+const V3_CH_SLOTS = 3000;
+const v3At = (slot: number) => channels.findIndex((c) => c.num === slot);
+function v3RowCh(slot: number): Channel | null { if (slot === -1) return v3Vfos[0] ?? null; if (slot === -2) return v3Vfos[1] ?? null; const i = v3At(slot); return i >= 0 ? channels[i] : null; }
+function v3Fallback(skip?: number): number { const c = channels.filter((x) => x.num !== skip).sort((a, b) => a.num - b.num)[0]; return c ? c.num : 1; }
+// Settings Band A/B Specify Channel live in the Basic Settings form (#aCh/#bCh, value = ChNum = slot-1).
+function v3BandRefs(fn: (chNum: number) => number) {
+  for (const k of ['aCh', 'bCh']) {
+    const el = document.getElementById(k) as HTMLSelectElement | null; if (!el || el.value === '') continue;
+    const old = parseInt(el.value, 10); const nv = fn(old); if (nv === old) continue;
+    if (!Array.from(el.options).some((o) => o.value === String(nv))) el.add(new Option(String(nv + 1), String(nv)));
+    el.value = String(nv); settingsDirty = true;
+  }
+}
+const v3ChOpts = () => channels.slice().sort((a, b) => a.num - b.num).map((c): [number, string] => [c.num - 1, c.name || String(c.num)]);
+function v3RefreshBandOpts() { for (const k of ['aCh', 'bCh']) { const el = document.getElementById(k) as HTMLSelectElement | null; if (el && el.options.length) fillSelect(k, parseInt(el.value || '0', 10), v3ChOpts()); } }
+// Move references for a pure renumbering (insert shift / swap / delete-up shift): map(oldSlot) → newSlot.
+function v3Renumber(map: (slot: number) => number) {
+  zones.forEach((z) => { z.channels = z.channels.map(map); });
+  scans.forEach((sc) => { sc.channels = sc.channels.map(map); if (sc.txChannel > 0) sc.txChannel = map(sc.txChannel); if (sc.priCh1 > 0 && sc.priCh1 !== 65535) sc.priCh1 = map(sc.priCh1); if (sc.priCh2 > 0 && sc.priCh2 !== 65535) sc.priCh2 = map(sc.priCh2); });
+  alarms.forEach((a) => { if (a.revertCh !== 65535) a.revertCh = map(a.revertCh + 1) - 1; });
+  v3BandRefs((n) => map(n + 1) - 1);
+  zonesDirty = true; scansDirty = true; alarmsDirty = true; channelsDirty = true;
+}
+// ClearChannelReferences: drop a deleted slot from zones/scans (an emptied list falls back to the first channel),
+// priority/revert → none, scan TX channel + Band A/B → the first remaining channel.
+function v3ClearRefs(slot: number) {
+  const fb = v3Fallback(slot);
+  zones.forEach((z) => { if (!z.channels.includes(slot)) return; const left = z.channels.filter((n) => n !== slot); z.channels = left.length ? left : [fb]; });
+  scans.forEach((sc) => {
+    if (sc.txChannel === slot) sc.txChannel = fb;
+    if (sc.priCh1 === slot) sc.priCh1 = 0;
+    if (sc.priCh2 === slot) sc.priCh2 = 0;
+    if (sc.channels.includes(slot)) { const left = sc.channels.filter((n) => n !== slot); sc.channels = left.length ? left : [fb]; }
+  });
+  alarms.forEach((a) => { if (a.revertCh === slot - 1) a.revertCh = 65535; });
+  v3BandRefs((n) => (n === slot - 1 ? fb - 1 : n));
+  zonesDirty = true; scansDirty = true; alarmsDirty = true; channelsDirty = true;
+}
+function v3NewChannel(slot: number, rx: number): Channel {   // OEM empty-slot defaults: Digital, High, 12.5KHz, tones OFF, "CH-N"
+  return { ...blankChannel(), num: slot, name: `CH-${slot}`, rxMHz: rx, txMHz: rx, modeCode: 1, pwCode: 3, bwCode: 1, rxTone: { type: 'off' }, txTone: { type: 'off' }, raw: '' };
+}
+function v3Done() { channels.sort((a, b) => a.num - b.num); channelsDirty = true; selIdx = v3At(v3Slot); renderGrid(); renderZones(); if (typeof renderScans === 'function') renderScans(); v3RefreshBandOpts(); }
+function v3Delete(up: boolean) {
+  const slot = v3Slot; if (slot < 0) { alert('VFO channels cannot be deleted'); return; }
+  const i = v3At(slot); if (slot === 0 || (i < 0 && !up)) return;
+  if (i >= 0 && channels.length <= 1) { alert('Keep at least one channel'); return; }
+  if (i >= 0) { if (v3Copy === channels[i]) v3Copy = null; v3ClearRefs(slot); channels.splice(i, 1); }
+  if (up) { channels.forEach((c) => { if (c.num > slot) c.num--; }); v3Renumber((n) => (n > slot ? n - 1 : n)); }
+  v3Done();
+}
+function v3Insert(copy: boolean) {
+  const slot = v3Slot; if (slot <= 0 || (copy && !v3Copy)) return;
+  // OEM: the spare = the LAST empty slot above the current one; everything from current up to it shifts down by one.
+  let spare = -1; for (let n = V3_CH_SLOTS; n > slot; n--) if (v3At(n) < 0) { spare = n; break; }
+  if (spare < 0) { alert('There are currently no free channels.'); return; }
+  channels.forEach((c) => { if (c.num >= slot && c.num < spare) c.num++; });
+  v3Renumber((n) => (n >= slot && n < spare ? n + 1 : n));
+  if (copy && v3Copy) channels.push({ ...JSON.parse(JSON.stringify(v3Copy)), num: slot });
+  v3Done();
+}
+function v3Move(dir: number) {
+  const a = v3Slot, b = a + dir; if (a <= 0 || b < 1 || b > V3_CH_SLOTS) return;
+  const ia = v3At(a), ib = v3At(b); if (ia >= 0) channels[ia].num = b; if (ib >= 0) channels[ib].num = a;
+  v3Renumber((n) => (n === a ? b : n === b ? a : n)); v3Slot = b; v3Done();
+}
+function v3Paste() {   // Ctrl+V: copy the Ctrl+C channel's values into the current slot (keeps the slot number)
+  if (!v3Copy || v3Slot === 0) return;
+  const val = JSON.parse(JSON.stringify(v3Copy)) as Channel;
+  if (v3Slot < 0) { const k = v3Slot === -1 ? 0 : 1; if (!v3Vfos[k]) return; v3Vfos[k] = { ...val, num: v3Vfos[k].num, name: v3Vfos[k].name, raw: v3Vfos[k].raw }; v3VfoDirty = true; channelsDirty = true; renderGrid(); return; }
+  const i = v3At(v3Slot); val.num = v3Slot; if (i >= 0) channels[i] = val; else channels.push(val); v3Done();
+}
+function renderV3Grid() {
+  const bar = document.getElementById('chV3Bar'); const gb = document.getElementById('chGenBar'); if (bar) bar.hidden = false; if (gb) gb.hidden = true;
+  const grid = document.getElementById('chGrid'); grid?.classList.add('v3'); grid?.classList.remove('rt97');
+  const th = document.querySelector('#chGrid thead tr');
+  if (th) th.innerHTML = '<th class="num">No.</th><th>Rx Freq[MHz]</th><th>Tx Freq[MHz]</th><th>Channel Name</th><th>Channel Type</th><th>Band Width</th><th>TX Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th>Operation</th>';
+  const f5 = (n: number) => (n ? n.toFixed(5) : '');
+  const so = (list: [number, string][], v: number, dis: boolean, cls: string) => `<select class="${cls}"${dis ? ' disabled' : ''}>${list.map(([x, l]) => `<option value="${x}"${x === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const row = (slot: number, label: string) => {
+    const c = v3RowCh(slot); const sel = slot === v3Slot; const vfo = slot < 0;
+    if (sel) {   // inline editors (OEM OnClickRow)
+      const dig = c ? c.modeCode === 1 : true; const dis = !c;
+      return `<tr data-s="${slot}" class="sel v3edit"><td class="num">${label}</td>
+        <td><input class="ie-rx" value="${c ? f5(c.rxMHz) : ''}" style="width:92px"></td>
+        <td><input class="ie-tx" value="${c ? f5(c.txMHz) : ''}" style="width:92px"${dis ? ' disabled' : ''}></td>
+        <td><input class="ie-name" maxlength="12" value="${esc(c?.name ?? '')}" style="width:100px"${dis || vfo ? ' disabled' : ''}></td>
+        <td>${so([[0, 'Analog'], [1, 'Digital']], c?.modeCode ?? 1, dis, 'ie-mode')}</td>
+        <td>${so(BWS, c?.bwCode ?? 1, dis || dig, 'ie-bw')}</td>
+        <td>${so(PWS, c?.pwCode ?? 3, dis || !!c?.powerFixed, 'ie-pw')}</td>
+        <td><select class="ie-rxt"${dis || dig ? ' disabled' : ''}>${v3ToneOptions(c?.rxTone ?? { type: 'off' })}</select></td>
+        <td><select class="ie-txt"${dis || dig ? ' disabled' : ''}>${v3ToneOptions(c?.txTone ?? { type: 'off' })}</select></td>
+        <td class="pencil" title="Edit">✎</td></tr>`;
+    }
+    if (!c) return `<tr data-s="${slot}"><td class="num">${label}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="pencil" title="Edit">✎</td></tr>`;
+    const dig = c.modeCode === 1;
+    return `<tr data-s="${slot}"><td class="num">${label}</td><td class="num">${f5(c.rxMHz)}</td><td class="num">${f5(c.txMHz)}</td><td>${esc(c.name)}</td>
+      <td>${dig ? 'Digital' : 'Analog'}</td><td>${esc(label2(BWS, c.bwCode))}</td><td>${esc(label2(PWS, c.pwCode))}</td>
+      <td>${dig ? '' : esc(toneLabel(c.rxTone).replace(/^Off$/i, 'OFF'))}</td><td>${dig ? '' : esc(toneLabel(c.txTone).replace(/^Off$/i, 'OFF'))}</td><td class="pencil" title="Edit">✎</td></tr>`;
+  };
+  const label2 = (l: [number, string][], v: number) => l.find(([x]) => x === v)?.[1] ?? String(v);
+  const rows = [row(-1, 'VFOA'), row(-2, 'VFOB')];
+  for (let n = 1; n <= V3_CH_SLOTS; n++) rows.push(row(n, String(n)));
+  $('rows').innerHTML = rows.join('');
+  const openSlot = (slot: number) => {
+    if (slot < 0) { openV3VfoModal(slot === -1 ? 0 : 1); return; }
+    const i = v3At(slot); if (i >= 0) openModal(i);
+  };
+  $('rows').querySelectorAll<HTMLTableRowElement>('tr[data-s]').forEach((tr) => {
+    const slot = parseInt(tr.dataset.s!, 10);
+    tr.addEventListener('click', (e) => { if (slot === v3Slot) return; if ((e.target as HTMLElement).classList.contains('pencil')) return; v3Slot = slot; selIdx = v3At(slot); renderGrid(); (document.querySelector('#rows tr.sel .ie-rx') as HTMLInputElement | null)?.focus(); });
+    tr.addEventListener('dblclick', () => openSlot(slot));
+    tr.querySelector('.pencil')!.addEventListener('click', (e) => { e.stopPropagation(); v3Slot = slot; selIdx = v3At(slot); openSlot(slot); });
+  });
+  const tr = document.querySelector<HTMLTableRowElement>('#rows tr.v3edit');
+  if (tr) {
+    const slot = v3Slot;
+    const cur = () => v3RowCh(slot);
+    const commit = (fn: (c: Channel) => void) => { const c = cur(); if (!c) return; fn(c); if (slot < 0) v3VfoDirty = true; channelsDirty = true; };
+    tr.querySelector<HTMLInputElement>('.ie-rx')!.addEventListener('change', (e) => {
+      const v = (e.target as HTMLInputElement).value.trim(); const f = parseFloat(v);
+      const c = cur();
+      if (!v) { if (c && slot > 0) v3Delete(false); else renderGrid(); return; }   // clearing Rx Freq = Delete (OEM)
+      if (!Number.isFinite(f) || f <= 0) { renderGrid(); return; }
+      if (c) { const tx = c.txMHz === c.rxMHz; commit((x) => { x.rxMHz = f; if (tx) x.txMHz = f; }); renderGrid(); }
+      else if (slot > 0) { channels.push(v3NewChannel(slot, f)); v3Done(); }
+    });
+    tr.querySelector<HTMLInputElement>('.ie-tx')!.addEventListener('change', (e) => { const f = parseFloat((e.target as HTMLInputElement).value); if (Number.isFinite(f) && f > 0) commit((x) => { x.txMHz = f; }); renderGrid(); });
+    tr.querySelector<HTMLInputElement>('.ie-name')!.addEventListener('change', (e) => commit((x) => { x.name = (e.target as HTMLInputElement).value.replace(/[^\x20-\x7e]/g, '').slice(0, 12); }));
+    tr.querySelector<HTMLSelectElement>('.ie-mode')!.addEventListener('change', (e) => { commit((x) => { x.modeCode = parseInt((e.target as HTMLSelectElement).value, 10); }); renderGrid(); });
+    tr.querySelector<HTMLSelectElement>('.ie-bw')!.addEventListener('change', (e) => commit((x) => { x.bwCode = parseInt((e.target as HTMLSelectElement).value, 10); }));
+    tr.querySelector<HTMLSelectElement>('.ie-pw')!.addEventListener('change', (e) => commit((x) => { x.pwCode = parseInt((e.target as HTMLSelectElement).value, 10); }));
+    tr.querySelector<HTMLSelectElement>('.ie-rxt')!.addEventListener('change', (e) => commit((x) => { x.rxTone = parseTone((e.target as HTMLSelectElement).value); }));
+    tr.querySelector<HTMLSelectElement>('.ie-txt')!.addEventListener('change', (e) => commit((x) => { x.txTone = parseTone((e.target as HTMLSelectElement).value); }));
+  }
+  ($('v3ch-inscopy') as HTMLButtonElement).disabled = !v3Copy;
+  updateToolbar();
+}
+// VFOA / VFOB open the same Channel Edit dialog on their record (Channel Name disabled, VFO Step Freq shown).
+function openV3VfoModal(k: number) {
+  const src = v3Vfos[k]; if (!src) { setStatus('idle', 'Read the radio first — the VFO channels come from the radio.'); return; }
+  v3VfoModal = k; draftIdx = -1; pendingNewIdx = -1; draft = JSON.parse(JSON.stringify(src));
+  $('mTitle').textContent = 'Channel Edit'; $('mBody').classList.add('v3m'); v1ModalChrome(0);
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
+  $('mBody').innerHTML = v3ModalBody(draft!, chk);
+  $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) => el.addEventListener('input', () => onModalField(el)));
+  dimModal(); $('mPrev').hidden = true; $('mNext').hidden = true;
+  $('chModal').classList.add('show');
+}
+let v3VfoModal = -1;
+$('v3ch-up').onclick = () => v3Move(-1);
+$('v3ch-down').onclick = () => v3Move(1);
+$('v3ch-ins').onclick = () => v3Insert(false);
+$('v3ch-inscopy').onclick = () => v3Insert(true);
+$('v3ch-del').onclick = () => v3Delete(false);
+$('v3ch-delup').onclick = () => v3Delete(true);
+$('v3ch-export').onclick = () => ($('tb-export') as HTMLButtonElement).onclick?.call($('tb-export') as HTMLButtonElement, new PointerEvent('click'));
+$('v3ch-import').onclick = () => ($('tb-import') as HTMLButtonElement).onclick?.call($('tb-import') as HTMLButtonElement, new PointerEvent('click'));
+document.addEventListener('keydown', (e) => {   // OEM hotkeys on the Channel List: Ctrl+C copies the current channel, Ctrl+V pastes
+  if (!(e.ctrlKey || e.metaKey) || currentRadioModel() !== 'v3' || v1Mode) return;
+  const view = document.getElementById('view-channels'); if (!view || view.hidden || !view.offsetParent) return;
+  const t = e.target as HTMLElement; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && (t as HTMLInputElement).selectionStart !== (t as HTMLInputElement).selectionEnd) return;
+  const k = e.key.toLowerCase();
+  if (k === 'c') { const c = v3RowCh(v3Slot); if (c) { v3Copy = JSON.parse(JSON.stringify(c)); ($('v3ch-inscopy') as HTMLButtonElement).disabled = false; e.preventDefault(); } }
+  else if (k === 'v') { if (v3Copy) { v3Paste(); e.preventDefault(); } }
+});
 
 function select(i: number) {
   selIdx = i;
@@ -5530,7 +6014,32 @@ function newTrboChannel(from?: Record<string, any>): Record<string, any> {
   if (!from) { base.contactRef = 0; base.groupListRef = 0; }
   return base;
 }
+// HD2 V1 Insert / Delete / Up / Down = the OEM's contiguous channel table (oracle 2026-12-19: delete compacts, the
+// presence bitmaps follow the count). Zones store channel POSITIONS, so every op remaps zone members by channel identity.
+function v1ChannelOp(op: () => void) {
+  const zoneRefs = zones.map((z) => z.channels.map((n) => channels[n - 1]).filter(Boolean));
+  op();
+  zones.forEach((z, k) => { z.channels = zoneRefs[k].map((c) => channels.indexOf(c) + 1).filter((n) => n > 0); });
+  channelsDirty = true; zonesDirty = true; renderGrid(); renderZones();
+}
+function v1EmptySlot(): Channel { return { ...(blankChannel() as any), empty: true, src: undefined } as Channel; }
+// OEM refuses Clear/Delete of a channel a zone uses: "Cannot delete CH - N\n\nIt's used in ZONES - <zone> setting".
+function v1ZoneBlocks(i: number): boolean {
+  const z = zones.find((zz) => zz.channels.includes(i + 1));
+  if (!z) return false;
+  alert(`Cannot delete CH - ${i + 1}\n\nIt's used in ZONES - ${z.name} setting`);
+  return true;
+}
+function v1NewChannel(near?: Channel): Channel {
+  const f = near?.rxMHz || 145.325;
+  return { ...(blankChannel() as any), name: '', rxMHz: f, txMHz: near?.txMHz || f, modeCode: 1, bwCode: 1, pwCode: 3, colorCode: 1, slot: 0, scanAdd: true, src: undefined } as Channel;
+}
 $('tb-add').onclick = () => {
+  if (v1Mode) {
+    const at = selIdx >= 0 && selIdx < channels.length ? selIdx : channels.length;
+    v1ChannelOp(() => { channels.splice(at, 0, v1NewChannel(channels[at] ?? channels[at - 1])); });
+    selIdx = at; renderGrid(); return;
+  }
   if (v1Blocked()) return;
   if (trboIsMode()) { if (!trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first.'); return; } trboChannels.push(newTrboChannel()); trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; openTrboModal(trboSelIdx); return; }
   const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true);
@@ -5541,12 +6050,13 @@ $('tb-dup').onclick = () => {
   if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
 };
 $('tb-del').onclick = () => {
+  if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length || (channels[selIdx] as any).empty) return; if (v1ZoneBlocks(selIdx)) return; const at = selIdx; v1ChannelOp(() => { channels.splice(at, 1); }); selIdx = Math.min(at, channels.length - 1); renderGrid(); return; }
   if (v1Blocked()) return;
   if (trboIsMode()) { if (trboSelIdx < 0) { setStatus('idle', 'Select a channel row to delete.'); return; } const c = trboChannels[trboSelIdx]; if (!confirm(`Delete channel ${c.number ?? ''} “${c.name || ''}”? It is removed from the pool and from every zone that uses it.`)) return; trboChannels.splice(trboSelIdx, 1); if (trboSelIdx >= trboChannels.length) trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; return; }
   if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid();
 };
-$('tb-up').onclick = () => { if (trboReorderBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
-$('tb-down').onclick = () => { if (trboReorderBlocked() || v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+$('tb-up').onclick = () => { if (v1Mode) { if (selIdx <= 0 || selIdx >= channels.length) return; const i = selIdx; v1ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
+$('tb-down').onclick = () => { if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length - 1) return; const i = selIdx; v1ChannelOp(() => { [channels[i + 1], channels[i]] = [channels[i], channels[i + 1]]; }); selIdx = i + 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
 
 // ---- Channel CSV (import/export; labels match the grid, reversible on import) ----
 const rlabel = (list: [number, string][], s: string): number => { const t = s.trim().toLowerCase(); const h = list.find(([, l]) => l.toLowerCase() === t); return h ? h[0] : (parseInt(s, 10) || 0); };
@@ -5670,7 +6180,8 @@ function optHtml(list: [number, string][], cur: number): string {
   const has = list.some(([v]) => v === cur);
   return list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('') + (has ? '' : `<option value="${cur}" selected>(${cur})</option>`);
 }
-const TOT_OPTS: [number, string][] = [[0, 'Infinite'], ...Array.from({ length: 63 }, (_, i) => [i + 1, `${(i + 1) * 5} s`] as [number, string])];
+const TOT_OPTS: [number, string][] = Array.from({ length: 41 }, (_, i) => [i, String(i * 15)] as [number, string]);   // byte29 b0-5 ×15 s (OEM LaunchTime; default 10 = 150)
+const V3_VOXLVL_OPTS: [number, string][] = Array.from({ length: 9 }, (_, i) => [i, String(i + 1)] as [number, string]);   // byte31 b0-3 stored 0..8, shown 1..9
 const CC_OPTS = numRange(0, 15);
 const VOXLVL_OPTS = numRange(1, 9);
 // HD2 V1 DMR Work Mode (+0x2A low nibble): 0=Simplex, 1=Repeat, 2=Double Slot (OEM V1.14 labels; fw "Simplex/Repeater/Double Slot")
@@ -5710,18 +6221,23 @@ function v1PriorityOpts(cur: number): string {
 // priority index (HW-confirmed); address-book members (<100000) are PRESERVED untouched (his address book
 // is empty, so only priority members are selectable here). A member = checked.
 function v1RxGroupPanel(x: any): string {
+  // OEM "RX Group Lists" frame: red "Available Members" (Address Book Contacts textbox + →, then the Priority Contacts
+  // "Available" grid of Group-Call contacts not yet selected), ← / → between, red "Selected Members" grid.
   const members: number[] = x.rxGroupMembers ?? [];
-  const groupContacts = contacts.map((ct, i) => ({ ct, i })).filter((o) => (o.ct as any).callType === 0); // Group-type only
-  const rows = groupContacts.map(({ ct, i }) => {
-    const val = 100000 + i;
-    const on = members.includes(val);
-    return `<label class="rxg-row"><input type="checkbox" data-f="rxgMember" data-pri="${i}"${on ? ' checked' : ''}><span>${esc(ct.alias)}</span></label>`;
-  }).join('');
-  const abook = members.filter((v) => v < 100000);
-  const note = abook.length ? `<div class="muted" style="font-size:12px;margin-top:4px">+ ${abook.length} address-book member(s) preserved</div>` : '';
-  return `
-    <div class="sec" data-only="1">RX Group Lists — Selected Members (Custom)</div>
-    <div class="rxg-panel" data-only="1">${rows || '<span class="muted">no Group-type contacts available</span>'}${note}</div>`;
+  const avail = contacts.map((ct, i) => ({ ct, i })).filter((o) => o.ct.callType === 0 && !members.includes(100000 + o.i));
+  const selName = (v: number) => v >= 100000 ? (contacts[v - 100000]?.alias || `CALL${v - 99999}`) : (addrBook[v - 1]?.alias || String(v));
+  const pad = (n: number, cols: number) => Array.from({ length: Math.max(0, n) }, () => `<tr>${'<td>&nbsp;</td>'.repeat(cols)}</tr>`).join('');
+  return `<fieldset class="v1-oem-grp v1ch-rx" data-only="1"><legend>RX Group Lists</legend>
+    <div class="v1-3pane" style="justify-content:center">
+      <div style="width:210px"><div class="red">Available Members</div>
+        <div style="text-align:center;font-weight:600">Address Book Contacts</div>
+        <div class="frow" style="gap:6px;margin-bottom:6px"><input type="text" id="v1rxAbIn" value="1" style="width:200px"></div>
+        <div style="text-align:center;font-weight:600">Priority Contacts</div>
+        <div class="gridwrap" style="height:170px"><table class="grid" id="v1rxAvail"><thead><tr><th>Available</th></tr></thead><tbody>${avail.map((o) => `<tr data-v="${100000 + o.i}"><td>${esc(o.ct.alias || `CALL${o.i + 1}`)}</td></tr>`).join('')}${pad(8 - avail.length, 1)}</tbody></table></div></div>
+      <div class="mv" style="gap:40px"><button type="button" id="v1rxAbAdd">➡</button><button type="button" id="v1rxRem">⬅</button><button type="button" id="v1rxAdd">➡</button></div>
+      <div style="width:270px"><div class="red">Selected Members</div>
+        <div class="gridwrap" style="height:236px"><table class="grid" id="v1rxSel"><thead><tr><th>Selected</th></tr></thead><tbody>${members.map((v) => `<tr data-v="${v}"><td>${esc(selName(v))}</td></tr>`).join('')}${pad(11 - members.length, 1)}</tbody></table></div></div>
+    </div></fieldset>`;
 }
 // ID Setting (+0x2B bits4:0): dropdown of the radio's defined Radio IDs. Stored 0-based; OEM shows
 // them 1-based as No.1..32. Value = the 0-based table index (HW-confirmed No.1->0, No.2->1, No.3->2).
@@ -5800,73 +6316,146 @@ function numField(f: string, v: number, width: number, hint = ''): string {
 // HD2 V1 channel editor — laid out to mirror the OEM "Channel Information" dialog's grouping and
 // field order: Digital/Analog Data (always on), Analog Data (greyed when digital), Digital Data
 // (left column paired with the Encryption column), GPS. Every fieldRow control is ONE grid cell.
+// HD2 V1 "Channel Information - N" dialog = 1:1 the OEM V1.10 form (layout, labels, option lists and greying from the
+// running OEM CPS + its control dump, 2026-12-19). Two columns + a full-width bottom frame:
+//   left  = [Digital/Analog Data] over [Digital Data]      right = [Analog Data] over [GPS]      bottom = [RX Group Lists]
+// Greying = the OEM's: a Digital CH disables the whole Analog Data frame; an Analog CH disables Digital Data + RX Group
+// Lists. Encryption Type / Key / Fixed key decryption are enabled only while Encryption is ticked.
+const V1_CHTYPE: [number, string][] = [[0, 'Analog CH'], [1, 'Digital CH']];
+// OEM TX Power list order: Low, Mid, High, 0.5W (stored codes 1, 2, 3, 0).
+const V1_PWS_OEM: [number, string][] = [[1, 'Low'], [2, 'Mid'], [3, 'High'], [0, '0.5W']];
+const V1_TOT_OEM: [number, string][] = [[0, 'Endless'], ...Array.from({ length: 40 }, (_, i) => [i + 1, String((i + 1) * 15)] as [number, string])];
+const V1_GPSTIMING_OEM: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 98 }, (_, i) => [i + 1, String((i + 1) * 10 + 20)] as [number, string])];
+// V1 bandwidth: the codec's bwCode is 0 = narrow (12.5K), 1 = wide (25K) — NOT the V3 BWS list.
+const V1_BWS: [number, string][] = [[0, '12.5K'], [1, '25K']];
+const V1_ENC_TYPE_OEM: [number, string][] = [[1, 'Normal Mode'], [2, 'Enhanced Mode'], [3, 'Special Encryption']];
+const V1_TXAUTH_DIG_OEM: [number, string][] = [[0, 'Prohibit TX'], [1, 'Always'], [2, 'Color Code'], [3, 'Channel free']];
+// OEM tone list = one flat list: None, 62.5, 67.0 … 254.1, D023N … D754N, D023I … D754I (DCS adds 645).
+const V1_CTCSS = [62.5, ...CTCSS_HZ];
+const V1_DCS = [...DCS_CODES.slice(0, DCS_CODES.indexOf(632) + 1), 645, ...DCS_CODES.slice(DCS_CODES.indexOf(632) + 1)];
+function v1ToneOptions(sel: Tone): string {
+  const cur = toneValue(sel);
+  const o: Array<[string, string]> = [['off', 'None'], ...V1_CTCSS.map((h): [string, string] => ['c' + h, h.toFixed(1)]),
+    ...V1_DCS.map((d): [string, string] => ['n' + d, 'D' + String(d).padStart(3, '0') + 'N']), ...V1_DCS.map((d): [string, string] => ['i' + d, 'D' + String(d).padStart(3, '0') + 'I'])];
+  if (!o.some(([v]) => v === cur)) o.push([cur, toneLabel(sel)]);
+  return o.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('');
+}
+// Kill Code / WakeUp Code: OEM list = None + the PRIVATE-call priority contacts (value = 1-based contact index).
+function v1PrivateIdxSelect(field: string, cur: number): string {
+  let o = `<option value="0"${cur === 0 ? ' selected' : ''}>None</option>`; let found = cur === 0;
+  contacts.forEach((ct, i) => { if (ct.callType !== 1) return; const v = i + 1; if (v === cur) found = true; o += `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(ct.alias || `CALL${v}`)}</option>`; });
+  if (!found) o += `<option value="${cur}" selected>CALL${cur}</option>`;
+  return `<select data-f="${field}">${o}</select>`;
+}
 function v1ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string {
   const x = c as any;
   const fam = x.encFamily ?? 0, encOn = fam !== 0, typeVal = encOn ? fam : 1;
   const keyCombined = typeVal === 3 ? ((x.aesVariant ?? 0) * 16 + (x.encKey ?? 0)) : (x.encKey ?? 0);
-  // Contacts (+0x1C): 0 = None, 100001+ = Priority (positional CALL id), else Address-Book entry number.
   const ctVal = x.contact ?? 0;
   const ctMode = ctVal === 0 ? 0 : (ctVal >= 100001 ? 1 : 2);
-  return `
-    <div class="sec">Digital/Analog Data</div>
-    <div class="form4">
-      ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
-      ${fieldRow('Channel Alias', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
-      ${fieldRow('RX Frequency [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('TX Frequency [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(V1_PWS, c.pwCode)}</select>`)}
-      ${fieldRow('Time Out Timer(s)', `<select data-f="tot">${opts(V1_TOT_OPTS, x.tot ?? 0)}</select>`)}
-      ${fieldRow('VOX Level', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, x.voxLevel || 1)}</select>`)}
-      ${fieldRow('VOX', chk('voxEnable', x.voxEnable))}
-      ${fieldRow('Scan Add', chk('scanAdd', x.scanAdd))}
-      ${fieldRow('Channel Work Alone', chk('workAlone', x.workAlone))}
+  const dis = (on: boolean) => on ? '' : ' disabled';
+  const r = (label: string, ctl: string) => `<label>${esc(label)}</label>${ctl}`;
+  const sigNum = Math.max(1, Math.min(128, (x.dtmfSignal ?? 0) + 1));
+  return `<div class="v1ch">
+    <div class="v1ch-col">
+      <fieldset class="v1-oem-grp"><legend>Digital/Analog Data</legend><div class="v1ch-f">
+        ${r('Channel Type:', `<select data-f="modeCode">${opts(V1_CHTYPE, c.modeCode)}</select>`)}${r('Channel Alias:', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
+        ${r('TX Power:', `<select data-f="pwCode">${opts(V1_PWS_OEM, c.pwCode)}</select>`)}${r('RX Frequency:', `<input type="text" data-f="rxMHz" value="${c.rxMHz ? c.rxMHz.toFixed(5) : ''}">`)}
+        ${r('Time Out Timer(s)', `<select data-f="tot">${opts(V1_TOT_OEM, x.tot ?? 0)}</select>`)}${r('TX Frequency:', `<input type="text" data-f="txMHz" value="${c.txMHz ? c.txMHz.toFixed(5) : ''}">`)}
+        ${r('VOX Level:', `<select data-f="voxLevel">${opts(VOXLVL_OPTS, x.voxLevel || 1)}</select>`)}${r('VOX:', chk('voxEnable', x.voxEnable))}
+        ${r('Scan Add:', chk('scanAdd', x.scanAdd))}<label>Default to Talkaround:</label><span></span>
+        ${r('Channel Work Alone:', chk('workAlone', x.workAlone))}<span></span><span></span>
+      </div></fieldset>
+      <fieldset class="v1-oem-grp" data-only="1"><legend>Digital Data</legend><div class="v1ch-f">
+        ${r('Work Mode:', `<select data-f="dmrMode">${opts(V1_WORKMODE, x.dmrMode ?? 0)}</select>`)}${r('Encryption:', chk('enc', encOn))}
+        ${r('Slot:', `<select data-f="slot">${opts([[0, 'Slot1'], [1, 'Slot2']], c.slot)}</select>`)}${r('Encryption Type:', `<select data-f="encType" data-encdep${dis(encOn)}>${opts(V1_ENC_TYPE_OEM, typeVal)}</select>`)}
+        ${r('ID Setting:', v1IdSettingSelect(x.idSetting ?? 0))}${r('Encryption Key:', `<select data-f="encKeyCombined" data-encdep${dis(encOn)}>${opts(v1EncKeyOpts(typeVal), keyCombined)}</select>`)}
+        ${r('Colour Code:', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}${r('Fixed key decryption:', `<span><input type="checkbox" data-f="fixedKeyDec" data-encdep${x.fixedKeyDec ? ' checked' : ''}${dis(encOn)}></span>`)}
+        ${r('TX Authority:', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG_OEM, x.txAuthDigital ?? 1)}</select>`)}${r('Rx all CC:', chk('promiscuous', x.promiscuous))}
+        ${r('Kill Code:', v1PrivateIdxSelect('killCode', x.killCode ?? 0))}${r('RX all private call:', chk('rxAllPc', x.rxAllPc))}
+        ${r('WakeUp Code:', v1PrivateIdxSelect('wakeCode', x.wakeCode ?? 0))}${r('Promiscuous', chk('promiscuousMode', x.promiscuousMode))}
+        ${r('RX Group Lists:', `<select><option>Custom</option></select>`)}${r('Contacts:', `<select data-f="contactMode">${opts(V1_CONTACT_MODE, ctMode)}</select>`)}
+        <span></span><span></span><span></span><span class="v1ch-ct">
+          <select data-f="contactPriority"${ctMode === 1 ? '' : ' hidden'}>${v1PriorityOpts(ctMode === 1 ? ctVal : 0)}</select>
+          <input type="text" data-f="contactAddrBook" value="${ctMode === 2 ? ctVal : 1}"${ctMode === 2 ? '' : ' hidden'}>
+          <select disabled${ctMode === 0 ? '' : ' hidden'} data-ctnone><option></option></select></span>
+      </div></fieldset>
     </div>
-
-    <div class="sec" data-only="0">Analog Data</div>
-    <div class="form4" data-only="0">
-      ${fieldRow('Bandwidth', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
-      ${fieldRow('Dec QT/DQT', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('Enc QT/DQT', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('TX Authority', `<select data-f="txAuthority">${opts(V1_TXAUTH_ANA, x.txAuthority ?? 0)}</select>`)}
-      ${fieldRow('PTT ID', `<select data-f="pttId">${opts(V1_PTTID, x.pttId ?? 0)}</select>`)}
-      ${fieldRow('Relay', chk('relay', x.relay))}
-      ${fieldRow('Opt.Signal', `<select data-f="optSigMode">${opts(V1_OPTSIG, x.dtmfEnable ? 1 : 0)}</select>`)}
-      ${fieldRow('Opt.Signal No.', `<input type="number" min="1" max="128" data-f="dtmfSignalNum" value="${(x.dtmfSignal ?? 0) + 1}" style="width:90px"${x.dtmfEnable ? '' : ' disabled'}>`, x.dtmfEnable ? '' : ' style="opacity:.4"')}
+    <div class="v1ch-col">
+      <fieldset class="v1-oem-grp" data-only="0"><legend>Analog Data</legend><div class="v1ch-f1">
+        ${r('Bandwidth:', `<select data-f="bwCode">${opts(V1_BWS, c.bwCode)}</select>`)}
+        ${r('Dec QT/DQT:', `<select data-f="rxTone">${v1ToneOptions(c.rxTone)}</select>`)}
+        ${r('Enc QT/DQT:', `<select data-f="txTone">${v1ToneOptions(c.txTone)}</select>`)}
+        ${r('TX Authority:', `<select data-f="txAuthority">${opts(V1_TXAUTH_ANA, x.txAuthority ?? 0)}</select>`)}
+        ${r('Relay:', chk('relay', x.relay))}
+        ${r('PTT ID', `<select data-f="pttId">${opts(V1_PTTID, x.pttId ?? 0)}</select>`)}
+        ${r('Opt.Signal:', `<select data-f="optSigMode">${opts(V1_OPTSIG, x.dtmfEnable ? 1 : 0)}</select>`)}
+        ${r('Opt.Signal:', `<select data-f="dtmfSignalNum">${Array.from({ length: 128 }, (_, k) => `<option value="${k + 1}"${k + 1 === sigNum ? ' selected' : ''}>${k + 1}</option>`).join('')}</select>`)}
+      </div></fieldset>
+      <fieldset class="v1-oem-grp"><legend>GPS</legend><div class="v1ch-f1">
+        ${r('GPS:', chk('gpsEnable', x.gpsEnable))}
+        ${r('Receive GPS Info:', chk('rxGpsInfo', x.rxGpsInfo))}
+        ${r('Send GPS Info:', chk('txGps', x.txGps))}
+        ${r('GPS Timing Report(s)', `<select data-f="gpsTiming">${opts(V1_GPSTIMING_OEM, x.gpsTiming ?? 0)}</select>`)}
+        ${r('GPS Timing Report TX Contacts:', v1ContactIdxSelect('gpsContact', x.gpsContact ?? 0))}
+      </div></fieldset>
     </div>
-
-    <div class="sec" data-only="1">Digital Data</div>
-    <div class="form4" data-only="1">
-      ${fieldRow('Work Mode', `<select data-f="dmrMode">${opts(V1_WORKMODE, x.dmrMode ?? 0)}</select>`)}
-      ${fieldRow('RX Group Lists', `<select disabled><option>Custom</option></select>`)}
-      ${fieldRow('Encryption', chk('enc', encOn))}
-      ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
-      ${fieldRow('Encryption Type', `<select data-f="encType">${opts(V1_ENC_TYPE, typeVal)}</select>`)}
-      ${fieldRow('ID Setting', v1IdSettingSelect(x.idSetting ?? 0))}
-      ${fieldRow('Encryption Key', `<select data-f="encKeyCombined">${opts(v1EncKeyOpts(typeVal), keyCombined)}</select>`)}
-      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
-      ${fieldRow('Fixed key decryption', chk('fixedKeyDec', x.fixedKeyDec))}
-      ${fieldRow('TX Authority', `<select data-f="txAuthDigital">${opts(V1_TXAUTH_DIG, x.txAuthDigital ?? 1)}</select>`)}
-      ${fieldRow('Rx all CC', chk('promiscuous', x.promiscuous))}
-      ${fieldRow('Kill Code', v1ContactIdxSelect('killCode', x.killCode ?? 0))}
-      ${fieldRow('RX all private call', chk('rxAllPc', x.rxAllPc))}
-      ${fieldRow('WakeUp Code', v1ContactIdxSelect('wakeCode', x.wakeCode ?? 0))}
-      ${fieldRow('Promiscuous', chk('promiscuous', x.promiscuous))}
-      ${fieldRow('Contacts', `<select data-f="contactMode">${opts(V1_CONTACT_MODE, ctMode)}</select>`)}
-      ${fieldRow('Priority', `<select data-f="contactPriority"${ctMode === 1 ? '' : ' disabled'}>${v1PriorityOpts(ctMode === 1 ? ctVal : 0)}</select>`, ctMode === 1 ? '' : ' style="opacity:.4"')}
-      ${fieldRow('Input contact NO', `<input type="number" min="1" max="100000" data-f="contactAddrBook" value="${ctMode === 2 ? ctVal : 1}"${ctMode === 2 ? '' : ' disabled'} style="width:110px">`, ctMode === 2 ? '' : ' style="opacity:.4"')}
-    </div>
-
-    <div class="sec">GPS</div>
-    <div class="form4">
-      ${fieldRow('GPS', chk('gpsEnable', x.gpsEnable))}
-      ${fieldRow('Receive GPS Info', chk('rxGpsInfo', x.rxGpsInfo))}
-      ${fieldRow('Send GPS Info', chk('txGps', x.txGps))}
-      ${fieldRow('GPS Timing Report(s)', `<select data-f="gpsTiming">${opts(V1_GPSTIMING, x.gpsTiming ?? 0)}</select>`)}
-      ${fieldRow('GPS Timing Report TX Contacts', v1ContactIdxSelect('gpsContact', x.gpsContact ?? 0))}
-    </div>
-    ${v1RxGroupPanel(x)}`;
+    ${v1RxGroupPanel(x)}
+  </div>`;
 }
-
+// HD2 V3 "Channel Edit" = 1:1 the OEM RetevisCps dialog (captured from the real UI + decompiled HD2 Channel page, 2026-12-19):
+// Common (row pairs) · Digital Section OR Analog Section (only the active one) · GPS. OEM lists: Emergency System OFF=255 +
+// alarm names, DTMF System OFF=15 + DTMF names, Rx Group OFF=0 + list aliases (1-based), Encryption Key = "<Type>-n".
+const V3_ENC_PREFIX: Record<number, string> = { 1: 'Normal', 2: 'ARC4', 3: 'AES128', 4: 'AES256' };
+// OEM Remote Kill / Remote Wake Contact: None + the PRIVATE-call priority contacts only (PriorityList.FindAll Type==1), label = alias.
+function v3PrivateSelect(field: string, cur: number): string {
+  let o = `<option value="-1"${cur < 0 ? ' selected' : ''}>None</option>`; let found = cur < 0;
+  contacts.forEach((ct, i) => { if (ct.callType !== 1) return; if (i === cur) found = true; o += `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(ct.alias)}</option>`; });
+  if (!found) o += `<option value="${cur}" selected>${esc(contacts[cur]?.alias ?? String(cur))}</option>`;
+  return `<select data-f="${field}">${o}</select>`;
+}
+function v3ToneOptions(sel: Tone): string { return v1ToneOptions(sel).replace('>None<', '>OFF<'); }
+function v3ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string {
+  const x = c as any;
+  const sel = (f: string, list: [number, string][], v: number, extra = '') => `<select data-f="${f}"${extra}>${opts(list, v)}</select>`;
+  const r = (lab: string, ctl: string) => `<label>${esc(lab)}</label>${ctl}`;
+  const emer: [number, string][] = [[255, 'OFF'], ...alarms.map((a, i): [number, string] => [i, (a as any).name || `emg${i + 1}`])];
+  const dsys: [number, string][] = [[15, 'OFF'], ...dtmf.map((d, i): [number, string] => [i, (d as any).name || `System${i + 1}`])];
+  const rxg: [number, string][] = [[0, 'OFF'], ...rxGroups.map((g, i): [number, string] => [i + 1, g.name])];
+  const encOn = !!c.encrypt;
+  const ekeys: [number, string][] = Array.from({ length: 16 }, (_, k): [number, string] => [k, `${V3_ENC_PREFIX[c.encryptType] ?? 'Normal'}-${k + 1}`]);
+  const ctType = c.txContactValid ? c.txContactType : 255;
+  return `<div class="v3ch">
+    <fieldset class="v1-oem-grp"><legend>Common</legend><div class="v3form">
+      ${r('Channel Type', sel('modeCode', [[0, 'Analog'], [1, 'Digital']], c.modeCode))}${r('Channel Name', `<input type="text" maxlength="12" data-f="name" value="${esc(c.name)}"${c.num > 3000 ? ' disabled' : ''}>`)}
+      ${r('TX Power', sel('pwCode', PWS, c.pwCode, x.powerFixed ? ' disabled' : ''))}${r('Rx Freq[MHz]', `<input type="text" data-f="rxMHz" value="${c.rxMHz ? c.rxMHz.toFixed(5) : ''}">`)}
+      ${r('TOT[s]', `<select data-f="tot">${optHtml(TOT_OPTS, c.tot)}</select>`)}${r('Tx Freq[MHz]', `<input type="text" data-f="txMHz" value="${c.txMHz ? c.txMHz.toFixed(5) : ''}">`)}
+      ${r('Vox Level', `<select data-f="voxLevel">${optHtml(V3_VOXLVL_OPTS, c.voxLevel)}</select>`)}${r('VOX Switch', chk('vox', c.vox))}
+      ${r('Talkaround & Reversal', sel('talkaround', TALKAROUND, c.talkaround))}${r('Channel Work Alone', chk('loneWorker', c.loneWorker))}
+      ${r('Emergency System', sel('emergencySystem', emer, x.emergencySystem ?? 255))}${c.num > 3000 ? r('VFO Step Freq', sel('freqStep', HD2_STEP, c.freqStep)) : '<span></span><span></span>'}
+    </div></fieldset>
+    <fieldset class="v1-oem-grp" data-only="1"><legend>Digital Section</legend><div class="v3form">
+      ${r('DMR Mode', sel('dmrMode', DMR_MODES, c.dmrMode))}${r('Encryption', chk('encrypt', encOn))}
+      ${r('Time Slot', sel('slot', [[0, 'Slot 1'], [1, 'Slot 2']], c.slot))}${r('Encryption Type', sel('encryptType', ENCTYPES, c.encryptType, ` data-encdep${encOn ? '' : ' disabled'}`))}
+      ${r('Radio ID', idSelect('radioId', c.radioId, radioIds, false))}${r('Encryption Key', sel('encryptKey', ekeys, c.encryptKey, ` data-encdep${encOn ? '' : ' disabled'}`))}
+      ${r('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}${r('Receive All Color Codes', chk('rxAllColorCode', c.rxAllColorCode))}
+      ${r('TX Admit', sel('admit', ADMITS, c.admit))}${r('Receive All Private Call', chk('rxAllPrivateCall', c.rxAllPrivateCall))}
+      ${r('Remote Kill Contact', v3PrivateSelect('stunContact', c.stunContact))}${r('Enable Promiscuous Mode', chk('mixedMode', c.mixedMode))}
+      ${r('Remote Wake Contact', v3PrivateSelect('wakeContact', c.wakeContact))}${r('TX Contact Name Type', sel('txContactNameType', [[255, 'None'], [0, 'Priority Contacts'], [1, 'Address Book Contacts']], ctType))}
+      ${r('Rx Group', idSelect('rxGroup', c.rxGroup, rxGroups, true).replace('>None<', '>OFF<'))}<span></span><span class="v3txc"${ctType === 255 ? ' hidden' : ''}>${contactSelect(c)}</span>
+    </div></fieldset>
+    <fieldset class="v1-oem-grp" data-only="0"><legend>Analog Section</legend><div class="v3form">
+      ${r('Band Width', sel('bwCode', BWS, c.bwCode))}${r('Optional Signal', sel('dtmfEnableSel', [[0, 'None'], [1, 'DTMF']], x.dtmfEnable ? 1 : 0))}
+      ${r('RX CTCSS/DCS', `<select data-f="rxTone">${v3ToneOptions(c.rxTone)}</select>`)}${r('DTMF System', sel('dtmfSystem', dsys, x.dtmfSystem ?? 15))}
+      ${r('TX CTCSS/DCS', `<select data-f="txTone">${v3ToneOptions(c.txTone)}</select>`)}${r('Tx Permission', sel('admit', ADMITS_ANA, c.admit))}
+    </div></fieldset>
+    <fieldset class="v1-oem-grp"><legend>GPS</legend><div class="v3form">
+      ${r('GPS', chk('gpsEnable', c.gpsEnable))}${r('GPS TX Contact', contactRefSelect('gpsContact', c.gpsContact).replace('— none —', 'None'))}
+      ${r('Tx GPS', chk('txGps', c.txGps))}${r('Tx Interval', sel('gpsInterval', GPS_INTERVAL, c.gpsInterval))}
+      ${r('Rx GPS', chk('rxGps', c.rxGps))}<span></span><span></span>
+    </div></fieldset>
+  </div>`;
+}
 // ---- DM-32 channel editor (matches the stock CPS Channel Information screen) ----
 const DM32_CH_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'Fixed Analog'], [3, 'Fixed Digital']];
 // [ChannelAprsReport] — HW-confirmed 2026-12-01: "Digital" stores as 1 (was mislabeled Analog). Matches OEM resource (0 Off/1 Digital/2 Analog).
@@ -6229,72 +6818,20 @@ function openModal(i: number, isNew = false) {
   pendingNewIdx = isNew ? i : -1;
   draftIdx = i; draft = JSON.parse(JSON.stringify(channels[i]));
   const c = draft!;
-  $('mTitle').textContent = rt97Mode ? `RT97 Channel ${i + 1}` : `Channel ${i + 1} — ${c.name || 'New'}`;
+  const v3m = !rt97Mode && !bffMode && !anytoneMode && !dm32Mode && !v1Mode;
+  $('mTitle').textContent = rt97Mode ? `RT97 Channel ${i + 1}` : v1Mode ? `Channel Information - ${i + 1}` : v3m ? 'Channel Edit' : `Channel ${i + 1} — ${c.name || 'New'}`;
+  $('mBody').classList.toggle('v3m', v3m);
+  v1ModalChrome(i);
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = rt97Mode ? rt97ModalBody(c) : bffMode ? bffModalBody(c, chk) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : `
-    <div class="sec">Common</div>
-    <div class="form4">
-      ${fieldRow('Channel Type', `<select data-f="modeCode">${opts(MODES, c.modeCode)}</select>`)}
-      ${fieldRow('Channel Name', `<input type="text" maxlength="14" data-f="name" value="${esc(c.name)}">`)}
-      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(PWS, c.pwCode)}</select>`)}
-      ${fieldRow('Rx Freq [MHz]', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('TOT', `<select data-f="tot">${optHtml(TOT_OPTS, c.tot)}</select>`)}
-      ${fieldRow('Tx Freq [MHz]', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('Vox Level', `<select data-f="voxLevel">${optHtml(VOXLVL_OPTS, c.voxLevel)}</select>`)}
-      ${fieldRow('VOX Switch', chk('vox', c.vox))}
-      ${fieldRow('Talkaround & Reversal', `<select data-f="talkaround">${opts(TALKAROUND, c.talkaround)}</select>`)}
-      ${fieldRow('Channel Work Alone', chk('loneWorker', c.loneWorker))}
-      ${fieldRow('Emergency System', `<input type="number" min="0" data-f="emergencySystem" value="${c.emergencySystem}">`)}
-      ${fieldRow('VFO Step Freq', `<select data-f="freqStep">${opts(HD2_STEP, (c as any).freqStep ?? 0)}</select>`)}
-      <!-- Removed 0.5W Power (radio key-function, not a per-channel CPS field), Scan List + Scan Add (scan membership
-           is set in the Scan List screen, exactly like the CPS) — all three absent from the CPS channel edit.
-           Codec still parses+encodes halfPower/scanList/autoScan so round-trip stays byte-identical. -->
-    </div>
-
-    <div class="sec" data-only="1">Digital Section (DMR)</div>
-    <div class="form4" data-only="1">
-      ${fieldRow('DMR Mode', `<select data-f="dmrMode">${opts(DMR_MODES, c.dmrMode)}</select>`)}
-      ${fieldRow('Color Code', `<select data-f="colorCode">${optHtml(CC_OPTS, c.colorCode)}</select>`)}
-      ${fieldRow('Time Slot', `<select data-f="slot">${opts(SLOTS, c.slot)}</select>`)}
-      ${fieldRow('Radio ID', idSelect('radioId', c.radioId, radioIds, false))}
-      ${fieldRow('TX Admit', `<select data-f="admit">${opts(ADMITS, c.admit)}</select>`)}
-      ${fieldRow('TX Contact', contactSelect(c))}
-      ${fieldRow('TX Contact Name Type', `<select data-f="txContactType">${opts(TXCONTACT_NAMETYPE, c.txContactType)}</select>`)}
-      ${fieldRow('RX Group List', idSelect('rxGroup', c.rxGroup, rxGroups, true))}
-      ${fieldRow('RX All Color Codes', chk('rxAllColorCode', c.rxAllColorCode))}
-      ${fieldRow('Encryption', chk('encrypt', c.encrypt))}
-      ${fieldRow('RX All Private Calls', chk('rxAllPrivateCall', c.rxAllPrivateCall))}
-      ${fieldRow('Enable Promiscuous Mode', chk('mixedMode', c.mixedMode))}
-      ${fieldRow('Encryption Type', `<select data-f="encryptType">${opts(ENCTYPES, c.encryptType)}</select>`)}
-      ${fieldRow('Encryption Key', `<input type="number" min="0" max="65535" data-f="encryptKey" value="${c.encryptKey}">`)}
-      ${fieldRow('Remote Kill Contact', contactRefSelect('stunContact', c.stunContact))}
-      ${fieldRow('Remote Wake Contact', contactRefSelect('wakeContact', c.wakeContact))}
-    </div>
-
-    <div class="sec" data-only="0">Analog Section (FM)</div>
-    <div class="form4" data-only="0">
-      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(BWS, c.bwCode)}</select>`)}
-      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-    </div>
-    <!-- Removed Squelch/Scrambler/Compander/Tail Elimination/PTT-ID Type/DTMF Enable/System/Call ID: these are HD2
-         struct fields the vendor CPS channel-edit never binds (confirmed vs real V3 CPS 2026-12-01). The codec still
-         parses+encodes them (round-trip byte-identical), they're just no longer exposed — matching the CPS 1:1. -->
-
-    <div class="sec">GPS</div>
-    <div class="form4">
-      ${fieldRow('GPS', chk('gpsEnable', c.gpsEnable))}
-      ${fieldRow('GPS TX Contact', contactRefSelect('gpsContact', c.gpsContact))}
-      ${fieldRow('Tx GPS', chk('txGps', c.txGps))}
-      ${fieldRow('Tx Interval', `<select data-f="gpsInterval">${opts(GPS_INTERVAL, c.gpsInterval)}</select>`)}
-      ${fieldRow('Rx GPS', chk('rxGps', c.rxGps))}
-    </div>`;
+  $('mBody').innerHTML = rt97Mode ? rt97ModalBody(c) : bffMode ? bffModalBody(c, chk) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : v3ModalBody(c, chk);
 
   $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) =>
     el.addEventListener('input', () => onModalField(el)));
   dimModal();
+  wireV1RxPanel();
   $<HTMLButtonElement>('mPrev').disabled = i <= 0;
   $<HTMLButtonElement>('mNext').disabled = i >= channels.length - 1;
+  if (v3m) { $('mPrev').hidden = true; $('mNext').hidden = true; }   // OEM Channel Edit = Cancel / OK only
   $('chModal').classList.add('show');
 }
 
@@ -6326,6 +6863,41 @@ function openDefaultChannelModal() {
   $('chModal').classList.add('show');
 }
 
+// HD2 V1 dialog chrome = the OEM footer: "Channel Information - N" caption + |<  <<  >>  >|  + Add  - Del, and no
+// OK/Cancel (the OEM applies edits live — closing the dialog keeps them). Other radios keep Prev/Next/OK/Cancel.
+function v1ModalChrome(i: number) {
+  const modal = $('chModal').querySelector('.modal') as HTMLElement; modal.classList.toggle('v1chm', v1Mode);
+  let f = document.getElementById('mV1Foot');
+  if (!v1Mode) { if (f) f.hidden = true; for (const id of ['mPrev', 'mNext', 'mCancel', 'mOk']) $(id).hidden = false; return; }
+  for (const id of ['mPrev', 'mNext', 'mCancel', 'mOk']) $(id).hidden = true;
+  if (!f) {
+    f = document.createElement('div'); f.id = 'mV1Foot'; f.className = 'frow';
+    f.style.cssText = 'gap:4px;width:100%;justify-content:center';
+    f.innerHTML = `<span id="mV1Cap" style="margin-right:40px"></span><button id="mV1First">|◀</button><button id="mV1Prev">◀◀</button><button id="mV1Next">▶▶</button><button id="mV1Last">▶|</button><button id="mV1Add">+ Add</button><button id="mV1Del">- Del</button>`;
+    $('mOk').parentElement!.appendChild(f);
+    ($('mV1First') as HTMLButtonElement).onclick = () => navModal(-draftIdx);
+    ($('mV1Prev') as HTMLButtonElement).onclick = () => navModal(-1);
+    ($('mV1Next') as HTMLButtonElement).onclick = () => navModal(1);
+    ($('mV1Last') as HTMLButtonElement).onclick = () => navModal(channels.length - 1 - draftIdx);
+    ($('mV1Add') as HTMLButtonElement).onclick = () => { if (!draft || draftIdx < 0) return; channels[draftIdx] = draft; const at = channels.length; v1ChannelOp(() => { channels.push(v1NewChannel(channels[at - 1])); }); openModal(at); };
+    ($('mV1Del') as HTMLButtonElement).onclick = () => { if (draftIdx < 0 || v1ZoneBlocks(draftIdx)) return; const at = draftIdx; draft = null; v1ChannelOp(() => { channels.splice(at, 1); }); if (channels.length) openModal(Math.min(at, channels.length - 1)); else { $('chModal').classList.remove('show'); } };
+  }
+  f.hidden = false; $('mV1Cap').textContent = `Channel Information - ${i + 1}`;
+}
+// RX Group Lists frame in the V1 dialog: pick a row, move it with → / ←; the top → adds an address-book entry number.
+function wireV1RxPanel() {
+  if (!v1Mode || !draft) return;
+  let pickA = 0, pickS = 0;
+  const redraw = () => { const fs = $('mBody').querySelector('.v1ch-rx'); if (!fs) return; const tmp = document.createElement('div'); tmp.innerHTML = v1RxGroupPanel(draft); fs.replaceWith(tmp.firstElementChild!); dimModal(); wireV1RxPanel(); };
+  const sel = (tid: string, set: (v: number) => void) => $('mBody').querySelectorAll<HTMLTableRowElement>(`#${tid} tr[data-v]`).forEach((tr) => tr.addEventListener('click', () => {
+    $('mBody').querySelectorAll(`#${tid} tr`).forEach((t) => t.classList.toggle('sel', t === tr)); set(parseInt(tr.dataset.v!, 10)); }));
+  sel('v1rxAvail', (v) => { pickA = v; }); sel('v1rxSel', (v) => { pickS = v; });
+  const mem = (): number[] => ((draft as any).rxGroupMembers ?? []).slice();
+  const add = (v: number) => { const m = mem(); if (m.includes(v) || m.length >= 32) return; m.push(v); (draft as any).rxGroupMembers = m; redraw(); };
+  ($('v1rxAdd') as HTMLButtonElement).onclick = () => { if (pickA) add(pickA); };
+  ($('v1rxRem') as HTMLButtonElement).onclick = () => { if (!pickS) return; (draft as any).rxGroupMembers = mem().filter((x) => x !== pickS); redraw(); };
+  ($('v1rxAbAdd') as HTMLButtonElement).onclick = () => { const n = parseInt(($('v1rxAbIn') as HTMLInputElement).value, 10); if (n >= 1 && n < 100000) add(n); };
+}
 function v1ApplyEncKey(type: number, combined: number) {
   if (!draft) return;
   if (type === 3) { (draft as any).aesVariant = Math.floor(combined / 16); (draft as any).encKey = combined % 16; }
@@ -6340,6 +6912,7 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
     const on = (el as HTMLInputElement).checked;
     const typeSel = $('mBody').querySelector('[data-f="encType"]') as HTMLSelectElement | null;
     (draft as any).encFamily = on ? (typeSel ? parseInt(typeSel.value, 10) : 1) : 0;
+    $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-encdep]').forEach((e) => { e.disabled = !on; });  // OEM greying
     return;
   }
   if ((f as string) === 'encType') {
@@ -6369,6 +6942,12 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
     if (mode === 0) (draft as any).contact = 0;
     else if (mode === 1) (draft as any).contact = prioSel ? parseInt(prioSel.value, 10) : 100001;
     else (draft as any).contact = addrInp ? (parseInt(addrInp.value, 10) || 1) : 1;
+    if (v1Mode) {   // OEM: one unlabeled slot under Contacts — Priority → contact combo, Address Book → number box
+      if (prioSel) prioSel.hidden = mode !== 1;
+      if (addrInp) addrInp.hidden = mode !== 2;
+      const none = $('mBody').querySelector<HTMLElement>('[data-ctnone]'); if (none) none.hidden = mode !== 0;
+      return;
+    }
     if (prioSel) { prioSel.disabled = mode !== 1; prioSel.style.opacity = mode === 1 ? '1' : '.4'; }
     if (addrInp) { addrInp.disabled = mode !== 2; addrInp.style.opacity = mode === 2 ? '1' : '.4'; }
     return;
@@ -6379,6 +6958,7 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
   if ((f as string) === 'optSigMode') {
     const on = parseInt(el.value, 10) === 1;
     (draft as any).dtmfEnable = on;
+    if (v1Mode) return;   // OEM V1: the second Opt.Signal (1..128) stays enabled regardless
     const numInp = $('mBody').querySelector('[data-f="dtmfSignalNum"]') as HTMLInputElement | null;
     if (numInp) { numInp.disabled = !on; numInp.style.opacity = on ? '1' : '.4'; }
     return;
@@ -6397,14 +6977,21 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
     (draft as any).rxGroupMembers = [...abook, ...pris];
     return;
   }
+  if ((f as string) === 'dtmfEnableSel') { (draft as any).dtmfEnable = el.value === '1'; return; }   // V3 Optional Signal None/DTMF
+  if ((f as string) === 'txContactNameType') {   // V3: None(255) = no TX contact; 0 Priority / 1 Address Book
+    const v = parseInt(el.value, 10);
+    if (v === 255) draft.txContactValid = false; else { draft.txContactType = v; draft.txContactValid = true; }
+    const cell = $('mBody').querySelector<HTMLElement>('.v3txc'); if (cell) cell.hidden = v === 255;
+    return;
+  }
   if (f === 'rxTone' || f === 'txTone') { (draft as any)[f] = parseTone(el.value); return; }
   if (f === 'rxMHz' || f === 'txMHz') { (draft as any)[f] = parseFloat(el.value) || 0; return; }  // freq dropdowns (RT97) or number inputs
   if ((el as HTMLInputElement).type === 'checkbox') {
     const on = (el as HTMLInputElement).checked;
     (draft as any)[f] = on;
     if ((f as string) === 'txNone') dimModal();
-    // HD2 V1: "Rx all CC" and "Promiscuous" are the SAME bit (+0x29 b0) — keep both boxes in sync.
-    if ((f as string) === 'promiscuous') $('mBody').querySelectorAll<HTMLInputElement>('[data-f="promiscuous"]').forEach((cb) => { cb.checked = on; });
+    if ((f as string) === 'encrypt') $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-encdep]').forEach((e) => { e.disabled = !on; });   // V3 OEM greying
+    // (V1 "Rx all CC" = +0x29 b0 and "Promiscuous" = +0x28 b7 are separate bits — OEM-oracle 2026-12-19; the old sync was wrong)
     return;
   }
   if (f === 'name') { draft.name = el.value; return; }
@@ -6419,7 +7006,19 @@ function onModalField(el: HTMLInputElement | HTMLSelectElement) {
 
 const closeModal = () => {
   if (templateMode) { templateMode = false; $('chModal').classList.remove('show'); draft = null; return; }
+  if (vfoModalWhich && v1Mode) {   // HD2 V1 VFO-A/B: edits apply on close, like the OEM
+    const k = vfoModalWhich === 'A' ? 'a' : 'b';
+    if (draft && JSON.stringify(v1Vfos[k]) !== JSON.stringify(draft)) { v1Vfos[k] = draft as Channel; v1VfoDirty = true; }
+    vfoModalWhich = null; $('chModal').classList.remove('show'); draft = null; renderGrid(); return;
+  }
   if (vfoModalWhich) { vfoModalWhich = null; $('chModal').classList.remove('show'); draft = null; return; }
+  if (v3VfoModal >= 0) { v3VfoModal = -1; $('chModal').classList.remove('show'); draft = null; return; }   // V3 VFO Cancel
+  // HD2 V1: the OEM dialog has no OK/Cancel — edits apply live, so closing keeps them.
+  if (v1Mode && draft && draftIdx >= 0 && pendingNewIdx < 0) {
+    const changed = JSON.stringify(channels[draftIdx]) !== JSON.stringify(draft);
+    channels[draftIdx] = draft; if (changed) channelsDirty = true; select(draftIdx); renderGrid();
+    $('chModal').classList.remove('show'); draft = null; return;
+  }
   // Cancel on a just-added channel discards it (no channel is created).
   if (pendingNewIdx >= 0) {
     channels.splice(pendingNewIdx, 1);
@@ -6443,6 +7042,7 @@ $('mOk').onclick = () => {
     $('chModal').classList.remove('show'); draft = null; renderDM32Vfo(w);
     return;
   }
+  if (v3VfoModal >= 0) { if (draft) { v3Vfos[v3VfoModal] = draft; v3VfoDirty = true; channelsDirty = true; } v3VfoModal = -1; $('chModal').classList.remove('show'); draft = null; renderGrid(); return; }
   if (draft && draftIdx >= 0) { channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; select(draftIdx); renderGrid(); }
   $('chModal').classList.remove('show'); draft = null;
 };
@@ -6450,7 +7050,8 @@ $('mOk').onclick = () => {
 // Prev/Next: commit the current channel's edits, then open the adjacent channel without closing.
 function navModal(delta: number) {
   if (!draft || draftIdx < 0) return;
-  const next = draftIdx + delta;
+  let next = draftIdx + delta;
+  if (v1Mode) { const step = delta < 0 ? -1 : 1; while (next >= 0 && next < channels.length && (channels[next] as any).empty) next += step; }   // skip empty slots
   if (next < 0 || next >= channels.length) return;
   channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; // commit current
   select(next); renderGrid();
@@ -6694,37 +7295,26 @@ $('write').onclick = async () => {
     setStatus('ok', `wrote the BF-F8HP ✓`);
     return;
   }
+  // V1 + an opened OEM .tw: write the WHOLE codeplug to the radio (the OEM's Open-then-Write).
+  if (v1Mode && v1TwImage && !v1FromRadio) {
+    if (!confirm('Write this whole codeplug file to the HD2 V1?\n\nThis replaces the radio\'s channels, contacts, zones, RX group lists, quick text and all settings with the file (the radio reboots to save). The FreqSet table and the address book are not written.')) return;
+    btn.disabled = true; setStatus('idle', 'writing the codeplug file to the V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
+    const r = await window.radio.writeV1Image(buildV1Payload(false) as Record<string, unknown>);
+    btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
+    if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    setStatus('ok', `wrote the codeplug file to the radio ✓ (${r.chunksWritten ?? 0} pages/chunks) — it reboots to apply`);
+    return;
+  }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
   if (v1Mode && v1FromRadio) {
-    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !rxGroupsDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1FreqsetDirty) { setStatus('idle', 'no edits to write'); return; }
-    if (!confirm('Write your edits to the older HD2?\n\nThis changes the radio (it reboots to save). Add/remove/reorder of channels isn’t written — only edits to existing channels, radio IDs, contacts, zones and settings.')) return;
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !rxGroupsDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1VfoDirty) { setStatus('idle', v1FsDirty ? 'FreqSet is saved in .tw files only — the radio write for it is not available yet' : 'no edits to write'); return; }
+    if (!confirm('Write your edits to the HD2 V1?\n\nThis changes the radio (it reboots to save).')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; radioIds?: any[]; contacts?: any[]; settings?: Record<string, number | string | boolean>; zones?: any[]; rxGroupLists?: any[]; quickText?: any[]; oneKeyCall?: any[]; enc?: Record<string, Array<number | string | null>>; dtmf?: V1DtmfData; fm?: V1FmData; freqset?: V1FreqsetData } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => { const x = c as any; return { name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: c.modeCode, bwCode: c.bwCode, rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot, scanAdd: x.scanAdd, workAlone: x.workAlone, relay: x.relay, gpsEnable: x.gpsEnable, txGps: x.txGps, tot: x.tot, voxEnable: x.voxEnable, voxLevel: x.voxLevel, dmrMode: x.dmrMode, rxGpsInfo: x.rxGpsInfo, txAuthDigital: x.txAuthDigital, txAuthority: x.txAuthority, pttId: x.pttId, fixedKeyDec: x.fixedKeyDec, rxAllPc: x.rxAllPc, promiscuous: x.promiscuous, gpsTiming: x.gpsTiming, encFamily: x.encFamily, aesVariant: x.aesVariant, encKey: x.encKey, contact: x.contact, killCode: x.killCode, wakeCode: x.wakeCode }; });
-    if (radioIdsDirty) payload.radioIds = radioIds.map((r) => ({ num: r.num, alias: r.alias, id: r.id }));
-    if (contactsDirty) payload.contacts = contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
-    if (settingsDirty) payload.settings = v1Settings;
-    if (zonesDirty) payload.zones = zones.map((z) => ({ name: z.name, channels: z.channels }));
-    if (rxGroupsDirty) payload.rxGroupLists = rxGroups
-      .map((g) => {
-        let raw: { id?: number; abook?: number[] } = {};
-        try { raw = JSON.parse(g.raw || '{}'); } catch { /* keep empty */ }
-        // Encode members with the HW-confirmed per-channel RX-group scheme: priority member =
-        // 100000 + 0-based contact index. Preserved address-book refs (<100000) are re-appended untouched.
-        const refs = [...g.members.map((idx) => 100000 + idx), ...(raw.abook ?? [])];
-        return { num: g.num, name: g.name, id: raw.id ?? 0xffffffff, members: refs };
-      })
-      .filter((g) => (g.id >>> 0) !== 0xffffffff);   // only existing lists (rename-safe); new-list id allocation not yet HW-confirmed
-    if (quickTextDirty) payload.quickText = quickText.map((q) => ({ num: q.num, text: q.text }));
-    if (v1OneKeyDirty) payload.oneKeyCall = v1OneKey.map((o) => ({ num: o.num, mode: o.mode, contactRef: o.contactRef, callType: o.callType, quickMsg: o.quickMsg }));
-    if (v1EncDirty) payload.enc = { normal: v1Enc.normal, enhanced: v1Enc.enhanced, arc4: v1Enc.arc4, aes128: v1Enc.aes128, aes256: v1Enc.aes256 };
-    if (v1DtmfDirty) payload.dtmf = v1Dtmf;
-    if (v1FmDirty) payload.fm = v1Fm;
-    if (v1FreqsetDirty) payload.freqset = v1Freqset;
+    const payload = buildV1Payload(false);   // FreqSet: bank 0x0E live write not implemented — only saved into .tw files
     const r = await window.radio.writeV1(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false;
+    channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1VfoDirty = false; v1FsDirty = false;
     setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
     return;
   }
@@ -6759,7 +7349,7 @@ $('write').onclick = async () => {
   progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
   try {
     if (settingsDirty) { const r = await window.radio.applySettings(buildSettingsEdit()); if (!r.ok) throw new Error('settings: ' + r.error); settingsDirty = false; }
-    if (channelsDirty) { const r = await window.radio.writeChannels(channels); if (!r.ok) throw new Error('channels: ' + r.error); if (r.channels) channels = r.channels; channelsDirty = false; renderGrid(); }
+    if (channelsDirty) { const r = await window.radio.writeChannels(channels, v3VfoDirty ? v3Vfos : undefined); if (!r.ok) throw new Error('channels: ' + r.error); if (r.channels) channels = r.channels; if (r.vfoChannels) v3Vfos = r.vfoChannels; channelsDirty = false; v3VfoDirty = false; renderGrid(); }
     if (zonesDirty) { const r = await window.radio.writeZones(zones); if (!r.ok) throw new Error('zones: ' + r.error); if (r.zones) zones = r.zones; zonesDirty = false; renderZones(); }
     if (radioIdsDirty) { const r = await window.radio.writeRadioIds(radioIds); if (!r.ok) throw new Error('radio IDs: ' + r.error); if (r.radioIds) radioIds = r.radioIds; radioIdsDirty = false; renderRadioIds(); }
     if (contactsDirty) { const r = await window.radio.writeContacts(contacts); if (!r.ok) throw new Error('contacts: ' + r.error); if (r.contacts) contacts = r.contacts; contactsDirty = false; renderContacts(); }
@@ -6796,26 +7386,30 @@ function populateEnc() {
   setCount('c-enc', String(encryption.filter((k) => k.enabled).length));
   renderEnc();
 }
+// OEM tabs: keyType 0 Normal (4 hex) · 2 ARC4 (14) · 3 AES128 (32) · 4 AES256 (64); 16 keys per tab.
+const V3_ENC_TABS: Array<[number, string, number]> = [[0, 'Normal Encryption', 4], [2, 'ARC4 Algorithm', 14], [3, 'AES128 Algorithm', 32], [4, 'AES256 Algorithm', 64]];
 function renderEnc() {
-  const rows = encryption.filter((k) => k.keyType === encType);
+  if (encType === 1) encType = 0;   // Enhanced has no OEM tab
+  const tabs = document.getElementById('encTabs');
+  if (tabs) {
+    tabs.innerHTML = V3_ENC_TABS.map(([t, lab]) => `<button class="oem-tab${t === encType ? ' active' : ''}" data-et="${t}">${lab}</button>`).join('');
+    tabs.querySelectorAll<HTMLButtonElement>('button[data-et]').forEach((b) => b.addEventListener('click', () => { encType = parseInt(b.dataset.et!, 10); renderEnc(); }));
+  }
+  const len = V3_ENC_TABS.find(([t]) => t === encType)?.[2] ?? 64;
+  const rows = encryption.filter((k) => k.keyType === encType && k.index < 16);
   $('encRows').innerHTML = rows.map((k) => `<tr data-ki="${k.index}">
     <td class="num">${k.index + 1}</td>
-    <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td>
-    <td><input type="text" class="e-key" value="${esc(k.keyHex)}" placeholder="hex, or paste the OEM key string" style="width:360px;font-family:ui-monospace,monospace"></td>
-    <td class="num e-len">${k.length}</td></tr>`).join('') ||
-    '<tr><td colspan="4" class="placeholder">No slots.</td></tr>';
+    <td><input type="text" class="e-key" maxlength="${len}" value="${esc(k.keyHex)}" style="width:${Math.min(560, 40 + len * 9)}px;font-family:ui-monospace,monospace"></td>
+    <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td></tr>`).join('');
   $('encRows').querySelectorAll<HTMLTableRowElement>('tr[data-ki]').forEach((tr) => {
     const k = encryption.find((x) => x.keyType === encType && x.index === parseInt(tr.dataset.ki!, 10))!;
     tr.querySelector<HTMLInputElement>('.e-alias')!.addEventListener('input', (e) => { k.alias = (e.target as HTMLInputElement).value; k.dirty = true; encDirty = true; });
     tr.querySelector<HTMLInputElement>('.e-key')!.addEventListener('input', (e) => {
-      const raw = (e.target as HTMLInputElement).value;
-      // Paste the OEM CPS key string (same base64-style format as the Anytone family) → real hex key.
-      let hex: string;
-      if (/[^0-9a-fA-F]/.test(raw)) { hex = oemAesToHex(raw); (e.target as HTMLInputElement).value = hex; }
-      else hex = raw.replace(/[^0-9a-fA-F]/g, '');
-      k.keyHex = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true;
-      k.enabled = hex.length > 0;
-      tr.querySelector('.e-len')!.textContent = String(k.length);
+      const t = e.target as HTMLInputElement; const raw = t.value;
+      // Paste the OEM CPS key string (base64-style) → real hex; otherwise hex only, OEM fixed length.
+      let hex = /[^0-9a-fA-F]/.test(raw) && raw.length > len ? oemAesToHex(raw) : raw.replace(/[^0-9a-fA-F]/g, '');
+      hex = hex.toUpperCase().slice(0, len); t.value = hex;
+      k.keyHex = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true; k.enabled = hex.length > 0;
     });
   });
 }
@@ -6823,10 +7417,82 @@ function renderEnc() {
 // ---- zones (master list + two-column move-over editor) ----
 let zoneMaxCh = 16;  // channels-per-zone cap: 16 stock, 32 in MassiOS M1.0 mode
 let znSel = -1;
-const chName = (num: number) => { const c = channels[num - 1]; return c ? `${num}  ${c.name || '—'}` : String(num); };
+const chName = (num: number) => { const c = v1Mode ? channels[num - 1] : (channels.find((x) => x.num === num) ?? channels[num - 1]); return c ? `${num}  ${c.name || '—'}` : String(num); };
 const selectedVals = (id: string) => Array.from(($<HTMLSelectElement>(id)).selectedOptions).map((o) => parseInt(o.value, 10));
 
+// ── HD2 V1 three-pane editors = 1:1 the OEM V1.10 "Zone Information" and "RX Group Lists" screens: a fixed numbered
+// list (number | alias, alias edited in the cell) with + Add · - Del · ↑ · ↓ under it, a red "Available …" grid, → / ←
+// between, and a red "Selected …" grid (zones add ↑ / ↓ to reorder the selection). Title = "<screen> - <selected no.>".
+function v1Grid(cols: string[], rows: Array<{ key: number; cells: string[] }>, sel: number | null, id: string, blankRows = 0): string {
+  const body = rows.map((r) => `<tr data-k="${r.key}"${r.key === sel ? ' class="sel"' : ''}>${r.cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')
+    + Array.from({ length: Math.max(0, blankRows - rows.length) }, () => `<tr>${cols.map(() => '<td>&nbsp;</td>').join('')}</tr>`).join('');
+  return `<div class="gridwrap"><table class="grid" id="${id}"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function v1PickRow(tableId: string, onPick: (k: number) => void) {
+  document.querySelectorAll<HTMLTableRowElement>(`#${tableId} tbody tr[data-k]`).forEach((tr) => tr.addEventListener('click', () => onPick(parseInt(tr.dataset.k!, 10))));
+}
+let znV1Avail = -1, znV1Selected = -1;
+const v1ChType = (n: number) => (channels[n - 1]?.modeCode === 1 ? 'Digital CH' : 'Analog CH');
+function renderV1Zones() {
+  const host = document.getElementById('znV1'); if (!host) return;
+  host.hidden = false; for (const id of ['znGenHead', 'znGenBody']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  setCount('c-zones', String(zones.length));
+  if (znSel >= zones.length) znSel = zones.length - 1;
+  if (znSel < 0 && zones.length) znSel = 0;
+  const z = znSel >= 0 ? zones[znSel] : undefined;
+  const inZ = new Set(z?.channels ?? []);
+  const availRows = z ? channels.map((_, i) => i + 1).filter((n) => !inZ.has(n) && !(channels[n - 1] as any).empty).map((n) => ({ key: n, cells: [String(n), channels[n - 1]?.name ?? '', v1ChType(n)] })) : [];
+  const selRows = (z?.channels ?? []).map((n) => ({ key: n, cells: [String(n), channels[n - 1]?.name ?? '', v1ChType(n)] }));
+  const zoneRows = Array.from({ length: 256 }, (_, i) => `<tr data-i="${i}"${i === znSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${zones[i] ? `<input class="znv1-alias" data-i="${i}" maxlength="14" value="${esc(zones[i].name)}" style="width:120px;border:none;background:transparent">` : '&nbsp;'}</td></tr>`).join('');
+  host.innerHTML = `<div class="v1-oem-title">Zone Information - ${znSel + 1 || 1}</div>
+    <div class="v1-3pane" style="margin-top:8px">
+      <div><div class="red">&nbsp;</div><div class="gridwrap" style="width:220px"><table class="grid" id="znv1Zones"><thead><tr><th>Zone</th><th>Zone Alias</th></tr></thead><tbody>${zoneRows}</tbody></table></div>
+        <div class="frow" style="gap:6px;margin-top:8px"><button id="znv1-add">+ Add</button><button id="znv1-del"${znSel < 0 ? ' disabled' : ''}>- Del</button>
+        <button id="znv1-up"${znSel <= 0 ? ' disabled' : ''}>↑</button><button id="znv1-dn"${znSel < 0 || znSel >= zones.length - 1 ? ' disabled' : ''}>↓</button></div></div>
+      <div style="width:280px"><div class="red">Available Channels</div>${v1Grid(['CH', 'CH Alias', 'Channel Type'], availRows, znV1Avail, 'znv1Avail', 28)}</div>
+      <div class="mv"><button id="znv1-to"${znV1Avail < 0 || !z ? ' disabled' : ''}>➡</button><button id="znv1-from"${znV1Selected < 0 ? ' disabled' : ''}>⬅</button></div>
+      <div style="width:280px"><div class="red">Selected Channels</div>${v1Grid(['CH', 'CH Alias', 'Channel Type'], selRows, znV1Selected, 'znv1Sel', 28)}</div>
+      <div class="mv"><button id="znv1-sup"${znV1Selected < 0 ? ' disabled' : ''}>⬆</button><button id="znv1-sdn"${znV1Selected < 0 ? ' disabled' : ''}>⬇</button></div>
+    </div>`;
+  host.querySelectorAll<HTMLTableRowElement>('#znv1Zones tbody tr').forEach((tr) => tr.addEventListener('click', (ev) => {
+    const i = parseInt(tr.dataset.i!, 10); if (i >= zones.length || (ev.target as HTMLElement).tagName === 'INPUT' && i === znSel) return;
+    znSel = i; znV1Avail = -1; znV1Selected = -1; renderV1Zones(); }));
+  host.querySelectorAll<HTMLInputElement>('input.znv1-alias').forEach((inp) => inp.addEventListener('input', () => { zones[parseInt(inp.dataset.i!, 10)].name = inp.value; zonesDirty = true; }));
+  v1PickRow('znv1Avail', (k) => { znV1Avail = k; renderV1Zones(); });
+  v1PickRow('znv1Sel', (k) => { znV1Selected = k; renderV1Zones(); });
+  ($('znv1-add') as HTMLButtonElement).onclick = () => { if (zones.length >= 256) return; /* OEM: 256 zones */ zones.push({ name: 'Zone' + (zones.length + 1), channels: [] }); znSel = zones.length - 1; zonesDirty = true; renderV1Zones(); };
+  ($('znv1-del') as HTMLButtonElement).onclick = () => { if (znSel < 0) return; zones.splice(znSel, 1); znSel = Math.min(znSel, zones.length - 1); zonesDirty = true; renderV1Zones(); };
+  ($('znv1-up') as HTMLButtonElement).onclick = () => { if (znSel <= 0) return; [zones[znSel - 1], zones[znSel]] = [zones[znSel], zones[znSel - 1]]; znSel--; zonesDirty = true; renderV1Zones(); };
+  ($('znv1-dn') as HTMLButtonElement).onclick = () => { if (znSel < 0 || znSel >= zones.length - 1) return; [zones[znSel + 1], zones[znSel]] = [zones[znSel], zones[znSel + 1]]; znSel++; zonesDirty = true; renderV1Zones(); };
+  ($('znv1-to') as HTMLButtonElement).onclick = () => { if (!z || znV1Avail < 0 || z.channels.length >= 63) return; z.channels.push(znV1Avail); znV1Avail = -1; zonesDirty = true; renderV1Zones(); };
+  ($('znv1-from') as HTMLButtonElement).onclick = () => { if (!z || znV1Selected < 0) return; z.channels = z.channels.filter((n) => n !== znV1Selected); znV1Selected = -1; zonesDirty = true; renderV1Zones(); };
+  const mv = (d: number) => { if (!z) return; const i = z.channels.indexOf(znV1Selected), j = i + d; if (i < 0 || j < 0 || j >= z.channels.length) return; [z.channels[i], z.channels[j]] = [z.channels[j], z.channels[i]]; zonesDirty = true; renderV1Zones(); };
+  ($('znv1-sup') as HTMLButtonElement).onclick = () => mv(-1);
+  ($('znv1-sdn') as HTMLButtonElement).onclick = () => mv(1);
+}
+// HD2 V3 "Zone List" = OEM grid: No. · Area Name (inline, 12 chars) · Channel Count · Operation (✎ "Channel List" checkbox
+// dialog · 🗑). Add (default "Zone<N>", max 64) · Export · Import. The OEM keeps the last zone and at least one channel per zone.
+function renderV3Zones() {
+  const host = document.getElementById('znV3'); if (!host) return;
+  v3ShowOwn('znV3', ['znGenHead', 'znGenBody'], true);
+  setCount('c-zones', String(zones.length));
+  v3ListScreen(host, {
+    cols: ['No.', 'Area Name', 'Channel Count'],
+    rows: zones.map((z) => [`<input class="zv-name" maxlength="12" value="${esc(z.name)}" style="width:160px">`, String(z.channels.length)]),
+    onAdd: () => { if (zones.length >= 64) return; zones.push({ name: `Zone${zones.length + 1}`, channels: channels.length ? [channels[0].num] : [] }); zonesDirty = true; renderV3Zones(); },
+    onExport: () => ($('zn-export') as HTMLButtonElement).click(), onImport: () => ($('zn-import') as HTMLButtonElement).click(),
+    onEdit: (i) => v3PickDialog('Channel List', channels.map((c): [number, string] => [c.num, c.name || String(c.num)]), zones[i].channels, zoneMaxCh, (sel) => {
+      if (!sel.length) { setStatus('bad', 'A zone must keep at least one channel (as in the OEM).'); return; }
+      zones[i].channels = sel; zonesDirty = true; renderV3Zones(); }),
+    onDelete: (i) => { zones.splice(i, 1); zonesDirty = true; renderV3Zones(); }, keepLast: true,
+    wire: (tr, i) => tr.querySelector<HTMLInputElement>('.zv-name')!.addEventListener('input', (e) => { zones[i].name = (e.target as HTMLInputElement).value; zonesDirty = true; }),
+  });
+}
 function renderZones() {
+  if (v1Mode) { v3ShowOwn('znV3', [], false); renderV1Zones(); return; }
+  if (isV3()) { renderV3Zones(); return; }
+  v3ShowOwn('znV3', ['znGenHead', 'znGenBody'], false);
+  { const v = document.getElementById('znV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['znGenHead', 'znGenBody']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
   setCount('c-zones', String(zones.length));
   $('znlist').innerHTML = zones.map((z, i) => `<div class="row${i === znSel ? ' sel' : ''}" data-i="${i}">
     <span>${esc(z.name) || '—'}${z.hidden ? ' <span class="muted" style="font-size:11px">(hidden)</span>' : ''}</span><span class="c">${z.channels.length}</span></div>`).join('') ||
@@ -6935,12 +7601,68 @@ $('zn-dn').onclick = () => moveZone(1);
 
 // ---- radio IDs ----
 let ridSel = -1;
-function renderRadioIds() {
+// HD2 V1 "ID Setting" = 1:1 the OEM V1.10 grid: No. | Radio ID | Radio Name, every one of the 32 slots shown as a
+// fixed numbered row (blank slots blank + editable in place), no Add/Delete buttons. The radio stores the list
+// contiguously (first empty slot ends it), so typing into a blank row appends; clearing both cells removes the row.
+function renderV1RadioIds() {
   setCount('c-rid', String(radioIds.length));
+  ($('ridHead') as HTMLElement).hidden = true; ($('ridToolbar') as HTMLElement).hidden = true; ($('ridV1Title') as HTMLElement).hidden = false;
+  $('ridThead').innerHTML = '<tr><th class="num">No.</th><th>Radio ID</th><th>Radio Name</th></tr>';
+  const rows: string[] = [];
+  for (let i = 0; i < 32; i++) {
+    const d = radioIds[i];
+    rows.push(`<tr data-i="${i}"><td class="num">${i + 1}</td>
+      <td><input type="number" class="rid-id" min="0" max="16776415" value="${d && d.id < 0xffffffff ? d.id : ''}" style="width:160px"></td>
+      <td><input type="text" class="rid-alias" maxlength="16" value="${esc(d?.alias ?? '')}" style="width:180px"></td></tr>`);
+  }
+  $('ridRows').innerHTML = rows.join('');
+  $('ridRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10);
+    const idIn = tr.querySelector<HTMLInputElement>('.rid-id')!, nmIn = tr.querySelector<HTMLInputElement>('.rid-alias')!;
+    const commit = () => {
+      const id = parseInt(idIn.value, 10), nm = nmIn.value;
+      if (!idIn.value && !nm) { if (i < radioIds.length) { radioIds.splice(i, 1); radioIdsDirty = true; renderV1RadioIds(); } return; }
+      if (i < radioIds.length) { radioIds[i].id = Number.isFinite(id) ? id : 0; radioIds[i].alias = nm; }
+      else { radioIds.push({ num: radioIds.length + 1, alias: nm, id: Number.isFinite(id) ? id : 0 }); radioIdsDirty = true; renderV1RadioIds(); return; }
+      radioIdsDirty = true;
+    };
+    idIn.addEventListener('change', commit); nmIn.addEventListener('change', commit);
+  });
+}
+// HD2 V3 "Radio ID List" = OEM grid No. · Radio ID (≤ 8 digits) · Radio Name (12) · Operation 🗑; Add ("Radio ID N", max 32) · Export · Import.
+function renderV3RadioIds() {
+  const host = document.getElementById('ridV3'); if (!host) return; v3Own('view-radioids', 'ridV3', true);
+  setCount('c-rid', String(radioIds.length));
+  v3ListScreen(host, {
+    cols: ['No.', 'Radio ID', 'Radio Name'],
+    rows: radioIds.map((d) => [`<input class="rv-id" inputmode="numeric" maxlength="8" value="${d.id >= 0xffffffff ? '' : d.id}" style="width:120px">`, `<input class="rv-name" maxlength="12" value="${esc(d.alias)}" style="width:160px">`]),
+    onAdd: () => { if (radioIds.length >= 32) return; radioIds.push({ num: radioIds.length + 1, alias: `Radio ID ${radioIds.length + 1}`, id: 1 }); radioIdsDirty = true; renderV3RadioIds(); },
+    onExport: () => v3ExportCsv('radio-ids.csv', ['No.', 'Radio ID', 'Radio Name'], radioIds.map((d, i) => [i + 1, d.id, d.alias])),
+    onImport: () => v3ImportCsv((rows) => { radioIds = rows.slice(0, 32).map((r, i) => ({ num: i + 1, id: parseInt(r[1] ?? '0', 10) || 0, alias: (r[2] ?? '').slice(0, 12) })); radioIdsDirty = true; renderV3RadioIds(); }),
+    onDelete: (i) => { radioIds.splice(i, 1); radioIds.forEach((d, k) => { d.num = k + 1; }); radioIdsDirty = true; renderV3RadioIds(); }, keepLast: true,
+    wire: (tr, i) => {
+      tr.querySelector<HTMLInputElement>('.rv-id')!.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; t.value = t.value.replace(/\D/g, '').slice(0, 8); radioIds[i].id = parseInt(t.value, 10) || 0; radioIdsDirty = true; });
+      tr.querySelector<HTMLInputElement>('.rv-name')!.addEventListener('input', (e) => { radioIds[i].alias = (e.target as HTMLInputElement).value; radioIdsDirty = true; });
+    },
+  });
+}
+function renderRadioIds() {
+  if (isV3()) { renderV3RadioIds(); return; }
+  v3Own('view-radioids', 'ridV3', false);
+  if (v1Mode) { renderV1RadioIds(); return; }
+  { const h = document.getElementById('ridHead'), t = document.getElementById('ridToolbar'), v = document.getElementById('ridV1Title'), th = document.getElementById('ridThead');
+    const v3 = currentRadioModel() === 'v3';   // OEM V3: No. | Radio ID | Radio Name (ID first), name 12 chars
+    if (h) h.hidden = v3; if (t) t.hidden = false; if (v) v.hidden = true;
+    if (th) th.innerHTML = v3 ? '<tr><th class="num">No.</th><th>Radio ID</th><th>Radio Name</th></tr>' : '<tr><th class="num">#</th><th>Alias</th><th>DMR ID</th></tr>';
+    const ad = document.getElementById('rid-add'); if (ad) ad.textContent = v3 ? 'Add' : '+ Add';
+    const hint = document.querySelector('#ridToolbar .muted') as HTMLElement | null; if (hint) hint.hidden = v3; }
+  setCount('c-rid', String(radioIds.length));
+  const v3r = currentRadioModel() === 'v3';
+  const nameCell = (d: RadioIdEntry) => `<td><input type="text" class="rid-alias" maxlength="${v3r ? 12 : 16}" value="${esc(d.alias)}" style="width:180px"></td>`;
+  const idCell = (d: RadioIdEntry) => `<td><input type="number" class="rid-id" min="0" max="16776415" value="${d.id >= 0xffffffff ? '' : d.id}" style="width:160px"></td>`;
   $('ridRows').innerHTML = radioIds.map((d, i) => `<tr data-i="${i}"${i === ridSel ? ' class="sel"' : ''}>
     <td class="num">${i + 1}</td>
-    <td><input type="text" class="rid-alias" maxlength="16" value="${esc(d.alias)}" style="width:180px"></td>
-    <td><input type="number" class="rid-id" min="0" max="16776415" value="${d.id >= 0xffffffff ? '' : d.id}" style="width:160px"></td></tr>`).join('') ||
+    ${v3r ? idCell(d) + nameCell(d) : nameCell(d) + idCell(d)}</tr>`).join('') ||
     '<tr><td colspan="3" class="placeholder">No radio IDs.</td></tr>';
   $('ridRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const d = radioIds[parseInt(tr.dataset.i!, 10)];
@@ -6949,13 +7671,122 @@ function renderRadioIds() {
     tr.querySelector<HTMLInputElement>('.rid-id')!.addEventListener('input', (e) => { d.id = parseInt((e.target as HTMLInputElement).value, 10) || 0; radioIdsDirty = true; });
   });
 }
-$('rid-add').onclick = () => { radioIds.push({ num: radioIds.length + 1, alias: 'ID ' + (radioIds.length + 1), id: 0 }); radioIdsDirty = true; renderRadioIds(); };
+$('rid-add').onclick = () => { const v3 = currentRadioModel() === 'v3'; if (radioIds.length >= 32) return; radioIds.push({ num: radioIds.length + 1, alias: (v3 ? 'Radio ID ' : 'ID ') + (radioIds.length + 1), id: 0 }); radioIdsDirty = true; renderRadioIds(); };
 $('rid-del').onclick = () => { if (ridSel < 0) return; radioIds.splice(ridSel, 1); ridSel = -1; ($<HTMLButtonElement>('rid-del')).disabled = true; radioIdsDirty = true; renderRadioIds(); };
 
 // ---- contacts (lazy-loaded; the big block is skipped by the fast read) ----
 let ctSel = -1;
-function renderContacts() {
+// HD2 V1 "Priority Contacts" = 1:1 the OEM V1.10 screen: title bar, [Import Contacts] [Export Contacts], grid
+// No. | Call Type | Contacts Alias | City | Province | Country | Call ID (All Call → Call ID cell greyed + blank), then
+// "( ID: 0 - 16776415 )" and Add · Del · No. Sort ? · Contacts Alias Sort ? · ID Sort ? (OEM captions verbatim —
+// the "?" is how the OEM itself draws them).
+let ctV1Sel = -1;
+const ctV1SortDir: Record<string, number> = { no: 1, alias: 1, id: 1 };
+function renderV1Contacts() {
+  const host = document.getElementById('ctV1'); if (!host) return;
+  host.hidden = false;
+  for (const id of ['ctGenHead', 'ctGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = true; }
   setCount('c-contacts', contacts.length ? String(contacts.length) : '');
+  const rows = contacts.map((c, i) => {
+    const all = c.callType === 2;
+    return `<tr data-i="${i}"${i === ctV1Sel ? ' class="sel"' : ''}><td class="num">${i + 1}</td>
+      <td><select class="ct-type">${CALL_TYPES.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input type="text" class="ct-alias" maxlength="16" value="${esc(c.alias)}" style="width:120px"></td>
+      <td><input type="text" class="ct-city" maxlength="16" value="${esc(c.city ?? '')}" style="width:110px"></td>
+      <td><input type="text" class="ct-state" maxlength="16" value="${esc(c.state ?? '')}" style="width:110px"></td>
+      <td><input type="text" class="ct-country" maxlength="16" value="${esc(c.country ?? '')}" style="width:110px"></td>
+      <td${all ? ' style="background:#808080"' : ''}><input type="number" class="ct-id" min="0" max="16776415" value="${all ? '' : c.dmrId}" style="width:90px"${all ? ' disabled' : ''}></td></tr>`;
+  }).join('');
+  host.innerHTML = `<div class="v1-oem-title">Priority Contacts</div>
+    <div class="frow" style="gap:80px;margin:8px 0 8px 170px"><button id="ctv1-import">Import Contacts</button><button id="ctv1-export">Export Contacts</button></div>
+    <div class="gridwrap" style="max-height:calc(100vh - 330px)"><table class="grid"><thead><tr><th class="num">No.</th><th>Call Type</th><th>Contacts Alias</th><th>City</th><th>Province</th><th>Country</th><th>Call ID</th></tr></thead>
+    <tbody id="ctv1Rows">${rows}</tbody></table></div>
+    <div style="margin:14px 0 4px 290px">( ID: 0 - 16776415 )</div>
+    <div class="frow" style="gap:16px"><button id="ctv1-add" style="min-width:130px">Add</button><button id="ctv1-del" style="min-width:130px"${ctV1Sel < 0 ? ' disabled' : ''}>Del</button>
+      <button id="ctv1-sno" style="min-width:130px">No. Sort ?</button><button id="ctv1-salias" style="min-width:130px">Contacts Alias Sort ?</button><button id="ctv1-sid" style="min-width:130px">ID Sort ?</button></div>`;
+  host.querySelectorAll<HTMLTableRowElement>('#ctv1Rows tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10); const c = contacts[i];
+    tr.addEventListener('click', (ev) => { const t = (ev.target as HTMLElement).tagName; if (t !== 'INPUT' && t !== 'SELECT') { ctV1Sel = i; renderV1Contacts(); } });
+    tr.querySelector<HTMLSelectElement>('.ct-type')!.addEventListener('change', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); contactsDirty = true; renderV1Contacts(); });
+    tr.querySelector<HTMLInputElement>('.ct-alias')!.addEventListener('input', (e) => { c.alias = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-id')!.addEventListener('input', (e) => { c.dmrId = Math.max(0, Math.min(16776415, parseInt((e.target as HTMLInputElement).value, 10) || 0)); contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-city')!.addEventListener('input', (e) => { c.city = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-state')!.addEventListener('input', (e) => { c.state = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    tr.querySelector<HTMLInputElement>('.ct-country')!.addEventListener('input', (e) => { c.country = (e.target as HTMLInputElement).value; contactsDirty = true; });
+  });
+  ($('ctv1-import') as HTMLButtonElement).onclick = () => ($<HTMLInputElement>('ct-file')).click();
+  ($('ctv1-export') as HTMLButtonElement).onclick = () => $<HTMLButtonElement>('ct-export').click();
+  ($('ctv1-add') as HTMLButtonElement).onclick = () => { const n = contacts.length + 1; contacts.push({ num: n, alias: 'CALL' + n, callType: 0, dmrId: 0, city: '', state: '', country: '' }); ctV1Sel = contacts.length - 1; contactsDirty = true; renderV1Contacts(); };
+  ($('ctv1-del') as HTMLButtonElement).onclick = () => { if (ctV1Sel < 0) return; contacts.splice(ctV1Sel, 1); ctV1Sel = -1; contactsDirty = true; renderV1Contacts(); };
+  const sortBy = (k: 'no' | 'alias' | 'id') => {
+    const d = ctV1SortDir[k]; ctV1SortDir[k] = -d;
+    if (k === 'no') contacts.sort((a, b) => d * ((a.num ?? 0) - (b.num ?? 0)));
+    else if (k === 'alias') contacts.sort((a, b) => d * a.alias.localeCompare(b.alias));
+    else contacts.sort((a, b) => d * (a.dmrId - b.dmrId));
+    ctV1Sel = -1; contactsDirty = true; renderV1Contacts();
+  };
+  ($('ctv1-sno') as HTMLButtonElement).onclick = () => sortBy('no');
+  ($('ctv1-salias') as HTMLButtonElement).onclick = () => sortBy('alias');
+  ($('ctv1-sid') as HTMLButtonElement).onclick = () => sortBy('id');
+}
+// HD2 V3 "Priority Contacts" = OEM grid: Add · Export · Import · No. Sort↑ · Contacts Alias Sort↑ · ID Sort↑ (toggle ↑/↓), columns
+// No. · Contacts Alias · Call Type · Call ID (greyed for All Call) · City · Province · Country · Operation 🗑.
+const v3CtSort: Record<string, number> = { no: 1, alias: 1, id: 1 };
+function renderV3Contacts() {
+  const host = document.getElementById('ctV3'); if (!host) return; v3Own('view-contacts', 'ctV3', true);
+  setCount('c-contacts', contacts.length ? String(contacts.length) : '');
+  const arrow = (k: string) => (v3CtSort[k] > 0 ? '↑' : '↓');
+  v3ListScreen(host, {
+    above: `<div class="frow" style="gap:8px;margin-bottom:8px"><button data-cs="no">No. Sort${arrow('no')}</button><button data-cs="alias">Contacts Alias Sort${arrow('alias')}</button><button data-cs="id">ID Sort${arrow('id')}</button></div>`,
+    cols: ['No.', 'Contacts Alias', 'Call Type', 'Call ID', 'City', 'Province', 'Country'],
+    rows: contacts.map((c) => [`<input class="cv-alias" maxlength="16" value="${esc(c.alias)}" style="width:130px">`,
+      `<select class="cv-type">${opts(CALL_TYPES, c.callType)}</select>`,
+      `<input class="cv-id" inputmode="numeric" value="${c.callType === 2 ? '' : c.dmrId}" style="width:100px"${c.callType === 2 ? ' disabled' : ''}>`,
+      `<input class="cv-city" maxlength="16" value="${esc(c.city ?? '')}" style="width:100px">`, `<input class="cv-state" maxlength="16" value="${esc(c.state ?? '')}" style="width:100px">`,
+      `<input class="cv-country" maxlength="16" value="${esc(c.country ?? '')}" style="width:100px">`]),
+    onAdd: () => { contacts.push({ num: contacts.length + 1, alias: `Contact${contacts.length + 1}`, callType: 0, dmrId: 1, city: '', state: '', country: '' }); contactsDirty = true; renderV3Contacts(); },
+    onExport: () => ($('ct-export') as HTMLButtonElement).click(), onImport: () => ($('ct-import') as HTMLButtonElement).click(),
+    onDelete: (i) => { contacts.splice(i, 1); contactsDirty = true; renderV3Contacts(); }, keepLast: true,
+    wire: (tr, i) => {
+      const c = contacts[i]; const q = <T extends HTMLElement>(s2: string) => tr.querySelector<T>(s2)!;
+      q<HTMLInputElement>('.cv-alias').addEventListener('input', (e) => { c.alias = (e.target as HTMLInputElement).value; contactsDirty = true; });
+      q<HTMLSelectElement>('.cv-type').addEventListener('change', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); contactsDirty = true; renderV3Contacts(); });
+      q<HTMLInputElement>('.cv-id').addEventListener('input', (e) => { const t = e.target as HTMLInputElement; t.value = t.value.replace(/\D/g, ''); c.dmrId = Math.min(16776415, parseInt(t.value, 10) || 0); contactsDirty = true; });
+      q<HTMLInputElement>('.cv-city').addEventListener('input', (e) => { c.city = (e.target as HTMLInputElement).value; contactsDirty = true; });
+      q<HTMLInputElement>('.cv-state').addEventListener('input', (e) => { c.state = (e.target as HTMLInputElement).value; contactsDirty = true; });
+      q<HTMLInputElement>('.cv-country').addEventListener('input', (e) => { c.country = (e.target as HTMLInputElement).value; contactsDirty = true; });
+    },
+  });
+  host.querySelectorAll<HTMLButtonElement>('button[data-cs]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.cs!; const d = v3CtSort[k];
+    contacts.sort((x, y) => d * (k === 'no' ? x.num - y.num : k === 'alias' ? x.alias.localeCompare(y.alias) : x.dmrId - y.dmrId));
+    v3CtSort[k] = -d; contactsDirty = true; renderV3Contacts();
+  }));
+}
+function renderContacts() {
+  if (isV3()) { renderV3Contacts(); return; }
+  v3Own('view-contacts', 'ctV3', false);
+  if (v1Mode) { renderV1Contacts(); return; }
+  { const v = document.getElementById('ctV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['ctGenHead', 'ctGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
+  setCount('c-contacts', contacts.length ? String(contacts.length) : '');
+  // HD2 V3: OEM Priority Contacts header names, sort buttons (No. / Contacts Alias / ID, toggling ↑↓), no "Load" button.
+  { const v3 = currentRadioModel() === 'v3';
+    const th = document.querySelector('#ctGenGrid thead tr'); if (th) th.innerHTML = v3
+      ? '<th class="num">No.</th><th>Contacts Alias</th><th>Call Type</th><th>Call ID</th><th>City</th><th>Province</th><th>Country</th>'
+      : '<th class="num">#</th><th>Alias</th><th>Call Type</th><th>DMR ID / TG</th><th>City</th><th>State / Prov</th><th>Country</th>';
+    const ld = document.getElementById('ct-load'); if (ld) ld.hidden = v3;
+    let sb = document.getElementById('ctV3Sort');
+    if (v3 && !sb) {
+      sb = document.createElement('span'); sb.id = 'ctV3Sort'; sb.className = 'frow'; sb.style.gap = '6px';
+      sb.innerHTML = '<button data-cs="no">No. Sort↑</button><button data-cs="alias">Contacts Alias Sort↑</button><button data-cs="id">ID Sort↑</button>';
+      document.getElementById('ctGenHead')?.appendChild(sb);
+      sb.querySelectorAll<HTMLButtonElement>('button[data-cs]').forEach((b) => b.addEventListener('click', () => {
+        const up = b.textContent!.endsWith('↑'); const d = up ? 1 : -1; const k = b.dataset.cs!;
+        contacts.sort((x, y) => d * (k === 'no' ? x.num - y.num : k === 'alias' ? x.alias.localeCompare(y.alias) : x.dmrId - y.dmrId));
+        b.textContent = b.textContent!.slice(0, -1) + (up ? '↓' : '↑'); contactsDirty = true; renderContacts();
+      }));
+    }
+    if (sb) sb.hidden = !v3; }
   const loaded = contacts.length > 0;
   (['ct-add', 'ct-del'] as const).forEach((id) => { if (id === 'ct-del') ($<HTMLButtonElement>(id)).disabled = ctSel < 0; else ($<HTMLButtonElement>(id)).disabled = false; });
   $('ctRows').innerHTML = loaded ? contacts.map((c, i) => `<tr data-i="${i}"${i === ctSel ? ' class="sel"' : ''}>
@@ -6979,6 +7810,7 @@ function renderContacts() {
   });
 }
 $('ct-load').onclick = async () => {
+  if (v1Mode) { setStatus('bad', 'Not available for the HD2 V1 — this button uses the HD2 V3 protocol. V1 data comes from Device ▸ Read.'); return; }   // safety: never send V3 (RDTP) frames to a V1 radio
   const btn = $<HTMLButtonElement>('ct-load'); btn.disabled = true;
   $('ctStatus').textContent = 'reading contacts from radio…';
   const r = await window.radio.readContacts();
@@ -7049,7 +7881,83 @@ $('ct-del').onclick = () => {
 // ---- RX groups (master list + two-column move-over of contacts) ----
 let rgSel = -1;
 const ctName = (idx: number) => { const c = contacts[idx]; return c ? `${idx + 1}  ${c.alias || '—'}` : `contact ${idx + 1}`; };
+let rgV1Avail = -1, rgV1Selected = '';
+function v1RgAbook(g: RxGroup): { id: number; abook: number[] } { try { const o = JSON.parse(g.raw ?? '{}'); return { id: o.id ?? 0, abook: Array.isArray(o.abook) ? o.abook : [] }; } catch { return { id: 0, abook: [] }; } }
+function renderV1RxGroups() {
+  const host = document.getElementById('rgV1'); if (!host) return;
+  host.hidden = false; for (const id of ['rgGenHead', 'rgGenGrid', 'rgdetail']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
+  if (rgSel >= rxGroups.length) rgSel = rxGroups.length - 1;
+  if (rgSel < 0 && rxGroups.length) rgSel = 0;
+  const g = rgSel >= 0 ? rxGroups[rgSel] : undefined;
+  const ab = g ? v1RgAbook(g) : { id: 0, abook: [] as number[] };
+  const inG = new Set(g?.members ?? []);
+  // OEM: the Available list holds the Group-Call priority contacts not yet in the list.
+  const avail = g ? contacts.map((_, i) => i).filter((i) => !inG.has(i) && contacts[i].callType === 0) : [];
+  const selItems = [...(g?.members ?? []).map((i) => ({ k: 'p' + i, t: contacts[i]?.alias || `CALL${i + 1}` })), ...ab.abook.map((r) => ({ k: 'a' + r, t: addrBook[r - 1]?.alias || String(r) }))];
+  const listRows = Array.from({ length: 256 }, (_, i) => `<tr data-i="${i}"${i === rgSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${rxGroups[i] ? `<input class="rgv1-alias" data-i="${i}" maxlength="10" value="${esc(rxGroups[i].name)}" style="width:120px;border:none;background:transparent">` : '&nbsp;'}</td></tr>`).join('');
+  const one = (rows: string[], sel: (k: string) => boolean, id: string) => `<div class="gridwrap"><table class="grid" id="${id}"><thead><tr><th>${id === 'rgv1Avail' ? 'Available' : 'Selected'}</th></tr></thead><tbody>${rows.join('')}${Array.from({ length: Math.max(0, 26 - rows.length) }, () => '<tr><td>&nbsp;</td></tr>').join('')}</tbody></table></div>`;
+  const availRows = avail.map((i) => `<tr data-k="p${i}"${rgV1Avail === i ? ' class="sel"' : ''}><td>${esc(contacts[i].alias || `CALL${i + 1}`)}</td></tr>`);
+  const selRowsH = selItems.map((x) => `<tr data-k="${x.k}"${rgV1Selected === x.k ? ' class="sel"' : ''}><td>${esc(x.t)}</td></tr>`);
+  host.innerHTML = `<div class="v1-oem-title">RX Group Lists - ${rgSel + 1 || 1}</div>
+    <div class="v1-3pane" style="margin-top:8px">
+      <div><div class="red">&nbsp;</div><div class="gridwrap" style="width:220px"><table class="grid" id="rgv1Lists"><thead><tr><th>Lists</th><th>Group List Alias</th></tr></thead><tbody>${listRows}</tbody></table></div>
+        <div class="frow" style="gap:6px;margin-top:8px"><button id="rgv1-add">+ Add</button><button id="rgv1-del"${rgSel < 0 ? ' disabled' : ''}>- Del</button><button disabled>↑</button><button disabled>↓</button></div></div>
+      <div style="width:210px"><div class="red">Available Members</div>
+        <div style="text-align:center;font-weight:600;margin-bottom:4px">Address Book Contacts</div>
+        <div class="frow" style="gap:6px;margin-bottom:10px"><input id="rgv1-abin" type="text" style="width:150px"${g ? '' : ' disabled'}><button id="rgv1-abadd"${g ? '' : ' disabled'}>➡</button></div>
+        ${one(availRows, () => false, 'rgv1Avail')}</div>
+      <div class="mv"><button id="rgv1-from"${rgV1Selected ? '' : ' disabled'}>⬅</button><button id="rgv1-to"${rgV1Avail >= 0 && g ? '' : ' disabled'}>➡</button></div>
+      <div style="width:300px"><div class="red">Selected Members</div>${one(selRowsH, () => false, 'rgv1Sel')}</div>
+    </div>`;
+  host.querySelectorAll<HTMLTableRowElement>('#rgv1Lists tbody tr').forEach((tr) => tr.addEventListener('click', (ev) => {
+    const i = parseInt(tr.dataset.i!, 10); if (i >= rxGroups.length || (ev.target as HTMLElement).tagName === 'INPUT' && i === rgSel) return;
+    rgSel = i; rgV1Avail = -1; rgV1Selected = ''; renderV1RxGroups(); }));
+  host.querySelectorAll<HTMLInputElement>('input.rgv1-alias').forEach((inp) => inp.addEventListener('input', () => { rxGroups[parseInt(inp.dataset.i!, 10)].name = inp.value; rxGroupsDirty = true; }));
+  host.querySelectorAll<HTMLTableRowElement>('#rgv1Avail tbody tr[data-k]').forEach((tr) => tr.addEventListener('click', () => { rgV1Avail = parseInt(tr.dataset.k!.slice(1), 10); renderV1RxGroups(); }));
+  host.querySelectorAll<HTMLTableRowElement>('#rgv1Sel tbody tr[data-k]').forEach((tr) => tr.addEventListener('click', () => { rgV1Selected = tr.dataset.k!; renderV1RxGroups(); }));
+  const total = (gg: RxGroup) => gg.members.length + v1RgAbook(gg).abook.length;
+  ($('rgv1-to') as HTMLButtonElement).onclick = () => { if (!g || rgV1Avail < 0 || total(g) >= 32) return; g.members.push(rgV1Avail); rgV1Avail = -1; rxGroupsDirty = true; renderV1RxGroups(); };
+  ($('rgv1-from') as HTMLButtonElement).onclick = () => {
+    if (!g || !rgV1Selected) return;
+    const n = parseInt(rgV1Selected.slice(1), 10);
+    if (rgV1Selected[0] === 'p') g.members = g.members.filter((x) => x !== n);
+    else { const o = v1RgAbook(g); o.abook = o.abook.filter((x) => x !== n); g.raw = JSON.stringify(o); }
+    rgV1Selected = ''; rxGroupsDirty = true; renderV1RxGroups();
+  };
+  ($('rgv1-abadd') as HTMLButtonElement).onclick = () => {
+    if (!g || total(g) >= 32) return;
+    const v = ($('rgv1-abin') as HTMLInputElement).value.trim(); if (!v) return;
+    // OEM: type an address-book entry by its number or its alias.
+    let n = /^\d+$/.test(v) ? parseInt(v, 10) : addrBook.findIndex((e) => e.alias === v) + 1;
+    if (!(n >= 1 && n < 100000)) { setStatus('bad', `"${v}" is not an address-book entry`); return; }
+    const o = v1RgAbook(g); if (!o.abook.includes(n)) o.abook.push(n); g.raw = JSON.stringify(o); rxGroupsDirty = true; renderV1RxGroups();
+  };
+  // + Add / - Del = the OEM's behaviour (oracle 2026-12-19): add appends "list<N>" (no id), delete compacts the list.
+  ($('rgv1-add') as HTMLButtonElement).onclick = () => { if (rxGroups.length >= 256) return; rxGroups.push({ num: rxGroups.length + 1, name: 'list' + (rxGroups.length + 1), members: [], raw: JSON.stringify({ id: 0xffffffff, abook: [] }) }); rgSel = rxGroups.length - 1; rxGroupsDirty = true; renderV1RxGroups(); };
+  ($('rgv1-del') as HTMLButtonElement).onclick = () => { if (rgSel < 0) return; rxGroups.splice(rgSel, 1); rxGroups.forEach((g, i) => { g.num = i + 1; }); rgSel = Math.min(rgSel, rxGroups.length - 1); rxGroupsDirty = true; renderV1RxGroups(); };
+}
+// HD2 V3 "Rx Group List" = OEM grid: No. · RX Group List Alias (inline, 12 chars) · RX Group Members Count · Operation
+// (✎ "RX Group Members" = Group-Call priority contacts only, max 64 · 🗑). Add (default "Rx Group List N") · Export · Import.
+function renderV3RxGroups() {
+  const host = document.getElementById('rgV3'); if (!host) return;
+  v3ShowOwn('rgV3', ['rgGenHead', 'rgGenGrid', 'rgdetail'], true);
+  setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
+  v3ListScreen(host, {
+    cols: ['No.', 'RX Group List Alias', 'RX Group Members Count'],
+    rows: rxGroups.map((g) => [`<input class="gv-name" maxlength="12" value="${esc(g.name)}" style="width:180px">`, String(g.members.length)]),
+    onAdd: () => { if (rxGroups.length >= 250) return; rxGroups.push({ num: rxGroups.length + 1, name: `Rx Group List ${rxGroups.length + 1}`, members: [] }); rxGroupsDirty = true; renderV3RxGroups(); },
+    onExport: () => ($('rg-export') as HTMLButtonElement).click(), onImport: () => ($('rg-import') as HTMLButtonElement).click(),
+    onEdit: (i) => v3PickDialog('RX Group Members', contacts.map((c, k): [number, string] => [k, c.alias]).filter(([k]) => contacts[k].callType === 0), rxGroups[i].members, 64, (sel) => { rxGroups[i].members = sel; rxGroupsDirty = true; renderV3RxGroups(); }),
+    onDelete: (i) => { rxGroups.splice(i, 1); rxGroups.forEach((g, k) => { g.num = k + 1; }); rxGroupsDirty = true; renderV3RxGroups(); }, keepLast: true,
+    wire: (tr, i) => tr.querySelector<HTMLInputElement>('.gv-name')!.addEventListener('input', (e) => { rxGroups[i].name = (e.target as HTMLInputElement).value; rxGroupsDirty = true; }),
+  });
+}
 function renderRxGroups() {
+  if (v1Mode) { v3ShowOwn('rgV3', [], false); renderV1RxGroups(); return; }
+  if (isV3()) { renderV3RxGroups(); return; }
+  v3ShowOwn('rgV3', ['rgGenHead', 'rgGenGrid', 'rgdetail'], false);
+  { const v = document.getElementById('rgV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['rgGenHead', 'rgGenGrid', 'rgdetail']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
   setCount('c-rg', rxGroups.length ? String(rxGroups.length) : '');
   // OEM "RX Group List" grid: Name | Contacts Number | Contacts (member-name preview).
   $('rgRows').innerHTML = rxGroups.length ? rxGroups.map((grp, i) => {
@@ -7112,6 +8020,7 @@ function renderRgDetail() {
   $('rg-mv-down').onclick = () => rgMove(1);
 }
 $('rg-load').onclick = async () => {
+  if (v1Mode) { setStatus('bad', 'Not available for the HD2 V1 — this button uses the HD2 V3 protocol. V1 data comes from Device ▸ Read.'); return; }   // safety: never send V3 (RDTP) frames to a V1 radio
   const btn = $<HTMLButtonElement>('rg-load'); btn.disabled = true; $('rgStatus').textContent = 'reading…';
   if (!contacts.length) { const rc = await window.radio.readContacts(); if (rc.ok) contacts = rc.contacts ?? []; }
   const r = await window.radio.readRxGroups();
@@ -7150,12 +8059,32 @@ $('rg-del').onclick = () => {
 
 // ---- quick text ----
 let qtSel = -1;
-function renderQuickText() {
+// HD2 V3 "Quick Text" = OEM grid No. · Quick Text (100 chars, inline) · Operation 🗑; Add (default "Message N", max 50) · Export · Import.
+function renderV3QuickText() {
+  const host = document.getElementById('qtV3'); if (!host) return; v3Own('view-quicktext', 'qtV3', true);
   setCount('c-qt', quickText.length ? String(quickText.length) : '');
+  v3ListScreen(host, {
+    cols: ['No.', 'Quick Text'], rows: quickText.map((q) => [`<input class="qv" maxlength="100" value="${esc(q.text)}" style="width:100%;min-width:480px">`]),
+    onAdd: () => { if (quickText.length >= 50) return; quickText.push({ num: quickText.length + 1, text: `Message ${quickText.length + 1}` }); quickTextDirty = true; renderV3QuickText(); },
+    onExport: () => v3ExportCsv('quick-text.csv', ['No.', 'Quick Text'], quickText.map((q, i) => [i + 1, q.text])),
+    onImport: () => v3ImportCsv((rows) => { quickText = rows.slice(0, 50).map((r, i) => ({ num: i + 1, text: (r[1] ?? r[0] ?? '').slice(0, 100) })); quickTextDirty = true; renderV3QuickText(); }),
+    onDelete: (i) => { quickText.splice(i, 1); quickText.forEach((q, k) => { q.num = k + 1; }); quickTextDirty = true; renderV3QuickText(); }, keepLast: true,
+    wire: (tr, i) => tr.querySelector<HTMLInputElement>('.qv')!.addEventListener('input', (e) => { quickText[i].text = (e.target as HTMLInputElement).value; quickTextDirty = true; }),
+  });
+}
+function renderQuickText() {
+  if (isV3()) { renderV3QuickText(); return; }
+  v3Own('view-quicktext', 'qtV3', false);
+  setCount('c-qt', quickText.length ? String(quickText.length) : '');
+  const v3 = currentRadioModel() === 'v3';   // OEM V3: No. | Quick Text, 100 chars, Add (default "Message N"), cap 50
+  { const th = document.querySelector('#view-quicktext thead tr'); if (th) th.innerHTML = v3 ? '<th class="num">No.</th><th>Quick Text</th>' : '<th class="num">#</th><th>Message</th>';
+    const h = document.querySelector('#view-quicktext h2') as HTMLElement | null; if (h) h.hidden = v3;
+    const st = document.getElementById('qtStatus'); if (st) st.hidden = v3;
+    const ad = document.getElementById('qt-add'); if (ad) ad.textContent = v3 ? 'Add' : '+ Add'; }
   (['qt-add', 'qt-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'qt-del' ? qtSel < 0 : false);
   $('qtRows').innerHTML = quickText.map((q, i) => `<tr data-i="${i}"${i === qtSel ? ' class="sel"' : ''}>
     <td class="num">${i + 1}</td>
-    <td><input type="text" class="qt-text" maxlength="128" value="${esc(q.text)}" style="width:100%;min-width:420px"></td></tr>`).join('') ||
+    <td><input type="text" class="qt-text" maxlength="${v3 ? 100 : 128}" value="${esc(q.text)}" style="width:100%;min-width:420px"></td></tr>`).join('') ||
     '<tr><td colspan="2" class="placeholder">No quick-text messages.</td></tr>';
   $('qtRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const q = quickText[parseInt(tr.dataset.i!, 10)];
@@ -7163,7 +8092,7 @@ function renderQuickText() {
     tr.querySelector<HTMLInputElement>('.qt-text')!.addEventListener('input', (e) => { q.text = (e.target as HTMLInputElement).value; quickTextDirty = true; });
   });
 }
-$('qt-add').onclick = () => { quickText.push({ num: quickText.length + 1, text: '' }); quickTextDirty = true; renderQuickText(); };
+$('qt-add').onclick = () => { const v3 = currentRadioModel() === 'v3'; if (v3 && quickText.length >= 50) return; quickText.push({ num: quickText.length + 1, text: v3 ? `Message ${quickText.length + 1}` : '' }); quickTextDirty = true; renderQuickText(); };
 $('qt-del').onclick = () => { if (qtSel < 0) return; quickText.splice(qtSel, 1); qtSel = -1; ($<HTMLButtonElement>('qt-del')).disabled = true; quickTextDirty = true; renderQuickText(); };
 
 // ---- DMR Basic (single struct) ----
@@ -7186,10 +8115,10 @@ function buildDmrBasic(): DmrBasic {
 }
 
 // ---- DTMF Settings / ANI (single struct) ----
-const DTMF_AUTORESET: [number, string][] = [[0, 'Off'], ...numRange(1, 15)]; // HD2 AutoResetTimeList
-const DTMF_CODEDELAY: [number, string][] = [[0, '300 ms'], [1, '550 ms'], [2, '800 ms'], [3, '1050 ms']]; // HD2 DigitDelayList
-const DTMF_STUNMODE: [number, string][] = [[0, 'Off'], [1, 'Stun TX'], [2, 'Stun RX']]; // HD2 StunModeList
-const DTMF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']]; // HD2 PTTIDTypeList
+const DTMF_AUTORESET: [number, string][] = [[0, 'OFF'], ...numRange(1, 15)]; // HD2 AutoResetTimeList
+const DTMF_CODEDELAY: [number, string][] = [[0, '300'], [1, '550'], [2, '800'], [3, '1050']]; // HD2 DigitDelayList
+const DTMF_STUNMODE: [number, string][] = [[1, 'Stun TX'], [2, 'Stun TX/RX']];   // OEM Stun Type (no Off) // HD2 StunModeList
+const DTMF_PTTID: [number, string][] = [[0, 'OFF'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']]; // HD2 PTTIDTypeList
 function renderDtmfSetting() {
   const d = dtmfSetting ?? { autoReset: 0, codeDelay: 0, stunMode: 0, pttIdType: 0, showAni: false, sideTone: false, callId: '', stunId: '', reviveId: '', bot: '', eot: '' };
   fillSelect('dtmfAutoReset', d.autoReset, DTMF_AUTORESET);
@@ -7221,8 +8150,8 @@ function buildDtmfSetting(): DtmfSetting {
 // ---- VFO SCAN (single struct) ----
 // HD2 VFO SCAN option lists (decompiled)
 const VFO_SPECIFYTX: [number, string][] = [[0, 'Selected channel'], [1, 'Last active channel'], [2, 'Designated channel']];
-const VFO_SCANCOND: [number, string][] = [[0, 'Carrier'], [1, 'CTC / CDC']];
-const VFO_SCANMODE: [number, string][] = [[0, 'Carrier Wave'], [1, 'Time'], [2, 'Search']];
+const VFO_SCANCOND: [number, string][] = [[0, 'CTC/CDC Disable'], [1, 'CTC/CDC Enable']];   // OEM Scan Condition
+const VFO_SCANMODE: [number, string][] = [[0, 'Carrier'], [1, 'Time'], [2, 'Search']];
 // DM-32 scan-list record enums (infamy spec 0x0C) — ⚠️ labels DERIVED; values round-trip exact.
 const DM_CTCMODE: [number, string][] = [[0, 'Not Detection'], [1, 'Detection Non-Priority'], [2, 'Detection Priority'], [3, 'Detection CTC']];
 const DM_SCANTXMODE: [number, string][] = [[0, 'Current Channel'], [1, 'Last Active'], [2, 'Designated']];
@@ -7230,7 +8159,7 @@ const DM_SCANPRITYPE: [number, string][] = [[0, 'None'], [1, 'Current Channel'],
 // Anytone scan-list record enums (qdmr/dmrconfig): priority-select @1, revert-channel @14.
 const ANY_SCAN_PRISEL: [number, string][] = [[0, 'Off'], [1, 'Priority Ch 1'], [2, 'Priority Ch 2'], [3, 'Priority Ch 1 + 2']];
 const ANY_SCAN_REVERT: [number, string][] = [[0, 'Selected'], [1, 'Selected + TalkBack'], [2, 'Priority Ch 1'], [3, 'Priority Ch 2'], [4, 'Last Called'], [5, 'Last Used'], [6, 'Pri Ch 1 + TalkBack'], [7, 'Pri Ch 2 + TalkBack']];
-const VFO_STARTCOND: [number, string][] = [[0, 'Current frequency'], [1, 'Preset frequency']];
+const VFO_STARTCOND: [number, string][] = [[0, 'Current Frequency'], [1, 'Preset Frequency']];
 function renderVfoScan() {
   const v = vfoScan ?? { specifyTxCh: 0, scanConditions: 0, scanMode: 0, startCond: 0 };
   // "Specify TX channel" is NOT on the OEM VFO Scan page (it's a Scan-Channel-List concept) — no control; the
@@ -7261,14 +8190,17 @@ function buildVfoScan(): VfoScan {
 }
 
 // ---- FM Radio settings (single struct) ----
-const FM_WORKMODE: [number, string][] = [[0, 'Channel'], [1, 'VFO / Frequency']];
+const FM_WORKMODE: [number, string][] = [[0, 'Channel'], [1, 'VFO']];
 function renderFmSetting() {
   const d = fmSetting ?? { vfoFreq: 88, radioSwitch: false, radioDW: false, workMode: 0, workCH: 0 };
-  g('fmVfoFreq').value = d.vfoFreq.toFixed(1);
+  g('fmVfoFreq').value = String(d.vfoFreq);
   fillSelect('fmWorkMode', d.workMode, FM_WORKMODE);
-  g('fmWorkCH').value = String(d.workCH);
+  // OEM Work Channel = a dropdown of the preset numbers that hold a frequency (value n-1, label n).
+  const wc: [number, string][] = fm.map((p, k): [number, string] => [k, String(k + 1)]).filter(([k]) => (fm[k]?.freqMHz ?? 0) > 0);
+  fillSelect('fmWorkCH', d.workCH, wc.length ? wc : [[d.workCH, String(d.workCH + 1)]]);
   g('fmRadioSwitch').checked = d.radioSwitch;
   g('fmRadioDW').checked = d.radioDW;
+  renderFm();
 }
 $('view-fmsetting').addEventListener('input', () => { fmSettingDirty = true; });
 function buildFmSetting(): FmSetting {
@@ -7279,7 +8211,121 @@ function buildFmSetting(): FmSetting {
 interface AddrBookEntry { alias: string; callType: number; dmrId: number; city: string; state: string; country: string }
 let addrBook: AddrBookEntry[] = [];
 let abSel = -1;
+// HD2 V1 "Address Book Contacts" = 1:1 the OEM V1.10 screen: framed [Import Contacts] [Read Contacts] [Write Contacts]
+// [Export Contacts], a pager |< << [page] page >> >| at 30 rows/page, and a 30-row grid No. | Call Type | Contacts Alias |
+// City | Province | Country | Call ID (blank rows are typed into in place). The V1 radio's address-book TRANSFER is a
+// separate serial exchange that has not been captured yet, so Read/Write Contacts are present but disabled (see
+// PARITY_GAPS.md) — the V3 address-book protocol must never be sent to a V1 radio.
+let abV1Page = 0;
+const AB_V1_PAGE = 30;
+function renderV1AddrBook() {
+  const host = document.getElementById('abV1'); if (!host) return;
+  host.hidden = false;
+  for (const id of ['abGenTitle', 'abGenBar', 'abGenGrid', 'abGenNote']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  const pages = Math.max(1, Math.ceil((addrBook.length + 1) / AB_V1_PAGE));
+  abV1Page = Math.max(0, Math.min(abV1Page, pages - 1));
+  const rows: string[] = [];
+  for (let k = 0; k < AB_V1_PAGE; k++) {
+    const i = abV1Page * AB_V1_PAGE + k; const e = addrBook[i];
+    rows.push(`<tr data-i="${i}"><td class="num">${i + 1}</td>
+      <td><select class="ab-ctype"><option value=""${e ? '' : ' selected'}></option>${CALL_TYPES.map(([v, l]) => `<option value="${v}"${e && v === e.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input class="ab-alias" maxlength="16" value="${esc(e?.alias ?? '')}" style="width:110px"></td>
+      <td><input class="ab-city" maxlength="16" value="${esc(e?.city ?? '')}" style="width:110px"></td>
+      <td><input class="ab-state" maxlength="16" value="${esc(e?.state ?? '')}" style="width:110px"></td>
+      <td><input class="ab-country" maxlength="16" value="${esc(e?.country ?? '')}" style="width:110px"></td>
+      <td><input class="ab-id" type="number" min="0" max="16776415" value="${e ? e.dmrId : ''}" style="width:90px"></td></tr>`);
+  }
+  const one = pages <= 1;
+  host.innerHTML = `<div class="v1-oem-title">Address Book Contacts</div>
+    <fieldset class="v1-oem-grp" style="max-width:770px"><div class="frow" style="justify-content:space-between">
+      <button id="abv1-import">Import Contacts</button>
+      <span class="frow" style="gap:24px"><button id="abv1-read" disabled title="The HD2 V1 address-book transfer has not been captured yet (PARITY_GAPS.md)">Read Contacts</button><button id="abv1-write" disabled title="The HD2 V1 address-book transfer has not been captured yet (PARITY_GAPS.md)">Write Contacts</button></span>
+      <button id="abv1-export">Export Contacts</button></div></fieldset>
+    <div class="frow" style="gap:8px;margin:8px 0 8px 160px">
+      <button id="abv1-first"${one || abV1Page === 0 ? ' disabled' : ''}>|&lt;</button><button id="abv1-prev"${one || abV1Page === 0 ? ' disabled' : ''}>&lt;&lt;</button>
+      <input id="abv1-page" type="text" value="${abV1Page + 1}" style="width:56px;text-align:center"> page
+      <button id="abv1-next"${one || abV1Page >= pages - 1 ? ' disabled' : ''}>&gt;&gt;</button><button id="abv1-last"${one || abV1Page >= pages - 1 ? ' disabled' : ''}>&gt;|</button></div>
+    <div class="gridwrap" style="max-width:770px;max-height:calc(100vh - 300px)"><table class="grid"><thead><tr><th class="num">No.</th><th>Call Type</th><th>Contacts Alias</th><th>City</th><th>Province</th><th>Country</th><th>Call ID</th></tr></thead>
+    <tbody id="abv1Rows">${rows.join('')}</tbody></table></div>`;
+  const go = (p: number) => { abV1Page = p; renderV1AddrBook(); };
+  ($('abv1-first') as HTMLButtonElement).onclick = () => go(0);
+  ($('abv1-prev') as HTMLButtonElement).onclick = () => go(abV1Page - 1);
+  ($('abv1-next') as HTMLButtonElement).onclick = () => go(abV1Page + 1);
+  ($('abv1-last') as HTMLButtonElement).onclick = () => go(pages - 1);
+  ($('abv1-page') as HTMLInputElement).onchange = (ev) => { const n = parseInt((ev.target as HTMLInputElement).value, 10); go(Number.isFinite(n) ? n - 1 : abV1Page); };
+  ($('abv1-import') as HTMLButtonElement).onclick = () => ($<HTMLInputElement>('ab-file')).click();
+  ($('abv1-export') as HTMLButtonElement).onclick = () => $<HTMLButtonElement>('ab-export').click();
+  host.querySelectorAll<HTMLTableRowElement>('#abv1Rows tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10);
+    const ensure = () => { const grew = i >= addrBook.length; while (addrBook.length <= i) addrBook.push({ alias: '', callType: 0, dmrId: 0, city: '', state: '', country: '' }); return grew; };
+    const u = (sel: string, set: (e: AddrBookEntry, v: string) => void) => tr.querySelector<HTMLInputElement | HTMLSelectElement>(sel)!.addEventListener('change', (ev) => {
+      const grew = ensure(); set(addrBook[i], (ev.target as HTMLInputElement).value); if (grew) renderV1AddrBook(); });
+    u('.ab-ctype', (e, v) => e.callType = parseInt(v, 10) || 0);
+    u('.ab-alias', (e, v) => e.alias = v);
+    u('.ab-city', (e, v) => e.city = v);
+    u('.ab-state', (e, v) => e.state = v);
+    u('.ab-country', (e, v) => e.country = v);
+    u('.ab-id', (e, v) => e.dmrId = Math.max(0, Math.min(16776415, parseInt(v, 10) || 0)));
+  });
+}
+// OEM password dialog → resolves the typed password (≤ 8 chars) or null on Cancel.
+function askPassword(title: string): Promise<string | null> {
+  return new Promise((res) => {
+    const m = $('pwdModal'); const inp = $('pwdInput') as HTMLInputElement;
+    $('pwdTitle').textContent = title; inp.value = ''; inp.type = 'password'; m.classList.add('show'); setTimeout(() => inp.focus(), 50);
+    const done = (v: string | null) => { m.classList.remove('show'); res(v); };
+    ($('pwdOk') as HTMLButtonElement).onclick = () => done(inp.value);
+    ($('pwdCancel') as HTMLButtonElement).onclick = () => done(null); ($('pwdClose') as HTMLButtonElement).onclick = () => done(null);
+    ($('pwdEye') as HTMLButtonElement).onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value); };
+  });
+}
+// HD2 V3 "Address Book Contacts" = OEM page: Read Contacts · Export · Import · Write Contacts (in that order; the radio's
+// Reading/Writing password is asked for when the radio requires it), grid No. · Contacts Alias · Call Type · Call ID · City ·
+// Province · Country. No Add/Delete (edit the rows; import a CSV for bulk changes).
+async function v3AddrBookXfer(write: boolean) {
+  let pwd: string | undefined;
+  for (;;) {
+    setStatus('idle', write ? `writing ${addrBook.length} address-book contacts…` : 'reading the address book…');
+    const r = write ? await window.radio.writeAddrBook(addrBook, pwd) : await window.radio.readAddrBook(0, pwd);
+    if (!r.ok && r.error === 'PWD_REQUIRED') {
+      const p = await askPassword(write ? 'Writing Password' : 'Reading Password'); if (p == null) { setStatus('idle', 'cancelled'); return; }
+      pwd = p; continue;
+    }
+    if (!r.ok) { setStatus('bad', 'address book: ' + (r.error ?? '')); return; }
+    if (!write) { addrBook = ((r as any).addrBook ?? []) as AddrBookEntry[]; renderAddrBook(); }
+    setStatus('ok', write ? `wrote ${((r as any).written ?? 0).toLocaleString()} contacts ✓` : `read ${addrBook.length.toLocaleString()} contacts`);
+    $('progress').textContent = ''; return;
+  }
+}
+function renderV3AddrBook() {
+  const host = document.getElementById('abV3'); if (!host) return; v3Own('view-addrbook', 'abV3', true);
+  const rows = addrBook.slice(0, 2000);
+  host.innerHTML = `<fieldset class="v1-oem-grp"><div class="frow" style="gap:12px"><button id="abv3-read">Read Contacts</button><button id="abv3-exp">Export</button><button id="abv3-imp">Import</button><button id="abv3-write"${addrBook.length ? '' : ' disabled'}>Write Contacts</button>
+      <span class="muted" style="font-size:12px">${addrBook.length.toLocaleString()} contacts</span></div></fieldset>
+    <div class="gridwrap" style="max-height:calc(100vh - 230px)"><table class="grid"><thead><tr><th class="num">No.</th><th>Contacts Alias</th><th>Call Type</th><th>Call ID</th><th>City</th><th>Province</th><th>Country</th></tr></thead>
+    <tbody>${rows.map((e, i) => `<tr data-i="${i}"><td class="num">${i + 1}</td><td><input class="av-a" maxlength="16" value="${esc(e.alias)}" style="width:130px"></td>
+      <td><select class="av-t">${opts(CALL_TYPES, e.callType)}</select></td><td><input class="av-id" inputmode="numeric" value="${e.dmrId}" style="width:100px"></td>
+      <td><input class="av-c" maxlength="16" value="${esc(e.city)}" style="width:100px"></td><td><input class="av-s" maxlength="16" value="${esc(e.state)}" style="width:100px"></td><td><input class="av-co" maxlength="16" value="${esc(e.country)}" style="width:100px"></td></tr>`).join('')}</tbody></table></div>`;
+  ($('abv3-read') as HTMLButtonElement).onclick = () => void v3AddrBookXfer(false);
+  ($('abv3-write') as HTMLButtonElement).onclick = () => { if (confirm(`Write ${addrBook.length.toLocaleString()} contact(s) to the radio? This replaces the radio's whole address book.`)) void v3AddrBookXfer(true); };
+  ($('abv3-exp') as HTMLButtonElement).onclick = () => ($('ab-export') as HTMLButtonElement).click();
+  ($('abv3-imp') as HTMLButtonElement).onclick = () => ($('ab-import') as HTMLButtonElement).click();
+  host.querySelectorAll<HTMLTableRowElement>('tbody tr[data-i]').forEach((tr) => {
+    const e = addrBook[parseInt(tr.dataset.i!, 10)]; const q = <T extends HTMLElement>(c: string) => tr.querySelector<T>(c)!;
+    q<HTMLInputElement>('.av-a').addEventListener('input', (ev) => { e.alias = (ev.target as HTMLInputElement).value; });
+    q<HTMLSelectElement>('.av-t').addEventListener('change', (ev) => { e.callType = parseInt((ev.target as HTMLSelectElement).value, 10); });
+    q<HTMLInputElement>('.av-id').addEventListener('input', (ev) => { const t = ev.target as HTMLInputElement; t.value = t.value.replace(/\D/g, ''); e.dmrId = parseInt(t.value, 10) || 0; });
+    q<HTMLInputElement>('.av-c').addEventListener('input', (ev) => { e.city = (ev.target as HTMLInputElement).value; });
+    q<HTMLInputElement>('.av-s').addEventListener('input', (ev) => { e.state = (ev.target as HTMLInputElement).value; });
+    q<HTMLInputElement>('.av-co').addEventListener('input', (ev) => { e.country = (ev.target as HTMLInputElement).value; });
+  });
+}
 function renderAddrBook() {
+  if (isV3()) { renderV3AddrBook(); return; }
+  v3Own('view-addrbook', 'abV3', false);
+  if (v1Mode) { renderV1AddrBook(); return; }
+  { const v = document.getElementById('abV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['abGenTitle', 'abGenBar', 'abGenGrid', 'abGenNote']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
   setCount('ab-count', addrBook.length ? `${addrBook.length.toLocaleString()} contacts` : 'empty — import a CSV or read from radio');
   ($<HTMLButtonElement>('ab-del')).disabled = abSel < 0;
   const wb = document.getElementById('ab-write') as HTMLButtonElement | null; if (wb) wb.disabled = addrBook.length === 0;
@@ -7320,6 +8366,7 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 $('ab-read').onclick = async () => {
+  if (v1Mode) { setStatus('bad', 'Not available for the HD2 V1 — this button uses the HD2 V3 protocol. V1 data comes from Device ▸ Read.'); return; }   // safety: never send V3 (RDTP) frames to a V1 radio
   const btn = $<HTMLButtonElement>('ab-read'); const old = btn.textContent;
   btn.disabled = true; btn.textContent = 'Reading…';
   setStatus('idle', 'reading address book from radio…');
@@ -7335,6 +8382,7 @@ $('ab-read').onclick = async () => {
   btn.disabled = false; btn.textContent = old; $('progress').textContent = '';
 };
 $('ab-write').onclick = async () => {
+  if (v1Mode) { setStatus('bad', 'Not available for the HD2 V1 — this button uses the HD2 V3 protocol. V1 data comes from Device ▸ Read.'); return; }   // safety: never send V3 (RDTP) frames to a V1 radio
   if (!addrBook.length) return;
   if (!confirm(`Write ${addrBook.length.toLocaleString()} contact(s) to the radio?\n\nThis REPLACES the radio's entire address book (any existing contacts, including a radioid.net database, are removed).`)) return;
   const btn = $<HTMLButtonElement>('ab-write'); const old = btn.textContent; btn.disabled = true; btn.textContent = 'Writing…';
@@ -7369,7 +8417,40 @@ renderAddrBook();
 
 // ---- DTMF systems ----
 let dtSel = -1;
+// HD2 V3 "DTMF List" = the OEM's single 19-column inline grid: No. · DTMF Name · DTMF Code Length[ms] · DTMF Signaling ·
+// Group Code · IntermediateCode · IsEncodingEnable · IsDecodingEnable · FastCall1…10 · Operation (🗑). Add only (default
+// "System<N>", Encoding/Decoding ticked, max 4); fast calls = 0-9 A-D * #, 14 chars (OEM GetFallCallStr).
+function renderV3Dtmf() {
+  const host = document.getElementById('dtV3'); if (!host) return;
+  const sec = document.getElementById('view-dtmf');
+  sec?.querySelectorAll<HTMLElement>(':scope > *:not(#dtV3)').forEach((e) => { e.hidden = true; });
+  host.hidden = false;
+  const sel = (cls: string, list: [number, string][], v: number) => `<select class="${cls}">${opts(list.some(([x]) => x === v) ? list : [...list, [v, String(v)] as [number, string]], v)}</select>`;
+  v3ListScreen(host, {
+    cols: ['No.', 'DTMF Name', 'DTMF Code Length[ms]', 'DTMF Signaling', 'Group Code', 'IntermediateCode', 'IsEncodingEnable', 'IsDecodingEnable', ...Array.from({ length: 10 }, (_, k) => `FastCall${k + 1}`)],
+    rows: dtmf.map((d) => [`<input class="dv-name" maxlength="12" value="${esc(d.name)}" style="width:100px">`, sel('dv-len', DTMF_CODELEN, d.codeLength), sel('dv-sig', DTMF_SIGNALING, d.signaling),
+      sel('dv-grp', DTMF_GROUPCODE, d.groupCode ?? 0), sel('dv-int', DTMF_INTERCODE, d.intermediateCode ?? 0),
+      `<input type="checkbox" class="dv-enc"${d.encodingEnable ? ' checked' : ''}>`, `<input type="checkbox" class="dv-dec"${d.decodingEnable ? ' checked' : ''}>`,
+      ...Array.from({ length: 10 }, (_, k) => `<input class="dv-fc" data-k="${k}" maxlength="14" value="${esc(d.fastCalls?.[k] ?? '')}" style="width:110px">`)]),
+    onAdd: () => { if (dtmf.length >= 4) return; dtmf.push({ num: dtmf.length + 1, name: `System${dtmf.length + 1}`, codeLength: 0, signaling: 0, groupCode: 0, intermediateCode: 0, encodingEnable: true, decodingEnable: true, fastCalls: Array.from({ length: 10 }, () => '') }); dtmfDirty = true; renderV3Dtmf(); },
+    onDelete: (i) => { dtmf.splice(i, 1); dtmf.forEach((d, k) => { d.num = k + 1; }); dtmfDirty = true; renderV3Dtmf(); }, keepLast: true,
+    wire: (tr, i) => {
+      const d = dtmf[i]; const q = <T extends HTMLElement>(c: string) => tr.querySelector<T>(c)!;
+      q<HTMLInputElement>('.dv-name').addEventListener('input', (e) => { d.name = (e.target as HTMLInputElement).value; dtmfDirty = true; });
+      const num = (c: string, set: (v: number) => void) => q<HTMLSelectElement>(c).addEventListener('change', (e) => { set(parseInt((e.target as HTMLSelectElement).value, 10)); dtmfDirty = true; });
+      num('.dv-len', (v) => { d.codeLength = v; }); num('.dv-sig', (v) => { d.signaling = v; }); num('.dv-grp', (v) => { d.groupCode = v; }); num('.dv-int', (v) => { d.intermediateCode = v; });
+      q<HTMLInputElement>('.dv-enc').addEventListener('change', (e) => { d.encodingEnable = (e.target as HTMLInputElement).checked; dtmfDirty = true; });
+      q<HTMLInputElement>('.dv-dec').addEventListener('change', (e) => { d.decodingEnable = (e.target as HTMLInputElement).checked; dtmfDirty = true; });
+      tr.querySelectorAll<HTMLInputElement>('.dv-fc').forEach((inp) => inp.addEventListener('input', () => {
+        inp.value = inp.value.toUpperCase().replace(/[^0-9A-D#*]/g, '').slice(0, 14);
+        const k = parseInt(inp.dataset.k!, 10); d.fastCalls = d.fastCalls ?? Array.from({ length: 10 }, () => ''); d.fastCalls[k] = inp.value; dtmfDirty = true;
+      }));
+    },
+  });
+}
 function renderDtmf() {
+  if (isV3()) { renderV3Dtmf(); return; }
+  { const h = document.getElementById('dtV3'); if (h && !h.hidden) { h.hidden = true; document.getElementById('view-dtmf')?.querySelectorAll<HTMLElement>(':scope > *:not(#dtV3)').forEach((e) => { e.hidden = false; }); } }
   (['dt-add', 'dt-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'dt-del' ? dtSel < 0 : false);
   $('dtRows').innerHTML = dtmf.map((t, i) => `<tr data-i="${i}"${i === dtSel ? ' class="sel"' : ''}>
     <td class="num">${i + 1}</td>
@@ -7414,27 +8495,56 @@ $('dt-del').onclick = () => { if (dtSel < 0) return; dtmf.splice(dtSel, 1); dtSe
 // ---- Alarm / Emergency systems ----
 let alSel = -1;
 function renderAlarms() {
+  if (isV3()) { renderV3Alarms(); return; }
+  v3Own('view-alarm', 'alV3', false);
+  renderAlarmsGeneric();
+}
+// HD2 V3 "Alarm Settings" = OEM grid (columns in OEM order, Siren greying) with Add ("emgN", max 8) and Operation 🗑.
+function renderV3Alarms() {
+  const host = document.getElementById('alV3'); if (!host) return; v3Own('view-alarm', 'alV3', true);
+  // reuse the row renderer: render into the hidden generic table, then lift its rows into the OEM list frame
+  renderAlarmsGeneric();
+  const rows = Array.from(document.querySelectorAll<HTMLTableRowElement>('#alRows tr[data-i]')).map((tr) => Array.from(tr.children).slice(1).map((td) => (td as HTMLElement).innerHTML));
+  v3ListScreen(host, {
+    cols: ['No.', 'AlarmSheetName', 'Alarm Type', 'Alarm Mode', 'Alarm Revert Channel', 'Local Alarm Tone', 'Alarm Cycle', 'Alarm Duration[s]', 'Alarm Interval[s]', 'Alarm MIC Time[s]'], rows,
+    onAdd: () => { if (alarms.length >= 8) return; ($('al-add') as HTMLButtonElement).onclick?.call($('al-add') as HTMLButtonElement, new PointerEvent('click')); },
+    onDelete: (i) => { alarms.splice(i, 1); alarmsDirty = true; renderAlarms(); }, keepLast: true,
+    wire: (tr, i) => {
+      const a = alarms[i]; const q = <T extends HTMLElement>(c: string) => tr.querySelector<T>(c);
+      q<HTMLInputElement>('.al-name')?.addEventListener('input', (e) => { a.name = (e.target as HTMLInputElement).value; alarmsDirty = true; });
+      const num = (c: string, set: (v: number) => void, re = false) => q<HTMLSelectElement>(c)?.addEventListener('change', (e) => { set(parseInt((e.target as HTMLSelectElement).value, 10)); alarmsDirty = true; if (re) renderAlarms(); });
+      num('.al-type', (v) => { a.alarmType = v; }, true); num('.al-mode', (v) => { a.alarmMode = v; }); num('.al-revert', (v) => { a.revertCh = v; });
+      num('.al-cyc', (v) => { a.cycle = v; }); num('.al-dur', (v) => { a.duration = v; }); num('.al-interval', (v) => { a.alarmInterval = v; }); num('.al-mic', (v) => { a.micTime = v; });
+      q<HTMLInputElement>('.al-local')?.addEventListener('change', (e) => { a.localAlarm = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
+    },
+  });
+}
+function renderAlarmsGeneric() {
   $('c-alarm')?.remove?.(); // no count badge
   (['al-add', 'al-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'al-del' ? alSel < 0 : false);
-  $('alRows').innerHTML = alarms.map((a, i) => `<tr data-i="${i}"${i === alSel ? ' class="sel"' : ''}>
+  // OEM Alarm Settings column order: No. · AlarmSheetName · Alarm Type · Alarm Mode · Alarm Revert Channel · Local Alarm Tone ·
+  // Alarm Cycle · Alarm Duration[s] · Alarm Interval[s] · Alarm MIC Time[s]. Mode/Revert/Local Tone/Cycle are disabled for Siren.
+  const revOpts: [number, string][] = [[65535, 'Current Channel'], ...channels.map((c, k): [number, string] => [currentRadioModel() === 'v3' && c.num ? c.num - 1 : k, c.name || String(c.num || k + 1)])];
+  const so = (list: [number, string][], v: number) => (list.some(([x]) => x === v) ? list : [...list, [v, String(v)] as [number, string]]).map(([x, l]) => `<option value="${x}"${x === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  $('alRows').innerHTML = alarms.map((a, i) => { const siren = a.alarmType === 0 ? ' disabled' : ''; return `<tr data-i="${i}"${i === alSel ? ' class="sel"' : ''}>
     <td class="num">${i + 1}</td>
-    <td><input type="text" class="al-name" maxlength="14" value="${esc(a.name)}" style="width:150px"></td>
-    <td><select class="al-type">${ALARM_TYPES.map(([v, l]) => `<option value="${v}"${v === a.alarmType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="al-mode">${ALARM_MODES.map(([v, l]) => `<option value="${v}"${v === a.alarmMode ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td class="num"><input type="number" class="al-revert" min="0" max="65535" value="${a.revertCh}" style="width:80px"></td>
-    <td style="text-align:center"><input type="checkbox" class="al-local"${a.localAlarm ? ' checked' : ''}></td>
-    <td><select class="al-dur">${ALARM_DURATION.map(([v, l]) => `<option value="${v}"${v === a.duration ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="al-cyc">${ALARM_CYCLE.map(([v, l]) => `<option value="${v}"${v === a.cycle ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="al-mic">${ALARM_MIC.map(([v, l]) => `<option value="${v}"${v === a.micTime ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-    <td><select class="al-interval">${ALARM_INTERVAL.map(([v, l]) => `<option value="${v}"${v === a.alarmInterval ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') ||
+    <td><input type="text" class="al-name" maxlength="12" value="${esc(a.name)}" style="width:130px"></td>
+    <td><select class="al-type">${so(ALARM_TYPES, a.alarmType)}</select></td>
+    <td><select class="al-mode"${siren}>${so(ALARM_MODES, a.alarmMode)}</select></td>
+    <td><select class="al-revert"${siren}>${so(revOpts, a.revertCh)}</select></td>
+    <td style="text-align:center"><input type="checkbox" class="al-local"${a.localAlarm ? ' checked' : ''}${siren}></td>
+    <td><select class="al-cyc"${siren}>${so(ALARM_CYCLE, a.cycle)}</select></td>
+    <td><select class="al-dur">${so(ALARM_DURATION, a.duration)}</select></td>
+    <td><select class="al-interval">${so(ALARM_INTERVAL, a.alarmInterval)}</select></td>
+    <td><select class="al-mic">${so(ALARM_MIC, a.micTime)}</select></td></tr>`; }).join('') ||
     '<tr><td colspan="12" class="placeholder">No alarm systems.</td></tr>';
   $('alRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const a = alarms[parseInt(tr.dataset.i!, 10)];
     tr.addEventListener('click', () => { alSel = parseInt(tr.dataset.i!, 10); $('alRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('al-del')).disabled = false; });
     tr.querySelector<HTMLInputElement>('.al-name')!.addEventListener('input', (e) => { a.name = (e.target as HTMLInputElement).value; alarmsDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.al-type')!.addEventListener('input', (e) => { a.alarmType = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-type')!.addEventListener('input', (e) => { a.alarmType = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; renderAlarms(); });   // re-render for the Siren greying
     tr.querySelector<HTMLSelectElement>('.al-mode')!.addEventListener('input', (e) => { a.alarmMode = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
-    tr.querySelector<HTMLInputElement>('.al-revert')!.addEventListener('input', (e) => { a.revertCh = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.al-revert')!.addEventListener('input', (e) => { a.revertCh = parseInt((e.target as HTMLSelectElement).value, 10); alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-local')!.addEventListener('input', (e) => { a.localAlarm = (e.target as HTMLInputElement).checked; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-dur')!.addEventListener('input', (e) => { a.duration = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
     tr.querySelector<HTMLInputElement>('.al-cyc')!.addEventListener('input', (e) => { a.cycle = parseInt((e.target as HTMLInputElement).value, 10) || 0; alarmsDirty = true; });
@@ -7442,13 +8552,100 @@ function renderAlarms() {
     tr.querySelector<HTMLSelectElement>('.al-interval')!.addEventListener('input', (e) => { a.alarmInterval = parseInt((e.target as HTMLSelectElement).value, 10) || 0; alarmsDirty = true; });
   });
 }
-$('al-add').onclick = () => { alarms.push({ num: alarms.length + 1, name: 'Alarm ' + (alarms.length + 1), alarmType: 1, alarmMode: 0, revertCh: 65535, toneMode: 0, localAlarm: false, backgroundTx: false, duration: 0, cycle: 0, micTime: 5, alarmInterval: 0 }); alarmsDirty = true; renderAlarms(); };
+$('al-add').onclick = () => { alarms.push({ num: alarms.length + 1, name: 'emg' + (alarms.length + 1), alarmType: 1, alarmMode: 0, revertCh: 65535, toneMode: 0, localAlarm: false, backgroundTx: false, duration: 0, cycle: 0, micTime: 5, alarmInterval: 0 }); alarmsDirty = true; renderAlarms(); };
 $('al-del').onclick = () => { if (alSel < 0) return; alarms.splice(alSel, 1); alSel = -1; ($<HTMLButtonElement>('al-del')).disabled = true; alarmsDirty = true; renderAlarms(); };
 
 // ---- scan lists (master list + dual-list of channels, up to 100) ----
 const SCAN_MAX_CH = 100;
 let scSel = -1;
+// ── HD2 V3 OEM list conventions (RetevisCps 1.4.7): buttons Add · Export · Import above a grid whose rows are edited in place,
+// with an Operation column (✎ members dialog where the OEM has one, 🗑 delete — the OEM keeps the last row). Shared helper.
+function v3ListScreen(host: HTMLElement, o: { above?: string; cols: string[]; rows: string[][]; onAdd?: () => void; onExport?: () => void; onImport?: () => void; onEdit?: (i: number) => void; onDelete?: (i: number) => void; keepLast?: boolean; wire?: (tr: HTMLTableRowElement, i: number) => void }) {
+  const n = o.rows.length;
+  host.innerHTML = `<div class="v3list"><div class="v3btns">${o.onAdd ? '<button data-v3="add">Add</button>' : ''}${o.onExport ? '<button data-v3="exp">Export</button>' : ''}${o.onImport ? '<button data-v3="imp">Import</button>' : ''}</div>${o.above ?? ''}
+    <div class="gridwrap" style="max-height:calc(100vh - 240px)"><table class="grid"><thead><tr>${o.cols.map((c) => `<th>${esc(c)}</th>`).join('')}${o.onEdit || o.onDelete ? '<th>Operation</th>' : ''}</tr></thead>
+    <tbody>${o.rows.map((r, i) => `<tr data-i="${i}"><td class="num">${i + 1}</td>${r.map((c) => `<td>${c}</td>`).join('')}${o.onEdit || o.onDelete ? `<td class="op">${o.onEdit ? `<button data-op="edit" title="Edit members">✎</button>` : ''}${o.onDelete ? `<button data-op="del" title="Delete"${o.keepLast && n <= 1 ? ' disabled' : ''}>🗑</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
+  host.querySelector<HTMLButtonElement>('[data-v3="add"]')?.addEventListener('click', () => o.onAdd!());
+  host.querySelector<HTMLButtonElement>('[data-v3="exp"]')?.addEventListener('click', () => o.onExport!());
+  host.querySelector<HTMLButtonElement>('[data-v3="imp"]')?.addEventListener('click', () => o.onImport!());
+  host.querySelectorAll<HTMLTableRowElement>('tbody tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10);
+    tr.querySelector<HTMLButtonElement>('[data-op="edit"]')?.addEventListener('click', () => o.onEdit!(i));
+    tr.querySelector<HTMLButtonElement>('[data-op="del"]')?.addEventListener('click', () => { if (confirm('Delete this row?')) o.onDelete!(i); });
+    o.wire?.(tr, i);
+  });
+}
+// OEM member dialog: one checkbox per item (two columns) + Save, capped at `max` ticked.
+function v3PickDialog(title: string, items: [number, string][], selected: number[], max: number, onSave: (sel: number[]) => void) {
+  const chosen = new Set(selected);
+  $('v3PickTitle').textContent = title;
+  $('v3PickBody').innerHTML = `<div class="v3pick">${items.map(([v, l]) => `<label><input type="checkbox" data-v="${v}"${chosen.has(v) ? ' checked' : ''}>${esc(l)}</label>`).join('') || '<span class="muted">No data available</span>'}</div>`;
+  const cnt = () => { $('v3PickCount').textContent = `${chosen.size}/${max}`; };
+  $('v3PickBody').querySelectorAll<HTMLInputElement>('input[data-v]').forEach((cb) => cb.addEventListener('change', () => {
+    const v = parseInt(cb.dataset.v!, 10);
+    if (cb.checked) { if (chosen.size >= max) { cb.checked = false; return; } chosen.add(v); } else chosen.delete(v);
+    cnt();
+  }));
+  cnt();
+  ($('v3PickSave') as HTMLButtonElement).onclick = () => { onSave(selected.filter((v) => chosen.has(v)).concat(items.map(([v]) => v).filter((v) => chosen.has(v) && !selected.includes(v)))); $('v3PickModal').classList.remove('show'); };
+  ($('v3PickClose') as HTMLButtonElement).onclick = () => $('v3PickModal').classList.remove('show');
+  $('v3PickModal').classList.add('show');
+}
+function isV3(): boolean { return currentRadioModel() === 'v3'; }   // hoisted: render fns run during module init (a const arrow here aborted init)
+// OEM Export / Import = CSV files. Shared helpers for the V3 list screens.
+function v3ExportCsv(file: string, head: string[], rows: Array<Array<string | number>>) {
+  const lines = [head.join(',')].concat(rows.map((r) => r.map((c) => csvField(String(c))).join(',')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = file; a.click(); URL.revokeObjectURL(a.href);
+}
+function v3ImportCsv(onRows: (rows: string[][]) => void) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,text/csv';
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const rows = parseCsv(await f.text()); onRows(rows.slice(1).filter((r) => r.some((c) => c.trim() !== ''))); };
+  inp.click();
+}
+// Show a section's own V3 container and hide every other direct child of the section (or the reverse).
+function v3Own(sectionId: string, ownId: string, on: boolean) {
+  const sec = document.getElementById(sectionId); const own = document.getElementById(ownId); if (!sec || !own) return;
+  if (on) { sec.querySelectorAll<HTMLElement>(':scope > *').forEach((e) => { if (e !== own && !e.dataset.v3hid) { if (!e.hidden) e.dataset.v3hid = '1'; e.hidden = true; } }); own.hidden = false; }
+  else if (!own.hidden) { own.hidden = true; own.innerHTML = ''; sec.querySelectorAll<HTMLElement>(':scope > *[data-v3hid]').forEach((e) => { e.hidden = false; delete e.dataset.v3hid; }); }
+}
+const v3ShowOwn = (own: string, generic: string[], show: boolean) => { const o = document.getElementById(own); if (o) o.hidden = !show; for (const id of generic) { const e = document.getElementById(id); if (e) e.hidden = show; } };
+// HD2 V3 "Scan Channel List" = OEM grid: Enable Scan List (settings byte 93) · No. · Scan Name · Scan Mode · Scan Condition ·
+// Scan Tx Mode · Designated Channel (only for Tx Mode = Designated) · Priority Channel1/2 · Scan Hang Time[s] · Scan Channel Count ·
+// Operation (✎ "Scan Channel List" dialog, max 100 · 🗑). Name 12 chars, default "Scan-N", max 16 lists.
+const V3_SCAN_COND: [number, string][] = [[0, 'Carrier'], [1, 'CTC/CDC']];
+const V3_SCAN_TX: [number, string][] = [[0, 'Selected'], [1, 'Last Active Channel'], [2, 'Designated Channel']];
+function renderV3Scans() {
+  const host = document.getElementById('scV3'); if (!host) return;
+  v3ShowOwn('scV3', ['scGenHead', 'scGenBody'], true);
+  const chOpts = (v: number, none: boolean) => `${none ? `<option value="0"${v === 0 ? ' selected' : ''}>None</option>` : ''}${channels.map((c) => `<option value="${c.num}"${c.num === v ? ' selected' : ''}>${esc(c.name || String(c.num))}</option>`).join('')}`;
+  const so = (list: [number, string][], v: number) => opts(list.some(([x]) => x === v) ? list : [...list, [v, String(v)] as [number, string]], v);
+  const en = String((window as any).__v3ScanEn ?? 0);
+  v3ListScreen(host, {
+    above: `<div class="v3form" style="grid-template-columns:max-content 220px;margin-bottom:8px"><label>Enable Scan List</label><select id="scanListEnable">${scans.length ? scans.map((s, i) => `<option value="${i}"${String(i) === en ? ' selected' : ''}>${esc(s.name)}</option>`).join('') : '<option value="0">No data available</option>'}</select></div>`,
+    cols: ['No.', 'Scan Name', 'Scan Mode', 'Scan Condition', 'Scan Tx Mode', 'Designated Channel', 'Priority Channel1', 'Priority Channel2', 'Scan Hang Time[s]', 'Scan Channel Count'],
+    rows: scans.map((s) => [
+      `<input class="sv-name" maxlength="12" value="${esc(s.name)}" style="width:110px">`,
+      `<select class="sv-mode">${so(VFO_SCANMODE, s.scanMode)}</select>`, `<select class="sv-cond">${so(V3_SCAN_COND, s.scanCond)}</select>`,
+      `<select class="sv-tx">${so(V3_SCAN_TX, s.txMode)}</select>`, `<select class="sv-txch"${s.txMode === 2 ? '' : ' disabled'}>${chOpts(s.txChannel, false)}</select>`,
+      `<select class="sv-p1">${chOpts(s.priCh1, true)}</select>`, `<select class="sv-p2">${chOpts(s.priCh2, true)}</select>`,
+      `<select class="sv-hang">${so(SCAN_HANG, s.hangTime)}</select>`, String(s.channels.length)]),
+    onAdd: () => { if (scans.length >= 16) return; scans.push({ num: scans.length + 1, name: `Scan-${scans.length + 1}`, channels: [], txMode: 0, scanCond: 0, hangTime: 0, talkback: false, txChannel: 1, priCh1: 0, priCh2: 0, scanMode: 0 } as ScanList); scansDirty = true; renderV3Scans(); },
+    onExport: () => ($('sc-export') as HTMLButtonElement).click(), onImport: () => ($('sc-import') as HTMLButtonElement).click(),
+    onEdit: (i) => v3PickDialog('Scan Channel List', channels.map((c): [number, string] => [c.num, c.name || String(c.num)]), scans[i].channels, SCAN_MAX_CH, (sel) => { scans[i].channels = sel; scansDirty = true; renderV3Scans(); }),
+    onDelete: (i) => { scans.splice(i, 1); scansDirty = true; renderV3Scans(); }, keepLast: true,
+    wire: (tr, i) => {
+      const s = scans[i]; const q = <T extends HTMLElement>(c: string) => tr.querySelector<T>(c)!;
+      q<HTMLInputElement>('.sv-name').addEventListener('input', (e) => { s.name = (e.target as HTMLInputElement).value; scansDirty = true; });
+      const num = (c: string, set: (v: number) => void, re = false) => q<HTMLSelectElement>(c).addEventListener('change', (e) => { set(parseInt((e.target as HTMLSelectElement).value, 10)); scansDirty = true; if (re) renderV3Scans(); });
+      num('.sv-mode', (v) => { s.scanMode = v; }); num('.sv-cond', (v) => { s.scanCond = v; }); num('.sv-tx', (v) => { s.txMode = v; }, true);
+      num('.sv-txch', (v) => { s.txChannel = v; }); num('.sv-p1', (v) => { s.priCh1 = v; }); num('.sv-p2', (v) => { s.priCh2 = v; }); num('.sv-hang', (v) => { s.hangTime = v; });
+    },
+  });
+  document.getElementById('scanListEnable')?.addEventListener('change', (e) => { (window as any).__v3ScanEn = (e.target as HTMLSelectElement).value; settingsDirty = true; });
+}
 function renderScans() {
+  if (isV3()) { renderV3Scans(); return; }
+  v3ShowOwn('scV3', ['scGenHead', 'scGenBody'], false);
   setCount('c-sc', scans.length ? String(scans.length) : '');
   $('sclist').innerHTML = scans.map((s, i) => `<div class="row${i === scSel ? ' sel' : ''}" data-i="${i}">
     <span>${esc(s.name) || '—'}</span><span class="c">${s.channels.length}</span></div>`).join('') ||
@@ -7547,16 +8744,20 @@ $('sc-del').onclick = () => {
 let fmSel = -1;
 function renderFm() {
   setCount('c-fm', fm.length ? String(fm.length) : '');
-  (['fm-add', 'fm-del'] as const).forEach((id) => ($<HTMLButtonElement>(id)).disabled = id === 'fm-del' ? fmSel < 0 : false);
-  // OEM FM List shows only the frequency per preset — the stored 14-byte name is NOT bound by the CPS, so no column.
-  $('fmRows').innerHTML = fm.map((p, i) => `<tr data-i="${i}"${i === fmSel ? ' class="sel"' : ''}>
-    <td class="num">${i + 1}</td>
-    <td class="num"><input type="number" class="fm-freq" step="0.1" min="64" max="108" value="${p.freqMHz || ''}" style="width:120px"></td></tr>`).join('') ||
-    '<tr><td colspan="2" class="placeholder">No FM presets.</td></tr>';
-  $('fmRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
-    const p = fm[parseInt(tr.dataset.i!, 10)];
-    tr.addEventListener('click', () => { fmSel = parseInt(tr.dataset.i!, 10); $('fmRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('fm-del')).disabled = false; });
-    tr.querySelector<HTMLInputElement>('.fm-freq')!.addEventListener('input', (e) => { p.freqMHz = parseFloat((e.target as HTMLInputElement).value) || 0; fmDirty = true; });
+  const vfo = parseFloat((document.getElementById('fmVfoFreq') as HTMLInputElement | null)?.value ?? '') || 0;
+  const row = (key: string, lab: string, v: number) => `<tr data-k="${key}"><td class="num">${lab}</td><td><input type="text" class="fm-freq" value="${v ? v.toFixed(1) : ''}" style="width:120px"></td></tr>`;
+  $('fmRows').innerHTML = row('vfo', 'VFO', vfo) + Array.from({ length: 32 }, (_, k) => row(String(k), String(k + 1), fm[k]?.freqMHz ?? 0)).join('');
+  $('fmRows').querySelectorAll<HTMLTableRowElement>('tr[data-k]').forEach((tr) => {
+    const inp = tr.querySelector<HTMLInputElement>('.fm-freq')!;
+    inp.addEventListener('change', () => {
+      let f = parseFloat(inp.value); const ok = Number.isFinite(f) && f >= 76 && f <= 108;
+      if (!ok) { f = 0; inp.value = ''; } else inp.value = f.toFixed(1);
+      if (tr.dataset.k === 'vfo') { (document.getElementById('fmVfoFreq') as HTMLInputElement).value = ok ? String(f) : ''; fmSettingDirty = true; return; }
+      const k = parseInt(tr.dataset.k!, 10);
+      if (!ok) { if (k < fm.length) { fm.splice(k, 1); fm.forEach((p, n) => { p.num = n + 1; }); fmDirty = true; renderFm(); renderFmSetting(); } return; }
+      if (k < fm.length) fm[k].freqMHz = f; else fm.push({ num: fm.length + 1, name: '', freqMHz: f });
+      fmDirty = true; if (k >= fm.length - 1) { renderFm(); renderFmSetting(); }
+    });
   });
 }
 $('fm-add').onclick = () => { fm.push({ num: fm.length + 1, name: '', freqMHz: 100.0 }); fmDirty = true; renderFm(); };
@@ -7565,42 +8766,113 @@ $('fm-del').onclick = () => { if (fmSel < 0) return; fm.splice(fmSel, 1); fmSel 
 // ---- one touch calls (6 fixed slots) ----
 function renderOneTouch() {
   setCount('c-ot', oneTouch.length ? String(oneTouch.filter((o) => o.enabled).length) : '');
-  // Columns match the Retevis HD2 CPS 1:1: Call Mode / Call List Type / Call List / Call Type / Quick Text.
-  const qtOpts: [number, string][] = [[255, 'None'], ...quickText.map((_q, i): [number, string] => [i, `QuickText${i + 1}`])];
+  // 1:1 the RetevisCps OneTouchCall page: NO. | Call Mode | Call List Type | Call List | Call Type | Quick Text, with the OEM's
+  // per-cell option gating (Mode None → only None downstream; List Type None → Call Type/Quick Text None; Call Type ≠ Quick
+  // Text → Quick Text None) and the OEM OnChange cascades. Call List = Priority-contact dropdown (value = contact number) for
+  // Priority, or a 1-based address-book index box (1..500000, 6 digits) for Local — same as the OEM.
+  const NONE = 255, NOCONTACT = 0xffffff, ABOOK_MAX = 500000;
+  // OEM OnInitializedAsync runs CallListTypeOnChange(item, flag:true) + CallTypeOnChange(item) on every row: normalise the
+  // same way (idempotent, so safe on every render).
+  for (const o of oneTouch) {
+    if (o.contactType === NONE) { o.callType = NONE; o.quickText = NONE; o.contact = NOCONTACT; }
+    else if (o.contactType === 1) o.contact = o.contact === NOCONTACT || o.contact < 0 ? 0 : Math.min(o.contact, ABOOK_MAX);
+    if (o.callType === NONE || o.callType === 0) o.quickText = NONE;
+  }
   const sel = (opts: [number, string][], v: number) => opts.map(([val, l]) => `<option value="${val}"${val === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  $('otRows').innerHTML = oneTouch.map((o, i) => `<tr data-i="${i}">
-    <td class="num">${i + 1}</td>
-    <td><select class="ot-mode">${sel(OT_CALLMODE, o.enabled ? 0 : 255)}</select></td>
-    <td><select class="ot-ltype">${sel(OT_CALLLISTTYPE, o.contactType)}</select></td>
-    <td><input type="number" class="ot-contact" min="0" value="${o.contact === 0xffffff ? '' : o.contact}" style="width:110px" placeholder="—"></td>
-    <td><select class="ot-ctype">${sel(OT_CALLTYPE, o.callType)}</select></td>
-    <td><select class="ot-qt">${sel(qtOpts, o.quickText)}</select></td></tr>`).join('') ||
-    '<tr><td colspan="6" class="placeholder">No one-touch slots.</td></tr>';
+  const qtAll: [number, string][] = [[NONE, 'None'], ...quickText.map((_q, i): [number, string] => [i, `Quick Text${i + 1}`])];
+  const prio: [number, string][] = contacts.map((c): [number, string] => [c.num, c.alias]);
+  const only = (opts: [number, string][], keep: boolean) => keep ? opts : opts.filter(([v]) => v === NONE);
+  const rowHtml = (o: OneTouch, i: number) => {
+    const mode = o.enabled ? 0 : NONE;
+    let listCell: string;
+    if (o.contactType === 1) listCell = `<input class="ot-contact" inputmode="numeric" maxlength="6" value="${o.contact === NOCONTACT ? 1 : o.contact + 1}" style="width:110px">`;
+    else if (o.contactType === NONE) listCell = `<select class="ot-contact" disabled><option value="${NOCONTACT}">None</option></select>`;
+    else listCell = `<select class="ot-contact">${o.contact === NOCONTACT || !prio.some(([v]) => v === o.contact) ? `<option value="${NOCONTACT}" selected></option>` : ''}${sel(prio, o.contact)}</select>`;
+    return `<tr data-i="${i}"><td class="num">${i + 1}</td>
+    <td><select class="ot-mode">${sel(OT_CALLMODE, mode)}</select></td>
+    <td><select class="ot-ltype">${sel(only(OT_CALLLISTTYPE, mode !== NONE), o.contactType)}</select></td>
+    <td>${listCell}</td>
+    <td><select class="ot-ctype">${sel(only(OT_CALLTYPE, mode !== NONE && o.contactType !== NONE), o.callType)}</select></td>
+    <td><select class="ot-qt">${sel(only(qtAll, mode !== NONE && o.contactType !== NONE && o.callType === 1), o.quickText)}</select></td></tr>`;
+  };
+  $('otRows').innerHTML = oneTouch.slice(0, 6).map(rowHtml).join('') || '<tr><td colspan="6" class="placeholder">No one-touch slots.</td></tr>';
+  const dirty = () => { oneTouchDirty = true; renderOneTouch(); };
   $('otRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const o = oneTouch[parseInt(tr.dataset.i!, 10)];
-    tr.querySelector<HTMLSelectElement>('.ot-mode')!.addEventListener('input', (e) => { o.enabled = (e.target as HTMLSelectElement).value === '0'; oneTouchDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.ot-ltype')!.addEventListener('input', (e) => { o.contactType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
-    tr.querySelector<HTMLInputElement>('.ot-contact')!.addEventListener('input', (e) => { const v = (e.target as HTMLInputElement).value; o.contact = v === '' ? 0xffffff : (parseInt(v, 10) || 0); oneTouchDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.ot-ctype')!.addEventListener('input', (e) => { o.callType = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
-    tr.querySelector<HTMLSelectElement>('.ot-qt')!.addEventListener('input', (e) => { o.quickText = parseInt((e.target as HTMLSelectElement).value, 10); oneTouchDirty = true; });
+    const val = (c: string) => parseInt(tr.querySelector<HTMLSelectElement | HTMLInputElement>(c)!.value, 10);
+    tr.querySelector<HTMLSelectElement>('.ot-mode')!.addEventListener('change', () => {
+      o.enabled = val('.ot-mode') === 0;
+      if (!o.enabled) { o.contactType = NONE; o.callType = NONE; o.quickText = NONE; o.contact = NOCONTACT; } // CallModeOnChange
+      dirty();
+    });
+    tr.querySelector<HTMLSelectElement>('.ot-ltype')!.addEventListener('change', () => {
+      o.contactType = val('.ot-ltype');                                               // CallListTypeOnChange
+      if (o.contactType === NONE) { o.callType = NONE; o.quickText = NONE; o.contact = NOCONTACT; }
+      else if (o.contactType === 1) o.contact = o.contact === NOCONTACT || o.contact < 0 ? 0 : Math.min(o.contact, ABOOK_MAX);
+      else o.contact = NOCONTACT;
+      dirty();
+    });
+    const ct = tr.querySelector<HTMLSelectElement | HTMLInputElement>('.ot-contact')!;
+    if (ct instanceof HTMLInputElement) {
+      ct.addEventListener('input', () => { ct.value = ct.value.replace(/\D/g, '').slice(0, 6); });   // CallContactNameOnInput
+      ct.addEventListener('blur', () => {                                                            // CallContactNameOnBlur
+        const n = parseInt(ct.value, 10);
+        o.contact = !Number.isFinite(n) || n < 1 ? 0 : n > ABOOK_MAX ? ABOOK_MAX - 1 : n - 1;
+        oneTouchDirty = true; ct.value = String(o.contact + 1);
+      });
+    } else ct.addEventListener('change', () => { o.contact = val('.ot-contact'); oneTouchDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ot-ctype')!.addEventListener('change', () => {
+      o.callType = val('.ot-ctype');
+      if (o.callType !== 1) o.quickText = NONE;                                       // CallTypeOnChange
+      dirty();
+    });
+    tr.querySelector<HTMLSelectElement>('.ot-qt')!.addEventListener('change', () => { o.quickText = val('.ot-qt'); oneTouchDirty = true; });
   });
 }
 
+// HD2 V3: render every settings screen's controls up front (repo rule) — before a Read the dropdowns carry the OEM option
+// lists (first option selected) instead of being empty; a Read/Open then fills the real values.
+// HD2 V3 "Model Information" = 1:1 the OEM page: four disabled boxes Model · Serial Number · Hardware Version · Firmware
+// Version, shown up front and filled by a Read.
+function renderV3Info(v?: { model?: string; serial?: string; hardware?: string; firmware?: string }) {
+  const box = document.getElementById('infoBox'); if (!box) return;
+  const t = document.getElementById('infoTitle'); if (t) { t.textContent = 'Model Information'; t.className = ''; }
+  box.className = '';
+  const row = (lab: string, val?: string) => `<label>${esc(lab)}</label><input type="text" disabled value="${esc(val ?? '')}">`;
+  box.innerHTML = `<div class="v1-oem-info">${row('Model', v?.model)}${row('Serial Number', v?.serial)}${row('Hardware Version', v?.hardware)}${row('Firmware Version', v?.firmware)}</div>`;
+}
+function renderV3UpFront() {
+  renderV3Info();
+  for (const k of SETTING_NUMS) {
+    const el = document.getElementById(k) as HTMLSelectElement | null;
+    if (el && el.tagName === 'SELECT' && el.options.length === 0) fillSelect(k, (SETTING_OPTIONS[k] ?? numRange(0, 15))[0]?.[0] ?? 0, SETTING_OPTIONS[k] ?? numRange(0, 15));
+  }
+  for (const k of ['aZone', 'bZone']) fillSelect(k, 4095, [[4095, 'All Channel']]);   // OEM default before a Read
+  for (const k of ['aCh', 'bCh']) { const el = document.getElementById(k) as HTMLSelectElement | null; if (el) el.innerHTML = ''; }
+  renderDtmfSetting(); renderVfoScan(); renderFmSetting();
+}
+document.querySelectorAll<HTMLButtonElement>('.pwdeye').forEach((b) => b.addEventListener('click', () => { const t = document.getElementById(b.dataset.eye!) as HTMLInputElement | null; if (t) t.type = t.type === 'password' ? 'text' : 'password'; }));
+document.querySelectorAll<HTMLInputElement>('#pwdRead, #pwdWrite, #pwdPowerOn, #machineId').forEach((el) => el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, ''); }));   // OEM: digits only
+document.querySelectorAll<HTMLInputElement>('input.dtmfdig').forEach((el) => el.addEventListener('input', () => { el.value = el.value.toUpperCase().replace(/[^0-9A-D*#]/g, ''); }));   // OEM DTMF code filter
 // ---- settings ----
 function populateSettings(s: Settings) {
   g('txVhfLo').value = String(s.txRange.vhf[0]); g('txVhfHi').value = String(s.txRange.vhf[1]);
   g('txUhfLo').value = String(s.txRange.uhf[0]); g('txUhfHi').value = String(s.txRange.uhf[1]);
   if (s.rxRange) { g('rxVhfLo').value = String(s.rxRange.vhf[0]); g('rxVhfHi').value = String(s.rxRange.vhf[1]); g('rxUhfLo').value = String(s.rxRange.uhf[0]); g('rxUhfHi').value = String(s.rxRange.uhf[1]); }
+  (window as any).__v3ScanEn = Number((s as any).scanListEnable ?? 0); if (isV3()) renderV3Scans();   // Enable Scan List lists scan NAMES
   for (const k of SETTING_NUMS) {
+    if (k === 'scanListEnable') continue;
     const el = document.getElementById(k) as HTMLElement | null; if (!el) continue;
     if (el.tagName === 'SELECT') fillSelect(k, Number(s[k] ?? 0), SETTING_OPTIONS[k] ?? numRange(0, 15));
     else (el as HTMLInputElement).value = String(s[k] ?? 0);
   }
-  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.checked = !!s[k]; }
+  syncV3Iaru();
+  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (!el) continue; if (el.tagName === 'SELECT') el.value = s[k] ? '1' : '0'; else el.checked = !!s[k]; }   // a bit shown as an OEM 2-item dropdown (e.g. Time Format 12H/24H)
   for (const k of SETTING_STRS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) el.value = String(s[k] ?? ''); }
   // Dual-band zone/channel = NAME dropdowns (value is the stored index), not raw numbers
-  const zoneOpts = zones.map((z, i): [number, string] => [i, `${i + 1} — ${z.name}`]);
-  const chOpts = channels.map((c): [number, string] => [c.num - 1, `${c.num} — ${c.name}`]);
+  // OEM: Specify Zone = "All Channel" (4095) + zone names; Specify Channel = the channel names (of the zone, or all).
+  const zoneOpts: [number, string][] = [[4095, 'All Channel'], ...zones.map((z, i): [number, string] => [i, z.name])];
+  const chOpts = channels.map((c): [number, string] => [c.num - 1, c.name || String(c.num)]);
   fillSelect('aZone', Number(s.aZone ?? 0), zoneOpts); fillSelect('bZone', Number(s.bZone ?? 0), zoneOpts);
   fillSelect('aCh', Number(s.aCh ?? 0), chOpts); fillSelect('bCh', Number(s.bCh ?? 0), chOpts);
 }
@@ -7612,10 +8884,31 @@ function buildSettingsEdit(): SettingsEdit {
     rxUhf: [parseFloat(g('rxUhfLo').value), parseFloat(g('rxUhfHi').value)],
   };
   for (const k of SETTING_NUMS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = parseInt(el.value, 10) || 0; }
-  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.checked; }
+  for (const k of SETTING_BOOLS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.tagName === 'SELECT' ? el.value === '1' : el.checked; }
   for (const k of SETTING_STRS) { const el = document.getElementById(k) as HTMLInputElement | null; if (el) e[k] = el.value; }
   return e;
 }
+// V3 FreqSet IARU checkboxes (OEM FreqSet.cs Region_nOnChange + HD2_Para EU/US/China tables).
+const V3_IARU: Record<number, { rxA: [number, number]; txA: [number, number]; rxB: [number, number]; txB: [number, number] }> = {
+  2: { rxA: [136, 225], txA: [144, 146], rxB: [400, 520], txB: [430, 440] },   // Region 1 (EU)
+  1: { rxA: [136, 225], txA: [144, 148], rxB: [400, 520], txB: [420, 450] },   // Region 2 (US; the OEM's extra 222-225 TX row has no Massi field)
+  0: { rxA: [136, 225], txA: [144, 148], rxB: [400, 520], txB: [430, 440] },   // Region 3
+};
+function syncV3Iaru() {
+  const r = parseInt((document.getElementById('region') as HTMLInputElement | null)?.value ?? '', 10);
+  document.querySelectorAll<HTMLInputElement>('[data-v3iaru]').forEach((cb) => { cb.checked = parseInt(cb.dataset.v3iaru!, 10) === r; });
+  // OEM FreqSet: with Region 2 ticked, the US table's hidden 222-225 TX band is noted beside the TX(A-Freq) row.
+  const n = document.getElementById('fs222'); if (n) n.hidden = r !== 1;
+}
+document.querySelectorAll<HTMLInputElement>('[data-v3iaru]').forEach((cb) => cb.addEventListener('change', () => {
+  const reg = document.getElementById('region') as HTMLInputElement;
+  if (!cb.checked) { reg.value = '255'; settingsDirty = true; syncV3Iaru(); return; }   // OEM: no region ticked → 255
+  const k = parseInt(cb.dataset.v3iaru!, 10); reg.value = String(k);
+  const t = V3_IARU[k];
+  g('rxVhfLo').value = String(t.rxA[0]); g('rxVhfHi').value = String(t.rxA[1]); g('txVhfLo').value = String(t.txA[0]); g('txVhfHi').value = String(t.txA[1]);
+  g('rxUhfLo').value = String(t.rxB[0]); g('rxUhfHi').value = String(t.rxB[1]); g('txUhfLo').value = String(t.txB[0]); g('txUhfHi').value = String(t.txB[1]);
+  settingsDirty = true; syncV3Iaru();
+}));
 const PRESETS: Record<string, { vhf: [number, number]; uhf: [number, number] }> = {
   iaru1: { vhf: [144, 146], uhf: [430, 440] }, iaru2: { vhf: [144, 148], uhf: [420, 450] },
   iaru3: { vhf: [144, 148], uhf: [430, 440] }, full: { vhf: [136, 174], uhf: [400, 520] },
@@ -7638,6 +8931,15 @@ $('open').onclick = async () => {
   if (currentRadioModel() === 'v1') {
     const r = await window.radio.openV1();
     if (!r.ok) { setStatus(r.error === 'canceled' ? 'idle' : 'bad', r.error === 'canceled' ? 'ready' : 'open failed: ' + (r.error ?? '')); return; }
+    if ((r as any).fullImage) {   // OEM .tw decoded as a whole codeplug → every screen, like a Read
+      applyV1Payload(r, false); v1TwImage = true;
+      selectView('channels');
+      setStatus('ok', `Opened ${String((r as any).path ?? '').split('/').pop()} — ${r.channelCount} channels. Edit, then Save.`);
+      ($('save') as HTMLButtonElement).disabled = false;
+      ($('write') as HTMLButtonElement).disabled = false;   // Write sends the whole opened codeplug to the radio
+      return;
+    }
+    v1TwImage = false;
     channels = (r.channels ?? []) as Channel[];
     selIdx = channels.length ? 0 : -1;
     channelsDirty = false;
@@ -7666,6 +8968,7 @@ $('open').onclick = async () => {
   markAllDirty();
 };
 $('save').onclick = async () => {
+  if (v1Mode && (v1TwImage || v1FromRadio)) { await saveV1Image(!v1TwImage); if (!v1TwImage && v1FromRadio) { /* the saved file is now the open document */ } return; }
   if (v1Mode) {
     const edits = channels.map((c) => ({ name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz }));
     const r = await window.radio.saveV1(edits);

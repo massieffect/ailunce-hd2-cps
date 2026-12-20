@@ -1,6 +1,6 @@
 // Reads an HD2 codeplug over an open serial port and returns the assembled blob.
 import type { SerialPort } from 'serialport';
-import { buildHandshake, buildReadRequest, HD2_RADIO_ID } from '../protocol/rdtp.js';
+import { buildHandshake, buildHandshakePwd, handshakePwdRejected, buildReadRequest, HD2_RADIO_ID } from '../protocol/rdtp.js';
 import { BLOCKS, BLOB_SIZE } from '../codeplug/layout.js';
 
 const PAGE = 1024;
@@ -9,7 +9,7 @@ const CHDATA_TYPE = 8;
 // (contacts=342pg, RX groups, encrypt info, FM/DTMF/roam…) are skipped so a read is fast.
 // They get added back as each editor is built. chData is additionally capped to the
 // channels that actually exist, instead of all 3000 slots.
-const USED_TYPES = new Set([3, 4, 6, 7, 8, 11, 12, 13, 14, 15, 30, 32, 33, 34, 35, 36, 37]); // +contacts(32) +rxGroups(33) so the channel editor shows contact/group NAMES after a read (NOT the 342-pg address book, type 31)
+const USED_TYPES = new Set([3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15, 30, 32, 33, 34, 35, 36, 37]); // +contacts(32) +rxGroups(33) so the channel editor shows contact/group NAMES after a read (NOT the 342-pg address book, type 31)
 
 function exchange(port: SerialPort, frame: Uint8Array, maxMs = 1500): Promise<Buffer | null> {
   return new Promise((resolve) => {
@@ -46,8 +46,9 @@ export interface AddrBookResult { total: number; contacts: AddrBookEntry[] }
 // Read the radio's bulk DMR Address Book (block type 31). Read-only.
 // `limit` caps how many contacts to actually transfer (0 = all). At 115200 baud the full
 // radioid.net DB (~310k contacts, 21MB) takes ~30 min, so the UI reads a fast preview by default.
-export async function readAddrBook(port: SerialPort, progress?: Progress, limit = 0): Promise<AddrBookResult> {
-  const hs = await exchange(port, buildHandshake(HD2_RADIO_ID), 1800);
+export async function readAddrBook(port: SerialPort, progress?: Progress, limit = 0, pwd?: string): Promise<AddrBookResult> {
+  const hs = await exchange(port, pwd ? buildHandshakePwd(HD2_RADIO_ID, pwd, false) : buildHandshake(HD2_RADIO_ID), 1800);
+  if (handshakePwdRejected(hs)) throw new Error('PWD_REQUIRED');   // the radio has a reading password (OEM asks for it)
   if (!hs || hs.subarray(0, 4).toString('latin1') !== 'RDTP') throw new Error('handshake failed — is the radio on and cabled?');
   const f0 = await exchange(port, buildReadRequest(ADDRBOOK_TYPE, 0));
   if (!f0) return { total: 0, contacts: [] };

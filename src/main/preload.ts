@@ -12,8 +12,8 @@ contextBridge.exposeInMainWorld('radio', {
     ipcRenderer.invoke('radio:read'),
   applySettings: (edit: any): Promise<{ ok: boolean; error?: string; settings?: any }> =>
     ipcRenderer.invoke('radio:applySettings', edit),
-  writeChannels: (edits: any[]): Promise<{ ok: boolean; error?: string; channels?: any[] }> =>
-    ipcRenderer.invoke('radio:writeChannels', edits),
+  writeChannels: (edits: any[], vfos?: any[]): Promise<{ ok: boolean; error?: string; channels?: any[]; vfoChannels?: any[] }> =>
+    ipcRenderer.invoke('radio:writeChannels', edits, vfos),
   applyEncryption: (keys: any[]): Promise<{ ok: boolean; error?: string; encryption?: any[] }> =>
     ipcRenderer.invoke('radio:applyEncryption', keys),
   writeRadioIds: (ids: any[]): Promise<{ ok: boolean; error?: string; radioIds?: any[] }> =>
@@ -48,11 +48,13 @@ contextBridge.exposeInMainWorld('radio', {
     ipcRenderer.invoke('radio:readRxGroups'),
   writeRxGroups: (groups: any[]): Promise<{ ok: boolean; error?: string; rxGroups?: any[] }> =>
     ipcRenderer.invoke('radio:writeRxGroups', groups),
-  readAddrBook: (limit?: number): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: any[] }> => ipcRenderer.invoke('radio:readAddrBook', limit),
-  writeAddrBook: (contacts: any[]): Promise<{ ok: boolean; error?: string; written?: number }> => ipcRenderer.invoke('radio:writeAddrBook', contacts),
+  readAddrBook: (limit?: number, pwd?: string): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: any[] }> => ipcRenderer.invoke('radio:readAddrBook', limit, pwd),
+  writeAddrBook: (contacts: any[], pwd?: string): Promise<{ ok: boolean; error?: string; written?: number }> => ipcRenderer.invoke('radio:writeAddrBook', contacts, pwd),
   open: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:open'),
   hd2Blank: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:hd2Blank'),
   openV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:openV1'),
+  writeV1Image: (payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string; chunksWritten?: number }> => ipcRenderer.invoke('radio:writeV1Image', payload),
+  saveV1Image: (payload: Record<string, unknown>, saveAs: boolean): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:saveV1Image', payload, saveAs),
   saveV1: (edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }> => ipcRenderer.invoke('codeplug:saveV1', edits),
   readV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('radio:readV1'),
   readV1Logo: (): Promise<{ ok: boolean; error?: string; data?: string; bytes?: number; blockOffset?: number; candidates?: Array<{ block: number; ff: number; zero: number; distinct: number; ok: boolean }> }> => ipcRenderer.invoke('radio:readV1Logo'),

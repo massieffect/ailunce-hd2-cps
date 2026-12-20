@@ -11,8 +11,8 @@ vendor CPS exposes has an editing control here. Round-trip / HW read-write is NO
 | RT97S | ✅ **1:1** | decompiled Retevis RetevisCps (3 pages) |
 | Anytone D878 / GD-AT10G | ✅ **Ready (1:1 for everything programmable)** | OEM D878UVII V4.00 `english.ini`+`.rdt`+exe + qdmr/dmrconfig + capture-diff on his real D878UV2 |
 | DM-32UV | ✅ **Ready** (owner decision 2026-12-17) — HW-verified R/W + every major screen 1:1 vs CPS v1.60 (048 fw); remaining items are capture-blocked edge cases (Digital APRS screen; Digital-Emergency record offset conflict) documented below, accepted as non-blocking | OEM Baofeng DM-32 CPS v1.60 label resource (`extracted/10`) |
-| HD2 V3 | ✅ **Ready** — every screen + field + option 1:1, all HW-verified (no caveats) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
-| HD2 V1 | ✅ **Ready** (owner decision 2026-12-06) — codeplug/settings/encryption/DTMF/FM/FreqSet all byte-validated & HW-verified; one known limitation: Power On Picture radio R/W not yet 1:1 (see `docs/POWERON_LOGO.md`) | HD2 V1 CPS screen list |
+| HD2 V3 | ⚠️ **Beta** (2026-12-19 audit vs the REAL RetevisCps 1.4.7 UI found the old "every screen 1:1" claim false — One Touch screen had been deleted, several value labels were wrong; fixed items + remaining gaps in the HD2 V3 section) | **real** Ailunce HD2 V3 CPS, fw V3.1.9 (27 screenshots, full Basic-Settings scroll + Channel Edit) |
+| HD2 V1 | ⚠️ **Beta** (2026-12-19 re-audit against the RUNNING OEM V1.10 CPS — most screens now 1:1, remaining gaps listed in the HD2 V1 section; was "Ready" 2026-12-06, which the audit showed was premature) | HD2 V1 CPS screen list |
 | BF-F8HP | ✅ **Ready** (owner decision 2026-12-17) — HW-tested on his radio (owner-confirmed); built 1:1 from CHIRP `uv5r.py` (the de-facto reference — no Baofeng vendor CPS exists); one known read gap: Power-On Message text in the UV-5R aux block @0x1828 (see below) | CHIRP `uv5r.py` (no Baofeng vendor CPS on disk) |
 
 **All 8 radios Ready (2026-12-17): HD2 V3, HD2 V1, DM-32UV, D878/GD-AT10G, BF-F8HP, RT97S, Motorola XPR 6550.**
@@ -171,6 +171,72 @@ BDC1200 captured; Analog Emergency absent; Bluetooth/MDC1200 struck.)
 - ⚠️ Analog Emergency System: `[AnalogEmergency]` is label-defined in the CPS resource but owner confirms it is NOT exposed in his CPS UI (048 fw) — Digital Emergency only. Treat as absent unless a future CPS shows it.
 **Tier 5 — low value:** Address Book extended columns (City/Province/Country/Remark/Alert), Menu-visibility byte-verify.
 
+## HD2 V3 — 2026-12-19 AUDIT against the REAL RetevisCps 1.4.7 UI (supersedes the "fully 1:1" claim below)
+Ground truth: the OEM .NET/Blazor CPS hosted headless (real UI, factory codeplug) → `oem_capture/` text + screenshots, plus the
+decompiled `RetevisCps.Pages.HD2/*` + `HD2_*` ByteField models (scratchpad only). The v1.0.3 "HD2 V3 fully 1:1" claim was
+**wrong** — the audit found ~420 row-level gaps. Card = **Beta** again.
+
+**Fixed this session (driven in the built app with his real V3 codeplug, 0 errors):**
+- **BLOCKER:** the V3 One Touch Call screen (`#view-onetouch`) had been deleted by a MOTOTRBO commit (b42aabf, shipped in
+  v1.0.6–v1.0.15) — `renderOneTouch()` threw on every V3 Read/Open and skipped the rest of `populate()` (scans, alarms, DTMF,
+  VFO scan, FM, encryption, Model Information, Basic Settings never filled; Save never enabled). Restored.
+- **Wrong value→label tables (the editor showed/wrote the wrong meaning)** — all now from the decompiled OEM lists:
+  Band Width (code 3 = **25KHz**, 1 = 12.5KHz — was labelled the reverse), TX Power Extra Low/Low/Middle/High (was
+  Low/Mid/High/Turbo), TOT ×15 s (was ×5), Vox Level stored 0–8 shown 1–9, Talkaround 1/2 swapped, TX Admit 1/2 swapped,
+  VFO Step list, Tx Interval off by 10 s, Encryption Type list, DMR Mode label, **Time Format** (the "12-hour" checkbox wrote
+  the OEM's 24H) → 12H/24H dropdown. Key Setting lists = OEM SkList1/2 order + names; "Alarm" only on the Top Key.
+- Render-up-front (all V3 settings screens show their OEM option lists before a Read); OEM nav tree; OEM menus
+  (File{Connect, Open, Save, Save as, Exit} · Operation{Read, Write, Communication Port, Firmware} · Language · About — MassiOS
+  boot image / chime / patcher live on the Firmware screen); Model Information (4 OEM boxes); FreqSet (3 IARU checkboxes →
+  Settings.Region byte 90, which the codec did not read before; OEM preset tables); Basic Settings (OEM 5 groups, two-column
+  OEM rows, OEM option text/values, password boxes with eye toggle, digits only); Key Setting labels; Channel Edit (OEM
+  dialog: row pairs, only the active Digital/Analog section, **added Optional Signal / DTMF System / Tx Permission**,
+  Emergency System / Encryption Key / Rx Group as OEM dropdowns, encryption greying, OEM flat tone list incl. 62.5/D645);
+  Channel List columns; VFO SCAN; DTMF Settings (OEM lists incl. Stun Type, code filters, max lengths); FM List (fixed 33-row
+  grid VFO + 1–32, Work Channel dropdown); Priority Contacts (OEM headers + sort buttons, no Load button); Quick Text;
+  Radio ID List; Alarm Settings (OEM column order, labels, Revert Channel dropdown, Siren greying); Encryption (OEM 4 tabs,
+  16 fixed-length keys; Alias column kept at the owner's request).
+
+**Closed in the "finish the gaps" pass (2026-12-19, all driven by real clicks in the built app on his real V3 codeplug,
+0 page errors; `npm run verify` ALL PASS):**
+1. OEM list-screen conventions — Zone, Scan Channel List, DTMF List (one 19-column inline grid), Rx Group List, Quick Text,
+   Radio ID List, Alarm Settings, Priority Contacts now use the OEM Add / Export / Import + per-row ✎ 🗑 grids with inline
+   editing and the OEM caps; member editing = OEM checkbox dialogs (`Channel List`, `Scan Channel List`, `RX Group Members`,
+   Group-Call contacts only, cap 64).
+2. Scan `Enable Scan List` = settings byte 93 (and FreqSet Region = byte 90): parsed, written, verify-anchored (only those
+   bytes move; no-op parse→apply byte-identical on his real codeplug).
+3. **Channel List = the OEM fixed-slot grid**: rows VFOA, VFOB, 1…3000; OEM toolbar Export · Import · Up · Down · Insert ·
+   Insert Copy · Delete · Delete & Up; Ctrl+C / Ctrl+V; click a row → inline editors (Band Width + tones greyed for Digital,
+   Channel Name greyed on VFO rows); typing an Rx Freq into an empty slot creates the channel with the OEM defaults
+   (Digital, High, 12.5KHz, OFF, `CH-N`); clearing it = Delete. Every op re-points zone / scan (members, TX, priority) /
+   Band A-B / alarm-revert references exactly like the OEM's `HD2_ChannelComm` (Delete blanks in place + ClearChannelReferences;
+   Delete & Up / Insert / Up / Down renumber). VFOA/VFOB open Channel Edit with Channel Name greyed + `VFO Step Freq` shown.
+4. One Touch Call: `NO.` header, OEM per-cell option gating, the OEM OnChange cascades + OnInitialized normalisation, Call
+   List = Priority dropdown or a 1-based address-book index box (≤ 6 digits, 1..500000) by list type, `Quick Text<n>` labels.
+5. Address Book: OEM button order (Read Contacts · Export · Import · Write Contacts), no Add/Delete, Reading/Writing password
+   prompts end-to-end (handshake op byte + 8 ASCII password bytes; reply byte 20 == 1 = rejected; verify-anchored).
+6. FreqSet: Region 2 shows the OEM's `(222-225)` note beside TX(A-Freq) (display-only — the OEM writes no 222 MHz range).
+7. Remote Kill / Remote Wake Contact = None + Private-Call priority contacts only, label = alias.
+
+**Data bugs found + fixed in the same pass (these were live in v1.0.15):**
+- **Channel block holes were mis-read.** The OEM list format is count = programmed channels, `index[k]` = ChNum, record at
+  6002 + ChNum×64 (`ByteFieldHelper.ToValidByteArrayFromList`). Massi read the first `count` record slots in order and ignored
+  the index, so any codeplug with a gap (the OEM's Delete makes gaps) lost channels past the gap; Massi's writer always packed
+  densely. `parseChannels`/`writeChannelData` are now slot-addressed (verify: sparse 1,2,5 round-trip; real codeplug no-op
+  byte-identical).
+- **V3 Delete / Up / Down never updated zone or scan references** (zones kept pointing at the old channel numbers). Fixed by (3).
+- **VFOA/VFOB (block type 9 @201444) were never read or shown.** Added to the read, parsed (`parseVfoChannels`), written only
+  when edited and only onto a block that was actually read (verify: real block re-encodes byte-identical; unread 0xff → never written).
+- **Renderer init crash:** `const isV3 = () => …` was called by an init-time render (Address Book) before its line ran, so
+  module init aborted and File ▸ Open did nothing. Now a hoisted function, and the verify VM guard fails on ANY init-time
+  throw, not just `Buffer`.
+
+**Still open (why V3 stays Beta):**
+- **Hardware proof.** None of this pass has been written to a V3 radio. Before calling it 1:1: read his V3, do one Insert +
+  one Delete & Up + a VFO edit, write, re-read, and open the result in the OEM RetevisCps — zone membership + VFOs must match.
+  Also verify one channel's Band Width / Power on air (the 2026-12-19 label tables changed which code an edit writes).
+- FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
+
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
 Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —
 27 screenshots `IMG_0205-0231`, every page + the full Basic Settings scroll + the Channel Edit dialog). All 13
@@ -243,6 +309,68 @@ DM-32 CPS, so it IS a real CPS field. Only remaining item for Ready: the One Tou
 Note: `bandSel` IS now exposed (Band & Display ▸ Power On A/B = `aPwrOn`/`bPwrOn`). `halfPower`/`scanAdd` were
 earlier (mis)added then removed — the OEM Channel Edit TX Power list is High/Low only and scan membership lives
 on the Scan page, so their removal was correct, not a gap.
+
+## HD2 V1 — 2026-12-19 RE-AUDIT against the RUNNING OEM CPS (supersedes the older V1 notes below where they conflict)
+
+**Method (new, repeatable):** the OEM `RETEVIS Ailunce HD2 V1.10` CPS (an Astrum installer; the real app is the VB6
+`HD2 v1.10.exe`) runs under Wine (Gcenx `wine-stable` 11, prefix `~/.wine-hd2v1`). Screens/labels/option lists come from a
+Win32 control dump of every OEM form (`windump.exe`, scratchpad). Byte offsets come from the **OEM-as-oracle**: change ONE
+control in the OEM (real clicks, or `CB_SETCURSEL`+`CBN_SELCHANGE` via `setcombo.exe` — note the Setting form only commits on
+focus loss), File ▸ Save As, and diff the uncompressed image the OEM writes (`temp*.dat`). **Radio address = image offset −
+0x10** for bank 0x0F. No radio was touched.
+
+**`.tw` file format CRACKED** (`src/codeplug/twcodec.ts`): the OEM's `modEnDecode_Eliminator` = Marco v/d Berg's public
+"Comp_Eliminator" loop compressor; decode is exact on 44/44 OEM files and encode reproduces the OEM bytes exactly. The image
+layout comes from the OEM's own pack routine (`src/codeplug/hd2v1_twimage.ts`, segment table in the file header comment).
+Massi now **opens an OEM `.tw` as a whole codeplug** (every screen, via the same `readV1()` over an image-backed session) and
+**saves it** (same write sequence, re-encoded). Proven: the OEM CPS opened a Massi-edited `.tw` (squelch 7 + an inserted
+channel) and showed exactly Massi's values; an unedited save is byte-identical to the OEM file.
+
+**Codec bugs found + fixed (all OEM-oracle-proven, verify.ts anchors added):**
+- **"FreqSet band edges" at 0x0094/0x0098/0x0144/0x0148 were really the VFO-A / VFO-B channel records** (0x0080 / 0x0130). The
+  old FreqSet editor would have overwritten the VFOs. VFO-A/B are now the first two Channel-grid rows (OEM), edited in the
+  channel dialog. FreqSet = 8 u16-BCD values in **radio bank 0x0E** (OEM pack routine) — editable and saved in `.tw` files;
+  live radio R/W of bank 0x0E is **not implemented** (refused, never guessed).
+- Setting offsets corrected: Wakeup Speed = 0x2976 hi nibble (Fast/Medium/Slow — the old 1-bit field couldn't hold Medium),
+  **VOX Delay Time added** = 0x2976 lo nibble, Repeater Connect = 0x2988, RX Info Display Time = 0x299a+1, Alarm TX Time =
+  0x2990+5, VFO Lock = 0x299f bit4, Noise Tail Mode = 0x2979 bit3, Menu Exit Permanent = 0, Backlight Cont = 0.
+  Passwords now editable: Write/Read = 3-byte packed BCD, Power-on = 6 ASCII digits.
+- **Key Setting codes 27–33 were wrong** (the old table interpolated): measured every item of all six combos — Freq Reversal
+  27, Bluetooth 28, 0.5W 29, Analog Call 30, Current Voltage 31, NOAA 32, Emergency 33, Key Beep 34, Encryption 35, TX Digital
+  Deviation 15. Side-key writes for those items were landing on the wrong function.
+- **FM Work CH** = 0x297d (0-based) — the 2026-12-06 "0x2976" claim was a coincidence and would have clobbered VOX/Wakeup.
+  **32 FM presets + a presence bitmap at 0x3000** (bit clear = present) — Massi had 16 and never set the bitmap.
+- **DTMF:** TX Time = 0x4405 ×10 ms and Time-Lapse = 0x4406 ×10 ms (the two were swapped and mis-scaled).
+- **Zones:** the real layout is flat 0x91-byte records `[count u8][63×u16 members]…[0xFF][name 16 @+0x81]` with NO header.
+  The old "u16 count + index table" model read every zone with the NEXT zone's channels and its write clobbered Zone 1.
+- **Channels:** presence = bitmap 0x2000 **and its mirror 0x2177**; the OEM allows unnamed channels (Massi dropped them).
+  Insert / Delete / Up / Down now work (contiguous table, both bitmaps, zone members remapped).
+- **V1 write dropped fields:** TX Power, ID Setting, GPS TX Contacts, Opt.Signal and per-channel RX-group members were never
+  sent on Write. Fixed. VOX Level is now kept/edited while VOX is off (OEM behaviour).
+- RX Group Lists: + Add / - Del enabled (OEM adds by writing only the name; delete compacts the 256-slot directory).
+
+**UI now 1:1 with the OEM** (driven + screenshotted in the built app, before and after opening an OEM `.tw`): OEM nav tree;
+OEM menus (File · Function · Device · Language · Help + the "Update the Radio system time" combo) and toolbar; Freqset (3
+mutually-exclusive IARU checkboxes over a read-only Min/Max grid); Basic Information (3 read-only boxes); Setting (5 OEM
+groups, OEM labels/options/greying, up front); Key Setting (Long | Short grid, per-list OEM option order); One Key Call (6 + 16
+fixed rows, SMS Lead dropdown); ID Setting (32 fixed rows, No. | Radio ID | Radio Name); Channel (OEM columns, VFO-A/B rows,
+button column, `>>`; dialog = OEM two-column frames, labels, option lists incl. 62.5 / D645, greying, footer nav, live apply);
+Zone Information + RX Group Lists (OEM three-pane); VFO Scan; DTMF (dropdown timings, DTMF Encode frame); Radio (32 presets,
+2-decimal, Radio Setup in OEM order); Priority Contacts (OEM columns + sort buttons, All Call greys Call ID); Address Book
+(OEM button frame, 30-row pager); Encryption (5 OEM tab captions).
+
+**Remaining V1 gaps (why it is Beta):**
+1. **Address Book Read/Write Contacts** — the V1 address-book serial transfer has not been captured; buttons shown disabled.
+2. **FreqSet to/from the radio** — bank 0x0E read/write not implemented (file only).
+3. **"Update the Radio system time = No"** — the OEM's no-clock write frame isn't captured; "No" is disabled.
+4. **Save after a live Read** (no `.tw` image yet) and **Write an opened `.tw` to the radio** (needs a Read first) — the OEM does both.
+5. Channel **Clear** button — exact OEM behaviour not verified; shown, inert with a note.
+6. Zones beyond 28 (Massi reads/writes the first 4 blocks of the zone region).
+7. Unverified details: One Key Call in-cell lists (Call Mode may include "Analogue"), ID Setting slot count (32 assumed),
+   whether "Rx all CC" and "Promiscuous" are really one bit.
+8. **None of the 2026-12-19 codec fixes has been written to a real radio yet** — all are proven against the OEM CPS's own
+   output only. First HW write should be supervised, with a backup read first.
+9. Window menu (the OEM's MDI window list) omitted — Massi is single-window.
 
 ## HD2 V1 (C7000) — ⚠️ Beta: full 1:1 audit vs the real OEM CPS (re-audited 2026-12-02)
 Reference = **RETEVIS Ailunce HD2 V1.10** OEM CPS, 15 UI screenshots in `~/Desktop/RETEVIS Ailunce HD2 V1.10/V1/`

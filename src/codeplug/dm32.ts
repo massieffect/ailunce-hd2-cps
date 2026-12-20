@@ -970,7 +970,7 @@ export const DM32_TG_FIRST_BLOCK = 0x44;
 export const DM32_TG_LAST_BLOCK = 0x48;
 export const DM32_TG_FIRST = 0x002;
 export const DM32_TG_PER_PAGE = 170;               // (0x1000 - 2) / 24
-export interface DM32Contact { index: number; name: string; id: number; callType: number; }  // callType @+0x10
+export interface DM32Contact { index: number; name: string; id: number; callType: number; deleted?: boolean; }  // callType = byte 0x14 − 3; deleted → slot blanked like the OEM
 // Call type = byte 0x14 − 3 (3 Private / 4 Group / 5 All = OEM [ContactType] 0/1/2) — proven 2026-12-20 against the running OEM
 // CPS 1.45 (its Talk Groups grid + an OEM-saved .data with one contact set to All Call). Byte 0x10 is NOT the call type (always 0).
 export function parseDM32Contact(rec: Buffer, index: number): DM32Contact {
@@ -979,8 +979,40 @@ export function parseDM32Contact(rec: Buffer, index: number): DM32Contact {
 }
 export function encodeDM32Contact(orig: Buffer, c: DM32Contact): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_TG_LEN));
+  if (c.deleted) { rec.fill(0xff, 0, 16); rec[0x11] = 0; rec[0x12] = 0; rec[0x13] = 0; return rec; }   // OEM Delete: name → FF, ID → 0, slot freed in block 0x0B
   writeName(rec, 0, 16, c.name);
   rec[0x14] = 3 + Math.max(0, Math.min(2, c.callType | 0));   // OEM: 3/4/5 = Private/Group/All
   rec[0x11] = c.id & 0xff; rec[0x12] = (c.id >> 8) & 0xff; rec[0x13] = (c.id >> 16) & 0xff;
   return rec;
+}
+
+
+// ================= TALK-GROUP LOOKUP INDEX (logical block 0x0B) =================
+// Decoded 2026-12-20 from OEM CPS 1.45 saves (delete / Delete All + Import) vs his radio: [0..1] u16 N = contacts in use;
+// [2..3] u16 = how many of them are Group Call; [0x10..] free-slot bitmap (bit = 1 → slot free, LSB first); [0x100..]
+// N entries sorted by NAME (byte order); [0x740..] N entries sorted by DMR ID. Entry = (slot+1) | (call-type byte << 12)
+// (call-type byte 3/4/5). Unused entries 0xFFFF. The radio's contact menus / ID→name lookup use these lists, so any
+// talk-group write must rebuild them (Massi didn't, before this).
+export const DM32_TGIDX_BLOCK = 0x0b;
+export const DM32_TG_MAX_SLOTS = 800;   // (0x740 − 0x100) / 2 index entries
+export function dm32TgSlotFree(idx: Buffer | undefined, slot: number): boolean {
+  if (!idx) return false; const b = idx[0x10 + (slot >> 3)]; return b !== undefined && ((b >> (slot & 7)) & 1) === 1;
+}
+export function rebuildDM32TgIndex(idx: Buffer, used: { slot: number; name: string; id: number; typeByte: number }[], totalSlots: number): void {
+  const nameKey = (s: string) => Buffer.from(s, 'latin1');
+  const byName = [...used].sort((a, b) => Buffer.compare(nameKey(a.name), nameKey(b.name)) || a.slot - b.slot);
+  const byId = [...used].sort((a, b) => a.id - b.id || a.slot - b.slot);
+  const ent = (u: { slot: number; typeByte: number }) => ((u.slot + 1) & 0xfff) | ((u.typeByte & 0x0f) << 12);
+  const oldN = idx[0] | (idx[1] << 8);
+  idx.writeUInt16LE(used.length, 0);
+  idx.writeUInt16LE(used.filter((u) => u.typeByte === 4).length, 2);
+  for (let sl = 0; sl < Math.min(totalSlots, DM32_TG_MAX_SLOTS); sl++) {
+    const o = 0x10 + (sl >> 3), bit = 1 << (sl & 7);
+    idx[o] = used.some((u) => u.slot === sl) ? idx[o] & ~bit & 0xff : idx[o] | bit;
+  }
+  const span = Math.max(oldN, used.length) + 1;
+  for (let k = 0; k < span && k < DM32_TG_MAX_SLOTS; k++) {
+    idx.writeUInt16LE(k < byName.length ? ent(byName[k]) : 0xffff, 0x100 + 2 * k);
+    idx.writeUInt16LE(k < byId.length ? ent(byId[k]) : 0xffff, 0x740 + 2 * k);
+  }
 }

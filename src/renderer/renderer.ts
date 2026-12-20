@@ -1091,6 +1091,12 @@ let dm32Zones: Array<Record<string, unknown>> = [];     // as-read DM32 records 
 let dm32ScanLists: Array<Record<string, unknown>> = [];
 let dm32RadioIds: Array<Record<string, unknown>> = [];
 let dm32Contacts: Array<Record<string, unknown>> = [];
+// DM-32 talk groups: channels/VFOs link to the STORAGE SLOT (id = slot+1, 0 = none), not to the position in the list (the
+// list skips empty/freed slots). These map a link id ⇄ an index into `contacts` (each DM-32 contact carries `slot`).
+let dm32DeletedSlots = new Set<number>();
+function dm32ContactIdxOfLink(id: number): number { if (!id) return -1; return dm32Contacts.findIndex((c: any) => c.index === id - 1); }
+function dm32LinkOfContactIdx(ix: number, valid: boolean): number { if (!valid || ix < 0) return 0; const c: any = contacts[ix]; return c ? (typeof c.slot === 'number' ? c.slot + 1 : 0) : 0; }
+
 let dm32QuickText: Array<Record<string, unknown>> = [];
 let dm32RxGroups: Array<Record<string, unknown>> = [];
 let dm32EmergNames: string[] = [];
@@ -2343,7 +2349,7 @@ function populateDM32(r: any, verb: string) {
     num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
     modeCode: (c.mode === 1 || c.mode === 3) ? 1 : 0, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
     rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0,
-    txContact: (c.txContact ?? 0) > 0 ? c.txContact - 1 : 0, txContactValid: (c.txContact ?? 0) > 0,   // DM-32 contactId is 1-based (0=none); modal is 0-based
+    txContact: Math.max(0, dm32ContactIdxOfLink(c.txContact ?? 0)), txContactValid: dm32ContactIdxOfLink(c.txContact ?? 0) >= 0,   // link id = storage slot+1 → index in the list
     encrypt: false, encryptType: 0, scanAdd: c.scanAdd, autoScan: false,
     // full CPS channel fields (edited in the DM-32 channel modal; written back from here)
     dmLoneWorker: c.loneWorker, dmForbidTX: c.rxOnly, dmForbidTalkaround: c.forbidTalkaround, dmAprsReceive: c.aprsReceive,
@@ -2356,7 +2362,8 @@ function populateDM32(r: any, verb: string) {
   })) as unknown as Channel[];
   // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
   // DM-32 byte 0=Private/1=Group/2=All → canonical callType (CALL_TYPES: 0=Group/1=Private/2=All, matches HD2).
-  contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
+  contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id, slot: c.index })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
+  dm32DeletedSlots = new Set();
   zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
   // DM-32 scan record fields → shared ScanList slots: scanMode=ctcMode, txMode=scanTxMode, txChannel=designatedTx (infamy spec 0x0C/0x11).
   scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, priType1: s.priType1 ?? 0, priType2: s.priType2 ?? 0, talkback: false })) as unknown as typeof scans;
@@ -2412,6 +2419,10 @@ async function openDM32File() {
 }
 // Build the write/save payload from the current (dirty) DM-32 edits.
 function buildDM32Payload() {
+  { // assign storage slots to new talk groups FIRST (channel/VFO links below reference slot+1)
+    const taken = new Set<number>((contacts as any[]).map((c) => c.slot).filter((x) => typeof x === 'number'));
+    let next = 0; for (const c of contacts as any[]) if (typeof c.slot !== 'number') { while (taken.has(next)) next++; c.slot = next; taken.add(next); }   // OEM reuses the lowest free slot
+  }
   const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any; roamChannels?: any[]; records?: Record<string, any[]> } = {};
   if (vfoDirty) { if (dm32VfoDraftA) payload.vfoA = draftToVfo(dm32VfoDraftA, 1); if (dm32VfoDraftB) payload.vfoB = draftToVfo(dm32VfoDraftB, 2); }
   if (roamChannelsDirty) payload.roamChannels = dm32RoamChannels.map((c, i) => ({ ...c, index: i }));
@@ -2425,7 +2436,7 @@ function buildDM32Payload() {
     name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: x.dmMode ?? (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
     power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
     colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!x.scanAdd,
-    txContact: (x.txContactValid && x.txContact >= 0) ? x.txContact + 1 : 0,
+    txContact: dm32LinkOfContactIdx(x.txContact, !!x.txContactValid),   // index → storage slot+1
     loneWorker: !!x.dmLoneWorker, rxOnly: !!x.dmForbidTX, forbidTalkaround: !!x.dmForbidTalkaround, txAdmit: x.dmTxAdmit ?? 0, aprsReceive: !!x.dmAprsReceive,
     aprsMode: x.dmAprsMode ?? 0, aprsReportChannel: x.dmAprsReportCh ?? 0, emergencyIndicator: !!x.dmEmergInd, emergencyAck: !!x.dmEmergAck, emergencySystem: x.dmEmergSys ?? 0,
     encryption: !!x.dmEncryption, shortDataConfirm: !!x.dmShortData, tdmaDirect: !!x.dmTdmaDirect, privateConfirm: !!x.dmPrivateConfirm,
@@ -2433,7 +2444,13 @@ function buildDM32Payload() {
     rxGroupId: x.dmRxGroupId ?? 0, squelch: x.dmSquelch ?? 0, rxSquelchMode: x.dmRxSqMode ?? 0, pttIdDisplay: !!x.dmPttIdDisplay,
     signalingType: x.dmSignaling ?? 0, pttIdType: x.dmPttIdType ?? 0, encryptionId: x.dmEncId ?? 0, dmrId: x.dmDmrId ?? 0, scanListId: x.dmScanListId ?? 0,
   }; });
-  if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(dm32Contacts[i] ?? {}), name: c.alias, id: c.dmrId, callType: c.callType === 0 ? 1 : c.callType === 1 ? 0 : 2 }));   // canonical → DM-32 byte
+  if (contactsDirty) {   // each contact keeps its storage slot; new ones take the lowest free slot; deleted ones are blanked (OEM)
+    const taken = new Set<number>(contacts.map((c: any) => c.slot).filter((x: any) => typeof x === 'number'));
+    payload.contacts = [
+      ...contacts.map((c: any) => ({ ...(dm32Contacts.find((d: any) => d.index === c.slot) ?? {}), index: c.slot, name: c.alias, id: c.dmrId, callType: c.callType === 0 ? 1 : c.callType === 1 ? 0 : 2 })),   // canonical → DM-32 call type
+      ...[...dm32DeletedSlots].filter((sl) => !taken.has(sl)).map((sl) => ({ index: sl, name: '', id: 0, callType: 0, deleted: true })),
+    ];
+  }
   if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
   if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, priType1: s.priType1, priType2: s.priType2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel }));
   if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
@@ -6599,7 +6616,7 @@ function vfoToDraft(v: any) {
     dmScanListId: v.scanListId, dmTxAdmit: v.txAdmit, dmEmergSys: v.emergencySystem, dmSquelch: v.squelch, dmAprsMode: v.aprsMode,
     dmForbidTX: v.rxOnly, dmForbidTalkaround: v.forbidTalkaround, dmLoneWorker: v.loneWorker, dmAprsReceive: v.aprsReceive,
     dmEmergInd: v.emergencyIndicator, dmEmergAck: v.emergencyAck,
-    txContact: (v.txContact ?? 0) > 0 ? v.txContact - 1 : 0, txContactValid: (v.txContact ?? 0) > 0,
+    txContact: Math.max(0, dm32ContactIdxOfLink(v.txContact ?? 0)), txContactValid: dm32ContactIdxOfLink(v.txContact ?? 0) >= 0,
     dmRxGroupId: v.rxGroupId, colorCode: v.colorCode, slot: v.slot2 ? 1 : 0, dmDmrId: v.dmrId,
     dmEncryption: v.encryption, dmEncId: v.encryptionId, dmTdmaDirect: v.tdmaDirect, dmPrivateConfirm: v.privateConfirm, dmShortData: v.shortDataConfirm,
     rxTone: v.rxTone, txTone: v.txTone, dmRxSqMode: v.rxSquelchMode, dmSignaling: v.signalingType, dmPttIdType: v.pttIdType, dmPttIdDisplay: v.pttIdDisplay,
@@ -6676,7 +6693,7 @@ function draftToVfo(d: any, num: number) {
     num, name: '', rxMHz: d.rxMHz, txMHz: d.txMHz, txNone: false,
     mode: d.dmMode, power: d.pwCode, wide: d.bwCode === 1, rxOnly: !!d.dmForbidTX, scanAdd: false,
     rxTone: d.rxTone, txTone: d.txTone, colorCode: d.colorCode, slot2: d.slot === 1,
-    rxGroupId: d.dmRxGroupId ?? 0, squelch: d.dmSquelch ?? 0, txContact: (d.txContactValid && d.txContact >= 0) ? d.txContact + 1 : 0,
+    rxGroupId: d.dmRxGroupId ?? 0, squelch: d.dmSquelch ?? 0, txContact: dm32LinkOfContactIdx(d.txContact, !!d.txContactValid),
     loneWorker: !!d.dmLoneWorker, scanListId: d.dmScanListId ?? 0, forbidTalkaround: !!d.dmForbidTalkaround,
     txAdmit: d.dmTxAdmit ?? 0, aprsReceive: !!d.dmAprsReceive, aprsMode: d.dmAprsMode ?? 0,
     emergencyIndicator: !!d.dmEmergInd, emergencyAck: !!d.dmEmergAck, emergencySystem: d.dmEmergSys ?? 0,
@@ -7853,10 +7870,62 @@ function renderV3Contacts() {
     v3CtSort[k] = -d; contactsDirty = true; renderV3Contacts();
   }));
 }
+// DM-32 talk-group structural ops: channels, VFOs and RX groups reference contacts by list position, so re-map them by
+// identity around every change (a removed contact → that link becomes none, like the OEM's Delete).
+function dm32ContactOp(op: () => void) {
+  const chRef = channels.map((c: any) => (c.txContactValid ? contacts[c.txContact] : null));
+  const vfoRef = [dm32VfoDraftA, dm32VfoDraftB].map((d: any) => (d && d.txContactValid ? contacts[d.txContact] : null));
+  const rgRef = rxGroups.map((g: any) => (g.members as number[]).map((ix) => contacts[ix]));
+  const before = new Set<any>(contacts as any[]);
+  op();
+  for (const c of before) if (!(contacts as any[]).includes(c) && typeof c.slot === 'number') dm32DeletedSlots.add(c.slot);
+  channels.forEach((c: any, i) => { const r = chRef[i]; if (!r) return; const ix = (contacts as any[]).indexOf(r); if (ix < 0) { c.txContactValid = false; c.txContact = 0; } else c.txContact = ix; });
+  [dm32VfoDraftA, dm32VfoDraftB].forEach((d: any, k) => { const r = vfoRef[k]; if (!d || !r) return; const ix = (contacts as any[]).indexOf(r); if (ix < 0) { d.txContactValid = false; d.txContact = 0; } else d.txContact = ix; vfoDirty = true; });
+  rxGroups.forEach((g: any, k) => { g.members = rgRef[k].map((c) => (contacts as any[]).indexOf(c)).filter((ix: number) => ix >= 0); });
+  contacts.forEach((c, i) => { c.num = i + 1; });
+  contactsDirty = true; channelsDirty = true; rxGroupsDirty = true; ctSel = -1; renderContacts(); renderGrid();
+}
+const DM32_CT_TYPES: [number, string][] = [[1, 'Private Call'], [0, 'Group Call'], [2, 'All Call']];   // OEM order; canonical values
+function dm32SortedContactIdx(): number[] {
+  const key = (i: number) => String(contacts[i].alias ?? '');
+  return contacts.map((_, i) => i).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : a - b; });   // OEM shows talk groups sorted by name (byte order)
+}
+function renderDM32TalkGroups() {
+  const head = document.querySelector('#ctGenHead h2'); if (head) head.textContent = 'Talk Groups';
+  const bar = document.getElementById('ctGenHead')!;
+  let da = document.getElementById('ct-delall') as HTMLButtonElement | null;
+  if (!da) { da = document.createElement('button'); da.id = 'ct-delall'; da.textContent = 'Delete All'; document.getElementById('ct-del')!.after(da);
+    da.onclick = () => { if (!confirm('Delete all talk groups?')) return; dm32ContactOp(() => { contacts.splice(0, contacts.length); contacts.push({ num: 1, alias: 'Contacts 1', callType: 1, dmrId: 1 } as any); }); }; }
+  da.hidden = false;
+  const lbl: Record<string, string> = { 'ct-add': 'Add', 'ct-del': 'Delete', 'ct-import': 'Import', 'ct-export': 'Export' };
+  for (const [id, t] of Object.entries(lbl)) { const b = document.getElementById(id); if (b) b.textContent = t; }
+  for (const id of ['ct-add', 'ct-del', 'ct-delall', 'ct-import', 'ct-export']) { const b = document.getElementById(id); if (b) bar.insertBefore(b, document.getElementById('ctStatus')); }
+  const ld = document.getElementById('ct-load'); if (ld) ld.hidden = true;
+  const th = document.querySelector('#ctGenGrid thead tr'); if (th) th.innerHTML = '<th class="num">No.</th><th>Name</th><th>TG/DMR ID</th><th>Call Type</th>';
+  ($<HTMLButtonElement>('ct-add')).disabled = false; ($<HTMLButtonElement>('ct-del')).disabled = ctSel < 0;
+  const order = dm32SortedContactIdx();
+  $('ctRows').innerHTML = order.map((i, k) => { const c = contacts[i]; const all = c.callType === 2;
+    return `<tr data-i="${i}"${i === ctSel ? ' class="sel"' : ''}><td class="num">${k + 1}</td>
+      <td><input type="text" class="ct-alias" maxlength="16" value="${esc(c.alias)}" style="width:170px"></td>
+      <td><input type="number" class="ct-id" min="1" max="16777215" value="${c.dmrId}" style="width:120px"${all ? ' disabled' : ''}></td>
+      <td><select class="ct-type">${DM32_CT_TYPES.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`; }).join('')
+    || '<tr><td colspan="4" class="placeholder">No talk groups.</td></tr>';
+  $('ctRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+    const i = parseInt(tr.dataset.i!, 10); const c = contacts[i];
+    tr.addEventListener('click', (ev) => { const t = (ev.target as HTMLElement).tagName; if (t !== 'INPUT' && t !== 'SELECT') { ctSel = i; renderDM32TalkGroups(); } });
+    tr.querySelector<HTMLInputElement>('.ct-alias')!.addEventListener('change', (e) => { c.alias = (e.target as HTMLInputElement).value; contactsDirty = true; renderDM32TalkGroups(); });
+    tr.querySelector<HTMLInputElement>('.ct-id')!.addEventListener('change', (e) => { c.dmrId = parseInt((e.target as HTMLInputElement).value, 10) || 1; contactsDirty = true; });
+    tr.querySelector<HTMLSelectElement>('.ct-type')!.addEventListener('change', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); if (c.callType === 2) c.dmrId = 16777215; contactsDirty = true; renderDM32TalkGroups(); });   // OEM: All Call → ID 16777215
+  });
+  setCount('c-contacts', contacts.length ? String(contacts.length) : '');
+}
 function renderContacts() {
   if (isV3()) { renderV3Contacts(); return; }
   v3Own('view-contacts', 'ctV3', false);
   if (v1Mode) { renderV1Contacts(); return; }
+  if (dm32Mode) { renderDM32TalkGroups(); return; }
+  { const h = document.querySelector('#ctGenHead h2'); if (h) h.textContent = 'Contacts'; const da = document.getElementById('ct-delall'); if (da) da.hidden = true;
+    for (const [id, t] of Object.entries({ 'ct-add': '+ Add', 'ct-import': 'Import CSV…', 'ct-export': 'Export CSV' })) { const b = document.getElementById(id); if (b) b.textContent = t; } }
   { const v = document.getElementById('ctV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['ctGenHead', 'ctGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
   setCount('c-contacts', contacts.length ? String(contacts.length) : '');
   // HD2 V3: OEM Priority Contacts header names, sort buttons (No. / Contacts Alias / ID, toggling ↑↓), no "Load" button.
@@ -7935,6 +8004,10 @@ $('ct-add').onclick = () => {
   contacts.push({ num: contacts.length + 1, alias: 'Contact ' + (contacts.length + 1), callType: 0, dmrId: 0, city: '', state: '', country: '' }); contactsDirty = true; renderContacts();
 };
 $('ct-export').onclick = () => {
+  if (dm32Mode) {   // OEM Talk Groups CSV: No.,Name,ID,Type (rows in the OEM's name order)
+    const lines = ['No.,Name,ID,Type'].concat(dm32SortedContactIdx().map((i, k) => [String(k + 1), csvField(contacts[i].alias), String(contacts[i].dmrId), label(DM32_CT_TYPES, contacts[i].callType)].join(',')));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'Talk Groups.csv'; a.click(); URL.revokeObjectURL(a.href); return;
+  }
   const head = ['Alias', 'CallType', 'DMR ID', 'City', 'State', 'Country'];
   const lines = [head.join(',')].concat(contacts.map((c) => [csvField(c.alias), String(c.callType), String(c.dmrId), csvField(c.city ?? ''), csvField(c.state ?? ''), csvField(c.country ?? '')].join(',')));
   const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
@@ -7944,6 +8017,13 @@ $('ct-import').onclick = () => ($<HTMLInputElement>('ct-file')).click();
 $('ct-file').addEventListener('change', async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
   const rows = parseCsv(await f.text()); if (!rows.length) return;
+  if (dm32Mode) {   // OEM Talk Groups CSV (No.,Name,ID,Type) — the OEM's Import replaces the whole list
+    const body = rows.slice(/name/i.test(rows[0][1] ?? '') ? 1 : 0).filter((r) => (r[1] ?? '').trim());
+    const next = body.map((r, i) => { const t = (r[3] ?? '').trim().toLowerCase(); const ct = t.startsWith('private') ? 1 : t.startsWith('all') ? 2 : 0;
+      return { num: i + 1, alias: (r[1] ?? '').slice(0, 16), callType: ct, dmrId: ct === 2 ? 16777215 : (parseInt(r[2] ?? '0', 10) || 1) } as any; });
+    dm32ContactOp(() => { contacts.splice(0, contacts.length, ...next); });
+    $('ctStatus').textContent = `Import successful! (${next.length})`; ($<HTMLInputElement>('ct-file')).value = ''; return;
+  }
   const start = /alias/i.test(rows[0][0] ?? '') ? 1 : 0;
   contacts = rows.slice(start).filter((r) => r.some((c) => c.trim() !== '')).map((r, i) => ({
     num: i + 1, alias: (r[0] ?? '').slice(0, 16), callType: parseInt(r[1] ?? '0', 10) || 0, dmrId: parseInt(r[2] ?? '0', 10) || 0,
@@ -7965,6 +8045,7 @@ $('ct-del').onclick = () => {
     renderTrboContacts(trboContacts); setCount('c-contacts', String(trboContacts.length));
     return;
   }
+  if (dm32Mode) { if (ctSel < 0) return; const at = ctSel; dm32ContactOp(() => { contacts.splice(at, 1); }); return; }   // OEM: slot blanked, links to it cleared
   if (ctSel < 0) return; contacts.splice(ctSel, 1); ctSel = -1; ($<HTMLButtonElement>('ct-del')).disabled = true; contactsDirty = true; renderContacts();
 };
 

@@ -12,7 +12,7 @@ import {
   parseDM32Zone, type DM32Zone, DM32_ZONE_LEN, DM32_ZONE_FIRST_BLOCK, DM32_ZONE_HEADER, DM32_ZONE_PER_PAGE,
   parseDM32ScanList, type DM32ScanList, DM32_SCAN_LEN, DM32_SCAN_BLOCK, DM32_SCAN_FIRST,
   parseDM32RadioId, type DM32RadioId, DM32_RID_LEN, DM32_RID_BLOCK, DM32_RID_HEADER,
-  parseDM32Contact, type DM32Contact, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
+  parseDM32Contact, type DM32Contact, DM32_TGIDX_BLOCK, dm32TgSlotFree, rebuildDM32TgIndex, DM32_TG_LEN, DM32_TG_FIRST_BLOCK, DM32_TG_FIRST, DM32_TG_PER_PAGE,
   parseDM32Settings, encodeDM32Settings, parseDM32SettingsPages, encodeDM32SettingsPages, DM32_SETTINGS_BLOCK,
   txContactLoc, decodeTxContact, encodeTxContact, isDigital, DM32_TXC_BLOCK_HI,
   parseDM32QuickText, type DM32QuickText, DM32_QT_BLOCK, DM32_QT_LEN, DM32_QT_FIRST,
@@ -292,6 +292,20 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
   put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
   put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
   put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
+  if (edits.contacts?.length && pages.has(DM32_TGIDX_BLOCK)) {   // rebuild the radio's talk-group lookup index from the final table
+    if (!working.has(DM32_TGIDX_BLOCK)) working.set(DM32_TGIDX_BLOCK, Buffer.from(pages.get(DM32_TGIDX_BLOCK)!.data));
+    const idx = working.get(DM32_TGIDX_BLOCK)!; const used: { slot: number; name: string; id: number; typeByte: number }[] = [];
+    const total = DM32_TG_PER_PAGE * 5;
+    for (let sl = 0; sl < total; sl++) {
+      const { block, off } = contactLoc(sl); const pg = working.get(block) ?? pages.get(block)?.data; if (!pg || off + DM32_TG_LEN > 0x1000) continue;
+      const deleted = edits.contacts.some((c) => c.index === sl && c.deleted);
+      const edited = edits.contacts.some((c) => c.index === sl && !c.deleted);
+      if (deleted || nameEmpty(pg, off) || (!edited && dm32TgSlotFree(pages.get(DM32_TGIDX_BLOCK)!.data, sl))) continue;
+      const r = parseDM32Contact(pg.subarray(off, off + DM32_TG_LEN), sl);
+      used.push({ slot: sl, name: r.name, id: r.id, typeByte: pg[off + 0x14] });
+    }
+    rebuildDM32TgIndex(idx, used, total);
+  }
   put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
   put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
   put(edits.roamChannels, (c) => roamChannelLoc(c.index), DM32_ROAMCH_LEN, encodeDM32RoamChannel);
@@ -341,6 +355,7 @@ export interface DM32Encoders {
 const DM32_FILE_LAYOUT: Record<number, number> = {
   2: 0x2, 5: 0x4, 6: 0x67, 7: 0xa, 8: 0x11, 9: 0x65, 10: 0x66, 11: 0xf, 12: 0x3, 13: 0x10, 14: 0x6, 15: 0x42, 16: 0x43,
   17: 0x5c, 18: 0x5d, 19: 0x5e, 20: 0x5f, 21: 0x60, 22: 0x61, 23: 0x62, 24: 0x63, 25: 0x64,
+  27: 0x0b,   // talk-group lookup index (file page 27 == radio block 0x0B, proven 2026-12-20)
   28: 0x44, 29: 0x45, 30: 0x46, 31: 0x47, 32: 0x48,
   33: 0x12, 34: 0x13, 35: 0x14, 36: 0x15, 37: 0x16, 38: 0x17, 39: 0x18, 40: 0x19, 41: 0x1a, 42: 0x1b, 43: 0x1c, 44: 0x1d,
   45: 0x1e, 46: 0x1f, 47: 0x20, 48: 0x21, 49: 0x22, 50: 0x23, 51: 0x24, 52: 0x25, 53: 0x26, 54: 0x27, 55: 0x28, 56: 0x29,
@@ -449,6 +464,7 @@ export function assembleContacts(pages: Map<number, { addr: number; data: Buffer
     const { block, off } = contactLoc(s); const pg = pages.get(block); if (!pg) break;
     if (off + DM32_TG_LEN > 0x1000) { continue; }
     if (nameEmpty(pg.data, off)) continue;      // skip empty slots (collect all real contacts)
+    if (dm32TgSlotFree(pages.get(DM32_TGIDX_BLOCK)?.data, s)) continue;   // OEM marks freed slots in block 0x0B (its Import leaves stale names behind)
     out.push(parseDM32Contact(pg.data.subarray(off, off + DM32_TG_LEN), s));
   }
   return out;

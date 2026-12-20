@@ -2174,6 +2174,18 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DM-32 contact: no-op re-encode byte-identical', n.equals(rec(4)));
 }
 
+// ── DM-32 talk-group lookup index (block 0x0B) = the OEM's: N, #Group, free bitmap, name-sorted @0x100, ID-sorted @0x740 ──
+//    (reproduced byte-for-byte vs his radio AND vs an OEM Delete-All+Import rebuild, 2026-12-20; this anchor is synthetic.)
+{
+  const { rebuildDM32TgIndex, dm32TgSlotFree } = await import('../codeplug/dm32.js');
+  const idx = Buffer.alloc(0x1000, 0xff);
+  rebuildDM32TgIndex(idx, [{ slot: 0, name: 'Zulu', id: 50, typeByte: 4 }, { slot: 2, name: ' Alpha', id: 7, typeByte: 3 }, { slot: 3, name: 'Bravo', id: 900, typeByte: 4 }], 16);
+  const e = (o: number, k: number) => idx.readUInt16LE(o + 2 * k);
+  check('DM-32 TG index: N=3, groups=2, slot 1 + 4.. free, slots 0/2/3 used', idx.readUInt16LE(0) === 3 && idx.readUInt16LE(2) === 2 && dm32TgSlotFree(idx, 1) && dm32TgSlotFree(idx, 4) && !dm32TgSlotFree(idx, 0) && !dm32TgSlotFree(idx, 2));
+  check('DM-32 TG index: by name " Alpha", Bravo, Zulu = (slot+1)|(type<<12)', e(0x100, 0) === 0x3003 && e(0x100, 1) === 0x4004 && e(0x100, 2) === 0x4001 && e(0x100, 3) === 0xffff);
+  check('DM-32 TG index: by ID 7, 50, 900', e(0x740, 0) === 0x3003 && e(0x740, 1) === 0x4001 && e(0x740, 2) === 0x4004 && e(0x740, 3) === 0xffff);
+}
+
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
 {
   const oemFrame = '680d000100ef1000000010';

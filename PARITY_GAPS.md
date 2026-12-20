@@ -311,8 +311,17 @@ Fixed so far:
   OEM shows "Arizona - 10 Min" = id 1, Massi showed none). Now read + written. Nav VFO A/B opens the VFO dialog directly (OEM).
 - Roaming Zone page gained the OEM side panel: Auto Roaming (0x65+0x01), Roaming Timer[min] (+0x02 = minutes), Roaming Zone
   (+0x03 = zone number) — offsets from OEM-saved-file diffs.
+- **Talk-group lookup index (block 0x0B) was never maintained.** The radio keeps N, #Group, a free-slot bitmap and two sorted
+  lists of (slot+1)|(type<<12) — by name @0x100 and by DMR ID @0x740. Massi now rebuilds it on every talk-group write;
+  the builder reproduces his radio's index AND an OEM Delete-All+Import rebuild byte-for-byte. Reads honor the bitmap (the
+  OEM's Import leaves stale names in freed slots). Delete = OEM (slot blanked FF/ID 0, links cleared, RX-group membership
+  dropped); new talk groups take the lowest free slot.
+- **Channel/VFO TX-contact links were mapped by list position, not storage slot** — wrong for any talk group stored after an
+  empty slot (his radio has empty slots 7/8 → Parrot, Tac310, …). Now mapped by slot both ways.
+- Talk Groups page = OEM (No.|Name|TG/DMR ID|Call Type, sorted by name, Add/Delete/Delete All/Import/Export, OEM CSV format,
+  All Call → ID 16777215). File page 27 = block 0x0B added to the `.data` layout.
 Open (screen audit vs the OEM pages): Radio Information = OEM Serial/HW/FW dialog (its HW "6" appears to be the PSEARCH ACK byte; SN/FW blank) — owner call;
-Talk Groups OEM display is sorted by name; CSV Contacts
+CSV Contacts
 is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

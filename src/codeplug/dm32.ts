@@ -889,7 +889,7 @@ export const DM32_SETTINGS_SCHEMA = [
 // OEM labels + option lists generated from the RUNNING OEM CPS dialog (dm32_oemopts.ts), and the controls the OEM hides on
 // this model (WS_VISIBLE off in its Optional Features dialog) are kept in the codec (bytes preserved) but not shown.
 for (const f of DM32_SETTINGS_SCHEMA as unknown as any[]) {
-  const o = DM32_OEM_OPTS[f.key]; if (o) { f.label = o.label; f.options = o.opts; }
+  const o = DM32_OEM_OPTS[f.key]; if (o) { f.label = o.label; if (o.rule === 'check') delete f.options; else f.options = o.opts; }   // 'check' = the OEM shows a checkbox
   if (['analogTxEndTone', 'distanceUnit', 'speedUnit', 'tkShort', 'tkLong', 'p3Short', 'p3Long'].includes(f.key)) f.screen = 'oem-hidden';   // OEM WS_VISIBLE off (Optional Features + Key Setting dialogs)
 }
 type DMVal = string | number | boolean;

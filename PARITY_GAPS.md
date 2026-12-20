@@ -300,6 +300,8 @@ Fixed so far:
   cmp): Power On Interface = 0x00, Allow Reset = 0x1D b0, SMS Fomat = 0x65 b1-2. **Record Type fixed: 0x45 b1-2** (Massi read
   0x43 b2-3). Massi's "SMS Format" (0x66) was really **Remote Monitor Time**. OEM-hidden controls (Analog TX End Tone, Distance/
   Speed Unit, TK/P3 keys) are kept in the codec but no longer shown; key-function lists drop the OEM-hidden Call / Analog Scramble.
+- DTMF / Two Tone / Five Tone / BDC1200 settings: values already matched the OEM; their labels, option lists (e.g. PTT ID Pause
+  "Off", Two Tone 0.0–… s) and checkbox-vs-dropdown now come from the same generated OEM dialog dumps (45 more controls).
 Open (screen audit vs the OEM pages): Roaming Zone lacks Auto Roaming / Roaming Timer / Roaming Zone; Radio Information = Serial/HW/FW dialog;
 Channel grid column order/labels + toolbar; VFO A/B are dialogs in the OEM; Talk Groups OEM display is sorted by name; CSV Contacts
 is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.

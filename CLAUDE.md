@@ -8,7 +8,10 @@ read `PARITY_GAPS.md` "HD2 V1 — 2026-12-19 RE-AUDIT" before touching V1:** the
 0x3000; Key Setting codes 27–33 were wrong; DTMF TX/Time-Lapse were swapped; the zone layout was wrong (flat 0x91 records,
 members at rec+0, name at +0x81); channel presence = bitmap 0x2000 + mirror 0x2177. **OEM `.tw` files now open/save as full
 codeplugs** (`twcodec.ts` = the OEM's "Comp_Eliminator" compressor, exact; `hd2v1_twimage.ts` = the OEM pack-routine segment
-map; `TwImageSession` lets readV1()/write*() run on a file). The renderer imports `hd2v1_radio.ts` — **never add a
+map; `TwImageSession` lets readV1()/write*() run on a file). **V1 writes are HW-proven byte-exact (2026-12-20): every encoder writes ONLY fields that differ from what the radio's own bytes
+decode to; 0x2177 = Scan Add bitmap (not a presence mirror); renderer channel `src` = SLOT index (translate via slotIndex).**
+Test any V1 write change with `~/massi-config/tools` (v1_write_e2e.cjs + v1fielddiff.mts + v1cmp_oem.mts; restore = OEM write of
+~/massi-config/cap/v1_RESTORE.tw via oem_restore.sh). The renderer imports `hd2v1_radio.ts` — **never add a
 module-level `Buffer` in it** (it aborted renderer init once; `npm run verify` now guards this). Card = **Beta** until the
 remaining V1 gaps close. Baofeng DM-32UV
 (full 1:1, HW-verified R/W), BF-F8HP, **Anytone D878UVII+ / Radioddity GD-AT10G** (shared `anytone.ts`

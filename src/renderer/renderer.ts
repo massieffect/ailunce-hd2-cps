@@ -6042,7 +6042,7 @@ function v1NewChannel(near?: Channel): Channel {
 $('tb-add').onclick = () => {
   if (v1Mode) {
     const at = selIdx >= 0 && selIdx < channels.length ? selIdx : channels.length;
-    v1ChannelOp(() => { channels.splice(at, 0, v1NewChannel(channels[at] ?? channels[at - 1])); });
+    v1ChannelOp(() => { channels.splice(at, 0, v1EmptySlot()); });   // OEM Insert = a BLANK slot at the selection, the rest shift down (oracle 2026-12-20)
     selIdx = at; renderGrid(); return;
   }
   if (v1Blocked()) return;
@@ -6055,7 +6055,8 @@ $('tb-dup').onclick = () => {
   if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
 };
 $('tb-del').onclick = () => {
-  if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length || (channels[selIdx] as any).empty) return; if (v1ZoneBlocks(selIdx)) return; const at = selIdx; v1ChannelOp(() => { channels.splice(at, 1); }); selIdx = Math.min(at, channels.length - 1); renderGrid(); return; }
+  // OEM: a blank row can be deleted too (the rows below shift up)
+  if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length) return; if (!(channels[selIdx] as any).empty && v1ZoneBlocks(selIdx)) return; const at = selIdx; v1ChannelOp(() => { channels.splice(at, 1); }); selIdx = Math.min(at, channels.length - 1); renderGrid(); return; }
   if (v1Blocked()) return;
   if (trboIsMode()) { if (trboSelIdx < 0) { setStatus('idle', 'Select a channel row to delete.'); return; } const c = trboChannels[trboSelIdx]; if (!confirm(`Delete channel ${c.number ?? ''} “${c.name || ''}”? It is removed from the pool and from every zone that uses it.`)) return; trboChannels.splice(trboSelIdx, 1); if (trboSelIdx >= trboChannels.length) trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; return; }
   if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid();

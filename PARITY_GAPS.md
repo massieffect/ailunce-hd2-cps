@@ -387,8 +387,22 @@ wiped the zones (0x31 blocks 0x2200-0x2202). Radio restored via OEM Device ▸ W
 `encodeV1Settings` re-encodes ONLY fields whose value differs from what the radio's bytes decode to, and invalid BCD decodes
 to NaN (blank) instead of a fake frequency. HW proof: squelch 4→6 written from the app → the ONLY change on the radio is
 0x2970; restored → 798/798 identical. "Update the Radio system time = No" also proven: real changes stick without `68 0f 05`.
-⚠ Still never HW-written from Massi: the other V1 Write sections (channels add/delete, zones, RX groups, contacts, quick text,
-one-key, encryption, DTMF, FM, VFO edits) — test each the same way (edit → write → 798-request compare → restore).
+**✅ ALL V1 WRITE SECTIONS HW-PROVEN (2026-12-20)** — real app, renderer payload → main → radio, then a field-level decode diff
+and the 798-request raw compare (tools in `~/massi-config/tools`):
+- all-sections NO-OP write → 798/798 identical (fixed on the way: channel records re-encoded space-padded names + unknown
+  power combos; RX-group parser counted an all-zero unnamed slot as a list and moved it; DTMF zeroed stale Self-ID digits);
+- one real edit per section (channel name, ID alias, contact, zone, RX group, quick text, one-key, encryption key, DTMF,
+  FM VFO, VFO-A) → exactly those fields/bytes change; inverse edits restore;
+- STRUCTURAL: channel Insert → Delete round trip (now OEM-style: Insert = blank slot), contact / RX-list / quick-text add →
+  remove, zone member remove → add — every round trip byte-identical. Fixed on the way: **0x2177 is the per-slot SCAN ADD
+  bitmap, not a presence mirror** (matches every channel's +0x21 bit0; the OEM flips both on Scan Add and shifts it on Insert
+  — Massi now does exactly what the OEM does, byte-identical vs OEM-saved files); renderer `src` is a SLOT index while
+  lv.channels skips holes (channels after a hole were paired with their neighbour's record); the layout only blanked up to
+  the channel COUNT (a freed tail slot kept a stale record); a deleted quick text left its text in the freed slot.
+- Note: the OEM's own Insert re-serializes shifted channels and alters a few fields (digital bandwidth bit, a junk +0x11 byte,
+  one RX member); Massi keeps each channel's own bytes (OEM insert→delete is not byte-identical; Massi's is).
+
+
 
 **OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
 (recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests

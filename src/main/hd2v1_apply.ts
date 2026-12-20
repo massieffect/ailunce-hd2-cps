@@ -33,16 +33,29 @@ export async function applyV1Writes(session: any, lv: V1ReadResult, payload: V1W
   // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
   // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
   // edits, write all 111 pages). A partial write silently corrupts the committed config.
-  if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.vfos || v1Presence(lv, edited)) {
+  const scan = v1ScanBits(lv, payload, edited);
+  if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.vfos || v1Presence(lv, edited) || scan) {
     const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
       onProgress?.(phase, done, total);
-    }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.vfos, v1Presence(lv, edited));
+    }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.vfos, v1Presence(lv, edited), scan);
     chunks += r.written;
   }
   return chunks;
 }
 
 // Per-slot presence for the channel bitmaps when the table's shape changed (count, holes, or order); undefined = unchanged.
+// Per-slot Scan Add for the 0x2177 bitmap — only when channels were sent and a channel's Scan Add or the table shape changed.
+export function v1ScanBits(lv: V1ReadResult, payload: V1WritePayload, edited: V1Channel[]): boolean[] | undefined {
+  if (!payload.channels) return undefined;
+  const shape = v1Presence(lv, edited) !== undefined;
+  const bySlot: boolean[] = [];
+  edited.forEach((c, i) => { const slot = shape ? i : (c.slotIndex ?? i); bySlot[slot] = !c.empty && !!c.scanAdd; });
+  const before: boolean[] = []; lv.channels.forEach((c, i) => { before[c.slotIndex ?? i] = !!c.scanAdd; });
+  const n = Math.max(bySlot.length, before.length);
+  for (let k = 0; k < n; k++) bySlot[k] = !!bySlot[k];
+  if (!shape && bySlot.every((v, k) => v === !!before[k])) return undefined;
+  return bySlot;
+}
 export function v1Presence(lv: V1ReadResult, edited: V1Channel[]): boolean[] | undefined {
   const before = lv.channels.map((c, i) => c.slotIndex ?? i);
   const after: number[] = []; edited.forEach((c, i) => { if (!c.empty) after.push(i); });
@@ -55,13 +68,18 @@ export function mergeV1Channels(lv: V1ReadResult, payload: V1WritePayload): V1Ch
   // is new and starts from an empty analog channel (the codec lays it on the OEM new-channel record).
   const hasLayout = !!chEdits && (chEdits.length !== lv.channels.length || chEdits.some((e, i) => e.empty || (e.src !== undefined && e.src !== i)) || lv.channels.some((c, i) => c.slotIndex !== undefined && c.slotIndex !== i));
   const blank: V1Channel = { num: 0, name: '', rxMHz: 0, txMHz: 0, modeCode: 0, bwCode: 1, pwCode: 3, rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 1, slot: 0, scanAdd: false };
+  // The renderer numbers `src` by SLOT (holes count — v1ReadPayload places channels at their slots); lv.channels / slotOffsets
+  // are indexed by CHANNEL (holes skipped). Translate, or every channel after a hole is paired with its neighbour's record
+  // (HW insert→delete test 2026-12-20: neighbouring channels swapped un-sent bytes).
+  const lvIdxOfSlot = new Map<number, number>(lv.channels.map((c, i) => [c.slotIndex ?? i, i]));
+  const srcIdx = (e: Partial<V1Channel>): number | undefined => (e.src === undefined ? undefined : lvIdxOfSlot.get(e.src));
   return chEdits
-    ? (hasLayout ? chEdits.map((e) => (e.src !== undefined && lv.channels[e.src] ? lv.channels[e.src] : blank)) : lv.channels).map((base, i) => {
+    ? (hasLayout ? chEdits.map((e) => { const k = srcIdx(e); return k !== undefined && lv.channels[k] ? lv.channels[k] : blank; }) : lv.channels).map((base, i) => {
       const e = chEdits[i] ?? {};
       if (e.empty) return { ...blank, empty: true };
       return {
         ...base,
-        src: hasLayout ? e.src : undefined,
+        src: hasLayout ? srcIdx(e) : undefined,
         name: e.name ?? base.name, rxMHz: e.rxMHz ?? base.rxMHz, txMHz: e.txMHz ?? base.txMHz,
         modeCode: e.modeCode ?? base.modeCode, bwCode: e.bwCode ?? base.bwCode, pwCode: e.pwCode ?? base.pwCode,   // pwCode was missing → TX Power edits were dropped (fixed 2026-12-19)
         rxTone: e.rxTone ?? base.rxTone, txTone: e.txTone ?? base.txTone,

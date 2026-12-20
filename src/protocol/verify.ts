@@ -121,9 +121,10 @@ import {
 import { buildDeviceFeatures, CFS_FEATURE_ORDER, CFS_LABELS } from '../codeplug/mototrbo_tables.js';
 import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
 import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas } from '../codeplug/hd2v1_addrbook.js';
+import { mergeV1Channels } from '../main/hd2v1_apply.js';
 import { c7000Checksum, buildCmd as c7000BuildCmd, buildFreqsetWrite } from './c7000frame.js';
 import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
-import { DTMF_LEN, parseV1Slot, encodeV1Slot, parseV1RxGroupLists, encodeV1RxGroupLists, parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
+import { encodeV1ScanBitmap, encodeV1QuickText, QT_HDR as V1_QT_HDR, QT_MAX as V1_QT_MAX, QT_STRIDE as V1_QT_STRIDE, DTMF_LEN, parseV1Slot, encodeV1Slot, parseV1RxGroupLists, encodeV1RxGroupLists, parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
 const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -1992,12 +1993,13 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const e = encodeV1Zones(reg, [z[0], { ...z[1], channels: [2] }]);
   check('V1 zones: edit Zone2 members only touches rec 1', e.readUInt16LE(0x92) === 1 && e.subarray(0, 0x91).equals(reg.subarray(0, 0x91)));
 }
-// ── HD2 V1 channel presence bitmaps (0x2000 + mirror 0x2177): OEM 3 channels → f8 ff, 2 → fc ff ──
+// ── HD2 V1 channel presence bitmap (0x2000): OEM 3 channels → f8 ff, 2 → fc ff. 0x2177 is the Scan Add bitmap
+//    (2026-12-20) — the presence encoder must NOT touch it ──
 {
   const m = new Map<number, number>(); const set = (a: number, v: number) => { m.set(a, v); };
   encodeV1ChannelBitmap(set, 3);
-  check('V1 bitmap: 3 channels → 0x2000 = f8, mirror 0x2177 = f8, rest ff', m.get(0x2000) === 0xf8 && m.get(0x2177) === 0xf8 && m.get(0x2001) === 0xff && m.get(0x2177 + 374) === 0xff);
-  encodeV1ChannelBitmap(set, 2); check('V1 bitmap: 2 channels → fc', m.get(0x2000) === 0xfc && m.get(0x2177) === 0xfc);
+  check('V1 bitmap: 3 channels → 0x2000 = f8, rest ff, 0x2177 (Scan Add) untouched', m.get(0x2000) === 0xf8 && m.get(0x2001) === 0xff && !m.has(0x2177));
+  encodeV1ChannelBitmap(set, 2); check('V1 bitmap: 2 channels → fc', m.get(0x2000) === 0xfc && !m.has(0x2177));
 }
 // ── HD2 V1 FreqSet (0x31 block 0x1E20) — the exact bytes the OEM wrote for IARU Region 2 ──
 {
@@ -2152,6 +2154,23 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // DTMF: stale digits past Self ID's length survive a no-op
   const dt = Buffer.alloc(DTMF_LEN, 0xff); dt[0x4402 - 0x4400] = 1; Buffer.from([1, 2, 3, 4]).copy(dt, 0x440a - 0x4400);
   check('V1 DTMF: no-op encode keeps stale digits past the Self ID length', encodeV1Dtmf(dt, parseV1Dtmf(dt)).equals(dt));
+}
+
+// ── HD2 V1 structural writes (HW insert→delete / add→remove round trips on his radio, 2026-12-20) ──
+{
+  // 0x2177 = per-slot Scan Add bitmap; toggling one channel flips exactly its bit (OEM Scan Add oracle: ff→fe)
+  const page = new Map<number, number>(); const get = (a: number) => page.get(a) ?? 0xff; const set = (a: number, v: number) => { page.set(a, v); };
+  const scan = Array.from({ length: 200 }, () => false); scan[0] = true; encodeV1ScanBitmap(get, set, scan);
+  check('V1 Scan Add bitmap: channel 1 Scan Add on → 0x2177 ff→fe, nothing else', page.size === 1 && page.get(0x2177) === 0xfe);
+  // the renderer's src is a SLOT index; lv.channels skips holes — channel after a hole must keep its own record
+  const mk = (name: string, slotIndex: number) => ({ num: 0, name, rxMHz: 146, txMHz: 146, modeCode: 0, bwCode: 1, pwCode: 1, rxTone: { type: 'off' as const }, txTone: { type: 'off' as const }, colorCode: 1, slot: 0, scanAdd: false, slotIndex, tot: slotIndex });
+  const lv: any = { channels: [mk('A', 1), mk('B', 2)] };   // hole at slot 0
+  const ed = mergeV1Channels(lv, { channels: [{ empty: true, src: 0 } as any, { name: 'A', src: 1 } as any, { name: 'B', src: 2 } as any] } as any);
+  check('V1 channels: src (slot) maps to the right record after a hole', (ed[1] as any).tot === 1 && (ed[2] as any).tot === 2 && (ed[1] as any).src === 0 && (ed[2] as any).src === 1);
+  // quick text: a slot freed by a deletion gets its message zeroed
+  const qt = Buffer.alloc(4096, 0xff); for (let i = 0; i < V1_QT_MAX; i++) qt.writeUInt16LE(i < 2 ? i : 0xffff, i * 2);
+  const qtAfter = encodeV1QuickText(qt, [{ num: 1, text: 'Hi' }]);
+  check('V1 quick text: deleting the 2nd message zeroes its slot and frees its index', qtAfter.readUInt16LE(2) === 0xffff && qtAfter[V1_QT_HDR + V1_QT_STRIDE] === 0x00);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -496,6 +496,10 @@ export function parseV1QuickText(region: Buffer): V1QuickText[] {
 
 export function encodeV1QuickText(orig: Buffer, items: V1QuickText[]): Buffer {
   const s = Buffer.from(orig);
+  // A message slot freed by a deletion gets its message area zeroed (what a freed slot looks like on his radio — HW
+  // add→delete test 2026-12-20 left the old text behind otherwise). Slots that were never in use are not touched.
+  let prev = 0; for (let i = 0; i < QT_MAX; i++) if (orig.readUInt16LE(i * 2) !== 0xffff) prev = i + 1;
+  for (let m = items.length; m < Math.min(prev, QT_MAX); m++) { const base = QT_HDR + m * QT_STRIDE; if (base + QT_MSGLEN <= s.length) s.fill(0x00, base, base + QT_MSGLEN); }
   for (let i = 0; i < QT_MAX; i++) s.writeUInt16LE(i < items.length ? i : 0xffff, i * 2);
   for (let m = 0; m < items.length && m < QT_MAX; m++) {
     const base = QT_HDR + m * QT_STRIDE;
@@ -1363,6 +1367,7 @@ export function buildConfigWrite(
   fm?: V1Fm,
   vfos?: Partial<V1Vfos>,
   channelCount?: number | boolean[],
+  scanBits?: boolean[],
 ): { addr: number; data: Buffer }[] {
   const out = new Map<number, Buffer>();
   for (const addr of CONFIG_PAGES) out.set(addr, Buffer.from(img.get(addr) ?? Buffer.alloc(0x80, 0xff)));
@@ -1386,9 +1391,14 @@ export function buildConfigWrite(
   }
   // Overlay VFO-A / VFO-B channel records (0x0080 / 0x0130). Bytes outside CONFIG_PAGES (VFO-B tail past 0x017F)
   // are never edited by the codec (all editable fields are at record +0x00..+0x2F), and set() drops them anyway.
-  if (channelCount !== undefined) {   // Insert/Delete changed the channel count → both presence bitmaps
+  if (channelCount !== undefined) {   // Insert/Delete changed the table's shape → the presence bitmap (0x2000)
     const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
     encodeV1ChannelBitmap(set, channelCount);
+  }
+  if (scanBits) {   // per-slot Scan Add bitmap (0x2177) — the OEM keeps it in step with each channel's +0x21 bit0
+    const set = (addr: number, v: number): void => { const p = out.get(addr - (addr % ENC_PM_PAGE)); if (p) p[addr % ENC_PM_PAGE] = v & 0xff; };
+    const get = (addr: number): number => { const p = out.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
+    encodeV1ScanBitmap(get, set, scanBits);
   }
   if (vfos) {
     const get = (addr: number): number => { const p = out.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
@@ -1433,9 +1443,10 @@ export async function writeV1Settings(
   fm?: V1Fm,
   vfos?: Partial<V1Vfos>,
   channelCount?: number | boolean[],
+  scanBits?: boolean[],
 ): Promise<{ written: number }> {
   const img = await readConfigPartition(session, (d, t) => progress?.('reading config', d, t));
-  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm, vfos, channelCount);
+  const pages = buildConfigWrite(img, values, radioIds, oneKeyCall, enc, dtmf, fm, vfos, channelCount, scanBits);
   let written = 0;
   for (let i = 0; i < pages.length; i++) {
     const ok = await session.writeSmall(pages[i].addr, pages[i].data, i & 0xff);
@@ -1546,7 +1557,10 @@ export function layoutV1Channels(region: Buffer, baseline: V1ReadResult, edited:
   const next = Buffer.from(region);
   const unitOf = (start: number) => Buffer.from(region.subarray(start - 0x80, start + 0x30));
   const units = edited.map((c) => (c.src !== undefined && baseline.slotOffsets[c.src] !== undefined) ? unitOf(baseline.slotOffsets[c.src]) : null);
-  for (let i = 0; i < Math.max(edited.length, baseline.channels.length); i++) {
+  // Cover every slot the radio had in use — with holes the highest used slot is past channels.length (a freed tail slot
+  // left un-blanked kept a stale channel record: HW insert→delete test 2026-12-20).
+  const usedSlots = baseline.channels.reduce((m, c, i) => Math.max(m, (c.slotIndex ?? i) + 1), 0);
+  for (let i = 0; i < Math.max(edited.length, baseline.channels.length, usedSlots); i++) {
     const start = SLOT_OFFSET + i * SLOT_STRIDE;
     next.fill(0xff, start - 0x80, start + 0x30);
     if (i >= edited.length || edited[i].empty) continue;   // freed tail slot or a hole (OEM Clear) → stays 0xFF
@@ -1558,14 +1572,27 @@ export function layoutV1Channels(region: Buffer, baseline: V1ReadResult, edited:
   return next;
 }
 /** Channel presence bitmaps (0x0F 0x2000 and its mirror 0x2177, 375 bytes each): bit CLEAR = slot populated (OEM-oracle). */
-export const BITMAP_MIRROR_ADDR = 0x2177;
+// 0x2177 is NOT a copy of the presence bitmap: it is the per-slot SCAN ADD bitmap (LSB first, 0 = in the scan list).
+// Proven 2026-12-20: matches every channel's record +0x21 bit0 on his radio (200/200), and the OEM changes BOTH when Scan Add
+// is toggled, and shifts it with the channels on Insert. (In the OEM's 2-3-channel default files it equals presence, which
+// is what fooled the 2026-12-19 reading — writing a presence copy here clobbered every channel's Scan Add.)
+export const SCAN_BITMAP_ADDR = 0x2177;
+/** @deprecated name kept for older call sites — this is the Scan Add bitmap, not a mirror. */
+export const BITMAP_MIRROR_ADDR = SCAN_BITMAP_ADDR;
 export function encodeV1ChannelBitmap(set: EncSet, present: number | boolean[]): void {
   const has = (k: number) => typeof present === 'number' ? k < present : !!present[k];
-  for (const base of [BITMAP_ADDR, BITMAP_MIRROR_ADDR])
-    for (let byte = 0; byte < BITMAP_BYTES; byte++) {
-      let v = 0xff; for (let bit = 0; bit < 8; bit++) if (has(byte * 8 + bit)) v &= ~(1 << bit);
-      set(base + byte, v);
-    }
+  for (let byte = 0; byte < BITMAP_BYTES; byte++) {
+    let v = 0xff; for (let bit = 0; bit < 8; bit++) if (has(byte * 8 + bit)) v &= ~(1 << bit);
+    set(BITMAP_ADDR + byte, v);
+  }
+}
+/** Scan Add bitmap: bit k = 0 when slot k holds a channel with Scan Add on. Only bits that differ are written. */
+export function encodeV1ScanBitmap(get: (addr: number) => number, set: EncSet, inScan: boolean[]): void {
+  for (let k = 0; k < inScan.length && k < BITMAP_BYTES * 8; k++) {
+    const a = SCAN_BITMAP_ADDR + (k >> 3), m = 1 << (k & 7);
+    const cur = get(a), want = inScan[k] ? (cur & ~m) : (cur | m);
+    if (want !== cur) set(a, want);
+  }
 }
 
 /** Back-compat helper: just the channels. */

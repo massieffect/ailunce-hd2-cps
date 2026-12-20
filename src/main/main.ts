@@ -148,7 +148,7 @@ ipcMain.handle('radio:read', async () => {
     setZoneFormat(detectZoneFormat(blob));   // auto-detect stock 48-byte vs MassiOS 80-byte zones from the data (no manual toggle)
     const parsed = codeplugToJson(blob);
     lastBlob = blob; lastLengths = lengths;
-    return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+    return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan, fmSetting: parsed.fmSetting };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 });
 
@@ -181,7 +181,7 @@ ipcMain.handle('codeplug:hd2Blank', async () => {
       if (buf.length !== BLOB_SIZE) continue;
       lastBlob = Buffer.from(buf); lastLengths = {};
       const parsed = codeplugToJson(lastBlob);
-      return { ok: true, blank: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+      return { ok: true, blank: true, model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan, fmSetting: parsed.fmSetting };
     } catch { /* try next */ }
   }
   return { ok: false, error: 'no bundled default codeplug' };
@@ -217,7 +217,7 @@ ipcMain.handle('codeplug:open', async () => {
   setZoneFormat(openZoneFmt ? openZoneFmt === 'massios' : detectZoneFormat(buf));
   lastBlob = Buffer.from(buf); lastLengths = {};
   const parsed = codeplugToJson(lastBlob);
-  return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan };
+  return { ok: true, zoneFormat: getZoneFormat().rec === 80 ? 'massios' : 'stock', model: parsed.model, versions: parsed.versions, channelCount: parsed.channelCount, settings: parsed.settings, channels: parsed.channels, zones: parsed.zones, encryption: parsed.encryption, radioIds: parsed.radioIds, contacts: parsed.contacts, rxGroups: parsed.rxGroups, quickText: parsed.quickText, fm: parsed.fm, oneTouch: parsed.oneTouch, vfoChannels: parsed.vfoChannels, scans: parsed.scans, dmrBasic: parsed.dmrBasic, alarms: parsed.alarms, dtmf: parsed.dtmf, dtmfSetting: parsed.dtmfSetting, vfoScan: parsed.vfoScan, fmSetting: parsed.fmSetting };
 });
 
 // Open an older Ailunce HD2 V1 codeplug (the Retevis ".tw" format). READ-ONLY: we decode and

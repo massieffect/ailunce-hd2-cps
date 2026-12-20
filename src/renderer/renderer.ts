@@ -7404,15 +7404,17 @@ function renderEnc() {
   }
   const len = V3_ENC_TABS.find(([t]) => t === encType)?.[2] ?? 64;
   const rows = encryption.filter((k) => k.keyType === encType && k.index < 16);
-  // 1:1 the OEM HD2 EncryptList: No. | Key Value only (no alias column). Shown = the first <tab width> hex digits of the
+  // OEM HD2 EncryptList = No. | Key Value (+ Massi's Alias column, kept at the owner's request — PARITY_GAPS). Shown = the first <tab width> hex digits of the
   // 32 stored key bytes (empty slots read FFFF…); edits keep hex only, cut to the width, and on blur pad LEFT with '0'
   // to the width (OEM EncryptPasswordOnBlur).
   const shown = (k: EncKey) => ((k as any).keyFull ?? k.keyHex ?? '').toUpperCase().slice(0, len);
   $('encRows').innerHTML = rows.map((k) => `<tr data-ki="${k.index}">
     <td class="num">${k.index + 1}</td>
-    <td><input type="text" class="e-key" maxlength="${len}" value="${esc(shown(k))}" style="width:${Math.min(560, 40 + len * 9)}px;font-family:ui-monospace,monospace"></td></tr>`).join('');
+    <td><input type="text" class="e-key" maxlength="${len}" value="${esc(shown(k))}" style="width:${Math.min(560, 40 + len * 9)}px;font-family:ui-monospace,monospace"></td>
+    <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td></tr>`).join('');
   $('encRows').querySelectorAll<HTMLTableRowElement>('tr[data-ki]').forEach((tr) => {
     const k = encryption.find((x) => x.keyType === encType && x.index === parseInt(tr.dataset.ki!, 10))!;
+    tr.querySelector<HTMLInputElement>('.e-alias')!.addEventListener('input', (e) => { k.alias = (e.target as HTMLInputElement).value; k.dirty = true; encDirty = true; });
     const inp = tr.querySelector<HTMLInputElement>('.e-key')!;
     inp.addEventListener('input', () => {
       const raw = inp.value;
@@ -7427,6 +7429,29 @@ function renderEnc() {
     });
   });
 }
+
+// OEM EncryptList Export/Import: CSV with one "Key Value" column, one row per slot (16), file <Tab>_yyyyMMdd_HHmmss.csv.
+// Import: rows with a key replace slots 1..N in order (others kept); a non-hex key rejects the whole import; keys are
+// cut / left-padded with '0' to the tab width (OEM OnImport).
+const V3_ENC_FILE: Record<number, string> = { 0: 'NormalEncryption', 2: 'ARC4Algorithm', 3: 'AES128Algorithm', 4: 'AES256Algorithm' };
+$('enc-export').onclick = () => {
+  const len = V3_ENC_TABS.find(([t]) => t === encType)?.[2] ?? 64;
+  const rows = encryption.filter((k) => k.keyType === encType && k.index < 16).sort((a, b) => a.index - b.index);
+  const d = new Date(); const p2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  v3ExportCsv(`${V3_ENC_FILE[encType] ?? 'Encryption'}_${stamp}.csv`, ['Key Value'], rows.map((k) => [((k as any).keyFull ?? k.keyHex ?? '').toUpperCase().slice(0, len)]));
+};
+$('enc-import').onclick = () => v3ImportCsv((rows) => {
+  const len = V3_ENC_TABS.find(([t]) => t === encType)?.[2] ?? 64;
+  const keys = rows.map((r) => (r[0] ?? '').trim()).filter((v) => v !== '').slice(0, 16);
+  if (keys.some((v) => !/^[0-9a-fA-F]+$/.test(v))) { setStatus('bad', 'Import failed: Key Value must be hex (0-9, A-F).'); return; }
+  keys.forEach((v, i) => {
+    const k = encryption.find((x) => x.keyType === encType && x.index === i); if (!k) return;
+    const hex = (v.length > len ? v.slice(0, len) : v.padStart(len, '0')).toUpperCase();
+    k.keyHex = hex; (k as any).keyFull = hex; k.length = Math.floor(hex.length / 2); k.enabled = true; k.dirty = true;
+  });
+  encDirty = true; renderEnc(); setStatus('ok', `Imported ${keys.length} key(s).`);
+});
 
 // ---- zones (master list + two-column move-over editor) ----
 let zoneMaxCh = 16;  // channels-per-zone cap: 16 stock, 32 in MassiOS M1.0 mode
@@ -8184,10 +8209,24 @@ function renderVfoScan() {
   fillSelect('vfoHangTime', vfoScan?.hangTime ?? 0, SCAN_HANG);
   if (!vfoScan) return;
   g('vfoTalkback').checked = vfoScan.talkback;
-  g('vfoVhfLo').value = vfoScan.vhfStart.toFixed(5);
-  g('vfoVhfHi').value = vfoScan.vhfEnd.toFixed(5);
-  g('vfoUhfLo').value = vfoScan.uhfStart.toFixed(5);
-  g('vfoUhfHi').value = vfoScan.uhfEnd.toFixed(5);
+  // OEM VFOScan: whole MHz shown as-is ("136"), digits only (max 3); blur clamps VHF 136–225 / UHF 400–520 and refuses a
+  // start ≥ stop (keeps the previous value, OEM warning).
+  g('vfoVhfLo').value = String(vfoScan.vhfStart); g('vfoVhfHi').value = String(vfoScan.vhfEnd);
+  g('vfoUhfLo').value = String(vfoScan.uhfStart); g('vfoUhfHi').value = String(vfoScan.uhfEnd);
+}
+for (const [id, key, lo, hi, isStart, other] of [['vfoVhfLo', 'vhfStart', 136, 225, true, 'vhfEnd'], ['vfoVhfHi', 'vhfEnd', 136, 225, false, 'vhfStart'], ['vfoUhfLo', 'uhfStart', 400, 520, true, 'uhfEnd'], ['vfoUhfHi', 'uhfEnd', 400, 520, false, 'uhfStart']] as const) {
+  const el = g(id);
+  el.maxLength = 3; el.inputMode = 'numeric';
+  el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(0, 3); });
+  el.addEventListener('blur', () => {
+    if (!vfoScan) return;
+    const v = vfoScan as any; const f = parseFloat(el.value);
+    if (!Number.isFinite(f) || f < lo) { v[key] = lo; setStatus('bad', `Out of range [${lo}-${hi}]`); }
+    else if (f > hi) { v[key] = hi; setStatus('bad', `Out of range [${lo}-${hi}]`); }
+    else if (isStart ? f >= v[other] : v[other] >= f) setStatus('bad', isStart ? 'Start frequency must be below the stop frequency' : 'Stop frequency must be above the start frequency');
+    else v[key] = f;
+    el.value = String(v[key]); vfoScanDirty = true;
+  });
 }
 $('view-vfoscan').addEventListener('input', () => { vfoScanDirty = true; });
 function buildVfoScan(): VfoScan {
@@ -8198,8 +8237,8 @@ function buildVfoScan(): VfoScan {
     scanMode: parseInt(g('vfoScanMode').value, 10) || 0,
     startCond: parseInt(g('vfoStartCond').value, 10) || 0,
     talkback: g('vfoTalkback').checked,
-    vhfStart: parseFloat(g('vfoVhfLo').value) || 0, vhfEnd: parseFloat(g('vfoVhfHi').value) || 0,
-    uhfStart: parseFloat(g('vfoUhfLo').value) || 0, uhfEnd: parseFloat(g('vfoUhfHi').value) || 0,
+    vhfStart: vfoScan?.vhfStart ?? 136, vhfEnd: vfoScan?.vhfEnd ?? 174,   // validated on blur (OEM rules)
+    uhfStart: vfoScan?.uhfStart ?? 400, uhfEnd: vfoScan?.uhfEnd ?? 470,
   };
 }
 
@@ -8212,7 +8251,7 @@ function renderFmSetting() {
   // OEM Work Channel = a dropdown of the preset numbers that hold a frequency (value n-1, label n).
   // OEM WorkCHList: list rows with FMNum > 0 and a frequency → Id = FMNum − 1, label = FMNum.
   const wc: [number, string][] = fm.filter((p) => p.num > 0 && p.freqMHz > 0).map((p): [number, string] => [p.num - 1, String(p.num)]);
-  fillSelect('fmWorkCH', d.workCH, wc.length ? wc : [[d.workCH, String(d.workCH + 1)]]);
+  fillSelect('fmWorkCH', d.workCH, wc.length ? wc : [[d.workCH, '']]);   // OEM: empty list → blank (placeholder), value kept
   g('fmRadioSwitch').checked = d.radioSwitch;
   g('fmRadioDW').checked = d.radioDW;
   renderFm();

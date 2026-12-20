@@ -253,16 +253,25 @@ sections**. Bugs it found, all fixed + `npm run verify` anchors:
   would have overwritten DTMF Setting).
 - **FM List shifted one row + bound the wrong field**: the OEM list is slot-addressed (index = row, row 0 = "VFO"); the OEM page
   has no VFO-frequency input (Massi's VFO row edited the hidden FMSetting VFOFreq).
-- **Encryption**: OEM page = No. | Key Value only (Massi had an extra Alias column); shows the first N hex digits of the 32 key
+- **Encryption**: OEM page = No. | Key Value (Massi's extra Alias column stays — owner's decision); shows the first N hex digits of the 32 key
   bytes (empty = FFFF…); edits pad LEFT with '0' to the width; write = key bytes + 0x00 fill, length byte = digits (Normal) /
-  bytes (ARC4/AES).
+  bytes (ARC4/AES). Added the OEM Export/Import (one "Key Value" column CSV, <Tab>_yyyyMMdd_HHmmss.csv).
 - Grid: digital rows show the tone greyed (OEM), not blank.
 After the fixes: OEM parser vs Massi = 0 mismatches except zones — his radio runs **MassiOS 32-ch zones**, which the stock OEM
 parser cannot read (Massi auto-detects; zones stay HW-proven by the 12-20 insert/restore test).
 
+**Screen-by-screen audit vs the RUNNING OEM (2026-12-20):** both apps read his V3; every OEM page (19 leaves — the trees match
+node-for-node) was captured side by side, and each page's control-bound OEM fields (`X = __value` in the decompiled page) were
+checked against Massi's controls (Basic Settings 50/50 bound fields, no extras; Channel Edit all bound fields). Fixed on the way:
+- **FM settings never reached the screen** — `radio:read` / Open / New returned no `fmSetting`, so FM / Radio DW / Work Mode
+  showed defaults and FM-setting edits were silently never written. Now returned; Work Channel blank when no preset rows (OEM).
+- Encryption gained the OEM **Export / Import** (CSV "Key Value", first N slots replaced, non-hex rejects the import).
+- VFO SCAN frequencies = OEM whole-MHz fields (digits only, max 3; VHF 136–225 / UHF 400–520; start < stop else kept).
+Specify Zone/Channel A/B = OEM semantics (zone index / 4095 All, channel = global ChNum) — the OEM itself mislabels them on his
+radio only because it can't parse MassiOS zones.
+
 **Still open (why V3 stays Beta):**
-- Screen-by-screen UI audit vs the running OEM pages (now possible on this Mac) — field coverage per page.
-- A HW write proof of the fixed encoders (power/tone/contact/DTMF/FM/key) read back by the OEM.
+- A HW write proof of the fixed encoders (power/tone/contact/DTMF/FM/key) read back by the OEM (needs the owner's OK to write).
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

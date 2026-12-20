@@ -234,7 +234,7 @@ declare global {
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
       readV1Logo(): Promise<{ ok: boolean; error?: string; data?: string; bytes?: number; blockOffset?: number; candidates?: Array<{ block: number; ff: number; zero: number; distinct: number; ok: boolean }> }>;
-      writeV1Logo(b64: string, blockOffset: number): Promise<{ ok: boolean; error?: string }>;
+      writeV1Logo(b64: string): Promise<{ ok: boolean; error?: string }>;
       onProgress(cb: (p: { phase: string; done: number; total: number }) => void): void;
     };
   }
@@ -9219,33 +9219,31 @@ function v1picEncode(): Uint8Array {
   }
   return out;
 }
-let v1picLocatedBlock = -1;   // block offset located by the last Read (write-back target); -1 = none
 function openV1PowerPic() { $('v1picModal').classList.add('show'); v1picRender(); }
 $('v1pic-open-img').onclick = () => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
   inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { const img = new Image(); img.onload = () => { v1picImg = img; v1picBin = null; v1picRender(); $('v1picStatus').textContent = `loaded ${f.name} → fitted to 160×128`; }; img.src = rd.result as string; }; rd.readAsDataURL(f); };
   inp.click();
 };
+// OEM frmLOGO progress line ("Completion percentage: N%") — driven by the shared read:progress events while the modal is open.
+function v1picProgress(pct: number) { const b = document.getElementById('v1picBar'); if (b) b.style.width = pct + '%'; const t = document.getElementById('v1picPct'); if (t) t.textContent = `Completion percentage:\u00a0 ${pct}%`; }
+window.radio.onProgress?.((p: any) => { if ($('v1picModal').classList.contains('show') && /logo/.test(String(p?.phase ?? '')) && p.total) v1picProgress(Math.round((p.done / p.total) * 100)); });
 $('v1pic-read').onclick = async () => {
-  $('v1picStatus').textContent = 'scanning radio for the boot-logo region…';
-  const r = await window.radio.readV1Logo();
-  if (!r.ok) { v1picLocatedBlock = -1; $('v1picStatus').textContent = 'read failed: ' + (r.error ?? ''); return; }
-  v1picBin = b64ToBytes(r.data!); v1picImg = null; v1picRender();
-  v1picLocatedBlock = r.blockOffset ?? -1;
-  $('v1picStatus').textContent = `found boot logo at 0x31 block ${v1picLocatedBlock} (${r.bytes} bytes) — Write will go back here`;
+  if (!confirm('Read data from radio\nDo you wish to continue?')) return;
+  v1picProgress(0); $('v1picStatus').textContent = '';
+  setBusy(true); let r: Awaited<ReturnType<typeof window.radio.readV1Logo>>;
+  try { r = await window.radio.readV1Logo(); } finally { setBusy(false); }
+  if (!r.ok) { $('v1picStatus').textContent = 'Read failed: ' + (r.error ?? ''); return; }
+  v1picBin = b64ToBytes(r.data!); v1picImg = null; v1picRender(); v1picProgress(100);
+  alert('ReadOK!');
 };
 $('v1pic-write').onclick = async () => {
-  if (!v1picImg && !v1picBin) { $('v1picStatus').textContent = 'open a picture first'; return; }
-  if (v1picLocatedBlock < 0) { $('v1picStatus').textContent = 'click “Read from radio” first — Write only targets the located logo region, never a guessed address'; return; }
-  if (!confirm('Write this boot picture to the radio? The radio will reboot to apply it.')) return;
-  $('v1picStatus').textContent = 'writing logo to radio…';
-  const r = await window.radio.writeV1Logo(bytesToB64(v1picEncode()), v1picLocatedBlock);
-  $('v1picStatus').textContent = r.ok ? 'written ✓ — radio is rebooting to apply' : 'write failed: ' + (r.error ?? '');
-};
-$('v1pic-save-bin').onclick = async () => {
-  if (!v1picImg && !v1picBin) { $('v1picStatus').textContent = 'open a picture first'; return; }
-  const r = await window.radio.picSaveBin(bytesToB64(v1picEncode()));
-  $('v1picStatus').textContent = r.ok ? 'saved ✓ — ' + r.path : (r.error === 'canceled' ? '' : 'save failed: ' + (r.error ?? ''));
+  if (!v1picImg && !v1picBin) { $('v1picStatus').textContent = 'Open a picture (or Read the radio) first'; return; }
+  if (!confirm('Write data to radio\nDo you wish to continue?')) return;
+  v1picProgress(0); $('v1picStatus').textContent = '';
+  setBusy(true); let r: { ok: boolean; error?: string };
+  try { r = await window.radio.writeV1Logo(bytesToB64(v1picEncode())); } finally { setBusy(false); }
+  if (r.ok) { v1picProgress(100); alert('WriteOK!'); } else $('v1picStatus').textContent = 'Write failed: ' + (r.error ?? '');
 };
 $('v1picClose').onclick = () => $('v1picModal').classList.remove('show');
 $('v1picModal').addEventListener('click', (e) => { if (e.target === $('v1picModal')) $('v1picModal').classList.remove('show'); });

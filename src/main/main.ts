@@ -476,34 +476,28 @@ ipcMain.handle('radio:readV1Logo', async () => {
     const s = await openV1Session();
     if ('error' in s) return { ok: false, error: s.error };
     session = s.session;
-    const res = await session.findLogo((done, total) =>
-      win?.webContents.send('read:progress', { phase: 'scanning for logo', done, total }));
+    const data = await session.readLogo((done, total) => win?.webContents.send('read:progress', { phase: 'reading logo', done, total }));
     await session.end(); session = null;
-    if (!res.found)
-      return { ok: false, error: 'no boot-logo region found on the radio (scan was non-destructive — nothing written)', candidates: res.candidates };
-    return { ok: true, data: res.data!.toString('base64'), bytes: res.data!.length, blockOffset: res.blockOffset, candidates: res.candidates };
+    return { ok: true, data: data.toString('base64'), bytes: data.length, blockOffset: C7000Session.LOGO_BLOCK };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
 
-// Write the logo ONLY to a block offset a prior read located (never a guessed offset).
-ipcMain.handle('radio:writeV1Logo', async (_e, b64: string, blockOffset: number) => {
+// OEM frmLOGO Write (captured 2026-12-20): 10 × 4 KB at the fixed logo blocks, no END afterwards.
+ipcMain.handle('radio:writeV1Logo', async (_e, b64: string) => {
   let session: C7000Session | null = null;
   try {
-    if (!Number.isInteger(blockOffset) || blockOffset < 0)
-      return { ok: false, error: 'Read from radio first — Write only targets the located logo region, never a guessed address' };
     const data = Buffer.from(b64, 'base64');
     const s = await openV1Session();
     if ('error' in s) return { ok: false, error: s.error };
     session = s.session;
-    const ok = await session.writeLogo(blockOffset, data, (done, total) =>
-      win?.webContents.send('read:progress', { phase: 'writing logo', done, total }));
-    await session.end(); session = null;   // "END" commits + reboots
+    const ok = await session.writeLogo(data, (done, total) => win?.webContents.send('read:progress', { phase: 'writing logo', done, total }));
+    await session.close(); session = null;
     return ok ? { ok: true } : { ok: false, error: 'logo write was not acknowledged by the radio' };
   } catch (e: any) {
-    try { await session?.end(); } catch { /* ignore */ }
+    try { await session?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });

@@ -1688,29 +1688,24 @@
     </div>
   </div>
 
+  <!-- HD2 V1 = the OEM V1.10 frmLOGO "PowerOn Logo": preview | Open · Read · Write, progress bar + Completion percentage.
+       Logo = bank 0x31 blocks 0x1DD0–0x1DF7, 160×128 RGB565 LE (OEM capture 2026-12-20). -->
   <div class="overlay" id="v1picModal">
-    <div class="modal" style="max-width:600px">
-      <header><b>Power On Picture</b><button class="x" id="v1picClose">✕</button></header>
-      <div class="mbody" style="display:flex;gap:24px;align-items:flex-start;padding-top:18px">
-        <div style="flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:10px">
-          <canvas id="v1pic-canvas" width="160" height="128" title="Boot screen preview (160×128)"
-            style="width:260px;height:208px;border:1px solid var(--line-strong);border-radius:var(--radius-md);background:#000;image-rendering:pixelated;box-shadow:var(--shadow-md)"></canvas>
-          <div class="muted" style="font-size:12px">Boot screen preview</div>
-        </div>
-        <div style="flex:1 1 auto;display:flex;flex-direction:column;gap:14px;min-width:0">
-          <div style="display:grid;grid-template-columns:auto 1fr;row-gap:9px;column-gap:14px;align-items:center;font-size:13px">
-            <span class="muted">Screen Type</span><span style="font-weight:600">Color · RGB565</span>
-            <span class="muted">Dimensions</span><span style="font-weight:600">160 × 128</span>
+    <div class="modal" style="max-width:340px">
+      <header><b>PowerOn Logo</b><button class="x" id="v1picClose">✕</button></header>
+      <div class="mbody" style="padding-top:14px">
+        <div style="display:flex;gap:22px;align-items:flex-start">
+          <canvas id="v1pic-canvas" width="160" height="128" title="160×128" style="width:160px;height:128px;border:1px solid var(--line-strong);background:#000;image-rendering:pixelated"></canvas>
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <button id="v1pic-open-img" style="width:72px">Open</button>
+            <button id="v1pic-read" style="width:72px">Read</button>
+            <button id="v1pic-write" style="width:72px">Write</button>
           </div>
-          <div id="v1picStatus" class="muted" style="font-size:12px;min-height:16px"></div>
         </div>
+        <div style="margin-top:14px;height:12px;border:1px solid var(--line-strong);background:#fff"><div id="v1picBar" style="height:100%;width:0;background:#3b8fe8"></div></div>
+        <div id="v1picPct" style="text-align:center;font-size:12px;margin-top:6px">Completion percentage:&nbsp; 0%</div>
+        <div id="v1picStatus" class="muted" style="font-size:12px;min-height:16px;text-align:center"></div>
       </div>
-      <footer>
-        <button id="v1pic-save-bin">Save bin…</button>
-        <button id="v1pic-read">Read from radio</button>
-        <button id="v1pic-open-img">Open Picture…</button>
-        <button id="v1pic-write" class="primary">Write to radio</button>
-      </footer>
     </div>
   </div>
 

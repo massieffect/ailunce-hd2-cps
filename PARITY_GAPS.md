@@ -407,13 +407,22 @@ and the 798-request raw compare (tools in `~/massi-config/tools`):
 **OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
 (recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests
 byte-identical** (config 0x0000-0x5B80, info page, every 0x31 region, FreqSet). Captures: `~/massi-config/cap/oem_*.log`.
-4. **Save after a live Read** — built (`composeImageFromRead`; the OEM opened Massi-composed images). **Write an opened `.tw` to
-   the radio** — built (`radio:writeV1Image`), HW test in progress 2026-12-20.
-5. Channel **Clear** — built (blanks the slot in place, refuses a channel a zone uses — OEM oracle); HW test in progress.
+4. **Save after a live Read / Write an opened `.tw` to the radio — ✅ HW-PROVEN 2026-12-20**: Open `.tw` → Write leaves the
+   radio 798/798 identical; a squelch edit in the opened file changes only 0x2970; writing the original file back restores.
+5. **Channel Clear — ✅ HW-PROVEN 2026-12-20**: a zoned channel is refused with the OEM text ("Cannot delete CH - 200 | It's
+   used in ZONES - DMR Repeaters setting"); a real Clear blanks the slot in place (presence bit + Scan Add bit set, record
+   0xFF) and nothing else; restore 798/798.
 6. ~~Zones beyond 28~~ — fixed 2026-12-19 (ZONE_MAX 256, flat 0x91 records, oracle-proven).
-7. ~~One Key in-cell lists / ID Setting slot count / Rx-all-CC vs Promiscuous~~ — resolved 2026-12-19 by the OEM oracle
-   (OEM lists reproduced; 32 ID slots; Rx all CC = +0x29 b0 and Promiscuous = +0x28 b7 are separate bits).
-8. **Power On Picture** radio Read/Write — capture of the OEM frmLOGO in progress 2026-12-20.
+7. ~~One Key in-cell lists / ID Setting slot count / Rx-all-CC vs Promiscuous~~ — resolved 2026-12-19 by the OEM oracle.
+8. **PowerOn Logo — ✅ DONE + HW-PROVEN 2026-12-20** (captured the OEM frmLOGO Read + Write): the logo is bank 0x31 blocks
+   **0x1DD0–0x1DF7** (40 × 1024 = 160×128 RGB565 little-endian, rows top-down — his MASSIMO eagle); Read = 40 block reads;
+   Write = 10 × 4 KB `68 31 01 01 [10·k] 31 00 10 [blk]` frames, no END. Massi's dialog is now the OEM's (PowerOn Logo:
+   preview | Open · Read · Write, Completion percentage). Proof: Massi Read shows the logo; Write of a different (inverted)
+   image reads back exactly; original restored byte-identical.
+9. **Address book with real contacts — ✅ HW-PROVEN 2026-12-20**: Massi writes 3 contacts → the OEM Read Contacts shows them
+   exactly; Massi reads them back immediately; clear → all 2108 blocks 0xFF. Write 599 s → 247 s (ack polling).
+
+**V1 STATUS 2026-12-20: every gap from the 12-19 audit is closed and every write path is HW-proven against the running OEM.**
 8. **None of the 2026-12-19 codec fixes has been written to a real radio yet** — all are proven against the OEM CPS's own
    output only. First HW write should be supervised, with a backup read first.
 9. Window menu (the OEM's MDI window list) omitted — Massi is single-window.

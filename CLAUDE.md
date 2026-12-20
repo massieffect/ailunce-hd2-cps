@@ -12,8 +12,8 @@ map; `TwImageSession` lets readV1()/write*() run on a file). **V1 writes are HW-
 decode to; 0x2177 = Scan Add bitmap (not a presence mirror); renderer channel `src` = SLOT index (translate via slotIndex).**
 Test any V1 write change with `~/massi-config/tools` (v1_write_e2e.cjs + v1fielddiff.mts + v1cmp_oem.mts; restore = OEM write of
 ~/massi-config/cap/v1_RESTORE.tw via oem_restore.sh). The renderer imports `hd2v1_radio.ts` — **never add a
-module-level `Buffer` in it** (it aborted renderer init once; `npm run verify` now guards this). Card = **Beta** until the
-remaining V1 gaps close. Baofeng DM-32UV
+module-level `Buffer` in it** (it aborted renderer init once; `npm run verify` now guards this). Card = **Beta** until the owner flips it — as of 2026-12-20 every V1 gap from the 12-19 audit is closed and every write path
+(settings, all sections, structural, address book, FreqSet, PowerOn Logo, .tw→radio, Clear) is HW-proven vs the running OEM. Baofeng DM-32UV
 (full 1:1, HW-verified R/W), BF-F8HP, **Anytone D878UVII+ / Radioddity GD-AT10G** (shared `anytone.ts`
 dmrconfig/qdmr codec, GD32-CDC VID 28e9, HW-verified R/W — **BOTH now HW-verified on physical radios: GD-AT10G (idents "D878S") AND a real Anytone D878UV2/fw V101 (read 200 ch clean + no-op write byte-identical, neighbor untouched = no page-wipe), 2026-11-30 → both radio-select cards = "Ready" (Beta removed). ⚠️ AES channel-key WRITE stays gated OFF on the 878UV2 (Anytone AES bank 0x024c4000 vs GD 0x024c8000 — HW-proven only on GD; reading AES is fine).** GD-AT10G idents "878S", an 878 variant so it
 shares the full D878 map; built: 143 settings (incl. 3 alert-tone melody tables — `melody` kind, "freq:dur,…" strings at 0x72/0x86/0x9a, qdmr-only extra, HW-verified; bool encode preserves the radio's existing non-1 "on" code e.g. repCheckNotify=2 so settings re-encode byte-identical), Key Function, Analog DTMF/2T/5T+APRS editable, Roaming,
@@ -267,9 +267,8 @@ Save embeds the exact bytes as `_rawBase64` + `_zoneFormat` INSIDE the `.json` (
 
 ## HD2 V1 — Beta again (2026-12-19 re-audit; see PARITY_GAPS.md). History: Ready 2026-12-06 (owner decision)
 Card badge Beta→Ready (2026-12-06) → Beta (2026-12-19: audit vs the running OEM found the gaps listed in PARITY_GAPS.md). Codeplug/settings/encryption(5 tabs)/DTMF/FM/FreqSet/Channel-Dis all
-byte-validated + HW-verified. **New: Tool ▸ Power On Picture** (`v1picModal`, `openV1PowerPic`,
-`c7000.ts` findLogo/writeLogo): image open→cover-fit 160×128→RGB565 encode→preview→Save bin is
-complete & offline-correct. Radio Read/Write is **NOT yet 1:1** — the boot image lives in the
+byte-validated + HW-verified. **Function ▸ PowerOn Logo — ✅ SOLVED 2026-12-20** (OEM frmLOGO captured): logo = bank 0x31 blocks 0x1DD0–0x1DF7, 160×128
+RGB565 LE; `readLogo()`/`writeLogo()` HW-proven (see docs/POWERON_LOGO.md). The text below is HISTORY. Previously: Radio Read/Write was **NOT yet 1:1** — the boot image lives in the
 program/boot flash region (full 0x31 dump = all 0xFF; it's not in the codeplug), and the OEM's
 command address is runtime-computed in the VB6 CPS (not liftable) + absent from all captures.
 Read = non-destructive region scan; Write refuses unless a Read locates a region (it currently

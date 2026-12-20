@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('radio', {
   saveV1: (edits: Array<{ name: string; rxMHz: number; txMHz: number }>): Promise<{ ok: boolean; error?: string; path?: string; skipped?: string[] }> => ipcRenderer.invoke('codeplug:saveV1', edits),
   readV1: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('radio:readV1'),
   readV1Logo: (): Promise<{ ok: boolean; error?: string; data?: string; bytes?: number; blockOffset?: number; candidates?: Array<{ block: number; ff: number; zero: number; distinct: number; ok: boolean }> }> => ipcRenderer.invoke('radio:readV1Logo'),
-  writeV1Logo: (b64: string, blockOffset: number): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeV1Logo', b64, blockOffset),
+  writeV1Logo: (b64: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeV1Logo', b64),
   readBFF8HP: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[]; settings?: Record<string, number | boolean>; settingsSchema?: any[] }> => ipcRenderer.invoke('radio:readBFF8HP'),
   writeBFF8HP: (payload: any[] | { channels?: any[]; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeBFF8HP', payload),
   readRT97: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[]; settings?: any }> => ipcRenderer.invoke('radio:readRT97'),

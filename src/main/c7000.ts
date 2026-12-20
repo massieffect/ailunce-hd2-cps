@@ -40,6 +40,13 @@ export class C7000Session {
   private drain(): Promise<void> { return new Promise((r) => this.port.drain(() => r())); }
 
   /** Open the session: raise RTS/DTR, drain the boot log, confirm the radio with GetVer. */
+  /** OEM-style resume (the OEM's Read Contacts sends no END/GetVer — it goes straight to block reads, which is what works
+   *  right after a Write Contacts, when the radio does not answer GetVer). Returns false if the radio does not answer. */
+  async beginQuiet(probeBlock: number): Promise<boolean> {
+    await this.setSignals({ dtr: true, rts: true });
+    await sleep(200); this.buf = Buffer.alloc(0);
+    return (await this.read(0x31, probeBlock, 0x400)) !== null;
+  }
   async begin(): Promise<string> {
     await this.setSignals({ dtr: true, rts: true });
     await sleep(200);
@@ -106,14 +113,15 @@ export class C7000Session {
       size & 0xff, (size >> 8) & 0xff, addr & 0xff, (addr >> 8) & 0xff,
     ]);
     const frame = Buffer.concat([header, data, Buffer.from([FRAME_END])]);
-    const settle = b1 === 0x31 ? 300 : 50;
-    const waitMs = (frame.length * 10) / 119200 * 1000 + settle + 100;
+    // Poll for the ack instead of sleeping a fixed settle time: the radio acks a 4 KB 0x31 chunk ~0.44 s after the frame
+    // (OEM capture 2026-12-20); the old fixed ~0.75 s wait made an address-book write take ~10 min.
+    const txMs = (frame.length * 10) / 119200 * 1000;
     for (let attempt = 0; attempt < 3; attempt++) {
       this.buf = Buffer.alloc(0);
       this.port.write(frame); await this.drain();
-      await sleep(waitMs);
+      await sleep(Math.min(txMs, 50));
       let waited = 0;
-      while (this.buf.length < 11 && waited < 2000) { await sleep(40); waited += 40; }
+      while (this.buf.length < 11 && waited < 3000) { await sleep(20); waited += 20; }
       // ack: 0x68 .. 0x10, echoing the address at bytes 8/9 (lenient, per the reference tool)
       for (let i = 0; i + 11 <= this.buf.length; i++) {
         if (this.buf[i] === FRAME_START && this.buf[i + 10] === FRAME_END
@@ -274,6 +282,11 @@ export class C7000Session {
 
   async end(): Promise<void> {
     this.port.write(Buffer.from('END', 'ascii')); await this.drain();
+    await new Promise<void>((r) => this.port.close(() => r()));
+  }
+  /** Release the port WITHOUT sending END (the OEM sends no END after Write Contacts). */
+  async close(): Promise<void> {
+    await this.drain();
     await new Promise<void>((r) => this.port.close(() => r()));
   }
 }

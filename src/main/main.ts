@@ -373,10 +373,17 @@ async function v1AbPort(): Promise<string | null> {
   return hit ? toCu(hit.path) : null;
 }
 ipcMain.handle('radio:readV1AddrBook', async () => {
+  const r = await readV1AddrBookOnce();
+  if (r.ok) return r;
+  await new Promise((res) => setTimeout(res, 3000));   // the radio needs a moment after a Write Contacts before it answers again
+  return readV1AddrBookOnce();
+});
+async function readV1AddrBookOnce(): Promise<{ ok: boolean; error?: string; contacts?: V1AbContact[] }> {
   const path0 = await v1AbPort(); if (!path0) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
   let session: C7000Session | null = null;
   try {
-    session = await C7000Session.open(path0); await session.begin();
+    session = await C7000Session.open(path0);
+    if (!(await session.beginQuiet(AB_BITMAP_BLOCK))) await session.begin();   // OEM-style first; full handshake as fallback
     const blocks = new Map<number, Uint8Array>();
     // bitmap first (count), then exactly the record blocks in use
     const bmBlocks = Math.ceil((AB_BITMAP_OFF + Math.ceil(AB_MAX / 8)) / 1024);
@@ -396,7 +403,7 @@ ipcMain.handle('radio:readV1AddrBook', async () => {
     await session.end(); session = null;
     return { ok: true, contacts: parseV1AddrBook(blocks) };
   } catch (e: any) { try { await session?.end(); } catch { /* */ } return { ok: false, error: String(e?.message ?? e) }; }
-});
+}
 ipcMain.handle('radio:writeV1AddrBook', async (_e, contacts: V1AbContact[]) => {
   const path0 = await v1AbPort(); if (!path0) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
   let session: C7000Session | null = null;
@@ -411,9 +418,9 @@ ipcMain.handle('radio:writeV1AddrBook', async (_e, contacts: V1AbContact[]) => {
       if (!ok) throw new Error(`write not acknowledged at block 0x${blk.toString(16)}`);
       done++; win?.webContents.send('read:progress', { phase: 'writing address book', done, total: order.length });
     }
-    session = null;   // the OEM sends no END after Write Contacts — leave the radio as the OEM does
+    await session.close(); session = null;   // the OEM sends no END after Write Contacts — release the port only
     return { ok: true, count: contacts.length };
-  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+  } catch (e: any) { try { await session?.close(); } catch { /* */ } return { ok: false, error: String(e?.message ?? e) }; }
 });
 
 // Read the older HD2 (V1) live over the C7000 serial protocol. READ-ONLY.

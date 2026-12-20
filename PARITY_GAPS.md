@@ -407,11 +407,13 @@ and the 798-request raw compare (tools in `~/massi-config/tools`):
 **OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
 (recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests
 byte-identical** (config 0x0000-0x5B80, info page, every 0x31 region, FreqSet). Captures: `~/massi-config/cap/oem_*.log`.
-4. **Save after a live Read** (no `.tw` image yet) and **Write an opened `.tw` to the radio** (needs a Read first) — the OEM does both.
-5. Channel **Clear** button — exact OEM behaviour not verified; shown, inert with a note.
-6. Zones beyond 28 (Massi reads/writes the first 4 blocks of the zone region).
-7. Unverified details: One Key Call in-cell lists (Call Mode may include "Analogue"), ID Setting slot count (32 assumed),
-   whether "Rx all CC" and "Promiscuous" are really one bit.
+4. **Save after a live Read** — built (`composeImageFromRead`; the OEM opened Massi-composed images). **Write an opened `.tw` to
+   the radio** — built (`radio:writeV1Image`), HW test in progress 2026-12-20.
+5. Channel **Clear** — built (blanks the slot in place, refuses a channel a zone uses — OEM oracle); HW test in progress.
+6. ~~Zones beyond 28~~ — fixed 2026-12-19 (ZONE_MAX 256, flat 0x91 records, oracle-proven).
+7. ~~One Key in-cell lists / ID Setting slot count / Rx-all-CC vs Promiscuous~~ — resolved 2026-12-19 by the OEM oracle
+   (OEM lists reproduced; 32 ID slots; Rx all CC = +0x29 b0 and Promiscuous = +0x28 b7 are separate bits).
+8. **Power On Picture** radio Read/Write — capture of the OEM frmLOGO in progress 2026-12-20.
 8. **None of the 2026-12-19 codec fixes has been written to a real radio yet** — all are proven against the OEM CPS's own
    output only. First HW write should be supervised, with a backup read first.
 9. Window menu (the OEM's MDI window list) omitted — Massi is single-window.

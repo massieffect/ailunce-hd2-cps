@@ -1,4 +1,5 @@
 // Baofeng DM-32UV (also DP570UV) codeplug codec — RADIO memory / CPS-file record layout.
+import { DM32_OEM_OPTS } from './dm32_oemopts.js';
 //
 // Ported from the open RE: infamy/DM32-Protocol-Spec (has a real OEM-CPS serial capture) +
 // insideTheFlux/dm32uv-tools. See tools/DM32_FORMAT.md. VALIDATED against the user's own codeplug
@@ -631,8 +632,10 @@ const DM_LONGPRESS: [number, string][] = [[0, '1 s'], [1, '2 s'], [2, '3 s'], [3
 export const DM32_SETTINGS_SCHEMA = [
   // --- Power on/off ---
   { group: 'Power on/off', key: 'autoPowerOff', label: 'Auto Power Off', off: 0x1e, kind: 'byte', options: DM_APO, editable: true },
+  { group: 'Power on/off', key: 'powerOnInterface', label: 'Power On Interface', off: 0x00, kind: 'byte', options: [[0, 'Power On Picture'], [1, 'Custom Message'], [2, 'Battery Volt']], editable: true },  // OEM file-diff 2026-12-20 (0→1→2)
   { group: 'Power on/off', key: 'bootLine1', label: 'Power On Display Line 1', off: 0x001, kind: 'ascii', len: 14, editable: true },
   { group: 'Power on/off', key: 'bootLine2', label: 'Power On Display Line 2', off: 0x00f, kind: 'ascii', len: 14, editable: true },
+  { group: 'Power on/off', key: 'allowReset', label: 'Allow Reset', off: 0x1d, kind: 'bits', bit: 0, editable: true },  // OEM file-diff 2026-12-20
   // --- Alert Tone ---
   { group: 'Alert Tone', key: 'fmRogerTone', label: 'Analog Roger Tone', off: 0x21, kind: 'bits', shift: 1, mask: 0x03, options: DM_ROGER, editable: true },
   { group: 'Alert Tone', key: 'groupCallTone', label: 'Group Call Tone', off: 0x20, kind: 'bits', bit: 4, editable: true },
@@ -671,7 +674,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'GPS', key: 'speedUnit', label: 'Speed Unit', off: 0x40, kind: 'bits', shift: 4, mask: 0x03, options: DM_SPEEDUNIT, editable: true },
   // --- Record ---
   { group: 'Record', key: 'recordingEnabled', label: 'Record Switch', off: 0x45, kind: 'bits', bit: 0, editable: true },
-  { group: 'Record', key: 'recordMode', label: 'Record Type', off: 0x43, kind: 'bits', shift: 2, mask: 0x03, options: DM_RECMODE, editable: true },
+  { group: 'Record', key: 'recordMode', label: 'Record Type', off: 0x45, kind: 'bits', shift: 1, mask: 0x03, options: [[0, 'Receive Record'], [1, 'Transmit Record'], [2, 'Receive+Transmit']], editable: true },  // OEM file-diff 2026-12-20: 0x45 b1-2 (was 0x43 b2-3 — wrong)
   // --- Digital ---
   // added 2026-11-30 (infamy spec 0x060-0x064, CONFIRMED; read-verified on his DP570UV)
   { group: 'Digital', key: 'privateCallMatch', label: 'Private Call Match', off: 0x60, kind: 'bits', bit: 0, editable: true },
@@ -686,6 +689,7 @@ export const DM32_SETTINGS_SCHEMA = [
   { group: 'Digital', key: 'radioEnableDecode', label: 'Radio Enable Decode', off: 0x65, kind: 'bits', bit: 4, editable: true },
   { group: 'Digital', key: 'radioCheckDecode', label: 'Radio Check Decode', off: 0x65, kind: 'bits', bit: 5, editable: true },
   { group: 'Digital', key: 'missedCallAlert', label: 'Missed Call Alert', off: 0x65, kind: 'bits', bit: 0, editable: true },
+  { group: 'Digital', key: 'smsFormatOem', label: 'SMS Fomat', off: 0x65, kind: 'bits', shift: 1, mask: 0x03, options: [[0, 'H-SMS'], [1, 'M-SMS'], [2, 'D-SMS']], editable: true },  // OEM label (sic); file-diff 2026-12-20: D-SMS=2 → H-SMS=0
   // Optional>Digital — offsets CONFIRMED (DM32_OFFSETS.md, block 0x04 which round-trips byte-identical on his radio).
   { group: 'Digital', key: 'smsFormat', label: 'SMS Format', off: 0x66, kind: 'byte', min: 0, max: 255, editable: true, note: 'chars = (raw+1)×10' },
   { group: 'Digital', key: 'nameDataFormat', label: 'Name Data Format (raw 0-3)', off: 0x67, kind: 'bits', shift: 6, mask: 0x03, editable: true, note: 'OEM option labels not in resource' },
@@ -882,6 +886,12 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqC', label: 'C Frequency', off: 0x3b, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
   { screen: 'twotonecfg', block: 0x03, key: 'ttFreqD', label: 'D Frequency', off: 0x3d, kind: 'freq10', min: 0, max: 9999, unit: 'Hz', editable: true },
 ] as const;
+// OEM labels + option lists generated from the RUNNING OEM CPS dialog (dm32_oemopts.ts), and the controls the OEM hides on
+// this model (WS_VISIBLE off in its Optional Features dialog) are kept in the codec (bytes preserved) but not shown.
+for (const f of DM32_SETTINGS_SCHEMA as unknown as any[]) {
+  const o = DM32_OEM_OPTS[f.key]; if (o) { f.label = o.label; f.options = o.opts; }
+  if (['analogTxEndTone', 'distanceUnit', 'speedUnit', 'tkShort', 'tkLong', 'p3Short', 'p3Long'].includes(f.key)) f.screen = 'oem-hidden';   // OEM WS_VISIBLE off (Optional Features + Key Setting dialogs)
+}
 type DMVal = string | number | boolean;
 const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
 // A setting field may live in any logical block (default 0x04). 'bcd16' = 2-byte whole-MHz BCD (hi,lo).

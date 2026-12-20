@@ -380,6 +380,16 @@ Zone Information + RX Group Lists (OEM three-pane); VFO Scan; DTMF (dropdown tim
    real change under No is still unproven on HW.
    Both OEM no-op Device ▸ Writes left the radio byte-identical (Massi re-read: 798/798 OEM requests identical).
 
+**🩹 V1 settings-write bug — FOUND + FIXED + HW-PROVEN (2026-12-20):** every Massi V1 radio Write that touched settings
+re-encoded the VFO-scan range bytes: his radio stores `ff 00` (not BCD) at 0x29C0/0x29C2/0x29C8/0x29CA, the codec decoded it
+as "151.5" and wrote `15 15`. On reboot the radio then reset VFO-A (page 0x0080), the channel-presence mirror (0x2177…) and
+wiped the zones (0x31 blocks 0x2200-0x2202). Radio restored via OEM Device ▸ Write of a verified image (798/798). Fix:
+`encodeV1Settings` re-encodes ONLY fields whose value differs from what the radio's bytes decode to, and invalid BCD decodes
+to NaN (blank) instead of a fake frequency. HW proof: squelch 4→6 written from the app → the ONLY change on the radio is
+0x2970; restored → 798/798 identical. "Update the Radio system time = No" also proven: real changes stick without `68 0f 05`.
+⚠ Still never HW-written from Massi: the other V1 Write sections (channels add/delete, zones, RX groups, contacts, quick text,
+one-key, encryption, DTMF, FM, VFO edits) — test each the same way (edit → write → 798-request compare → restore).
+
 **OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
 (recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests
 byte-identical** (config 0x0000-0x5B80, info page, every 0x31 region, FreqSet). Captures: `~/massi-config/cap/oem_*.log`.

@@ -682,7 +682,9 @@ export function parseV1Settings(region: Buffer, base = SETTINGS_BASE): Record<st
     else if (f.kind === 'bcdfreq2') {
       // VFO-scan freq: 2 bytes, BYTE-SWAPPED packed BCD, value = freq×10 (145.0 -> 50 14 -> "14"+"50" -> 1450/10).
       const b0 = region[i], b1 = region[i + 1];
+      const validBcd = (b: number) => (b >> 4) <= 9 && (b & 0x0f) <= 9;
       if ((b0 === 0xff && b1 === 0xff)) { out[f.key] = 0; }
+      else if (!validBcd(b0) || !validBcd(b1)) out[f.key] = NaN;   // not a BCD frequency (e.g. his radio's `ff 00`) — never invent one
       else out[f.key] = Number(bcdByte(b1) + bcdByte(b0)) / 10;
     }
     else out[f.key] = region[i] + (f.bias ?? 0);
@@ -693,11 +695,16 @@ export function parseV1Settings(region: Buffer, base = SETTINGS_BASE): Record<st
 /** Overlay edited settings onto the region bytes (raw-baseline). Only `editable` fields are written. */
 export function encodeV1Settings(orig: Buffer, values: Record<string, number | string | boolean>, base = SETTINGS_BASE): Buffer {
   const s = Buffer.from(orig);
+  // ONLY re-encode fields whose value differs from what the radio's own bytes decode to. A field left alone keeps its exact
+  // bytes even when the codec can't represent them (2026-12-20: VFO-scan range bytes `ff 00` decoded to "151.5" and every
+  // settings write re-encoded them as `15 15` — the radio then reset VFO-A, the channel-presence mirror and the zones).
+  const was = parseV1Settings(orig, base);
   for (const f of V1_SETTINGS) {
     if (!f.editable || !(f.key in values)) continue;
     const i = f.off - base;
     if (i < 0 || i >= s.length) continue;
     const v = values[f.key];
+    if (String(v ?? '') === String(was[f.key] ?? '')) continue;   // unchanged → keep the radio's bytes
     if (f.kind === 'bool') s[i] = (s[i] & ~(1 << (f.bit ?? 0))) | ((v ? 1 : 0) << (f.bit ?? 0));
     else if (f.kind === 'bits') { const m = (f.mask ?? 0xff) << (f.shift ?? 0); s[i] = (s[i] & ~m) | (((Number(v) & (f.mask ?? 0xff)) << (f.shift ?? 0)) & m); }
     else if (f.kind === 'sbyte') s[i] = Number(v) & 0xff;

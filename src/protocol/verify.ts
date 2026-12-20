@@ -2121,5 +2121,18 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('V1 address book: parse(encode(list)) == list', JSON.stringify(parseV1AddrBook(blocks)) === JSON.stringify(ab));
 }
 
+// ── HD2 V1 settings write must be a byte-identical no-op for untouched fields (2026-12-20 HW incident: VFO-scan bytes
+//    `ff 00` decoded to "151.5" and were re-encoded `15 15` on every settings write → the radio reset VFO-A, the
+//    channel-presence mirror and the zones) ──
+{
+  const reg = Buffer.alloc(0x200, 0x00); reg[0x2970 - SETTINGS_BASE] = 4;
+  reg[0x29c0 - SETTINGS_BASE] = 0xff; reg[0x29c1 - SETTINGS_BASE] = 0x00;   // his radio's invalid VFO-scan bytes
+  const vals = parseV1Settings(reg);
+  check('V1 settings: invalid BCD VFO-scan bytes decode to NaN, not a fake frequency', Number.isNaN(vals.vfoVhfStart as number));
+  check('V1 settings: no-op encode is byte-identical (incl. invalid BCD)', encodeV1Settings(reg, { ...vals }).equals(reg));
+  const e = encodeV1Settings(reg, { ...vals, squelch: 6 }); const d: number[] = []; for (let k = 0; k < reg.length; k++) if (e[k] !== reg[k]) d.push(k + SETTINGS_BASE);
+  check('V1 settings: a squelch edit changes only 0x2970', d.length === 1 && d[0] === 0x2970);
+}
+
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

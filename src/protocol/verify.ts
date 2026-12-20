@@ -2124,7 +2124,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('V3 tones: 54 30 = CTCSS 107.2, 90 59 = D131N (OEM big-endian)', t.rxTone.type === 'ctcss' && Math.abs(t.rxTone.hz - 107.2) < 1e-9 && t.txTone.type === 'dcsN' && t.txTone.code === 131);
   blob[R + 39] = 0xc0; blob[R + 40] = 0x00; blob[R + 41] = 0x0b;
   const c = v3ParseCh(blob)[0] as any;
-  check('V3 TX contact: c0 00 0b = contact 11, type 0, not valid (OEM big-endian 24-bit)', c.txContact === 11 && c.txContactType === 0 && c.txContactValid === false);
+  check('V3 TX contact: c0 00 0b = Priority contact 11 (bit20 clear = HAS a contact — OEM, proven by OEM read-back 2026-12-20)', c.txContact === 11 && c.txContactType === 0 && c.txContactValid === true);
+  { const bn = Buffer.from(blob); const cn = v3ParseCh(bn); (cn[0] as any).txContactValid = false; v3WriteCh(bn, cn);
+    check('V3 TX contact None → bit20 set (d0 00 0b), OEM shows TX Contact Name Type None', bn[R + 39] === 0xd0 && bn[R + 41] === 0x0b && (v3ParseCh(bn)[0] as any).txContactValid === false); }
   const b2 = Buffer.from(blob); const cc = v3ParseCh(b2); (cc[0] as any).txContact = 12; v3WriteCh(b2, cc);
   check('V3 TX contact write: 12 → c0 00 0c (flags byte kept)', b2[R + 39] === 0xc0 && b2[R + 40] === 0 && b2[R + 41] === 0x0c);
   const b3 = Buffer.from(blob); const ct = v3ParseCh(b3); (ct[0] as any).rxTone = { type: 'ctcss', hz: 100.0 }; v3WriteCh(b3, ct);

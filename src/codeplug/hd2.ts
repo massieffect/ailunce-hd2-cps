@@ -153,7 +153,8 @@ export interface Channel {
   rxGroup: number;       // byte38
   txContact: number;     // 19-bit @39 bits0-18
   txContactType: number; // @39 bit19
-  txContactValid: boolean; // @39 bit20
+  txContactValid: boolean; // true = channel HAS a TX contact. Stored INVERTED: @39 bit20 = 1 means NONE (OEM HD2ReadUtil:
+                           // TxContactType = IsValidTxContact ? 255 : type; HD2WriteUtil: IsValidTxContact = type == 255)
   dmrMode: number;       // byte37 bits5-7
   radioId: number;       // byte42
   rxAllColorCode: boolean; // byte47 bit2
@@ -265,7 +266,7 @@ function parseChannelRecord(r: Buffer, num: number): Channel {
       rxTone: decodeTone(r.readUInt16BE(24)), txTone: decodeTone(r.readUInt16BE(27)),
       squelch: r[26], scramble: !!gb(r, 30, 5, 1), companding: !!gb(r, 30, 6, 1),
       colorCode: gb(r, 37, 0, 4), slot: gb(r, 37, 4, 1), rxGroup: r[38],
-      txContact: tc & 0x7ffff, txContactType: (tc >> 19) & 1, txContactValid: !!((tc >> 20) & 1), dmrMode: gb(r, 37, 5, 3),
+      txContact: tc & 0x7ffff, txContactType: (tc >> 19) & 1, txContactValid: !((tc >> 20) & 1), dmrMode: gb(r, 37, 5, 3),
       radioId: r[42], rxAllColorCode: !!gb(r, 47, 2, 1), rxAllPrivateCall: !!gb(r, 47, 3, 1),
       encrypt: !!gb(r, 43, 4, 1), encryptType: gb(r, 43, 0, 4), encryptKey: r.readUInt16LE(44),
       gpsEnable: !!gb(r, 30, 2, 1), txGps: !!gb(r, 47, 6, 1), rxGps: !!gb(r, 47, 5, 1),
@@ -313,7 +314,7 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
     let tc = (blob[o + 39] << 16) | (blob[o + 40] << 8) | blob[o + 41];   // big-endian (OEM)
     if (e.txContact !== undefined) tc = (tc & ~0x7ffff) | (e.txContact & 0x7ffff);
     if (e.txContactType !== undefined) tc = (tc & ~(1 << 19)) | ((e.txContactType & 1) << 19);
-    if (e.txContactValid !== undefined) tc = (tc & ~(1 << 20)) | ((e.txContactValid ? 1 : 0) << 20);
+    if (e.txContactValid !== undefined) tc = (tc & ~(1 << 20)) | ((e.txContactValid ? 0 : 1) << 20);   // bit set = None (OEM)
     blob[o + 39] = (tc >> 16) & 0xff; blob[o + 40] = (tc >> 8) & 0xff; blob[o + 41] = tc & 0xff;
   }
   if (e.rxAllColorCode !== undefined) sb(blob, o + 47, 2, 1, e.rxAllColorCode ? 1 : 0);

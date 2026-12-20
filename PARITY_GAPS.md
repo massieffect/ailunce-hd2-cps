@@ -270,8 +270,17 @@ checked against Massi's controls (Basic Settings 50/50 bound fields, no extras; 
 Specify Zone/Channel A/B = OEM semantics (zone index / 4095 All, channel = global ChNum) — the OEM itself mislabels them on his
 radio only because it can't parse MassiOS zones.
 
+**✅ HW WRITE PROOF read back by the OEM (2026-12-20, owner-approved):** in the real Massi app (`~/massi-config/tools/v3_writeproof.cjs`):
+ch2 power Low→Middle + RX tone 107.2→100.0, ch16 TX contact → 12, FM row 1 = 88.5, DTMF entry 1 name TEST, Normal key 1 = 1234 →
+Write. The OEM RetevisCps then read the radio cleanly and showed every edit; the OEM parser diff before/after = exactly those 11
+fields, raw diff = 53 bytes in exactly the 4 edited blocks (channels 5, encryption 33, FM 11, DTMF 4). Restored with
+`dist/hd2write.mjs` (now also restores fmData/dtmfData; rebuild it with esbuild — `npm run build` does not) → re-read
+**byte-identical** to the backup. The read-back caught one more bug: **the TX-contact flag (byte 39 bit 4 = bit20) is INVERTED** —
+set means **None** (OEM: `TxContactType = IsValidTxContact ? 255 : type`; write `IsValidTxContact = type == 255`). Massi showed
+channels with a contact as "None" and would have written the opposite. Fixed in the codec + verify anchors.
+
 **Still open (why V3 stays Beta):**
-- A HW write proof of the fixed encoders (power/tone/contact/DTMF/FM/key) read back by the OEM (needs the owner's OK to write).
+- Owner's call to flip the card to Ready (all screens 1:1 vs the running OEM; every fixed encoder HW-proven + OEM-read).
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

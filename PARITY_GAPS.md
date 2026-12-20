@@ -231,10 +231,16 @@ decompiled `RetevisCps.Pages.HD2/*` + `HD2_*` ByteField models (scratchpad only)
   module init aborted and File ▸ Open did nothing. Now a hoisted function, and the verify VM guard fails on ANY init-time
   throw, not just `Buffer`.
 
+**✅ HARDWARE PROOF (2026-12-20, his V3, 199 channels, MassiOS 32-ch zones):** full backup read → in the real Massi app:
+Insert at slot 198 + VFO-A 145.325→145.350 → Write → independent re-read. Exactly the expected change and nothing else:
+slot 198 empty, Pinal Peak/G 199, Mesa 200, all 199 records intact; every zone lists the same channel NAMES (Digit Repeater
+197,198,199 → 197,199,200); Band B Specify Channel 197→198 (still Pinal Peak/G); scan/alarm unchanged; VFO-A only rx/tx moved.
+Bytes changed: settings 1, zones 2, channels 132, VFO 4, elsewhere 0. **The OEM RetevisCps read the result cleanly** (owner),
+which also proves the radio accepts a slot list with a hole. Restored with `dist/hd2write.mjs` (now also restores `chData` +
+`vfoChData`) → re-read **byte-identical** to the backup.
+
 **Still open (why V3 stays Beta):**
-- **Hardware proof.** None of this pass has been written to a V3 radio. Before calling it 1:1: read his V3, do one Insert +
-  one Delete & Up + a VFO edit, write, re-read, and open the result in the OEM RetevisCps — zone membership + VFOs must match.
-  Also verify one channel's Band Width / Power on air (the 2026-12-19 label tables changed which code an edit writes).
+- On-air check of one channel's Band Width / Power (the 2026-12-19 label tables changed which code an edit writes).
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

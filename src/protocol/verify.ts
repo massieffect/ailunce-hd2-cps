@@ -123,7 +123,7 @@ import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
 import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas } from '../codeplug/hd2v1_addrbook.js';
 import { mergeV1Channels } from '../main/hd2v1_apply.js';
 import { c7000Checksum, buildCmd as c7000BuildCmd, buildFreqsetWrite } from './c7000frame.js';
-import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
+import { parseDtmf as v3ParseDtmf, writeDtmfData as v3WriteDtmf, parseDtmfSetting as v3ParseDtmfSet, parseFm as v3ParseFm, writeFmData as v3WriteFm, parseEncryption as v3ParseEnc, applyEncryption as v3ApplyEnc, encSlotOff as v3EncSlotOff, parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
 import { encodeV1ScanBitmap, encodeV1QuickText, QT_HDR as V1_QT_HDR, QT_MAX as V1_QT_MAX, QT_STRIDE as V1_QT_STRIDE, DTMF_LEN, parseV1Slot, encodeV1Slot, parseV1RxGroupLists, encodeV1RxGroupLists, parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
 const hex = (b: Uint8Array) =>
@@ -2093,6 +2093,72 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('V3 settings: no-op parse→apply byte-identical (incl. 90/93)', e3.equals(sb));
   }
   check('V3 VFOA/VFOB: unread block (0xff) → no VFO rows (never written)', v3ParseVfo(Buffer.alloc(1065300, 0xff)).length === 0);
+}
+
+// ── HD2 V3 TX Power = OEM rule (HD2ReadUtil/HD2WriteUtil): level = OneHalfPower(byte30 b0) ? 0 : ChPower(byte15 b2-3)+1.
+//    Proven vs the RUNNING OEM RetevisCps on his V3 2026-12-20: all 201 rows (VFO A/B + 199 ch) match. Old code showed one level low. ──
+{
+  const C = V3_OFF.chData, R = C + 6002;
+  const blob = Buffer.alloc(1065300, 0xff);
+  v3WriteCh(blob, [{ num: 1, name: 'P', rxMHz: 146.5, txMHz: 146.5, modeCode: 0, bwCode: 3, pwCode: 3, raw: '' } as any]);
+  check('V3 power: High (3) → ChPower 2, 0.5W bit 0', ((blob[R + 15] >> 2) & 3) === 2 && (blob[R + 30] & 1) === 0);
+  const rec = (ch: number, half: number) => { const b = Buffer.from(blob); b[R + 15] = (b[R + 15] & ~0x0c) | (ch << 2); b[R + 30] = (b[R + 30] & ~1) | half; return b; };
+  check('V3 power: ChPower 0/1/2 → Low/Middle/High (1/2/3), 0.5W bit → Extra Low (0)',
+    [0, 1, 2].map((ch) => v3ParseCh(rec(ch, 0))[0].pwCode).join(',') === '1,2,3' && v3ParseCh(rec(1, 1))[0].pwCode === 0);
+  const ex = rec(1, 0); const ch = v3ParseCh(ex); ch[0].pwCode = 0; v3WriteCh(ex, ch);
+  check('V3 power: set Extra Low → 0.5W bit 1, ChPower kept (OEM)', (ex[R + 30] & 1) === 1 && ((ex[R + 15] >> 2) & 3) === 1);
+  const up = Buffer.from(ex); const c2 = v3ParseCh(up); c2[0].pwCode = 2; v3WriteCh(up, c2);
+  check('V3 power: Extra Low → Middle clears 0.5W bit, ChPower 1', (up[R + 30] & 1) === 0 && ((up[R + 15] >> 2) & 3) === 1);
+  for (const b of [rec(0, 0), rec(2, 0), rec(1, 1), rec(3, 0)]) { const n = Buffer.from(b); v3WriteCh(n, v3ParseCh(b)); if (!n.subarray(C, C + 198002).equals(b.subarray(C, C + 198002))) { check('V3 power: no-op byte-identical for every stored combo', false); } }
+  check('V3 power: no-op byte-identical for every stored combo', true);
+}
+
+// ── HD2 V3 byte layouts = the OEM RetevisCps parser (HD2ReadUtil run on his radio image 2026-12-20: 301 fields, 0 mismatches
+//    outside MassiOS zones). Tones + 24-bit contacts are BIG-endian; DTMF list items start at +82 (190 B); FM list is slot-addressed. ──
+{
+  const C = V3_OFF.chData, R = C + 6002;
+  const blob = Buffer.alloc(1065300, 0xff);
+  v3WriteCh(blob, [{ num: 1, name: 'T', rxMHz: 151.82, txMHz: 151.82, modeCode: 0, bwCode: 3, pwCode: 3, raw: Buffer.alloc(64, 0).toString('base64') } as any]);
+  blob[R + 24] = 0x54; blob[R + 25] = 0x30; blob[R + 27] = 0x90; blob[R + 28] = 0x59;   // his MURS1-1 / MURS3-1 bytes
+  const t = v3ParseCh(blob)[0] as any;
+  check('V3 tones: 54 30 = CTCSS 107.2, 90 59 = D131N (OEM big-endian)', t.rxTone.type === 'ctcss' && Math.abs(t.rxTone.hz - 107.2) < 1e-9 && t.txTone.type === 'dcsN' && t.txTone.code === 131);
+  blob[R + 39] = 0xc0; blob[R + 40] = 0x00; blob[R + 41] = 0x0b;
+  const c = v3ParseCh(blob)[0] as any;
+  check('V3 TX contact: c0 00 0b = contact 11, type 0, not valid (OEM big-endian 24-bit)', c.txContact === 11 && c.txContactType === 0 && c.txContactValid === false);
+  const b2 = Buffer.from(blob); const cc = v3ParseCh(b2); (cc[0] as any).txContact = 12; v3WriteCh(b2, cc);
+  check('V3 TX contact write: 12 → c0 00 0c (flags byte kept)', b2[R + 39] === 0xc0 && b2[R + 40] === 0 && b2[R + 41] === 0x0c);
+  const b3 = Buffer.from(blob); const ct = v3ParseCh(b3); (ct[0] as any).rxTone = { type: 'ctcss', hz: 100.0 }; v3WriteCh(b3, ct);
+  check('V3 tone write: 100.0 → 53 E8 big-endian (type 1, value 1000, unused bit 12 kept)', b3[R + 24] === 0x53 && b3[R + 25] === 0xe8);
+}
+{ // DTMF: [count][4 idx][72-byte DTMF Setting @+10][4 × 190 @+82]
+  const D = V3_OFF.dtmfData; const blob = Buffer.alloc(1065300, 0xff);
+  blob.writeUInt16LE(1, D); blob.writeUInt16LE(0, D + 2); Buffer.from('PD').copy(blob, D + 10);
+  Buffer.alloc(190, 0).copy(blob, D + 82); Buffer.from('SYS1').copy(blob, D + 82); blob[D + 82 + 176] = 0x03;
+  const d = v3ParseDtmf(blob)[0];
+  check('V3 DTMF list: record 1 at +82 (not on top of DTMF Setting @+10)', d.name === 'SYS1' && d.encodingEnable && d.decodingEnable);
+  const before = Buffer.from(blob.subarray(D + 10, D + 82)); const b2 = Buffer.from(blob); v3WriteDtmf(b2, [{ ...d, name: 'NEW' }]);
+  check('V3 DTMF write: DTMF Setting bytes untouched, name lands at +82', b2.subarray(D + 10, D + 82).equals(before) && b2.subarray(D + 82, D + 85).toString() === 'NEW');
+  void v3ParseDtmfSet;
+}
+{ // FM list slot-addressed: index value = row (0 = "VFO" row)
+  const F = V3_OFF.fmData + 6, base = F + 2 + 33 * 2; const blob = Buffer.alloc(1065300, 0xff);
+  blob.writeUInt16LE(2, F); blob.writeUInt16LE(0, F + 2); blob.writeUInt16LE(5, F + 4);
+  blob.fill(0, base, base + 14); blob.fill(0, base + 5 * 22, base + 5 * 22 + 14);   // names zero-filled like his radio
+  blob.writeUInt32LE(76000000, base + 0 * 22 + 14); blob.writeUInt32LE(99500000, base + 5 * 22 + 14);
+  const fm = v3ParseFm(blob);
+  check('V3 FM: rows by index (VFO row = 76.0, row 5 = 99.5)', fm.length === 2 && fm[0].num === 0 && fm[0].freqMHz === 76 && fm[1].num === 5 && fm[1].freqMHz === 99.5);
+  const b2 = Buffer.from(blob); v3WriteFm(b2, fm);
+  check('V3 FM: no-op slot rewrite byte-identical', b2.subarray(V3_OFF.fmData, V3_OFF.fmData + 800).equals(blob.subarray(V3_OFF.fmData, V3_OFF.fmData + 800)));
+}
+{ // Encryption write = OEM: key bytes then 0x00, length byte = digits (Normal) / bytes (ARC4/AES)
+  const blob = Buffer.alloc(1065300, 0xff); const keys = v3ParseEnc(blob);
+  const n = keys.find((k) => k.keyType === 0 && k.index === 0)!; n.keyHex = '0123'; n.dirty = true;
+  const a = keys.find((k) => k.keyType === 2 && k.index === 0)!; a.keyHex = '0102030405060A'; a.dirty = true;
+  v3ApplyEnc(blob, keys);
+  const on = v3EncSlotOff(0, 0), oa = v3EncSlotOff(2, 0);
+  check('V3 encryption: Normal "0123" → 01 23 00…, length 4 digits', blob[on + 19] === 0x01 && blob[on + 20] === 0x23 && blob[on + 21] === 0 && blob[on + 50] === 0 && blob[on + 18] === 4);
+  check('V3 encryption: ARC4 14 digits → 7 bytes + 0x00 fill, length 7', blob[oa + 25] === 0x0a && blob[oa + 26] === 0 && blob[oa + 18] === 7);
+  check('V3 encryption: keyFull = all 32 bytes as hex (OEM display source)', (v3ParseEnc(blob).find((k) => k.keyType === 0 && k.index === 0) as any).keyFull.startsWith('0123000000'));
 }
 
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──

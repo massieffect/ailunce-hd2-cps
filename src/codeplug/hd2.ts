@@ -28,9 +28,9 @@ export const OFF = {
 // Every list block is [u16 count][maxCount × u16 index][maxCount × record].
 const listBase = (off: number, maxCount: number) => off + 2 + maxCount * 2;
 /** Rebuild a list block's count + identity index + records from raw-baseline entries. */
-function writeListBlock(blob: Buffer, off: number, maxCount: number, rec: number, entries: { raw?: string }[], overlay: (o: number, e: any) => void): void {
+function writeListBlock(blob: Buffer, off: number, maxCount: number, rec: number, entries: { raw?: string }[], overlay: (o: number, e: any) => void, itemStart?: number): void {
   const n = Math.min(entries.length, maxCount);
-  const base = listBase(off, maxCount);
+  const base = itemStart !== undefined ? off + itemStart : listBase(off, maxCount);
   blob.writeUInt16LE(n, off);
   // Only (re)write the used index entries + used records. Unused slots keep their original bytes
   // (each block uses its own fill convention) so an unchanged block round-trips byte-identical.
@@ -130,7 +130,7 @@ export interface Channel {
   mode: string;
   bwCode: number;        // byte15 bits0-1
   bandwidth: string;
-  pwCode: number;        // byte15 bits2-3
+  pwCode: number;        // OEM level 0 Extra Low/1 Low/2 Middle/3 High = byte30 b0 ? 0 : byte15 b2-3 + 1
   power: string;
   // shared
   admit: number;         // byte29 bits6-7
@@ -244,8 +244,12 @@ function parseChannelRecord(r: Buffer, num: number): Channel {
     const tx = r.readUInt32LE(20);
     const modeCode = gb(r, 14, 4, 4);
     const bwCode = gb(r, 15, 0, 2);
-    const pwCode = gb(r, 15, 2, 2);
-    const tc = r[39] | (r[40] << 8) | (r[41] << 16);
+    // OEM ChannelPower (HD2ReadUtil): OneHalfPower (byte30 b0) ? 0 Extra Low : ChPower (byte15 b2-3) + 1.
+    // Stored ChPower 0/1/2 = Low/Middle/High; Extra Low is ONLY the 0.5W bit. pwCode = the OEM's displayed level.
+    const pwCode = gb(r, 30, 0, 1) ? 0 : gb(r, 15, 2, 2) + 1;
+    // OEM HD2_Channel ByteField(39|52|56|59, 3, …, false) = BIG-endian 24-bit (b0<<16|b1<<8|b2) — proven vs the OEM parser 2026-12-20.
+    const be24 = (i: number) => (r[i] << 16) | (r[i + 1] << 8) | r[i + 2];
+    const tc = be24(39);
     return {
       num, name,
       rxMHz: rx === 0xffffffff ? 0 : rx / 1e6,
@@ -257,7 +261,8 @@ function parseChannelRecord(r: Buffer, num: number): Channel {
       scanList: gb(r, 32, 0, 7), autoScan: !!gb(r, 32, 7, 1),
       freqStep: gb(r, 31, 4, 4), vox: !!gb(r, 30, 7, 1), voxLevel: gb(r, 31, 0, 4),
       talkaround: gb(r, 30, 3, 2),
-      rxTone: decodeTone(r.readUInt16LE(24)), txTone: decodeTone(r.readUInt16LE(27)),
+      // OEM HD2_Channel ByteField(24|27, 2, …, false) = BIG-endian u16 (proven vs the running OEM 2026-12-20: 54 30 = 107.2).
+      rxTone: decodeTone(r.readUInt16BE(24)), txTone: decodeTone(r.readUInt16BE(27)),
       squelch: r[26], scramble: !!gb(r, 30, 5, 1), companding: !!gb(r, 30, 6, 1),
       colorCode: gb(r, 37, 0, 4), slot: gb(r, 37, 4, 1), rxGroup: r[38],
       txContact: tc & 0x7ffff, txContactType: (tc >> 19) & 1, txContactValid: !!((tc >> 20) & 1), dmrMode: gb(r, 37, 5, 3),
@@ -270,9 +275,9 @@ function parseChannelRecord(r: Buffer, num: number): Channel {
       gpsInterval: r[55],
       dtmfCallId: asciiTrim(r.subarray(35, 37)),
       // 0x7ffff = "no contact" sentinel → show as 0/None (apply maps 0 back to 0x7ffff)
-      gpsContact: c19none(r[52] | (r[53] << 8) | (r[54] << 16)),
-      stunContact: c19none(r[56] | (r[57] << 8) | (r[58] << 16)),
-      wakeContact: c19none(r[59] | (r[60] << 8) | (r[61] << 16)),
+      gpsContact: c19none(be24(52)),
+      stunContact: c19none(be24(56)),
+      wakeContact: c19none(be24(59)),
       raw: Buffer.from(r).toString('base64'),
     };
 }
@@ -286,7 +291,6 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   if (e.txMHz !== undefined) blob.writeUInt32LE(Math.round(e.txMHz * 1e6), o + 20);
   if (e.modeCode !== undefined) sb(blob, o + 14, 4, 4, e.modeCode);
   if (e.bwCode !== undefined) sb(blob, o + 15, 0, 2, e.bwCode);
-  if (e.pwCode !== undefined) sb(blob, o + 15, 2, 2, e.pwCode);
   if (e.admit !== undefined) sb(blob, o + 29, 6, 2, e.admit);
   if (e.tot !== undefined) sb(blob, o + 29, 0, 6, e.tot);
   if (e.scanList !== undefined) sb(blob, o + 32, 0, 7, e.scanList);
@@ -295,8 +299,8 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   if (e.vox !== undefined) sb(blob, o + 30, 7, 1, e.vox ? 1 : 0);
   if (e.voxLevel !== undefined) sb(blob, o + 31, 0, 4, e.voxLevel);
   if (e.talkaround !== undefined) sb(blob, o + 30, 3, 2, e.talkaround);
-  if (e.rxTone !== undefined) blob.writeUInt16LE(encodeTone(blob.readUInt16LE(o + 24), e.rxTone), o + 24);
-  if (e.txTone !== undefined) blob.writeUInt16LE(encodeTone(blob.readUInt16LE(o + 27), e.txTone), o + 27);
+  if (e.rxTone !== undefined) blob.writeUInt16BE(encodeTone(blob.readUInt16BE(o + 24), e.rxTone), o + 24);
+  if (e.txTone !== undefined) blob.writeUInt16BE(encodeTone(blob.readUInt16BE(o + 27), e.txTone), o + 27);
   if (e.squelch !== undefined) blob[o + 26] = e.squelch & 0xff;
   if (e.scramble !== undefined) sb(blob, o + 30, 5, 1, e.scramble ? 1 : 0);
   if (e.companding !== undefined) sb(blob, o + 30, 6, 1, e.companding ? 1 : 0);
@@ -306,11 +310,11 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   if (e.dmrMode !== undefined) sb(blob, o + 37, 5, 3, e.dmrMode);
   if (e.radioId !== undefined) blob[o + 42] = e.radioId & 0xff;
   if (e.txContact !== undefined || e.txContactType !== undefined || e.txContactValid !== undefined) {
-    let tc = blob[o + 39] | (blob[o + 40] << 8) | (blob[o + 41] << 16);
+    let tc = (blob[o + 39] << 16) | (blob[o + 40] << 8) | blob[o + 41];   // big-endian (OEM)
     if (e.txContact !== undefined) tc = (tc & ~0x7ffff) | (e.txContact & 0x7ffff);
     if (e.txContactType !== undefined) tc = (tc & ~(1 << 19)) | ((e.txContactType & 1) << 19);
     if (e.txContactValid !== undefined) tc = (tc & ~(1 << 20)) | ((e.txContactValid ? 1 : 0) << 20);
-    blob[o + 39] = tc & 0xff; blob[o + 40] = (tc >> 8) & 0xff; blob[o + 41] = (tc >> 16) & 0xff;
+    blob[o + 39] = (tc >> 16) & 0xff; blob[o + 40] = (tc >> 8) & 0xff; blob[o + 41] = tc & 0xff;
   }
   if (e.rxAllColorCode !== undefined) sb(blob, o + 47, 2, 1, e.rxAllColorCode ? 1 : 0);
   if (e.rxAllPrivateCall !== undefined) sb(blob, o + 47, 3, 1, e.rxAllPrivateCall ? 1 : 0);
@@ -324,6 +328,11 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   if (e.tailElim !== undefined) sb(blob, o + 15, 4, 2, e.tailElim);
   if (e.dtmfEnable !== undefined) sb(blob, o + 30, 1, 1, e.dtmfEnable ? 1 : 0);
   if (e.halfPower !== undefined) sb(blob, o + 30, 0, 1, e.halfPower ? 1 : 0);
+  // OEM HD2WriteUtil: ChPower = level==0 ? (kept) : level-1; OneHalfPower = level==0. Applied after halfPower so the level wins.
+  if (e.pwCode !== undefined) {
+    if (e.pwCode === 0) sb(blob, o + 30, 0, 1, 1);
+    else { sb(blob, o + 15, 2, 2, Math.min(3, e.pwCode - 1)); sb(blob, o + 30, 0, 1, 0); }
+  }
   if (e.emergencySystem !== undefined) blob[o + 33] = e.emergencySystem & 0xff;
   if (e.pttIdType !== undefined) sb(blob, o + 34, 4, 2, e.pttIdType);
   if (e.dtmfSystem !== undefined) sb(blob, o + 34, 0, 4, e.dtmfSystem);
@@ -333,7 +342,7 @@ function applyChannelAt(blob: Buffer, o: number, e: Partial<Channel>): void {
   if (e.powerFixed !== undefined) sb(blob, o + 15, 7, 1, e.powerFixed ? 1 : 0);
   if (e.gpsInterval !== undefined) blob[o + 55] = e.gpsInterval & 0xff;
   if (e.dtmfCallId !== undefined) { const nb = Buffer.alloc(2, 0); Buffer.from(e.dtmfCallId.slice(0, 2), 'latin1').copy(nb); nb.copy(blob, o + 35); }
-  const setC19 = (off: number, v: number) => { const id = v < 0 ? 0x7ffff : (v & 0x7ffff); const c = blob[off] | (blob[off + 1] << 8) | (blob[off + 2] << 16); const nc = (c & ~0x7ffff) | id; blob[off] = nc & 0xff; blob[off + 1] = (nc >> 8) & 0xff; blob[off + 2] = (nc >> 16) & 0xff; };
+  const setC19 = (off: number, v: number) => { const id = v < 0 ? 0x7ffff : (v & 0x7ffff); const c = (blob[off] << 16) | (blob[off + 1] << 8) | blob[off + 2]; const nc = (c & ~0x7ffff) | id; blob[off] = (nc >> 16) & 0xff; blob[off + 1] = (nc >> 8) & 0xff; blob[off + 2] = nc & 0xff; };   // big-endian (OEM)
   if (e.gpsContact !== undefined) setC19(o + 52, e.gpsContact);
   if (e.stunContact !== undefined) setC19(o + 56, e.stunContact);
   if (e.wakeContact !== undefined) setC19(o + 59, e.wakeContact);
@@ -494,11 +503,12 @@ export function writeQuickTextData(blob: Buffer, items: QuickTextEdit[]): void {
   });
 }
 
-// ---- DTMF systems (HD2_DTMFInfo, block 15 @635648): 4 × 208-byte. name@0(14),
-// codeLength@14 bits4-7, signaling@14 bits0-3. The code sequence is preserved via raw. ----
+// ---- DTMF systems (HD2_DTMFInfo, block 15 @635648) = OEM ByteModel(0, 842, count@0, 2, itemStart 82, itemLen 190, max 4):
+// [u16 count][4 × u16 index][72-byte DTMF Setting @+10][4 × 190-byte record @+82]. (The old 208-byte records @+10
+// overlapped DTMF Setting — a list edit would have overwritten it. Fixed vs the OEM parser 2026-12-20.) ----
 export const DTMF_TYPE = 15;
-const DTMF_MAX = 4, DTMF_REC = 208;
-export const DTMF_BLOCK_LEN = 2 + DTMF_MAX * 2 + DTMF_MAX * DTMF_REC; // 842
+const DTMF_MAX = 4, DTMF_REC = 190, DTMF_ITEM0 = 82;
+export const DTMF_BLOCK_LEN = DTMF_ITEM0 + DTMF_MAX * DTMF_REC; // 842
 export const DTMF_SIGNALING = ['None', 'DTMF', '2-Tone', '5-Tone'];
 // HD2_DTMFInfo: name@0(14), codeLength@14[4:4], signaling@14[0:4], groupCode@15[4:4], intermediateCode@15[0:4],
 // FastCall1-10 @16/32/48/…/160 (16 ASCII each), encodingEnable@176 bit1, decodingEnable@176 bit0.
@@ -506,7 +516,7 @@ export interface DtmfSys { num: number; name: string; codeLength: number; signal
 export type DtmfEdit = Partial<DtmfSys> & { name: string; codeLength: number; signaling: number; raw?: string };
 export function parseDtmf(blob: Buffer): DtmfSys[] {
   const count = blob.readUInt16LE(OFF.dtmfData);
-  const base = listBase(OFF.dtmfData, DTMF_MAX);
+  const base = OFF.dtmfData + DTMF_ITEM0;
   const out: DtmfSys[] = [];
   for (let i = 0; i < Math.min(count, DTMF_MAX); i++) {
     const r = base + i * DTMF_REC;
@@ -524,7 +534,7 @@ export function writeDtmfData(blob: Buffer, items: DtmfEdit[]): void {
     if (tt.groupCode !== undefined || tt.intermediateCode !== undefined) blob[o + 15] = (((tt.groupCode ?? 0) & 0x0f) << 4) | ((tt.intermediateCode ?? 0) & 0x0f);
     if (tt.fastCalls) for (let k = 0; k < 10; k++) { const fb = Buffer.alloc(16, 0); Buffer.from((tt.fastCalls[k] || '').slice(0, 16), 'latin1').copy(fb); fb.copy(blob, o + 16 + k * 16); }
     if (tt.encodingEnable !== undefined || tt.decodingEnable !== undefined) blob[o + 176] = (blob[o + 176] & ~0x03) | (tt.encodingEnable ? 0x02 : 0) | (tt.decodingEnable ? 0x01 : 0);
-  });
+  }, DTMF_ITEM0);
 }
 
 // ---- DMR Basic (HD2_DMRSetting, block 34 @205330, single 16-byte struct):
@@ -719,20 +729,32 @@ export function applyFmSetting(blob: Buffer, e: FmSettingEdit): void {
   if (e.workCH !== undefined) blob[F + 4] = (blob[F + 4] & ~0x1f) | (e.workCH & 0x1f);
 }
 
+// OEM FM List = SLOT-addressed (HD2ReadUtil / ToValidByteArrayFromList): index[k] = row (0 = the "VFO" row, 1..32), record at
+// ItemStart + row×22. num = that row. (Was dense + 1-based, so Massi showed the VFO row's frequency as preset "1".)
 export function parseFm(blob: Buffer): FmPreset[] {
   const listOff = FM_LIST();
   const count = blob.readUInt16LE(listOff);
   if (count > FM_MAX) return [];
   const base = listBase(listOff, FM_MAX);
   const out: FmPreset[] = [];
-  for (let i = 0; i < count; i++) {
-    const r = base + i * FM_REC;
-    out.push({ num: i + 1, name: asciiTrim(blob.subarray(r, r + 14)), freqMHz: blob.readUInt32LE(r + 14) / 1e6, raw: Buffer.from(blob.subarray(r, r + FM_REC)).toString('base64') });
+  for (let k = 0; k < count; k++) {
+    const row = blob.readUInt16LE(listOff + 2 + k * 2);
+    if (row >= FM_MAX) continue;
+    const r = base + row * FM_REC;
+    out.push({ num: row, name: asciiTrim(blob.subarray(r, r + 14)), freqMHz: blob.readUInt32LE(r + 14) / 1e6, raw: Buffer.from(blob.subarray(r, r + FM_REC)).toString('base64') });
   }
   return out;
 }
 export function writeFmData(blob: Buffer, items: FmEdit[]): void {
-  writeListBlock(blob, FM_LIST(), FM_MAX, FM_REC, items, (o, p: FmEdit) => {
+  const listOff = FM_LIST(), base = listBase(listOff, FM_MAX);
+  const list = items.filter((p) => Number.isInteger(p.num) && (p.num as number) >= 0 && (p.num as number) < FM_MAX).slice(0, FM_MAX);
+  blob.writeUInt16LE(list.length, listOff);
+  list.forEach((p, k) => {
+    const row = p.num as number;
+    blob.writeUInt16LE(row, listOff + 2 + k * 2);
+    const o = base + row * FM_REC;
+    const raw = p.raw ? Buffer.from(p.raw, 'base64') : Buffer.alloc(FM_REC, 0xff);
+    Buffer.from(raw.subarray(0, FM_REC)).copy(blob, o);
     const nb = Buffer.alloc(14, 0); Buffer.from((p.name || '').slice(0, 14), 'latin1').copy(nb); nb.copy(blob, o);
     blob.writeUInt32LE(Math.round((p.freqMHz || 0) * 1e6), o + 14);
   });
@@ -1044,7 +1066,8 @@ export interface EncKey {
   index: number;     // 0..31 slot within the group
   enabled: boolean;  // slot actually holds a key (alias or non-zero key bytes)
   alias: string;     // name (<=16 chars)
-  keyHex: string;    // key bytes as hex
+  keyHex: string;    // key bytes as hex (trailing 0xff trimmed)
+  keyFull?: string;  // all 32 key bytes as UPPERCASE hex — the OEM page shows keyFull.slice(0, tab width)
   length: number;    // key length in bytes
   id: number;        // slot id (u16)
   typeByte: number;  // raw type byte @51
@@ -1052,7 +1075,7 @@ export interface EncKey {
   dirty?: boolean;   // UI sets this when the user edits the slot; only dirty slots are overlaid
 }
 
-function encSlotOff(keyType: number, index: number): number {
+export function encSlotOff(keyType: number, index: number): number {
   return OFF.encryptInfo + keyType * ENC_GROUP_LEN + ENC_HEADER + index * ENC_REC;
 }
 
@@ -1068,7 +1091,7 @@ export function parseEncryption(blob: Buffer): EncKey[] {
       out.push({
         keyType: kt, index: i, enabled: end > 0,
         alias: asciiTrim(slot.subarray(0, 16)),
-        keyHex, length: end,
+        keyHex, length: end, keyFull: Buffer.from(keyBytes).toString('hex').toUpperCase(),
         id: slot.readUInt16LE(16),
         typeByte: slot[51],
         raw: Buffer.from(slot).toString('base64'),
@@ -1090,11 +1113,12 @@ export function applyEncryption(blob: Buffer, keys: EncKey[]): void {
     if (!k.dirty) continue;                 // untouched slot: keep original bytes exactly
     // alias (16 ASCII, zero-padded)
     const nb = Buffer.alloc(16, 0); Buffer.from(k.alias.slice(0, 16), 'latin1').copy(nb); nb.copy(blob, o);
-    // key bytes, padded to 32 with 0xff (0xff = unused), length byte = key length
-    const bytes = Buffer.alloc(32, 0xff);
-    const kb = Buffer.from((k.keyHex || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 64), 'hex');
-    kb.copy(bytes); bytes.copy(blob, o + 19);
-    blob[o + 18] = kb.length;
+    // OEM HD2WriteUtil + ByteField(19, 32, HEX): key string → bytes, remainder 0x00 (HexStrTobyte into a zeroed array);
+    // length byte @18 = hex-digit count for Normal/Enhanced (types 0/1), byte count for ARC4/AES128/AES256.
+    const hex = (k.keyHex || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 64);
+    const bytes = Buffer.alloc(32, 0x00);
+    Buffer.from(hex.length % 2 ? hex.slice(0, -1) : hex, 'hex').copy(bytes); bytes.copy(blob, o + 19);
+    blob[o + 18] = k.keyType <= 1 ? hex.length : Math.floor(hex.length / 2);
   }
 }
 

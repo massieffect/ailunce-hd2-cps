@@ -3178,7 +3178,7 @@ function renderV3Grid() {
     const dig = c.modeCode === 1;
     return `<tr data-s="${slot}"><td class="num">${label}</td><td class="num">${f5(c.rxMHz)}</td><td class="num">${f5(c.txMHz)}</td><td>${esc(c.name)}</td>
       <td>${dig ? 'Digital' : 'Analog'}</td><td>${esc(label2(BWS, c.bwCode))}</td><td>${esc(label2(PWS, c.pwCode))}</td>
-      <td>${dig ? '' : esc(toneLabel(c.rxTone).replace(/^Off$/i, 'OFF'))}</td><td>${dig ? '' : esc(toneLabel(c.txTone).replace(/^Off$/i, 'OFF'))}</td><td class="pencil" title="Edit">✎</td></tr>`;
+      <td${dig ? ' class="muted"' : ''}>${esc(toneLabel(c.rxTone).replace(/^Off$/i, 'OFF'))}</td><td${dig ? ' class="muted"' : ''}>${esc(toneLabel(c.txTone).replace(/^Off$/i, 'OFF'))}</td><td class="pencil" title="Edit">✎</td></tr>`;   // OEM: digital rows show the tone greyed
   };
   const label2 = (l: [number, string][], v: number) => l.find(([x]) => x === v)?.[1] ?? String(v);
   const rows = [row(-1, 'VFOA'), row(-2, 'VFOB')];
@@ -7404,19 +7404,26 @@ function renderEnc() {
   }
   const len = V3_ENC_TABS.find(([t]) => t === encType)?.[2] ?? 64;
   const rows = encryption.filter((k) => k.keyType === encType && k.index < 16);
+  // 1:1 the OEM HD2 EncryptList: No. | Key Value only (no alias column). Shown = the first <tab width> hex digits of the
+  // 32 stored key bytes (empty slots read FFFF…); edits keep hex only, cut to the width, and on blur pad LEFT with '0'
+  // to the width (OEM EncryptPasswordOnBlur).
+  const shown = (k: EncKey) => ((k as any).keyFull ?? k.keyHex ?? '').toUpperCase().slice(0, len);
   $('encRows').innerHTML = rows.map((k) => `<tr data-ki="${k.index}">
     <td class="num">${k.index + 1}</td>
-    <td><input type="text" class="e-key" maxlength="${len}" value="${esc(k.keyHex)}" style="width:${Math.min(560, 40 + len * 9)}px;font-family:ui-monospace,monospace"></td>
-    <td><input type="text" class="e-alias" maxlength="16" value="${esc(k.alias)}" style="width:150px"></td></tr>`).join('');
+    <td><input type="text" class="e-key" maxlength="${len}" value="${esc(shown(k))}" style="width:${Math.min(560, 40 + len * 9)}px;font-family:ui-monospace,monospace"></td></tr>`).join('');
   $('encRows').querySelectorAll<HTMLTableRowElement>('tr[data-ki]').forEach((tr) => {
     const k = encryption.find((x) => x.keyType === encType && x.index === parseInt(tr.dataset.ki!, 10))!;
-    tr.querySelector<HTMLInputElement>('.e-alias')!.addEventListener('input', (e) => { k.alias = (e.target as HTMLInputElement).value; k.dirty = true; encDirty = true; });
-    tr.querySelector<HTMLInputElement>('.e-key')!.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement; const raw = t.value;
+    const inp = tr.querySelector<HTMLInputElement>('.e-key')!;
+    inp.addEventListener('input', () => {
+      const raw = inp.value;
       // Paste the OEM CPS key string (base64-style) → real hex; otherwise hex only, OEM fixed length.
       let hex = /[^0-9a-fA-F]/.test(raw) && raw.length > len ? oemAesToHex(raw) : raw.replace(/[^0-9a-fA-F]/g, '');
-      hex = hex.toUpperCase().slice(0, len); t.value = hex;
-      k.keyHex = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true; k.enabled = hex.length > 0;
+      inp.value = hex.toUpperCase().slice(0, len);
+    });
+    inp.addEventListener('change', () => {
+      const hex = inp.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase().slice(0, len).padStart(len, '0');
+      inp.value = hex;
+      k.keyHex = hex; (k as any).keyFull = hex; k.length = Math.floor(hex.length / 2); k.dirty = true; encDirty = true; k.enabled = true;
     });
   });
 }
@@ -8203,7 +8210,8 @@ function renderFmSetting() {
   g('fmVfoFreq').value = String(d.vfoFreq);
   fillSelect('fmWorkMode', d.workMode, FM_WORKMODE);
   // OEM Work Channel = a dropdown of the preset numbers that hold a frequency (value n-1, label n).
-  const wc: [number, string][] = fm.map((p, k): [number, string] => [k, String(k + 1)]).filter(([k]) => (fm[k]?.freqMHz ?? 0) > 0);
+  // OEM WorkCHList: list rows with FMNum > 0 and a frequency → Id = FMNum − 1, label = FMNum.
+  const wc: [number, string][] = fm.filter((p) => p.num > 0 && p.freqMHz > 0).map((p): [number, string] => [p.num - 1, String(p.num)]);
   fillSelect('fmWorkCH', d.workCH, wc.length ? wc : [[d.workCH, String(d.workCH + 1)]]);
   g('fmRadioSwitch').checked = d.radioSwitch;
   g('fmRadioDW').checked = d.radioDW;
@@ -8772,24 +8780,26 @@ $('sc-del').onclick = () => {
 // ---- FM presets ----
 let fmSel = -1;
 function renderFm() {
+  // 1:1 the OEM HD2 FM List: rows VFO + 1..32 are the FM list slots 0..32 (slot-addressed; num = row). The OEM page has no
+  // VFO-frequency field — the "VFO" row IS list slot 0 (the FM-setting VFOFreq is never shown or edited by the OEM).
   setCount('c-fm', fm.length ? String(fm.length) : '');
-  const vfo = parseFloat((document.getElementById('fmVfoFreq') as HTMLInputElement | null)?.value ?? '') || 0;
-  const row = (key: string, lab: string, v: number) => `<tr data-k="${key}"><td class="num">${lab}</td><td><input type="text" class="fm-freq" value="${v ? v.toFixed(1) : ''}" style="width:120px"></td></tr>`;
-  $('fmRows').innerHTML = row('vfo', 'VFO', vfo) + Array.from({ length: 32 }, (_, k) => row(String(k), String(k + 1), fm[k]?.freqMHz ?? 0)).join('');
+  const at = (r: number) => fm.find((p) => p.num === r);
+  const row = (r: number) => `<tr data-k="${r}"><td class="num">${r === 0 ? 'VFO' : r}</td><td><input type="text" class="fm-freq" value="${at(r)?.freqMHz ? at(r)!.freqMHz.toFixed(1) : ''}" style="width:120px"></td></tr>`;
+  $('fmRows').innerHTML = Array.from({ length: 33 }, (_, r) => row(r)).join('');
   $('fmRows').querySelectorAll<HTMLTableRowElement>('tr[data-k]').forEach((tr) => {
     const inp = tr.querySelector<HTMLInputElement>('.fm-freq')!;
     inp.addEventListener('change', () => {
-      let f = parseFloat(inp.value); const ok = Number.isFinite(f) && f >= 76 && f <= 108;
-      if (!ok) { f = 0; inp.value = ''; } else inp.value = f.toFixed(1);
-      if (tr.dataset.k === 'vfo') { (document.getElementById('fmVfoFreq') as HTMLInputElement).value = ok ? String(f) : ''; fmSettingDirty = true; return; }
-      const k = parseInt(tr.dataset.k!, 10);
-      if (!ok) { if (k < fm.length) { fm.splice(k, 1); fm.forEach((p, n) => { p.num = n + 1; }); fmDirty = true; renderFm(); renderFmSetting(); } return; }
-      if (k < fm.length) fm[k].freqMHz = f; else fm.push({ num: fm.length + 1, name: '', freqMHz: f });
-      fmDirty = true; if (k >= fm.length - 1) { renderFm(); renderFmSetting(); }
+      const r = parseInt(tr.dataset.k!, 10);
+      const f = parseFloat(inp.value); const ok = Number.isFinite(f) && f >= 76 && f <= 108;
+      const cur = at(r);
+      if (!ok) { inp.value = ''; if (cur) fm.splice(fm.indexOf(cur), 1); }
+      else { inp.value = f.toFixed(1); if (cur) cur.freqMHz = f; else fm.push({ num: r, name: '', freqMHz: f }); }
+      fm.sort((a, b) => a.num - b.num);
+      fmDirty = true; renderFm(); renderFmSetting();
     });
   });
 }
-$('fm-add').onclick = () => { fm.push({ num: fm.length + 1, name: '', freqMHz: 100.0 }); fmDirty = true; renderFm(); };
+$('fm-add').onclick = () => { const r = Array.from({ length: 32 }, (_, k) => k + 1).find((k) => !fm.some((p) => p.num === k)); if (r === undefined) return; fm.push({ num: r, name: '', freqMHz: 100.0 }); fm.sort((a, b) => a.num - b.num); fmDirty = true; renderFm(); };
 $('fm-del').onclick = () => { if (fmSel < 0) return; fm.splice(fmSel, 1); fmSel = -1; ($<HTMLButtonElement>('fm-del')).disabled = true; fmDirty = true; renderFm(); };
 
 // ---- one touch calls (6 fixed slots) ----

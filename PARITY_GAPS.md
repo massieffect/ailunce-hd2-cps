@@ -239,8 +239,30 @@ Bytes changed: settings 1, zones 2, channels 132, VFO 4, elsewhere 0. **The OEM 
 which also proves the radio accepts a slot list with a hole. Restored with `dist/hd2write.mjs` (now also restores `chData` +
 `vfoChData`) → re-read **byte-identical** to the backup.
 
+**🔬 OEM-AS-ORACLE for the V3 (2026-12-20): the real RetevisCps 1.4.7 now runs NATIVELY on macOS** (`~/massi-config/v3host`:
+the .NET single-file bundle extracted → 32-bit/R2R flags stripped → a Blazor-Server host serves the OEM's own Blazor UI to a
+browser; `RJCP.SerialPortStream` replaced by a System.IO.Ports shim that also logs every byte). It read his V3 cleanly
+(read-only frames only). Two oracles: (1) the OEM UI's own channel grid, (2) the OEM parser `HD2ReadUtil.GetDataByReadBytes`
+run headless on Massi's 1,065,300-byte read (`v3host/oracle`) → `tools/v3oracle_cmp.mts` compares **301 fields across all 21
+sections**. Bugs it found, all fixed + `npm run verify` anchors:
+- **TX Power showed one level low and an edit wrote the wrong level.** OEM: level = `OneHalfPower(byte30 b0) ? Extra Low :
+  ChPower(byte15 b2-3) + 1` (stored 0/1/2 = Low/Middle/High); write = Extra Low sets only the 0.5W bit. 201/201 rows match.
+- **Every CTCSS/DCS tone was mis-decoded** (Massi read the u16 little-endian; OEM ByteField(…, false) = big-endian:
+  `54 30` = 107.2, `90 59` = D131N). Same for the 24-bit **TX Contact / GPS / Stun / Wake-up contacts** (bytes 39/52/56/59).
+- **DTMF list sat on top of DTMF Setting** (OEM ByteModel: items start +82, 190 bytes; Massi used +10 / 208 → a DTMF-list edit
+  would have overwritten DTMF Setting).
+- **FM List shifted one row + bound the wrong field**: the OEM list is slot-addressed (index = row, row 0 = "VFO"); the OEM page
+  has no VFO-frequency input (Massi's VFO row edited the hidden FMSetting VFOFreq).
+- **Encryption**: OEM page = No. | Key Value only (Massi had an extra Alias column); shows the first N hex digits of the 32 key
+  bytes (empty = FFFF…); edits pad LEFT with '0' to the width; write = key bytes + 0x00 fill, length byte = digits (Normal) /
+  bytes (ARC4/AES).
+- Grid: digital rows show the tone greyed (OEM), not blank.
+After the fixes: OEM parser vs Massi = 0 mismatches except zones — his radio runs **MassiOS 32-ch zones**, which the stock OEM
+parser cannot read (Massi auto-detects; zones stay HW-proven by the 12-20 insert/restore test).
+
 **Still open (why V3 stays Beta):**
-- On-air check of one channel's Band Width / Power (the 2026-12-19 label tables changed which code an edit writes).
+- Screen-by-screen UI audit vs the running OEM pages (now possible on this Mac) — field coverage per page.
+- A HW write proof of the fixed encoders (power/tone/contact/DTMF/FM/key) read back by the OEM.
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

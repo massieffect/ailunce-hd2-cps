@@ -1010,10 +1010,11 @@ export function encodeV1Vfos(get: EncGet, set: EncSet, v: Partial<V1Vfos>): void
 // OEM-ORACLE 2026-12-19: ticking Region 2 / Region 3 in the OEM V1.10 CPS changes ONLY 8 little-endian u16 BCD values
 // (MHz×10) at OEM-image offset 0xB7050. The OEM's own pack routine (HD2 v1.10.exe 0x620260, disassembled) copies that
 // 16-byte table from a separate buffer that the CPS sends with a `68 0e 01 01 .. .. 10 00 00 00` frame — i.e. radio
-// BANK 0x0E, address 0 (NOT bank 0x31; an earlier same-day "block 0x1E20" guess from a linear image map was wrong and
-// was never written to a radio). Order: RX(A) min,max · TX(A) min,max · RX(B) min,max · TX(B) min,max. There is no
-// separate "region" byte. ⚠ Live radio read/write of bank 0x0E is NOT implemented (no 0x0E read seen on the wire yet) —
-// the table is read/written only inside .tw files (image 0xB7050); see PARITY_GAPS.md.
+// write bank 0x0E, address 0 (NOT bank 0x31; an earlier same-day "block 0x1E20" guess from a linear image map was wrong
+// and was never written to a radio). Order: RX(A) min,max · TX(A) min,max · RX(B) min,max · TX(B) min,max. No separate
+// "region" byte. ✅ LIVE READ = bank 0x0D @0, 16 bytes — captured from the OEM V1.10 Read on his radio 2026-12-20
+// (`68 0d 00 01 00 ef 10 00 00 00 10` → 60 13 40 17 60 13 40 17 00 40 00 48 00 40 00 48 = 136-174/136-174/400-480/400-480);
+// `C7000Session.readFreqset()`. ⚠ Live WRITE (bank 0x0E) is still not implemented — needs one OEM write capture.
 export const FREQSET_TW_OFFSET = 0xb7050;
 export type V1FreqRange = [number, number];
 export interface V1Freqset { rxA: V1FreqRange; txA: V1FreqRange; rxB: V1FreqRange; txB: V1FreqRange }
@@ -1271,7 +1272,10 @@ export async function readV1(
   for (const a of [0x0000, 0x0080, 0x0100, 0x0180]) fsPageMap.set(a, (await session.readSmall(a)) ?? Buffer.alloc(0x80, 0xff));
   const fsGet = (addr: number): number => { const p = fsPageMap.get(addr - (addr % ENC_PM_PAGE)); return p ? p[addr % ENC_PM_PAGE] : 0xff; };
   const vfos = parseV1Vfos(fsGet);
-  const freqset: V1Freqset | null = null;   // bank 0x0E — live read not implemented (see FreqSet note)
+  // FreqSet table = bank 0x0D @0, 16 bytes (OEM capture 2026-12-20). Sessions without it (old callers) → null.
+  const fsRaw: Buffer | null = typeof (session as any).readFreqset === 'function' ? await (session as any).readFreqset() : null;
+  const fsParsed = fsRaw && fsRaw.length >= 16 ? parseV1Freqset(fsRaw) : null;
+  const freqset: V1Freqset | null = fsParsed && (Object.values(fsParsed) as V1FreqRange[]).every((r) => r.every((x: number) => Number.isFinite(x))) ? fsParsed : null;
 
   // Radio info — serial + manufacture date at 0x0F 0xE000; model name in the settings region @0x295C.
   const clean = (b: Buffer) => b.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();

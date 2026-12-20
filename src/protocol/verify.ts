@@ -120,6 +120,7 @@ import {
 } from '../codeplug/mototrbo.js';
 import { buildDeviceFeatures, CFS_FEATURE_ORDER, CFS_LABELS } from '../codeplug/mototrbo_tables.js';
 import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
+import { c7000Checksum, buildCmd as c7000BuildCmd } from './c7000frame.js';
 import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
 import { parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
@@ -2089,6 +2090,15 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('V3 settings: no-op parse→apply byte-identical (incl. 90/93)', e3.equals(sb));
   }
   check('V3 VFOA/VFOB: unread block (0xff) → no VFO rows (never written)', v3ParseVfo(Buffer.alloc(1065300, 0xff)).length === 0);
+}
+
+// ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
+{
+  const oemFrame = '680d000100ef1000000010';
+  const built = c7000BuildCmd(0x0d, 0, 0x10).toString('hex'); void c7000Checksum;
+  check('V1 FreqSet read frame = the OEM\'s (bank 0x0D, addr 0, size 0x10, checksum 0xEF)', built === oemFrame);
+  const fs = parseV1Freqset(Buffer.from('60134017601340170040004800400048', 'hex'));
+  check('V1 FreqSet: captured payload parses 136-174 / 136-174 / 400-480 / 400-480', JSON.stringify(fs) === JSON.stringify({ rxA: [136, 174], txA: [136, 174], rxB: [400, 480], txB: [400, 480] }));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -12,21 +12,9 @@
 
 import { SerialPort } from 'serialport';
 
-const FRAME_START = 0x68;
-const FRAME_END = 0x10;
+import { FRAME_START, FRAME_END, c7000Checksum, buildCmd } from '../protocol/c7000frame.js';
+export { c7000Checksum };
 export const C7000_BAUD = 120000;
-
-export function c7000Checksum(addr: number, size: number, b1: number): number {
-  if (b1 === 0x31) return (0xff - (0x15 + ((addr - 0x88) >> 8))) & 0xff;
-  return (0xff - (0x10 + ((addr >> 8) & 0xff) + (((addr & 0xff) + size - 1) >> 7))) & 0xff;
-}
-
-function buildCmd(b1: number, addr: number, size: number): Buffer {
-  return Buffer.from([
-    FRAME_START, b1, 0x00, 0x01, 0x00, c7000Checksum(addr, size, b1),
-    size & 0xff, (size >> 8) & 0xff, addr & 0xff, (addr >> 8) & 0xff, FRAME_END,
-  ]);
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -102,6 +90,8 @@ export class C7000Session {
   readSmall(addr: number): Promise<Buffer | null> { return this.read(0x0f, addr, 0x80); }
   /** large bank (0x31), one 1024-byte block by block index. */
   readBlock(blockIdx: number): Promise<Buffer | null> { return this.read(0x31, blockIdx, 0x400); }
+  /** FreqSet table: bank 0x0D, address 0, 16 bytes (OEM V1.10 Read, captured 2026-12-20: `68 0d 00 01 00 ef 10 00 00 00 10`). */
+  readFreqset(): Promise<Buffer | null> { return this.read(0x0d, 0, 0x10); }
 
   /**
    * Write one frame to bank `b1` at `addr`. 0x0F small writes carry 128 bytes at a byte address;

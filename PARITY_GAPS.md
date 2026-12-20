@@ -335,7 +335,7 @@ channel) and showed exactly Massi's values; an unedited save is byte-identical t
 **Codec bugs found + fixed (all OEM-oracle-proven, verify.ts anchors added):**
 - **"FreqSet band edges" at 0x0094/0x0098/0x0144/0x0148 were really the VFO-A / VFO-B channel records** (0x0080 / 0x0130). The
   old FreqSet editor would have overwritten the VFOs. VFO-A/B are now the first two Channel-grid rows (OEM), edited in the
-  channel dialog. FreqSet = 8 u16-BCD values in **radio bank 0x0E** (OEM pack routine) — editable and saved in `.tw` files;
+  channel dialog. FreqSet = 8 u16-BCD values — read live from **bank 0x0D** (OEM capture 2026-12-20; the pack routine's 0x0E is the write frame) — editable and saved in `.tw` files;
   live radio R/W of bank 0x0E is **not implemented** (refused, never guessed).
 - Setting offsets corrected: Wakeup Speed = 0x2976 hi nibble (Fast/Medium/Slow — the old 1-bit field couldn't hold Medium),
   **VOX Delay Time added** = 0x2976 lo nibble, Repeater Connect = 0x2988, RX Info Display Time = 0x299a+1, Alarm TX Time =
@@ -366,9 +366,17 @@ Zone Information + RX Group Lists (OEM three-pane); VFO Scan; DTMF (dropdown tim
 (OEM button frame, 30-row pager); Encryption (5 OEM tab captions).
 
 **Remaining V1 gaps (why it is Beta):**
-1. **Address Book Read/Write Contacts** — the V1 address-book serial transfer has not been captured; buttons shown disabled.
-2. **FreqSet to/from the radio** — bank 0x0E read/write not implemented (file only).
+1. **Address Book Read/Write Contacts** — OEM "Read Contacts" captured on his radio 2026-12-20: it reads bank-0x31 blocks in 8
+   areas (0x0000-0x0001, 0x1B75-0x1B83, 0x2050-0x21D7, 0x22C0, 0x3E35-0x3FCB, 0x4400, 0xE8CC-0xE8F3, 0xE918-0xEB16; 1369 blocks).
+   His address book is EMPTY (all 0xFF), so the record layout is still unknown → needs one OEM Write Contacts capture (owner
+   OK) or an address-book-carrying .tw. Buttons stay disabled until then.
+2. **FreqSet** — ✅ live READ done 2026-12-20: bank **0x0D** @0, 16 bytes (`68 0d 00 01 00 ef 10 00 00 00 10`, captured from the
+   OEM Read; `C7000Session.readFreqset()`; Massi app shows 136-174/136-174/400-480/400-480 = his radio). Live WRITE (bank 0x0E
+   per the OEM disassembly) still refused until one OEM write capture proves the frame.
 3. **"Update the Radio system time = No"** — the OEM's no-clock write frame isn't captured; "No" is disabled.
+**OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
+(recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests
+byte-identical** (config 0x0000-0x5B80, info page, every 0x31 region, FreqSet). Captures: `~/massi-config/cap/oem_*.log`.
 4. **Save after a live Read** (no `.tw` image yet) and **Write an opened `.tw` to the radio** (needs a Read first) — the OEM does both.
 5. Channel **Clear** button — exact OEM behaviour not verified; shown, inert with a note.
 6. Zones beyond 28 (Massi reads/writes the first 4 blocks of the zone region).

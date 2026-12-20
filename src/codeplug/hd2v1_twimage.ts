@@ -7,7 +7,8 @@
 //   img 0x010010–0x01004F  bank 0x0F 0xE000–0xE03F            (info page: serial / date — the live copy)
 //   img 0x010050–0x0A304F  bank 0x31 blocks 0x1B84–0x1DCF     (contacts, channels…)
 //   img 0x0A3050–0x0B704F  bank 0x31 blocks 0x21D8–0x2227     (RX group lists, zones)
-//   img 0x0B7050–0x0B705F  bank 0x0E 0x00–0x0F                (FreqSet IARU table)
+//   img 0x0B7050–0x0B705F  FreqSet IARU table, 16 bytes (radio READ = bank 0x0D @0, OEM capture 2026-12-20;
+//                          the OEM pack routine tags it 0x0E — the write bank is unproven until a write capture)
 //   img 0x0B7060–0x0B985F  bank 0x31 blocks 0x1DF8–0x1E01     (quick text)
 //   img 0x0B9860–0x10005F  bank 0x31 blocks 0x4000–0x4119     (address book)
 //   img 0x100060–0x10045F  bank 0x31 block 0x4280
@@ -23,7 +24,7 @@ const BLOCK_SEGS: Array<[number, number, number]> = [   // [firstBlock, lastBloc
   [0x4000, 0x4119, 0x0b9860],
   [0x4280, 0x4280, 0x100060],
 ];
-export const TW_FREQSET_OFFSET = 0x0b7050;   // bank 0x0E, 16 bytes
+export const TW_FREQSET_OFFSET = 0x0b7050;   // FreqSet, 16 bytes (read = bank 0x0D @0)
 
 function smallOff(addr: number): number | null {
   if (addr >= 0xe000 && addr < 0xe040) return 0x010010 + (addr - 0xe000);
@@ -50,6 +51,7 @@ export class TwImageSession {
     const o = blockOff(blk); if (o == null) return null;
     return Buffer.from(this.img.subarray(o, o + 0x400));
   }
+  async readFreqset(): Promise<Buffer | null> { return Buffer.from(this.img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16)); }
   async writeSmall(addr: number, data: Buffer): Promise<boolean> {
     for (let k = 0; k < data.length; k++) { const o = smallOff(addr + k); if (o == null) return false; this.img[o] = data[k]; }
     return true;
@@ -74,7 +76,7 @@ export function imageToTw(img: Buffer): Buffer { return Buffer.from(encodeTw(img
 /**
  * Compose an OEM-format codeplug image from a LIVE radio read (so Save works right after Read, as in the OEM): the whole
  * config partition, the 0xE000 info page, and every 0x31 region Massi read, placed with the OEM pack map. Regions Massi does
- * not read (address book 0x4000…, block 0x4280) stay 0xFF. FreqSet (bank 0x0E) is taken from `freqset` (the screen's table).
+ * not read (address book 0x4000…, block 0x4280) stay 0xFF. FreqSet (read live from bank 0x0D) is taken from `freqset` (the screen's table).
  */
 export function composeImageFromRead(lv: V1ReadResult, freqset: V1Freqset | null, chanBlockBase: number, contactBlock: number, zoneBlock: number, rxglBlock: number, qtBlock: number, encodeFreqset: (b: Buffer, f: V1Freqset) => Buffer): Buffer {
   const img = Buffer.alloc(TW_IMAGE_LEN, 0xff);
@@ -95,7 +97,7 @@ export function composeImageFromRead(lv: V1ReadResult, freqset: V1Freqset | null
  * in-memory codeplug: the entire 0x0F config partition page by page (`configPages`, base-first as the settings write does),
  * then the 0x31 regions Massi already writes on a normal Write — channels (sized to cover both the file's and the radio's
  * channel extent), priority contacts, zones, RX group lists and quick text — in 4-block chunks. Address-book blocks and
- * bank 0x0E are NOT written (not implemented). `session` must already be begun + write-enabled.
+ * FreqSet are NOT written (write bank unproven). `session` must already be begun + write-enabled.
  */
 export async function writeImageToRadio(
   session: { writeSmall(addr: number, data: Buffer, seq?: number): Promise<boolean>; writeBulk(blk: number, data: Buffer): Promise<boolean> },

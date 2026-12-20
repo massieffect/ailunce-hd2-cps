@@ -201,20 +201,30 @@ function encodeTone(t: Tone): [number, number] { // returns [byte@+0, byte@+1] l
  * Overlay a channel's editable fields onto its original 176-byte slot bytes. Only the fields Massi
  * shows are rewritten; all other bytes are preserved, so an unedited channel re-encodes byte-identical.
  */
-export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
+export function encodeV1Slot(orig: Buffer, chIn: V1Channel): Buffer {
   const s = Buffer.from(orig); // copy; preserve everything we don't touch
-  const dig = ch.modeCode === 1;
+  // Only fields whose value differs from what THIS record decodes to are written (HW no-op test 2026-12-20: his radio has
+  // space-padded names that the decoder trims, and power combos the 4-level table doesn't know — a full re-encode changed
+  // them on unedited channels). An empty / new slot (no decode) gets the full encode.
+  const was = parseV1Slot(orig, chIn.num);
+  const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const ch: V1Channel = { ...chIn };
+  if (was) for (const k of Object.keys(ch) as (keyof V1Channel)[]) if (k !== 'num' && k !== 'modeCode' && eq(ch[k], (was as any)[k])) (ch as any)[k] = undefined;
+  const chg = (k: keyof V1Channel) => !was || (ch as any)[k] !== undefined;
+  const dig = chIn.modeCode === 1;
   // name: 10 bytes, ASCII, 0x00-padded
-  const nm = Buffer.alloc(10, 0x00);
-  Buffer.from((ch.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 10), 'ascii').copy(nm);
-  nm.copy(s, 0x04);
-  mhzToBcd4(ch.rxMHz).copy(s, 0x14);
-  mhzToBcd4(ch.txMHz).copy(s, 0x18);
+  if (chg('name')) {
+    const nm = Buffer.alloc(10, 0x00);
+    Buffer.from((chIn.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 10), 'ascii').copy(nm);
+    nm.copy(s, 0x04);
+  }
+  if (chg('rxMHz')) mhzToBcd4(chIn.rxMHz).copy(s, 0x14);
+  if (chg('txMHz')) mhzToBcd4(chIn.txMHz).copy(s, 0x18);
   const origDig = (orig[0x21] & 0x40) !== 0;
   const modeChanged = origDig !== dig;
-  // mode: +0x21 bit6; scan-add: +0x21 bit0 (always reflect the current values)
-  s[0x21] = dig ? (s[0x21] | 0x40) : (s[0x21] & ~0x40);
-  s[0x21] = ch.scanAdd ? (s[0x21] | 0x01) : (s[0x21] & ~0x01);
+  // mode: +0x21 bit6; scan-add: +0x21 bit0
+  if (!was || modeChanged) s[0x21] = dig ? (s[0x21] | 0x40) : (s[0x21] & ~0x40);
+  if (chg('scanAdd')) s[0x21] = chIn.scanAdd ? (s[0x21] | 0x01) : (s[0x21] & ~0x01);
   // On a real analog->digital CHANGE, match EXACTLY what the OEM does: clear the CTCSS/DCS tone
   // bytes (digital carries no sub-audio tones). Capture-diff vs the OEM V1.14 (MURS1-1 analog->digital,
   // 2026-12-02) proves the radio leaves +0x1C (the DMR contact id — fenfir-confirmed, NOT a mode marker)
@@ -225,22 +235,22 @@ export function encodeV1Slot(orig: Buffer, ch: V1Channel): Buffer {
   }
   // bandwidth (+0x29 b6) + analog tones — analog only; digital tones are handled above / preserved.
   if (!dig) {
-    s[0x29] = ch.bwCode ? (s[0x29] | 0x40) : (s[0x29] & ~0x40);
-    const [rl, rh] = encodeTone(ch.rxTone); s[0x24] = rl; s[0x25] = rh;
-    const [tl, th] = encodeTone(ch.txTone); s[0x26] = tl; s[0x27] = th;
+    if (chg('bwCode') || modeChanged) s[0x29] = chIn.bwCode ? (s[0x29] | 0x40) : (s[0x29] & ~0x40);
+    if (chg('rxTone') || modeChanged) { const [rl, rh] = encodeTone(chIn.rxTone); s[0x24] = rl; s[0x25] = rh; }
+    if (chg('txTone') || modeChanged) { const [tl, th] = encodeTone(chIn.txTone); s[0x26] = tl; s[0x27] = th; }
   }
   // TX power (4 levels). Only rewrite the power bits (+0x21 bits3:2 and the +0x29 bit3 0.5W flag)
   // when the level actually CHANGED — so an unedited channel, even one whose (0x21,0x29) combo we
   // haven't mapped, re-encodes byte-identical. Runs AFTER 0x29 above so it is the final word on bit3.
-  const origPw = decodeV1Power(orig[0x21], orig[0x29]);
-  if (ch.pwCode !== origPw && ch.pwCode >= 0 && ch.pwCode < V1_POWER.length) {
-    const pw = V1_POWER[ch.pwCode];
+  // compare with the PARSED level (parseV1Slot falls back to the raw bits for combos V1_POWER doesn't know)
+  if (chg('pwCode') && chIn.pwCode >= 0 && chIn.pwCode < V1_POWER.length) {
+    const pw = V1_POWER[chIn.pwCode];
     s[0x21] = (s[0x21] & ~0x0c) | (pw.p << 2);
     s[0x29] = (s[0x29] & ~0x08) | (pw.hp << 3);
   }
   // color code (+0x2A hi nibble) + time slot (+0x2A bit0)
-  s[0x2a] = (s[0x2a] & 0x0f) | ((ch.colorCode & 0xf) << 4);
-  s[0x2a] = (s[0x2a] & ~0x01) | (ch.slot & 0x1);
+  if (chg('colorCode')) s[0x2a] = (s[0x2a] & 0x0f) | ((chIn.colorCode & 0xf) << 4);
+  if (chg('slot')) s[0x2a] = (s[0x2a] & ~0x01) | (chIn.slot & 0x1);
   // --- extended fields (write side). Only applied when defined; raw-baseline preserves the rest.
   // Offsets from fenfir C7000 RE; clear single-byte/bit fields only (the +0x11 enc bits stay read-only
   // until capture-diff-verified). Each is a no-op when its value equals the original, so unedited
@@ -705,6 +715,7 @@ export function encodeV1Settings(orig: Buffer, values: Record<string, number | s
     if (i < 0 || i >= s.length) continue;
     const v = values[f.key];
     if (String(v ?? '') === String(was[f.key] ?? '')) continue;   // unchanged → keep the radio's bytes
+    if (v === null || v === undefined || (typeof v === 'number' && Number.isNaN(v))) continue;   // no value (e.g. an undecodable field) → never write
     if (f.kind === 'bool') s[i] = (s[i] & ~(1 << (f.bit ?? 0))) | ((v ? 1 : 0) << (f.bit ?? 0));
     else if (f.kind === 'bits') { const m = (f.mask ?? 0xff) << (f.shift ?? 0); s[i] = (s[i] & ~m) | (((Number(v) & (f.mask ?? 0xff)) << (f.shift ?? 0)) & m); }
     else if (f.kind === 'sbyte') s[i] = Number(v) & 0xff;
@@ -924,20 +935,26 @@ export function parseV1Dtmf(region: Buffer, base = DTMF_BASE): V1Dtmf {
 /** Overlay edited DTMF onto a copy of the region (raw-baseline: untouched bytes preserved). */
 export function encodeV1Dtmf(region: Buffer, d: V1Dtmf, base = DTMF_BASE): Buffer {
   const s = Buffer.from(region); const at = (addr: number) => addr - base;
-  s[at(0x4400)] = d.intervalChar & 0xff;
-  s[at(0x4401)] = d.groupCode & 0xff;
-  s[at(0x4403)] = Math.max(0, Math.min(255, Math.round(d.firstDigitTime / 10)));
-  s[at(0x4404)] = Math.max(0, Math.min(255, Math.round(d.autoResetTime * 10)));
-  s[at(0x4405)] = Math.max(0, Math.min(255, Math.round(d.txTime / 10)));      // DTMF Transmitting Time, ms/10
-  s[at(0x4406)] = Math.max(0, Math.min(255, Math.round(d.timeLapse / 10)));   // Time-Lapse After En., ms/10
+  // Only re-encode fields whose value changed: the radio keeps stale digits past a code's length (his Self ID "1" is
+  // followed by 2 3 4), which a full re-encode zero-pads away even when nothing changed (HW no-op test 2026-12-20).
+  const was = parseV1Dtmf(region, base);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(d.intervalChar, was.intervalChar)) s[at(0x4400)] = d.intervalChar & 0xff;
+  if (!same(d.groupCode, was.groupCode)) s[at(0x4401)] = d.groupCode & 0xff;
+  if (!same(d.firstDigitTime, was.firstDigitTime)) s[at(0x4403)] = Math.max(0, Math.min(255, Math.round(d.firstDigitTime / 10)));
+  if (!same(d.autoResetTime, was.autoResetTime)) s[at(0x4404)] = Math.max(0, Math.min(255, Math.round(d.autoResetTime * 10)));
+  if (!same(d.txTime, was.txTime)) s[at(0x4405)] = Math.max(0, Math.min(255, Math.round(d.txTime / 10)));      // DTMF Transmitting Time, ms/10
+  if (!same(d.timeLapse, was.timeLapse)) s[at(0x4406)] = Math.max(0, Math.min(255, Math.round(d.timeLapse / 10)));   // Time-Lapse After En., ms/10
   // Self ID: digits at 0x440a, length byte at 0x4402.
-  s[at(0x4402)] = dtmfEncodeInto(s, at(DTMF_SELFID), DTMF_SELFID_MAX, d.selfId);
+  if (!same(d.selfId, was.selfId)) s[at(0x4402)] = dtmfEncodeInto(s, at(DTMF_SELFID), DTMF_SELFID_MAX, d.selfId);
   // Special codes: digits at +0x00, length at +0x0e.
   for (const [k, addr] of Object.entries(DTMF_SPECIAL)) {
+    if (same((d as any)[k], (was as any)[k])) continue;
     const o = at(addr); const n = dtmfEncodeInto(s, o, 14, (d as any)[k] as string); s[o + 0x0e] = n;
   }
   // Encode table: digits at +0x01 (preserve the +0x00 leading/flag byte), length at +0x0f.
   for (let r = 0; r < DTMF_ENCODE_ROWS; r++) {
+    if (same(d.encode[r] ?? '', was.encode[r] ?? '')) continue;
     const o = at(DTMF_ENCODE_BASE + r * DTMF_ENCODE_STRIDE);
     const n = dtmfEncodeInto(s, o + 1, 14, d.encode[r] ?? ''); s[o + 0x0f] = n;
   }
@@ -1123,7 +1140,7 @@ export function parseV1RxGroupLists(region: Buffer): V1RxGroupList[] {
     const id = region.readUInt32LE(base + RXGL_ID_OFF);
     const nameRaw = region.subarray(base + RXGL_NAME_OFF, base + RXGL_NAME_OFF + RXGL_NAME_LEN);
     const name = nameRaw.toString('latin1').replace(/[\x00\xff]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
-    if (id === 0xffffffff && name === '') continue;   // unused slot
+    if (name === '') continue;   // no name = not a list (OEM shows only named lists; his radio's slot 256 is all zeros)
     const members: number[] = [];
     for (let i = 0; i < RXGL_MEM_MAX; i++) {
       const v = region.readUInt32LE(base + RXGL_MEM_OFF + i * 4);
@@ -1141,14 +1158,16 @@ export function encodeV1RxGroupLists(orig: Buffer, lists: V1RxGroupList[]): Buff
   const s = Buffer.from(orig);
   const bySlot = new Map<number, V1RxGroupList>();
   lists.forEach((g, i) => bySlot.set(g.num ? g.num - 1 : i, g));
+  const was = new Map<number, V1RxGroupList>(parseV1RxGroupLists(orig).map((g) => [g.num - 1, g]));
   for (let slot = 0; slot < RXGL_COUNT; slot++) {
     const base = slot * RXGL_STRIDE;
     if (base + RXGL_STRIDE > s.length) break;
-    const g = bySlot.get(slot);
+    const g = bySlot.get(slot); const w = was.get(slot);
     if (!g || (g.name === '' && g.members.length === 0 && (g.id === 0xffffffff || g.id === undefined))) {
-      s.fill(0xff, base, base + RXGL_STRIDE);          // unused slot
-      continue;
+      if (w) s.fill(0xff, base, base + RXGL_STRIDE);   // a list that was here is gone → blank its slot
+      continue;                                        // never touch a slot that wasn't a list (keep its exact bytes)
     }
+    if (w && w.name === g.name && (w.id >>> 0) === ((g.id ?? 0xffffffff) >>> 0) && JSON.stringify(w.members) === JSON.stringify(g.members)) continue;   // unchanged → keep bytes
     // name (NUL-padded to 10)
     const nm = Buffer.alloc(RXGL_NAME_LEN, 0x00);
     Buffer.from((g.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, RXGL_NAME_LEN), 'latin1').copy(nm);

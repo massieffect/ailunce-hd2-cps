@@ -161,6 +161,7 @@ declare global {
       writeFm(items: FmPreset[]): Promise<{ ok: boolean; error?: string; fm?: FmPreset[] }>;
       writeOneTouch(items: OneTouch[]): Promise<{ ok: boolean; error?: string; oneTouch?: OneTouch[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
+      testMode?: boolean;
       readV1AddrBook(): Promise<{ ok: boolean; error?: string; contacts?: V1AbContact[] }>;
       writeV1AddrBook(contacts: V1AbContact[]): Promise<{ ok: boolean; error?: string; count?: number }>;
       writeChannels(edits: Channel[], vfos?: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[]; vfoChannels?: Channel[] }>;
@@ -9292,6 +9293,15 @@ function toolInfo(title: string, body: string) { $('toolInfoTitle').textContent 
 $('toolInfoClose').onclick = () => $('toolInfoModal').classList.remove('show');
 $('toolInfoModal').addEventListener('click', (e) => { if (e.target === $('toolInfoModal')) $('toolInfoModal').classList.remove('show'); });
 
+// ---- E2E test hook (only when the app is launched with MASSI_TEST=1) — drives the REAL renderer payload + write path ----
+if ((window as any).radio?.testMode) {
+  (window as any).__v1test = {
+    state: () => ({ channels, zones, radioIds, contacts, rxGroups, quickText, v1OneKey, v1Enc, v1Dtmf, v1Fm, v1Vfos, v1Settings, v1Fs }),
+    markAll: () => { channelsDirty = radioIdsDirty = contactsDirty = settingsDirty = zonesDirty = rxGroupsDirty = quickTextDirty = true; v1OneKeyDirty = v1EncDirty = v1DtmfDirty = v1FmDirty = v1VfoDirty = v1FsDirty = true; },
+    mark: (k: string) => { const m: Record<string, () => void> = { channels: () => { channelsDirty = true; }, radioIds: () => { radioIdsDirty = true; }, contacts: () => { contactsDirty = true; }, settings: () => { settingsDirty = true; }, zones: () => { zonesDirty = true; }, rxGroups: () => { rxGroupsDirty = true; }, quickText: () => { quickTextDirty = true; }, oneKey: () => { v1OneKeyDirty = true; }, enc: () => { v1EncDirty = true; }, dtmf: () => { v1DtmfDirty = true; }, fm: () => { v1FmDirty = true; }, vfos: () => { v1VfoDirty = true; }, freqset: () => { v1FsDirty = true; } }; m[k]?.(); },
+    payload: () => buildV1Payload(false),
+  };
+}
 // ---- boot ----
 renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Open)
 { // MOTOTRBO Basic/Expert view: OEM default Basic, else the user's last choice — applied silently at startup.

@@ -40,6 +40,7 @@ import {
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
 } from '../codeplug/anytone.js';
+import { applyV1Writes, mergeV1Channels, v1Presence, type V1WritePayload } from './hd2v1_apply.js';
 import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas, AB_BITMAP_BLOCK, AB_BITMAP_OFF, AB_MAX, AB_REC, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
 import { TwImageSession, twToImage, imageToTw, TW_FREQSET_OFFSET, composeImageFromRead, writeImageToRadio } from '../codeplug/hd2v1_twimage.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1RxGroupLists, writeV1QuickText, parseV1Freqset, encodeV1Freqset, V1_IARU, CHAN_BLOCK_BASE, CONTACT_BLOCK, ZONE_BLOCK, RXGL_BLOCK, QT_BLOCK, CONFIG_PAGES, SLOT_OFFSET, SLOT_STRIDE, ZONE_REGION_BLOCKS, RXGL_REGION_BLOCKS, QT_REGION_BLOCKS, CONTACT_REGION_BLOCKS, parseV1Contacts, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1RxGroupList, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm, type V1Vfos, type V1Freqset } from '../codeplug/hd2v1_radio.js';
@@ -503,88 +504,7 @@ ipcMain.handle('radio:writeV1Logo', async (_e, b64: string, blockOffset: number)
 // Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
 // (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
 // isn't supported here. Requires a prior live Read (the baseline it overlays onto).
-type V1WritePayload = { updateTime?: boolean; channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset };
 // The V1 write sequence, shared by the live radio (C7000Session) and .tw Save (TwImageSession over the image).
-async function applyV1Writes(session: any, lv: V1ReadResult, payload: V1WritePayload, edited: V1Channel[]): Promise<number> {
-  const chEdits = payload.channels;
-  let chunks = 0;
-  if (chEdits) {
-    const res = await writeV1Channels(session, lv, edited, (phase, done, total) => {
-      win?.webContents.send('read:progress', { phase, done, total });
-    });
-    if (res.failed.length) throw new Error(`some channel blocks were not acknowledged: ${res.failed.map((b) => '0x' + b.toString(16)).join(', ')}`);
-    chunks += res.chunksWritten;
-  }
-  if (payload.contacts) {
-    const r = await writeV1Contacts(session, lv, payload.contacts);
-    chunks += r.written;
-  }
-  if (payload.zones) {
-    const r = await writeV1Zones(session, lv, payload.zones);
-    chunks += r.written;
-  }
-  if (payload.rxGroupLists) {
-    const r = await writeV1RxGroupLists(session, lv, payload.rxGroupLists);
-    chunks += r.written;
-  }
-  if (payload.quickText) {
-    const r = await writeV1QuickText(session, lv, payload.quickText);
-    chunks += r.written;
-  }
-  // Settings AND radio IDs both live in the 0x0F config partition, which the radio only commits
-  // as a WHOLE on END — so they go through one full-partition write (read all config, overlay the
-  // edits, write all 111 pages). A partial write silently corrupts the committed config.
-  if (payload.settings || payload.radioIds || payload.oneKeyCall || payload.enc || payload.dtmf || payload.fm || payload.vfos || v1Presence(lv, edited)) {
-    const r = await writeV1Settings(session, lv, payload.settings ?? {}, payload.radioIds, (phase, done, total) => {
-      win?.webContents.send('read:progress', { phase, done, total });
-    }, payload.oneKeyCall, payload.enc, payload.dtmf, payload.fm, payload.vfos, v1Presence(lv, edited));
-    chunks += r.written;
-  }
-  return chunks;
-}
-
-// Per-slot presence for the channel bitmaps when the table's shape changed (count, holes, or order); undefined = unchanged.
-function v1Presence(lv: V1ReadResult, edited: V1Channel[]): boolean[] | undefined {
-  const before = lv.channels.map((c, i) => c.slotIndex ?? i);
-  const after: number[] = []; edited.forEach((c, i) => { if (!c.empty) after.push(i); });
-  if (JSON.stringify(before) === JSON.stringify(after)) return undefined;
-  return edited.map((c) => !c.empty);
-}
-function mergeV1Channels(lv: V1ReadResult, payload: V1WritePayload): V1Channel[] {
-  const chEdits = payload.channels;
-  // Each edit carries `src` (its original index) once the list was re-ordered/inserted/deleted; a channel without a src
-  // is new and starts from an empty analog channel (the codec lays it on the OEM new-channel record).
-  const hasLayout = !!chEdits && (chEdits.length !== lv.channels.length || chEdits.some((e, i) => e.empty || (e.src !== undefined && e.src !== i)) || lv.channels.some((c, i) => c.slotIndex !== undefined && c.slotIndex !== i));
-  const blank: V1Channel = { num: 0, name: '', rxMHz: 0, txMHz: 0, modeCode: 0, bwCode: 1, pwCode: 3, rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 1, slot: 0, scanAdd: false };
-  return chEdits
-    ? (hasLayout ? chEdits.map((e) => (e.src !== undefined && lv.channels[e.src] ? lv.channels[e.src] : blank)) : lv.channels).map((base, i) => {
-      const e = chEdits[i] ?? {};
-      if (e.empty) return { ...blank, empty: true };
-      return {
-        ...base,
-        src: hasLayout ? e.src : undefined,
-        name: e.name ?? base.name, rxMHz: e.rxMHz ?? base.rxMHz, txMHz: e.txMHz ?? base.txMHz,
-        modeCode: e.modeCode ?? base.modeCode, bwCode: e.bwCode ?? base.bwCode, pwCode: e.pwCode ?? base.pwCode,   // pwCode was missing → TX Power edits were dropped (fixed 2026-12-19)
-        rxTone: e.rxTone ?? base.rxTone, txTone: e.txTone ?? base.txTone,
-        colorCode: e.colorCode ?? base.colorCode, slot: e.slot ?? base.slot,
-        scanAdd: e.scanAdd ?? base.scanAdd,
-        // extended boolean fields (offsets verified / HW round-trip before each is enabled)
-        workAlone: e.workAlone ?? base.workAlone,
-        relay: e.relay ?? base.relay, gpsEnable: e.gpsEnable ?? base.gpsEnable, txGps: e.txGps ?? base.txGps,
-        tot: e.tot ?? base.tot, voxEnable: e.voxEnable ?? base.voxEnable, voxLevel: e.voxLevel ?? base.voxLevel,
-        dmrMode: e.dmrMode ?? base.dmrMode, rxGpsInfo: e.rxGpsInfo ?? base.rxGpsInfo, txAuthDigital: e.txAuthDigital ?? base.txAuthDigital,
-        txAuthority: e.txAuthority ?? base.txAuthority, pttId: e.pttId ?? base.pttId, fixedKeyDec: e.fixedKeyDec ?? base.fixedKeyDec,
-        rxAllPc: e.rxAllPc ?? base.rxAllPc, promiscuous: e.promiscuous ?? base.promiscuous, promiscuousMode: e.promiscuousMode ?? base.promiscuousMode, gpsTiming: e.gpsTiming ?? base.gpsTiming,
-        encFamily: e.encFamily ?? base.encFamily, aesVariant: e.aesVariant ?? base.aesVariant, encKey: e.encKey ?? base.encKey,
-        contact: e.contact ?? base.contact, killCode: e.killCode ?? base.killCode, wakeCode: e.wakeCode ?? base.wakeCode,
-        gpsContact: e.gpsContact ?? base.gpsContact, idSetting: e.idSetting ?? base.idSetting,
-        dtmfEnable: e.dtmfEnable ?? base.dtmfEnable, dtmfSignal: e.dtmfSignal ?? base.dtmfSignal,
-        rxGroup: (e as any).rxGroupMembers ?? base.rxGroup,   // renderer sends members as rxGroupMembers
-      };
-    })
-    : lv.channels;
-}
-
 ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset; updateTime?: boolean }) => {
   if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
   const path = lastV1Path;
@@ -599,7 +519,7 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
     // `68 0f 05` + clock: the OEM sends it only when "Update the Radio system time" = Yes (OEM capture 2026-12-20). An older
     // Massi note says config writes revert without it — not yet re-proven with a real change under "No" (PARITY_GAPS.md).
     if (payload.updateTime !== false) await session.writeEnable();
-    const chunks = await applyV1Writes(session, lv, payload, edited);
+    const chunks = await applyV1Writes(session, lv, payload, edited, (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }));
     // FreqSet = the OEM's last frame before END (bank 0x0E, captured 2026-12-20).
     if (payload.freqset && !(await session.writeFreqset(encodeV1Freqset(Buffer.alloc(16, 0xff), payload.freqset)))) throw new Error('FreqSet write not acknowledged');
     await session.end(); session = null;   // END commits + reboots the radio

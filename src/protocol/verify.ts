@@ -123,7 +123,7 @@ import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
 import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas } from '../codeplug/hd2v1_addrbook.js';
 import { c7000Checksum, buildCmd as c7000BuildCmd, buildFreqsetWrite } from './c7000frame.js';
 import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
-import { parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
+import { DTMF_LEN, parseV1Slot, encodeV1Slot, parseV1RxGroupLists, encodeV1RxGroupLists, parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
 const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -2132,6 +2132,26 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('V1 settings: no-op encode is byte-identical (incl. invalid BCD)', encodeV1Settings(reg, { ...vals }).equals(reg));
   const e = encodeV1Settings(reg, { ...vals, squelch: 6 }); const d: number[] = []; for (let k = 0; k < reg.length; k++) if (e[k] !== reg[k]) d.push(k + SETTINGS_BASE);
   check('V1 settings: a squelch edit changes only 0x2970', d.length === 1 && d[0] === 0x2970);
+}
+
+// ── HD2 V1 write no-ops (all-sections HW no-op test on his radio, 2026-12-20): unedited data must keep its exact bytes ──
+{
+  // channel record with a space-padded name and a power combo the 4-level table doesn't know (his FRS 8 / Mesa records)
+  const rec = Buffer.alloc(0xb0, 0x00); Buffer.from('Mesa      ', 'ascii').copy(rec, 0x04);
+  Buffer.from([0x00, 0x50, 0x46, 0x44]).copy(rec, 0x14); Buffer.from([0x00, 0x50, 0x46, 0x44]).copy(rec, 0x18);
+  rec[0x21] = 0x01; rec[0x24] = rec[0x25] = rec[0x26] = rec[0x27] = 0xff;
+  const ch = parseV1Slot(rec, 1)!;
+  check('V1 channel: no-op encode keeps a space-padded name + unknown power bits', encodeV1Slot(rec, { ...ch }).equals(rec));
+  const ren = encodeV1Slot(rec, { ...ch, name: 'MURS1-T' });
+  check('V1 channel: a rename changes only the 10 name bytes', [...ren].every((x, k) => x === rec[k] || (k >= 0x04 && k < 0x0e)));
+  // RX-group directory: an all-zero slot is NOT a list (OEM shows only named lists) and must be left exactly as it is
+  const dir = Buffer.alloc(256 * 142, 0xff); Buffer.from('RXTest1', 'latin1').copy(dir, 0); dir.writeUInt32LE(100002, 10); dir.fill(0x00, 255 * 142, 256 * 142);
+  const lists = parseV1RxGroupLists(dir);
+  check('V1 RX groups: unnamed all-zero slot is not a list', lists.length === 1 && lists[0].name === 'RXTest1');
+  check('V1 RX groups: no-op encode byte-identical (zero slot preserved)', encodeV1RxGroupLists(dir, lists.map((g) => ({ ...g }))).equals(dir));
+  // DTMF: stale digits past Self ID's length survive a no-op
+  const dt = Buffer.alloc(DTMF_LEN, 0xff); dt[0x4402 - 0x4400] = 1; Buffer.from([1, 2, 3, 4]).copy(dt, 0x440a - 0x4400);
+  check('V1 DTMF: no-op encode keeps stale digits past the Self ID length', encodeV1Dtmf(dt, parseV1Dtmf(dt)).equals(dt));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 export interface PortInfo { path: string; manufacturer: string; vendorId?: string; productId?: string; }
 
 contextBridge.exposeInMainWorld('radio', {
+  testMode: process.env.MASSI_TEST === '1',   // E2E hook gate (see renderer `__v1test`) — off for users
   listPorts: (): Promise<PortInfo[]> => ipcRenderer.invoke('ports:list'),
   connect: (path: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:connect', path),
   disconnect: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('radio:disconnect'),

@@ -279,8 +279,8 @@ fields, raw diff = 53 bytes in exactly the 4 edited blocks (channels 5, encrypti
 set means **None** (OEM: `TxContactType = IsValidTxContact ? 255 : type`; write `IsValidTxContact = type == 255`). Massi showed
 channels with a contact as "None" and would have written the opposite. Fixed in the codec + verify anchors.
 
-**Still open (why V3 stays Beta):**
-- Owner's call to flip the card to Ready (all screens 1:1 vs the running OEM; every fixed encoder HW-proven + OEM-read).
+**✅ V3 card = READY (owner decision 2026-12-20)** after the running-OEM audit + OEM-read HW write proof above.
+Remaining owner item (not a gap in what the OEM normally shows):
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

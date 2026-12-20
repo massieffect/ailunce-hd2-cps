@@ -882,37 +882,36 @@
 
       <!-- Baofeng DM-32UV -->
       <div id="navDM32" hidden>
-        <div class="navhdr">Baofeng DM-32</div>
-        <div class="navitem" data-view="info">Radio Information</div>
-        <div class="navgrp collapsed" data-grp="dmBasic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="dmBasic">
-          <div class="navitem" data-view="settings">General Settings</div>
-          <div class="navitem" data-view="dm-keyfunc">Key Function</div>
-          <div class="navitem" data-view="dm-onekey">One Key Operation</div>
-          <div class="navitem" data-view="quicktext">Quick Text</div>
-          <div class="navitem" data-view="dm-aprs">APRS</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="dmChan">Channels</div>
-        <div class="navsub collapsed" data-sub="dmChan">
-          <div class="navitem" data-view="channels">Channel List</div>
+        <!-- 1:1 the OEM "CPS DMR Radio V1.45" tree (captured from the running OEM under Wine, 2026-12-20): DMR Radio ▸ Public ·
+             Digital · Analog, OEM labels and order (owner rule: each radio's tree = its own vendor CPS tree). -->
+        <div class="navhdr">DMR Radio</div>
+        <div class="navgrp" data-grp="dmPublic">Public</div>
+        <div class="navsub" data-sub="dmPublic">
+          <div class="navitem" data-view="channels">Channel</div>
           <div class="navitem" data-view="dm-vfoa">VFO A</div>
           <div class="navitem" data-view="dm-vfob">VFO B</div>
-          <div class="navitem" data-view="zones">Zone List</div>
-          <div class="navitem" data-view="scans">Scan List</div>
+          <div class="navitem" data-view="zones">Zone</div>
+          <div class="navitem" data-view="scans">Scan</div>
           <div class="navitem" data-view="dm-roamzone">Roaming Zone</div>
           <div class="navitem" data-view="dm-roamchan">Roaming Channel</div>
+          <div class="navitem" data-view="info">Radio Information</div>
+          <div class="navitem" data-view="settings">Option Feature</div>
+          <div class="navitem" data-view="dm-keyfunc">Key Function</div>
+          <div class="navitem" data-view="dm-onekey">One Key Operation</div>
+          <div class="navitem" data-view="dm-aprs">APRS</div>
         </div>
-        <div class="navgrp collapsed" data-grp="dmDigital">Digital</div>
-        <div class="navsub collapsed" data-sub="dmDigital">
-          <div class="navitem" data-view="radioids">Radio ID List</div>
-          <div class="navitem" data-view="contacts">Contacts</div>
-          <div class="navitem" data-view="dm-csv">Address Book</div>
+        <div class="navgrp" data-grp="dmDigital">Digital</div>
+        <div class="navsub" data-sub="dmDigital">
+          <div class="navitem" data-view="radioids">DMR ID</div>
+          <div class="navitem" data-view="contacts">Talk Groups</div>
+          <div class="navitem" data-view="dm-csv">CSV Contacts</div>
           <div class="navitem" data-view="rxgroups">RX Group List</div>
-          <div class="navitem" data-view="dm-encrypt">Encryption</div>
-          <div class="navitem" data-view="dm-emergency">Emergency / Alarm</div>
+          <div class="navitem" data-view="dm-emergency">Digital Emergency Systems</div>
+          <div class="navitem" data-view="dm-encrypt">Digital Encrypt Systems</div>
+          <div class="navitem" data-view="quicktext">Quick Text messages</div>
         </div>
-        <div class="navgrp collapsed" data-grp="dmAnalog">Analog</div>
-        <div class="navsub collapsed" data-sub="dmAnalog">
+        <div class="navgrp" data-grp="dmAnalog">Analog</div>
+        <div class="navsub" data-sub="dmAnalog">
           <div class="navitem" data-view="dm-dtmf">DTMF</div>
           <div class="navitem" data-view="dm-twotone">Two Tone</div>
           <div class="navitem" data-view="dm-fivetone">Five Tone</div>

@@ -2163,6 +2163,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('V3 encryption: keyFull = all 32 bytes as hex (OEM display source)', (v3ParseEnc(blob).find((k) => k.keyType === 0 && k.index === 0) as any).keyFull.startsWith('0123000000'));
 }
 
+// ── DM-32 contacts: call type = byte 0x14 − 3 (OEM CPS 1.45 Talk Groups + an OEM-saved .data with an All Call contact) ──
+{
+  const { parseDM32Contact, encodeDM32Contact } = await import('../codeplug/dm32.js');
+  const rec = (t: number) => { const r = Buffer.alloc(24, 0); Buffer.from('Parrot').copy(r); r[0x11] = 0x06; r[0x12] = 0x27; r[0x14] = t; return r; };
+  check('DM-32 contact: byte 0x14 3/4/5 → Private/Group/All (0/1/2), byte 0x10 ignored', [3, 4, 5].map((t) => parseDM32Contact(rec(t), 0).callType).join(',') === '0,1,2');
+  const g = encodeDM32Contact(rec(3), { ...parseDM32Contact(rec(3), 0), callType: 1 });
+  check('DM-32 contact: set Group → byte 0x14 = 4, byte 0x10 untouched, id kept', g[0x14] === 4 && g[0x10] === 0 && g[0x11] === 0x06 && g[0x12] === 0x27);
+  const n = encodeDM32Contact(rec(4), parseDM32Contact(rec(4), 0));
+  check('DM-32 contact: no-op re-encode byte-identical', n.equals(rec(4)));
+}
+
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
 {
   const oemFrame = '680d000100ef1000000010';

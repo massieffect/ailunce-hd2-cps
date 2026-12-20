@@ -283,6 +283,21 @@ channels with a contact as "None" and would have written the opposite. Fixed in 
 Remaining owner item (not a gap in what the OEM normally shows):
 - FreqSet `Full Range (unlock)` — the OEM hides it behind a Ctrl + `PassWord` dialog; Massi removed the button. Owner decision.
 
+## DM-32UV — RUNNING-OEM AUDIT (2026-12-20, CPS DMR Radio V1.45 under Wine on his radio)
+OEM runs in `~/.wine-dm32` (COM1 = the CH340 cable; the CPS enumerates ports from HKLM\HARDWARE\DEVICEMAP\SERIALCOMM, which Wine
+leaves empty → `~/massi-config/wine-serial/regserial.exe` creates the volatile entry; `tools/dm32_oem_read.sh` = launch + Read;
+`wine-serial/closedlg.exe` cancels OEM modal pages). The OEM Read is read-only (PSEARCH/PASSSTA/SYSINFO/V-frames/PROGRAM + 200
+page-id probes + 76 full-page `R` reads). **Massi reads all 76 OEM pages byte-identical** (`tools/dm32cmp_oem.mts --radio`).
+Fixed so far:
+- **Nav tree = the OEM tree** (DMR Radio ▸ Public · Digital · Analog with OEM labels/order) — was the generic Basic/Channels/… tree.
+- **Contact call type was read from the wrong byte**: real = byte 0x14 − 3 (3 Private / 4 Group / 5 All); Massi read byte 0x10
+  (always 0) so EVERY talk group showed "Private Call" and an edit never changed the type. Proven with an OEM-saved .data.
+- Encryption Key Value shows all 64 hex digits like the OEM (was trailing-zero-trimmed → "A0" / blank).
+Open (screen audit vs the OEM pages): Option Feature = 12 OEM tabs (Power On Interface, Allow Reset, …); Key Function shows TK/P3
+keys the OEM doesn't; Roaming Zone lacks Auto Roaming / Roaming Timer / Roaming Zone; Radio Information = Serial/HW/FW dialog;
+Channel grid column order/labels + toolbar; VFO A/B are dialogs in the OEM; Talk Groups OEM display is sorted by name; CSV Contacts
+is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.
+
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
 Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —
 27 screenshots `IMG_0205-0231`, every page + the full Basic Settings scroll + the Channel Edit dialog). All 13

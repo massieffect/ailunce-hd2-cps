@@ -894,7 +894,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'u16') return page[f.off] | (page[f.off + 1] << 8);                // plain u16 LE decimal
   if (f.kind === 'freq10') return (page[f.off] | (page[f.off + 1] << 8)) / 10;      // u16 LE, 0.1 Hz units
   if (f.kind === 'hex16') return ((page[f.off + 1] << 8) | page[f.off]).toString(16).toUpperCase().padStart(4, '0');  // u16 LE as hex (BDC Exxx id)
-  if (f.kind === 'hexkey') { let h = ''; for (let i = 0; i < (f.len ?? 32); i++) h += page[f.off + i].toString(16).padStart(2, '0'); return h.replace(/(00)+$/, '').toUpperCase(); }  // N-byte encryption key, hex (trailing-zero trimmed)
+  if (f.kind === 'hexkey') { let h = ''; for (let i = 0; i < (f.len ?? 32); i++) h += page[f.off + i].toString(16).padStart(2, '0'); return h.toUpperCase(); }  // N-byte encryption key, ALL 2N hex digits (OEM Key Value shows e.g. A000…0 / 64 zeros — not trimmed)
   if (f.kind === 'flag') return page[f.off] !== 0;                                 // 0xa5 on / 0x00 off
   if (f.kind === 'bits') return 'bit' in f ? (page[f.off] >> f.bit) & 1 : (page[f.off] >> f.shift) & f.mask;
   if (f.kind === 'bcd16') return bcdByte(page[f.off]) + bcdByte(page[f.off + 1]) * 100;   // LE: lo byte, hi byte
@@ -957,13 +957,16 @@ export const DM32_TG_LAST_BLOCK = 0x48;
 export const DM32_TG_FIRST = 0x002;
 export const DM32_TG_PER_PAGE = 170;               // (0x1000 - 2) / 24
 export interface DM32Contact { index: number; name: string; id: number; callType: number; }  // callType @+0x10
+// Call type = byte 0x14 − 3 (3 Private / 4 Group / 5 All = OEM [ContactType] 0/1/2) — proven 2026-12-20 against the running OEM
+// CPS 1.45 (its Talk Groups grid + an OEM-saved .data with one contact set to All Call). Byte 0x10 is NOT the call type (always 0).
 export function parseDM32Contact(rec: Buffer, index: number): DM32Contact {
-  return { index, name: readName(rec, 0, 16), id: rec[0x11] | (rec[0x12] << 8) | (rec[0x13] << 16), callType: rec[0x10] };
+  const t = rec[0x14];
+  return { index, name: readName(rec, 0, 16), id: rec[0x11] | (rec[0x12] << 8) | (rec[0x13] << 16), callType: t >= 3 && t <= 5 ? t - 3 : 0 };
 }
 export function encodeDM32Contact(orig: Buffer, c: DM32Contact): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_TG_LEN));
   writeName(rec, 0, 16, c.name);
-  rec[0x10] = c.callType & 0xff;
+  rec[0x14] = 3 + Math.max(0, Math.min(2, c.callType | 0));   // OEM: 3/4/5 = Private/Group/All
   rec[0x11] = c.id & 0xff; rec[0x12] = (c.id >> 8) & 0xff; rec[0x13] = (c.id >> 16) & 0xff;
   return rec;
 }

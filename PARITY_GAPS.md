@@ -302,8 +302,13 @@ Fixed so far:
   Speed Unit, TK/P3 keys) are kept in the codec but no longer shown; key-function lists drop the OEM-hidden Call / Analog Scramble.
 - DTMF / Two Tone / Five Tone / BDC1200 settings: values already matched the OEM; their labels, option lists (e.g. PTT ID Pause
   "Off", Two Tone 0.0–… s) and checkbox-vs-dropdown now come from the same generated OEM dialog dumps (45 more controls).
+- Channel/VFO editor lists = the OEM channel dialog (Middle; 12.5KHz/25KHz; APRS Off/Digital; PTT ID OFF/BOT/EOT/BOTH; CTC/DCS
+  "None"; digital TX Admit = Always/Channel Idle/Color Code Idle). **RX Squelch Mode** = rec 0x26 b4-5 with the OEM's 4 options
+  (file-diff proven) — Massi offered 6 invented ones. Channel grid = OEM columns/order/labels + OEM toolbar (Add/Delete/Insert/Up/
+  Down/Import/Export). **Fixed a data bug: DM-32 Delete/Up/Down/Duplicate shifted channel numbers without updating zone/scan
+  members** (they reference channel numbers) — `dm32ChannelOp` now re-maps by channel identity; Insert = OEM blank-at-selection.
 Open (screen audit vs the OEM pages): Roaming Zone lacks Auto Roaming / Roaming Timer / Roaming Zone; Radio Information = Serial/HW/FW dialog;
-Channel grid column order/labels + toolbar; VFO A/B are dialogs in the OEM; Talk Groups OEM display is sorted by name; CSV Contacts
+VFO A/B are dialogs in the OEM (and the VFO TX Contact isn't decoded yet); Talk Groups OEM display is sorted by name; CSV Contacts
 is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)

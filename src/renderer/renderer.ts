@@ -285,8 +285,8 @@ const BF_BWS: [number, string][] = [[0, 'Narrow'], [1, 'Wide']];
 const BF_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];  // uv5r.py PTTID_LIST
 const BF_SCODE: [number, string][] = Array.from({ length: 15 }, (_, i) => [i, String(i + 1)]);  // S-CODE 1-15 (field 0→code 1)
 // Baofeng DM-32UV: power 0 Low/1 Mid/2 High; bandwidth narrow/wide.
-const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High']];
-const DM32_BWS: [number, string][] = [[0, 'Narrow (12.5k)'], [1, 'Wide (25k)']];
+const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Middle'], [2, 'High']];   // OEM CPS 1.45 channel dialog
+const DM32_BWS: [number, string][] = [[0, '12.5KHz'], [1, '25KHz']];   // OEM CPS 1.45 channel dialog
 // Retevis RT97S repeater: power Low(5W)/High(10W); bandwidth wide/narrow.
 const RT97_PWS: [number, string][] = [[0, 'Low (5W)'], [1, 'High (10W)']];
 const RT97_BWS: [number, string][] = [[0, 'Wide (25k)'], [1, 'Narrow (12.5k)']];
@@ -340,9 +340,9 @@ function parseTone(v: string): Tone {
   if (k === 'n') return { type: 'dcsN', code: n };
   return { type: 'dcsI', code: n };
 }
-function toneOptions(sel: Tone): string {
+function toneOptions(sel: Tone, offLabel = 'Off'): string {
   const selV = toneValue(sel);
-  let h = `<option value="off"${selV === 'off' ? ' selected' : ''}>Off</option>`;
+  let h = `<option value="off"${selV === 'off' ? ' selected' : ''}>${offLabel}</option>`;
   h += '<optgroup label="CTCSS">' + CTCSS_HZ.map((hz) => `<option value="c${hz}"${selV === 'c' + hz ? ' selected' : ''}>${hz.toFixed(1)}</option>`).join('') + '</optgroup>';
   const d3 = (c: number) => 'D' + String(c).padStart(3, '0');
   h += '<optgroup label="DCS-N">' + DCS_CODES.map((c) => `<option value="n${c}"${selV === 'n' + c ? ' selected' : ''}>${d3(c)}N</option>`).join('') + '</optgroup>';
@@ -3046,6 +3046,27 @@ function renderGrid() {
   { const th = document.querySelector('#chGrid thead tr'); if (th) th.innerHTML = isV3
       ? '<th class="num">No.</th><th>Rx Freq[MHz]</th><th>Tx Freq[MHz]</th><th class="col-dmr">Channel Name</th><th class="col-dmr">Channel Type</th><th>Band Width</th><th>TX Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th class="col-dmr col-x3">CC</th><th class="col-dmr col-x3">Slot</th><th class="col-dmr col-x3">Contact</th><th class="col-dmr col-x3">Enc</th><th>Operation</th>'
       : '<th class="num">#</th><th>RX (MHz)</th><th>TX (MHz)</th><th class="col-dmr">Name</th><th class="col-dmr">Type</th><th>Bandwidth</th><th>Power</th><th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th class="col-dmr">CC</th><th class="col-dmr">Slot</th><th class="col-dmr">Contact</th><th class="col-dmr">Enc</th><th></th>'; }  // hide DMR columns for the GMRS repeater
+  { const L: Record<string, [string, string]> = { 'tb-add': ['Add', '+ Add'], 'tb-dup': ['Insert', 'Duplicate'], 'tb-del': ['Delete', 'Delete'], 'tb-up': ['Up', '↑ Up'], 'tb-down': ['Down', '↓ Down'], 'tb-import': ['Import', 'Import CSV…'], 'tb-export': ['Export', 'Export CSV'] };
+    for (const [id, [oem, gen]] of Object.entries(L)) { const b = document.getElementById(id); if (b) b.textContent = dm32Mode ? oem : gen; }
+    const order = dm32Mode ? ['tb-add', 'tb-del', 'tb-dup', 'tb-up', 'tb-down', 'tb-import', 'tb-export'] : ['tb-add', 'tb-dup', 'tb-del', 'tb-up', 'tb-down', 'tb-import', 'tb-export'];
+    const bar = document.getElementById('chGenBar'); if (bar) { for (const id of order) { const b = document.getElementById(id); if (b && b.parentElement === bar) bar.appendChild(b); } const hint = bar.querySelector<HTMLElement>('span.muted'); if (hint) { bar.appendChild(hint); hint.hidden = dm32Mode; } } }
+  if (dm32Mode) {   // 1:1 the OEM CPS 1.45 Channel grid (columns, order, labels; N/A cells greyed like the OEM)
+    const th = document.querySelector('#chGrid thead tr');
+    if (th) th.innerHTML = '<th class="num">No.</th><th>Name</th><th>Type</th><th>RX Frequency</th><th>TX Frequency</th><th>Power</th><th>Width</th><th>CTC/DCS Dec</th><th>CTC/DCS Enc</th><th>Color Code</th><th>Tx Contact</th><th>RX Group List</th><th>Time Slot</th>';
+    const g = (txt: string, grey: boolean) => `<td${grey ? ' class="muted"' : ''}>${esc(txt)}</td>`;
+    const tone = (t: Tone) => (t.type === 'off' ? 'None' : toneLabel(t));
+    $('rows').innerHTML = channels.map((c, i) => {
+      const x = c as any; const dig = x.dmMode === 1 || x.dmMode === 3;
+      const ct = x.txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : 'None';
+      const rg = x.dmRxGroupId ? String((rxGroups as any)[x.dmRxGroupId - 1]?.name ?? x.dmRxGroupId) : 'None';
+      return `<tr data-i="${i}"${i === selIdx ? ' class="sel"' : ''}><td class="num">${i + 1}</td><td>${esc(c.name)}</td><td>${esc(label(DM32_CH_MODES, x.dmMode ?? c.modeCode))}</td>
+        <td class="num">${c.rxMHz.toFixed(5)}</td><td class="num">${c.txMHz.toFixed(5)}</td><td>${esc(label(DM32_PWS, c.pwCode))}</td>
+        ${g(label(DM32_BWS, c.bwCode), dig)}${g(dig ? 'None' : tone(c.rxTone), dig)}${g(dig ? 'None' : tone(c.txTone), dig)}
+        ${g(String(c.colorCode ?? 0), !dig)}${g(ct, !dig)}${g(rg, !dig)}${g('Slot ' + ((c.slot ?? 0) + 1), !dig)}</tr>`;
+    }).join('') || '<tr><td colspan="13" class="placeholder">No channels.</td></tr>';
+    $('rows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => { const i = parseInt(tr.dataset.i!, 10); tr.addEventListener('click', () => select(i)); tr.addEventListener('dblclick', () => openModal(i)); });
+    updateToolbar(); return;
+  }
   const f5 = (n: number) => n ? n.toFixed(5) : '';
   $('rows').innerHTML = channels.map((c, i) => {
     const dig = c.modeCode === 1;
@@ -6027,6 +6048,18 @@ function v1ChannelOp(op: () => void) {
   zones.forEach((z, k) => { z.channels = zoneRefs[k].map((c) => channels.indexOf(c) + 1).filter((n) => n > 0); });
   channelsDirty = true; zonesDirty = true; renderGrid(); renderZones();
 }
+// DM-32 channel numbers are positions 1..N, and zones / scan lists store those numbers (also the scan's designated TX
+// channel). Every structural op re-maps them by channel identity so nothing points at the wrong channel after a shift
+// (the generic Delete/Up/Down/Duplicate used to leave them stale). A deleted channel drops out of its zones/scans.
+function dm32ChannelOp(op: () => void) {
+  const zr = zones.map((z) => z.channels.map((n) => channels[n - 1]));
+  const sr = scans.map((sc: any) => ({ m: (sc.channels ?? []).map((n: number) => channels[n - 1]), tx: sc.txChannel ? channels[sc.txChannel - 1] : null }));
+  op();
+  const pos = (c: Channel | undefined | null) => (c ? channels.indexOf(c) + 1 : 0);
+  zones.forEach((z, k) => { z.channels = zr[k].map(pos).filter((n) => n > 0); });
+  scans.forEach((sc: any, k) => { sc.channels = sr[k].m.map(pos).filter((n: number) => n > 0); if (sr[k].tx !== null) sc.txChannel = pos(sr[k].tx); });
+  channelsDirty = true; zonesDirty = true; scansDirty = true; markCh(); renderGrid(); renderZones(); renderScans();
+}
 function v1EmptySlot(): Channel { return { ...(blankChannel() as any), empty: true, src: undefined } as Channel; }
 // OEM refuses Clear/Delete of a channel a zone uses: "Cannot delete CH - N\n\nIt's used in ZONES - <zone> setting".
 function v1ZoneBlocks(i: number): boolean {
@@ -6052,6 +6085,10 @@ $('tb-add').onclick = () => {
 $('tb-dup').onclick = () => {
   if (v1Blocked()) return;
   if (trboIsMode()) { if (trboSelIdx < 0) { setStatus('idle', 'Select a channel row to duplicate.'); return; } trboChannels.splice(trboSelIdx + 1, 0, newTrboChannel(trboChannels[trboSelIdx])); trboSelIdx++; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; return; }
+  if (dm32Mode) {   // OEM "Insert" = a new default channel at the selection; the rest shift down
+    const at = selIdx >= 0 ? selIdx : channels.length; const c = blankChannel(); c.name = 'Channel ' + (at + 1);
+    dm32ChannelOp(() => { channels.splice(at, 0, c); }); selIdx = at; renderGrid(); return;
+  }
   if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
 };
 $('tb-del').onclick = () => {
@@ -6059,10 +6096,11 @@ $('tb-del').onclick = () => {
   if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length) return; if (!(channels[selIdx] as any).empty && v1ZoneBlocks(selIdx)) return; const at = selIdx; v1ChannelOp(() => { channels.splice(at, 1); }); selIdx = Math.min(at, channels.length - 1); renderGrid(); return; }
   if (v1Blocked()) return;
   if (trboIsMode()) { if (trboSelIdx < 0) { setStatus('idle', 'Select a channel row to delete.'); return; } const c = trboChannels[trboSelIdx]; if (!confirm(`Delete channel ${c.number ?? ''} “${c.name || ''}”? It is removed from the pool and from every zone that uses it.`)) return; trboChannels.splice(trboSelIdx, 1); if (trboSelIdx >= trboChannels.length) trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; return; }
+  if (dm32Mode) { if (selIdx < 0) return; const at = selIdx; dm32ChannelOp(() => { channels.splice(at, 1); }); if (selIdx >= channels.length) selIdx = channels.length - 1; renderGrid(); return; }
   if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid();
 };
-$('tb-up').onclick = () => { if (v1Mode) { if (selIdx <= 0 || selIdx >= channels.length) return; const i = selIdx; v1ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
-$('tb-down').onclick = () => { if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length - 1) return; const i = selIdx; v1ChannelOp(() => { [channels[i + 1], channels[i]] = [channels[i], channels[i + 1]]; }); selIdx = i + 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
+$('tb-up').onclick = () => { if (dm32Mode) { if (selIdx <= 0) return; const i = selIdx; dm32ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (v1Mode) { if (selIdx <= 0 || selIdx >= channels.length) return; const i = selIdx; v1ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
+$('tb-down').onclick = () => { if (dm32Mode) { if (selIdx < 0 || selIdx >= channels.length - 1) return; const i = selIdx; dm32ChannelOp(() => { [channels[i + 1], channels[i]] = [channels[i], channels[i + 1]]; }); selIdx = i + 1; renderGrid(); return; } if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length - 1) return; const i = selIdx; v1ChannelOp(() => { [channels[i + 1], channels[i]] = [channels[i], channels[i + 1]]; }); selIdx = i + 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx < 0 || selIdx >= channels.length - 1) return; [channels[selIdx + 1], channels[selIdx]] = [channels[selIdx], channels[selIdx + 1]]; selIdx++; markCh(); renderGrid(); };
 
 // ---- Channel CSV (import/export; labels match the grid, reversible on import) ----
 const rlabel = (list: [number, string][], s: string): number => { const t = s.trim().toLowerCase(); const h = list.find(([, l]) => l.toLowerCase() === t); return h ? h[0] : (parseInt(s, 10) || 0); };
@@ -6465,13 +6503,15 @@ function v3ModalBody(c: Channel, chk: (f: string, v: boolean) => string): string
 // ---- DM-32 channel editor (matches the stock CPS Channel Information screen) ----
 const DM32_CH_MODES: [number, string][] = [[0, 'Analog'], [1, 'Digital'], [2, 'Fixed Analog'], [3, 'Fixed Digital']];
 // [ChannelAprsReport] — HW-confirmed 2026-12-01: "Digital" stores as 1 (was mislabeled Analog). Matches OEM resource (0 Off/1 Digital/2 Analog).
-const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Digital'], [2, 'Analog']];
+const DM32_APRSMODE: [number, string][] = [[0, 'Off'], [1, 'Digital']];   // OEM dialog offers only Off|Digital on this model
 // APRS Report Channel 1-8, stored 0-indexed (0-7). HW-captured 2026-12-01 (ch16 set to 8 → rec+0x20 = 7).
 const DM32_APRS_REPORT_CH: [number, string][] = [[0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5'], [5, '6'], [6, '7'], [7, '8']];
-const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'CTC'], [2, 'Carrier'], [3, 'Optional Signal'], [4, 'Carrier + Optional'], [5, 'CTC + Optional']];
+// OEM RX Squelch Mode = rec 0x26 bits 4-5, value = OEM index (OEM-saved-file diff 2026-12-20: 0x00/0x10/0x20/0x30).
+const DM32_RXSQ: [number, string][] = [[0, 'Carrier/CTC'], [1, 'Optional Signaling'], [2, 'CTC & Optional Signaling'], [3, 'CTC | Optional Signaling']];
 const DM32_SIGNAL: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, 'Two Tone'], [3, 'Five Tone'], [4, 'BDC1200']];
-const DM32_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Both']];
-const DM32_TXADMIT: [number, string][] = [[0, 'Allow TX'], [1, 'Channel Idle'], [2, 'Match CTC'], [3, 'Non Match CTC']];
+const DM32_PTTID: [number, string][] = [[0, 'OFF'], [1, 'BOT'], [2, 'EOT'], [3, 'BOTH']];   // OEM dialog
+const DM32_TXADMIT: [number, string][] = [[0, 'Allow TX'], [1, 'Channel Idle'], [2, 'Match CTC'], [3, 'Non Match CTC']];   // OEM analog list
+const DM32_TXADMIT_DIG: [number, string][] = [[0, 'Always'], [1, 'Channel Idle'], [2, 'Color Code Idle']];   // OEM list on a digital channel
 function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
   const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
   // dropdowns built from the loaded codeplug, matching the CPS "None / name" lists
@@ -6495,7 +6535,7 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('TX Power', sel('pwCode', DM32_PWS, c.pwCode))}
       ${fieldRow('Band Width', sel('bwCode', DM32_BWS, c.bwCode))}
       ${fieldRow('Scan List', sel('dmScanListId', scanOpts, c.dmScanListId))}
-      ${fieldRow('TX Admit', sel('dmTxAdmit', DM32_TXADMIT, c.dmTxAdmit))}
+      ${fieldRow('TX Admit', sel('dmTxAdmit', (c.dmMode === 1 || c.dmMode === 3) ? DM32_TXADMIT_DIG : DM32_TXADMIT, c.dmTxAdmit))}
       ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
       ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
       ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
@@ -6523,8 +6563,8 @@ function dm32ModalBody(c: any, chk: (f: string, v: boolean) => string): string {
     </div>
     <div class="sec" data-only="0">Analog (FM)</div>
     <div class="form4" data-only="0">
-      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone, 'None')}</select>`)}
+      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone, 'None')}</select>`)}
       ${fieldRow('RX Squelch Mode', sel('dmRxSqMode', DM32_RXSQ, c.dmRxSqMode))}
       ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
       ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}
@@ -6573,7 +6613,7 @@ function dm32VfoBody(c: any): string {
       ${fieldRow('TX Power', sel('pwCode', DM32_PWS, c.pwCode))}
       ${fieldRow('Band Width', sel('bwCode', DM32_BWS, c.bwCode))}
       ${fieldRow('Scan List', sel('dmScanListId', scanOpts, c.dmScanListId))}
-      ${fieldRow('TX Admit', sel('dmTxAdmit', DM32_TXADMIT, c.dmTxAdmit))}
+      ${fieldRow('TX Admit', sel('dmTxAdmit', (c.dmMode === 1 || c.dmMode === 3) ? DM32_TXADMIT_DIG : DM32_TXADMIT, c.dmTxAdmit))}
       ${fieldRow('Emergency System', sel('dmEmergSys', emergOpts, c.dmEmergSys))}
       ${fieldRow('Squelch Level', sel('dmSquelch', sqOpts, c.dmSquelch))}
       ${fieldRow('APRS Report Mode', sel('dmAprsMode', DM32_APRSMODE, c.dmAprsMode))}
@@ -6603,8 +6643,8 @@ function dm32VfoBody(c: any): string {
     </div>
     <div class="sec" data-only="0">Analog (FM)</div>
     <div class="form4" data-only="0">
-      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('CTC/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone, 'None')}</select>`)}
+      ${fieldRow('CTC/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone, 'None')}</select>`)}
       ${fieldRow('RX Squelch Mode', sel('dmRxSqMode', DM32_RXSQ, c.dmRxSqMode))}
       ${fieldRow('Signaling Type', sel('dmSignaling', DM32_SIGNAL, c.dmSignaling))}
       ${fieldRow('PTT ID', sel('dmPttIdType', DM32_PTTID, c.dmPttIdType))}

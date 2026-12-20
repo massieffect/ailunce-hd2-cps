@@ -40,6 +40,7 @@ import {
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
 } from '../codeplug/anytone.js';
+import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas, AB_BITMAP_BLOCK, AB_BITMAP_OFF, AB_MAX, AB_REC, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
 import { TwImageSession, twToImage, imageToTw, TW_FREQSET_OFFSET, composeImageFromRead, writeImageToRadio } from '../codeplug/hd2v1_twimage.js';
 import { readV1, writeV1Channels, writeV1RadioIds, writeV1Contacts, writeV1Settings, writeV1Zones, writeV1RxGroupLists, writeV1QuickText, parseV1Freqset, encodeV1Freqset, V1_IARU, CHAN_BLOCK_BASE, CONTACT_BLOCK, ZONE_BLOCK, RXGL_BLOCK, QT_BLOCK, CONFIG_PAGES, SLOT_OFFSET, SLOT_STRIDE, ZONE_REGION_BLOCKS, RXGL_REGION_BLOCKS, QT_REGION_BLOCKS, CONTACT_REGION_BLOCKS, parseV1Contacts, V1_SETTINGS, type V1ReadResult, type V1Channel, type V1RadioId, type V1Contact, type V1Zone, type V1RxGroupList, type V1QuickText, type V1OneKeyCall, type V1Encryption, type V1Dtmf, type V1Fm, type V1Vfos, type V1Freqset } from '../codeplug/hd2v1_radio.js';
 import { writeBlock, writeAddrBook, type AddrBookEntry } from './writer.js';
@@ -294,6 +295,7 @@ ipcMain.handle('radio:writeV1Image', async (_e, payload: V1WritePayload) => {
   const img = Buffer.from(twImage);
   try { await applyV1Writes(new TwImageSession(img), twV1, { ...payload, freqset: undefined }, mergeV1Channels(twV1, payload)); }
   catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+  if (payload.freqset) encodeV1Freqset(img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16), payload.freqset).copy(img, TW_FREQSET_OFFSET);
   const list = await SerialPort.list();
   const hit = list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
   if (!hit) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
@@ -308,7 +310,7 @@ ipcMain.handle('radio:writeV1Image', async (_e, payload: V1WritePayload) => {
     const radioSlots = radioNow.channels.reduce((m, c) => Math.max(m, (c.slotIndex ?? 0) + 1), 0);
     const chanBlocks = Math.ceil((SLOT_OFFSET + Math.max(fileSlots, radioSlots, 1) * SLOT_STRIDE) / 0x400);
     const contactBlocks = Math.min(CONTACT_REGION_BLOCKS, Math.ceil((Math.max(parseV1Contacts(Buffer.concat(Array.from({ length: CONTACT_REGION_BLOCKS }, (_, k) => img.subarray(0x10050 + k * 0x400, 0x10050 + (k + 1) * 0x400)))).length, radioNow.contacts.length) + 1) * 72 / 0x400));
-    await session.writeEnable();
+    if ((payload as any).updateTime !== false) await session.writeEnable();   // OEM: only when "Update the Radio system time" = Yes
     const r = await writeImageToRadio(session, img, CONFIG_PAGES, [
       { base: CHAN_BLOCK_BASE, blocks: chanBlocks, what: 'channels' },
       { base: CONTACT_BLOCK, blocks: contactBlocks, what: 'contacts' },
@@ -316,8 +318,10 @@ ipcMain.handle('radio:writeV1Image', async (_e, payload: V1WritePayload) => {
       { base: RXGL_BLOCK, blocks: RXGL_REGION_BLOCKS, what: 'RX group lists' },
       { base: QT_BLOCK, blocks: QT_REGION_BLOCKS, what: 'quick text' },
     ], (phase, done, total) => win?.webContents.send('read:progress', { phase, done, total }));
+    // FreqSet from the file (image 0xB7050) — the OEM writes it last, just before END.
+    if (!(await session.writeFreqset(Buffer.from(img.subarray(TW_FREQSET_OFFSET, TW_FREQSET_OFFSET + 16))))) throw new Error('FreqSet write not acknowledged');
     await session.end(); session = null;
-    return { ok: true, chunksWritten: r.written };
+    return { ok: true, chunksWritten: r.written + 1 };
   } catch (e: any) {
     try { await session?.end(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
@@ -359,6 +363,57 @@ function v1ReadPayload(res: V1ReadResult, version: string) {
   const contacts = res.contacts.map((c) => ({ num: c.num, alias: c.alias, callType: c.callType, dmrId: c.dmrId, city: c.city, state: c.state, country: c.country }));
   return { ok: true as const, model: 'Ailunce HD2 V1 · .tw', version, channelCount: channels.length, channels, radioIds, contacts, zones: res.zones, rxGroupLists: res.rxGroupLists, quickText: res.quickText, oneKeyCall: res.oneKeyCall, encryption: res.encryption, dtmf: res.dtmf, fm: res.fm, vfos: res.vfos, freqset: res.freqset, v1Settings: res.settings, v1SettingsSchema: V1_SETTINGS, radioInfo: { model: res.info.model, serial: res.info.serial, firmware: version, date: res.info.date } };
 }
+
+// HD2 V1 Address Book (OEM Read Contacts / Write Contacts) — layout + session from the OEM V1.10 captures (hd2v1_addrbook.ts).
+async function v1AbPort(): Promise<string | null> {
+  const list = await SerialPort.list();
+  const hit = list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  return hit ? toCu(hit.path) : null;
+}
+ipcMain.handle('radio:readV1AddrBook', async () => {
+  const path0 = await v1AbPort(); if (!path0) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
+  let session: C7000Session | null = null;
+  try {
+    session = await C7000Session.open(path0); await session.begin();
+    const blocks = new Map<number, Uint8Array>();
+    // bitmap first (count), then exactly the record blocks in use
+    const bmBlocks = Math.ceil((AB_BITMAP_OFF + Math.ceil(AB_MAX / 8)) / 1024);
+    for (let b = 0; b < bmBlocks; b++) {
+      const d = await session.readBlock(AB_BITMAP_BLOCK + b); if (!d) throw new Error(`read failed at block 0x${(AB_BITMAP_BLOCK + b).toString(16)}`);
+      blocks.set(AB_BITMAP_BLOCK + b, d);
+      win?.webContents.send('read:progress', { phase: 'reading address book', done: b + 1, total: bmBlocks });
+      if (d.subarray(b === 0 ? AB_BITMAP_OFF : 0).every((x) => x === 0xff)) break;   // rest of the bitmap is unused
+    }
+    const count = (() => { let k = 0; const at = (i: number) => blocks.get(AB_BITMAP_BLOCK + Math.floor((AB_BITMAP_OFF + (i >> 3)) / 1024))?.[(AB_BITMAP_OFF + (i >> 3)) % 1024] ?? 0xff; while (k < AB_MAX && !(at(k) & (1 << (k & 7)))) k++; return k; })();
+    const recBlocks = Math.ceil((count * AB_REC) / 1024);
+    for (let b = 0; b < recBlocks; b++) {
+      const d = await session.readBlock(b); if (!d) throw new Error(`read failed at block 0x${b.toString(16)}`);
+      blocks.set(b, d);
+      win?.webContents.send('read:progress', { phase: 'reading address book', done: b + 1, total: recBlocks });
+    }
+    await session.end(); session = null;
+    return { ok: true, contacts: parseV1AddrBook(blocks) };
+  } catch (e: any) { try { await session?.end(); } catch { /* */ } return { ok: false, error: String(e?.message ?? e) }; }
+});
+ipcMain.handle('radio:writeV1AddrBook', async (_e, contacts: V1AbContact[]) => {
+  const path0 = await v1AbPort(); if (!path0) return { ok: false, error: 'no radio serial port found — is the cable plugged in?' };
+  let session: C7000Session | null = null;
+  try {
+    const chunks = encodeV1AddrBook(contacts);   // throws on > AB_MAX
+    session = await C7000Session.open(path0); await session.begin();
+    if (!(await session.addrBookWriteBegin())) throw new Error('the radio did not accept the address-book write session');
+    const order = v1AddrBookWriteAreas(contacts.length).flatMap(([a, b]) => { const o: number[] = []; for (let k = a; k <= b; k += 4) o.push(k); return o; });
+    let done = 0;
+    for (const blk of order) {
+      const ok = await session.write(0x31, blk, Buffer.from(chunks.get(blk)!), Math.floor((done * 100) / order.length));
+      if (!ok) throw new Error(`write not acknowledged at block 0x${blk.toString(16)}`);
+      done++; win?.webContents.send('read:progress', { phase: 'writing address book', done, total: order.length });
+    }
+    session = null;   // the OEM sends no END after Write Contacts — leave the radio as the OEM does
+    return { ok: true, count: contacts.length };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
 
 // Read the older HD2 (V1) live over the C7000 serial protocol. READ-ONLY.
 ipcMain.handle('radio:readV1', async () => {
@@ -448,7 +503,7 @@ ipcMain.handle('radio:writeV1Logo', async (_e, b64: string, blockOffset: number)
 // Write edited channels back to the older HD2 (V1) over C7000. Edits EXISTING channels only
 // (rename/retune/tones/mode/CC/slot) — the channel-presence bitmap is untouched, so add/remove
 // isn't supported here. Requires a prior live Read (the baseline it overlays onto).
-type V1WritePayload = { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset };
+type V1WritePayload = { updateTime?: boolean; channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset };
 // The V1 write sequence, shared by the live radio (C7000Session) and .tw Save (TwImageSession over the image).
 async function applyV1Writes(session: any, lv: V1ReadResult, payload: V1WritePayload, edited: V1Channel[]): Promise<number> {
   const chEdits = payload.channels;
@@ -530,10 +585,8 @@ function mergeV1Channels(lv: V1ReadResult, payload: V1WritePayload): V1Channel[]
     : lv.channels;
 }
 
-ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset }) => {
+ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V1Channel>>; radioIds?: V1RadioId[]; contacts?: V1Contact[]; settings?: Record<string, number | string | boolean>; zones?: V1Zone[]; rxGroupLists?: V1RxGroupList[]; quickText?: V1QuickText[]; oneKeyCall?: V1OneKeyCall[]; enc?: Partial<V1Encryption>; dtmf?: V1Dtmf; fm?: V1Fm; vfos?: Partial<V1Vfos>; freqset?: V1Freqset; updateTime?: boolean }) => {
   if (!lastV1) return { ok: false, error: 'read the radio first (Write overlays onto what was read)' };
-  // FreqSet lives in radio bank 0x0E (OEM pack routine); live 0x0E writes are not implemented → refuse up front, never guess.
-  if (payload.freqset) return { ok: false, error: 'FreqSet cannot be written to the radio yet (bank 0x0E is not implemented) — nothing was written. It is saved in .tw files.' };
   const path = lastV1Path;
   if (!path) return { ok: false, error: 'no radio port — read again' };
   const lv = lastV1;
@@ -543,10 +596,12 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
   try {
     session = await C7000Session.open(toCu(path));
     await session.begin();
-    // Open the 0x0F write gate (also sets the radio clock). REQUIRED or config-partition writes
-    // (settings, radio IDs) ACK but silently revert on the end()/reboot. See SETTINGS_WRITE_PROTOCOL.md.
-    await session.writeEnable();
+    // `68 0f 05` + clock: the OEM sends it only when "Update the Radio system time" = Yes (OEM capture 2026-12-20). An older
+    // Massi note says config writes revert without it — not yet re-proven with a real change under "No" (PARITY_GAPS.md).
+    if (payload.updateTime !== false) await session.writeEnable();
     const chunks = await applyV1Writes(session, lv, payload, edited);
+    // FreqSet = the OEM's last frame before END (bank 0x0E, captured 2026-12-20).
+    if (payload.freqset && !(await session.writeFreqset(encodeV1Freqset(Buffer.alloc(16, 0xff), payload.freqset)))) throw new Error('FreqSet write not acknowledged');
     await session.end(); session = null;   // END commits + reboots the radio
     // Refresh the baseline so the grid reflects what's now on the radio.
     lastV1 = { ...lv, channels: edited, radioIds: payload.radioIds ?? lv.radioIds, contacts: payload.contacts ?? lv.contacts, settings: payload.settings ?? lv.settings, zones: payload.zones ?? lv.zones, rxGroupLists: payload.rxGroupLists ?? lv.rxGroupLists, quickText: payload.quickText ?? lv.quickText, oneKeyCall: payload.oneKeyCall ?? lv.oneKeyCall, encryption: payload.enc ? { ...lv.encryption, ...payload.enc } : lv.encryption, dtmf: payload.dtmf ?? lv.dtmf, fm: payload.fm ?? lv.fm, vfos: payload.vfos ? { a: payload.vfos.a ?? lv.vfos.a, b: payload.vfos.b ?? lv.vfos.b } : lv.vfos, freqset: payload.freqset ?? lv.freqset };

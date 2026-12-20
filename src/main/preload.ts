@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('radio', {
     ipcRenderer.invoke('radio:readRxGroups'),
   writeRxGroups: (groups: any[]): Promise<{ ok: boolean; error?: string; rxGroups?: any[] }> =>
     ipcRenderer.invoke('radio:writeRxGroups', groups),
+  readV1AddrBook: () => ipcRenderer.invoke('radio:readV1AddrBook'),
+  writeV1AddrBook: (contacts: any[]) => ipcRenderer.invoke('radio:writeV1AddrBook', contacts),
   readAddrBook: (limit?: number, pwd?: string): Promise<{ ok: boolean; error?: string; total?: number; addrBook?: any[] }> => ipcRenderer.invoke('radio:readAddrBook', limit, pwd),
   writeAddrBook: (contacts: any[], pwd?: string): Promise<{ ok: boolean; error?: string; written?: number }> => ipcRenderer.invoke('radio:writeAddrBook', contacts, pwd),
   open: (): Promise<{ ok: boolean; error?: string; [k: string]: any }> => ipcRenderer.invoke('codeplug:open'),

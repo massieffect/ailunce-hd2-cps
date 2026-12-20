@@ -366,14 +366,20 @@ Zone Information + RX Group Lists (OEM three-pane); VFO Scan; DTMF (dropdown tim
 (OEM button frame, 30-row pager); Encryption (5 OEM tab captions).
 
 **Remaining V1 gaps (why it is Beta):**
-1. **Address Book Read/Write Contacts** — OEM "Read Contacts" captured on his radio 2026-12-20: it reads bank-0x31 blocks in 8
-   areas (0x0000-0x0001, 0x1B75-0x1B83, 0x2050-0x21D7, 0x22C0, 0x3E35-0x3FCB, 0x4400, 0xE8CC-0xE8F3, 0xE918-0xEB16; 1369 blocks).
-   His address book is EMPTY (all 0xFF), so the record layout is still unknown → needs one OEM Write Contacts capture (owner
-   OK) or an address-book-carrying .tw. Buttons stay disabled until then.
-2. **FreqSet** — ✅ live READ done 2026-12-20: bank **0x0D** @0, 16 bytes (`68 0d 00 01 00 ef 10 00 00 00 10`, captured from the
-   OEM Read; `C7000Session.readFreqset()`; Massi app shows 136-174/136-174/400-480/400-480 = his radio). Live WRITE (bank 0x0E
-   per the OEM disassembly) still refused until one OEM write capture proves the frame.
-3. **"Update the Radio system time = No"** — the OEM's no-clock write frame isn't captured; "No" is disabled.
+1. **Address Book Read/Write Contacts — ✅ DONE 2026-12-20** (`src/codeplug/hd2v1_addrbook.ts`). Format from OEM Write Contacts
+   captures (3 and 1100 contacts): 72-byte records from bank-0x31 block 0, presence bitmap at block 0x1B77+0x100 (LSB first,
+   0 = used), u32 ID index at block 0x2050 (record numbers sorted by DMR ID, OEM writes the last entry +1 — reproduced), plus
+   a fixed set of erased areas; session `68 31 07 01` / `68 31 07 02`. **Massi's encoder reproduces every OEM chunk:
+   510/510 and 529/529.** Massi Read Contacts driven live in the app (ReadOK, empty book); Massi's write session +
+   bulk writes proven on HW (restored his book to all-0xFF, 2108 blocks verified). Import/Export = the OEM CSV.
+2. **FreqSet** — ✅ live READ (bank 0x0D @0) and ✅ WRITE frame from the OEM Device ▸ Write capture:
+   `68 0e 01 01 64 8a 10 00 00 00` + 16 bytes + `10`, sent last before END (verify-anchored). Massi now sends it on Write.
+3. **"Update the Radio system time"** — captured both ways: Yes = the session starts with `68 0f 05` + clock; **No = that frame
+   is simply omitted**, the rest of the write is identical (575 vs 577 messages). Massi's combo now offers No (default Yes).
+   ⚠ An older Massi note says config writes revert without `68 0f 05`; today's OEM "No" write wrote identical data, so a
+   real change under No is still unproven on HW.
+   Both OEM no-op Device ▸ Writes left the radio byte-identical (Massi re-read: 798/798 OEM requests identical).
+
 **OEM ↔ radio capture now works on macOS (2026-12-20):** the OEM V1.10 CPS reads the real radio under Wine with a byte log
 (recipe: `~/massi-config/wine-serial/README.md`). Full OEM Read captured: **Massi reads all 798 of the OEM's requests
 byte-identical** (config 0x0000-0x5B80, info page, every 0x31 region, FreqSet). Captures: `~/massi-config/cap/oem_*.log`.

@@ -120,7 +120,8 @@ import {
 } from '../codeplug/mototrbo.js';
 import { buildDeviceFeatures, CFS_FEATURE_ORDER, CFS_LABELS } from '../codeplug/mototrbo_tables.js';
 import { decodeTw, encodeTw } from '../codeplug/twcodec.js';
-import { c7000Checksum, buildCmd as c7000BuildCmd } from './c7000frame.js';
+import { encodeV1AddrBook, parseV1AddrBook, v1AddrBookWriteAreas } from '../codeplug/hd2v1_addrbook.js';
+import { c7000Checksum, buildCmd as c7000BuildCmd, buildFreqsetWrite } from './c7000frame.js';
 import { parseSettings as v3ParseSet, applySettings as v3ApplySet, parseChannels as v3ParseCh, writeChannelData as v3WriteCh, parseVfoChannels as v3ParseVfo, writeVfoChannels as v3WriteVfo, VFOCH_OFF as V3_VFOCH_OFF, OFF as V3_OFF } from '../codeplug/hd2.js';
 import { parseV1Settings, encodeV1Settings, SETTINGS_BASE, parseV1Freqset, encodeV1Freqset, V1_IARU, v1IaruRegion, parseV1Vfos, encodeV1Vfos, VFO_A_ADDR, parseV1Dtmf, encodeV1Dtmf, parseV1Fm, encodeV1Fm, parseV1Zones, encodeV1Zones, encodeV1ChannelBitmap } from '../codeplug/hd2v1_radio.js';
 
@@ -2098,7 +2099,26 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const built = c7000BuildCmd(0x0d, 0, 0x10).toString('hex'); void c7000Checksum;
   check('V1 FreqSet read frame = the OEM\'s (bank 0x0D, addr 0, size 0x10, checksum 0xEF)', built === oemFrame);
   const fs = parseV1Freqset(Buffer.from('60134017601340170040004800400048', 'hex'));
+  check('V1 FreqSet write frame == the OEM Device ▸ Write bytes (68 0e 01 01 64 8a … + table + 10)', buildFreqsetWrite(Buffer.from('60134017601340170040004800400048', 'hex')).toString('hex') === '680e0101648a100000006013401760134017004000480040004810');
   check('V1 FreqSet: captured payload parses 136-174 / 136-174 / 400-480 / 400-480', JSON.stringify(fs) === JSON.stringify({ rxA: [136, 174], txA: [136, 174], rxB: [400, 480], txB: [400, 480] }));
+}
+
+// ── HD2 V1 Address Book = the OEM V1.10 Write Contacts bytes (3-contact capture on his radio, 2026-12-20; the full
+//    510/510 + 529/529 chunk comparison against both captures is in scratchpad abcheck.mts) ──
+{
+  const ab = [
+    { callType: 'Private Call' as const, alias: 'MASSI TEST1', city: 'Phoenix', province: 'Arizona', country: 'United States', id: 3100001 },
+    { callType: 'Group Call' as const, alias: 'MASSI TEST2', city: 'Mesa', province: 'Arizona', country: 'United States', id: 3100002 },
+    { callType: 'Private Call' as const, alias: 'MASSI TEST3', city: 'Tempe', province: 'Arizona', country: 'United States', id: 3100003 },
+  ];
+  const ch = encodeV1AddrBook(ab);
+  const recs = Buffer.from(ch.get(0)!.subarray(0, 216));
+  check('V1 address book: 72-byte records == OEM bytes', recs.subarray(0, 213).toString('hex') === '614d2f00054d41535349205445535431000000000050686f656e69780000000000000000004172697a6f6e61000000000000000000556e6974656420537461746573000000ffffff624d2f00044d4153534920544553543200000000004d6573610000000000000000000000004172697a6f6e61000000000000000000556e6974656420537461746573000000ffffff634d2f00054d41535349205445535433000000000054656d706500000000000000000000004172697a6f6e61000000000000000000556e6974656420537461746573000000' && recs[213] === 0xff);
+  check('V1 address book: presence bitmap 0xF8 at block 0x1B77 + 0x100 (LSB first, 0 = used)', ch.get(0x1b74)![3 * 1024 + 0x100] === 0xf8);
+  check('V1 address book: ID index = 0,1,3 (OEM writes last entry +1)', Buffer.from(ch.get(0x2050)!.subarray(0, 12)).toString('hex') === '000000000100000003000000');
+  check('V1 address book: OEM write area list (510 chunks for 3 contacts, record area 80 blocks for 1100)', ch.size === 510 && v1AddrBookWriteAreas(1100)[0][1] === 0x4f);
+  const blocks = new Map<number, Uint8Array>(); for (const [a0, c] of ch) for (let k = 0; k < 4; k++) blocks.set(a0 + k, c.subarray(k * 1024, (k + 1) * 1024));
+  check('V1 address book: parse(encode(list)) == list', JSON.stringify(parseV1AddrBook(blocks)) === JSON.stringify(ab));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

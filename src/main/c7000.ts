@@ -12,7 +12,7 @@
 
 import { SerialPort } from 'serialport';
 
-import { FRAME_START, FRAME_END, c7000Checksum, buildCmd } from '../protocol/c7000frame.js';
+import { FRAME_START, FRAME_END, c7000Checksum, buildCmd, buildFreqsetWrite, FREQSET_WRITE_HEAD } from '../protocol/c7000frame.js';
 export { c7000Checksum };
 export const C7000_BAUD = 120000;
 
@@ -218,6 +218,39 @@ export class C7000Session {
    *   68 0f 05 <year> <month> <day> <hour> <min> <sec> 10
    * The radio echoes the frame back as the ack. Returns true once the echo is seen.
    */
+  /** Address-book write session (OEM V1.10 Write Contacts, captured 2026-12-20): `68 31 07 01 00 31 00 00 00 00` (echoed),
+   *  then `68 31 07 02 00 31 00 00 00 00` (answered `68 31 08 02 …`). No GetVer/END around it in the OEM capture. */
+  async addrBookWriteBegin(): Promise<boolean> {
+    for (const [step, reply] of [[0x01, 0x07], [0x02, 0x08]] as const) {
+      const frame = Buffer.from([FRAME_START, 0x31, 0x07, step, 0x00, 0x31, 0x00, 0x00, 0x00, 0x00]);
+      let ok = false;
+      for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+        this.buf = Buffer.alloc(0);
+        this.port.write(frame); await this.drain();
+        let waited = 0;
+        while (this.buf.length < 10 && waited < 1500) { await sleep(20); waited += 20; }
+        for (let i = 0; i + 4 <= this.buf.length; i++) if (this.buf[i] === FRAME_START && this.buf[i + 1] === 0x31 && this.buf[i + 2] === reply && this.buf[i + 3] === step) ok = true;
+      }
+      if (!ok) return false;
+    }
+    return true;
+  }
+  /** FreqSet table write — the OEM V1.10 Device ▸ Write frame, captured 2026-12-20 (last frame before END):
+   *  `68 0e 01 01 64 8a 10 00 00 00` + 16 table bytes + `10`, acknowledged by the same 10-byte header + `10`. */
+  async writeFreqset(table16: Buffer): Promise<boolean> {
+    const head = FREQSET_WRITE_HEAD;
+    const frame = buildFreqsetWrite(table16);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      this.buf = Buffer.alloc(0);
+      this.port.write(frame); await this.drain();
+      let waited = 0;
+      while (this.buf.length < 11 && waited < 2000) { await sleep(20); waited += 20; }
+      for (let i = 0; i + 11 <= this.buf.length; i++) if (this.buf.subarray(i, i + 10).equals(head) && this.buf[i + 10] === FRAME_END) return true;
+    }
+    return false;
+  }
+  /** `68 0f 05` + date/time: the OEM sends this ONLY when "Update the Radio system time" = Yes (captured 2026-12-20 — with
+   *  No the session starts without it and the write still completes). It sets the radio clock. */
   async writeEnable(when = new Date()): Promise<boolean> {
     const u16 = (n: number) => [n & 0xff, (n >> 8) & 0xff];
     const frame = Buffer.from([

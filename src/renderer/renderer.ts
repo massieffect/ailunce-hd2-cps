@@ -1,5 +1,6 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
+import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
 import { BUTTON_ENUMS } from '../codeplug/mototrbo_tables.js';
 import { V1_SETTINGS } from '../codeplug/hd2v1_radio.js';  // V1 settings schema: render the OEM screens up front, before any Read  // per-button feature value lists (MOTOTRBO Control Buttons)
 
@@ -160,6 +161,8 @@ declare global {
       writeFm(items: FmPreset[]): Promise<{ ok: boolean; error?: string; fm?: FmPreset[] }>;
       writeOneTouch(items: OneTouch[]): Promise<{ ok: boolean; error?: string; oneTouch?: OneTouch[] }>;
       applySettings(edit: SettingsEdit): Promise<{ ok: boolean; error?: string; settings?: Settings }>;
+      readV1AddrBook(): Promise<{ ok: boolean; error?: string; contacts?: V1AbContact[] }>;
+      writeV1AddrBook(contacts: V1AbContact[]): Promise<{ ok: boolean; error?: string; count?: number }>;
       writeChannels(edits: Channel[], vfos?: Channel[]): Promise<{ ok: boolean; error?: string; channels?: Channel[]; vfoChannels?: Channel[] }>;
       open(): Promise<{ ok: boolean; error?: string; zoneFormat?: 'massios' | 'stock'; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
       hd2Blank(): Promise<{ ok: boolean; error?: string; blank?: boolean; model?: string; versions?: { model: string; serial: string; firmware: string; hardware: string }; channelCount?: number; settings?: Settings; channels?: Channel[]; zones?: Zone[]; encryption?: EncKey[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; rxGroups?: RxGroup[]; quickText?: QuickText[]; fm?: FmPreset[]; oneTouch?: OneTouch[]; scans?: ScanList[]; dmrBasic?: DmrBasic; alarms?: AlarmSys[]; dtmf?: DtmfSys[] }>;
@@ -2706,7 +2709,8 @@ function buildV1Payload(forFile: boolean) {
   if (v1DtmfDirty) payload.dtmf = v1Dtmf;
   if (v1FmDirty) payload.fm = v1Fm;
   if (v1VfoDirty) payload.vfos = v1Vfos;
-  if (forFile && v1FsDirty) payload.freqset = v1Fs;
+  if (v1FsDirty) payload.freqset = v1Fs;   // radio write: bank 0x0E frame (OEM capture 2026-12-20); file: image 0xB7050
+  if (!forFile) (payload as any).updateTime = (document.getElementById('v1UpdTime') as HTMLSelectElement | null)?.value !== '0';
   return payload;
 }
 function clearV1Dirty() { channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; rxGroupsDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1VfoDirty = false; v1FsDirty = false; }
@@ -7307,14 +7311,15 @@ $('write').onclick = async () => {
   }
   // V1 radio: write edited channels back over the C7000 protocol (existing channels only).
   if (v1Mode && v1FromRadio) {
-    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !rxGroupsDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1VfoDirty) { setStatus('idle', v1FsDirty ? 'FreqSet is saved in .tw files only — the radio write for it is not available yet' : 'no edits to write'); return; }
+    if (!channelsDirty && !radioIdsDirty && !contactsDirty && !settingsDirty && !zonesDirty && !rxGroupsDirty && !quickTextDirty && !v1OneKeyDirty && !v1EncDirty && !v1DtmfDirty && !v1FmDirty && !v1VfoDirty && !v1FsDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the HD2 V1?\n\nThis changes the radio (it reboots to save).')) return;
     btn.disabled = true; setStatus('idle', 'writing to V1 radio…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload = buildV1Payload(false);   // FreqSet: bank 0x0E live write not implemented — only saved into .tw files
+    const payload = buildV1Payload(false);   // incl. FreqSet (bank 0x0E) + the OEM "Update the Radio system time" choice
     const r = await window.radio.writeV1(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     channelsDirty = false; radioIdsDirty = false; contactsDirty = false; settingsDirty = false; zonesDirty = false; quickTextDirty = false; v1OneKeyDirty = false; v1EncDirty = false; v1DtmfDirty = false; v1FmDirty = false; v1FreqsetDirty = false; v1VfoDirty = false; v1FsDirty = false;
+    v1FsDirty = false;
     setStatus('ok', `wrote ${r.chunksWritten ?? 0} block group(s) to the radio ✓ — it reboots to apply`);
     return;
   }
@@ -8213,9 +8218,8 @@ let addrBook: AddrBookEntry[] = [];
 let abSel = -1;
 // HD2 V1 "Address Book Contacts" = 1:1 the OEM V1.10 screen: framed [Import Contacts] [Read Contacts] [Write Contacts]
 // [Export Contacts], a pager |< << [page] page >> >| at 30 rows/page, and a 30-row grid No. | Call Type | Contacts Alias |
-// City | Province | Country | Call ID (blank rows are typed into in place). The V1 radio's address-book TRANSFER is a
-// separate serial exchange that has not been captured yet, so Read/Write Contacts are present but disabled (see
-// PARITY_GAPS.md) — the V3 address-book protocol must never be sent to a V1 radio.
+// City | Province | Country | Call ID (blank rows are typed into in place). Read/Write Contacts = the V1 bank-0x31 address
+// book (hd2v1_addrbook.ts, byte-identical to the OEM V1.10 Write Contacts captures); Import/Export = the OEM CSV.
 let abV1Page = 0;
 const AB_V1_PAGE = 30;
 function renderV1AddrBook() {
@@ -8228,7 +8232,7 @@ function renderV1AddrBook() {
   for (let k = 0; k < AB_V1_PAGE; k++) {
     const i = abV1Page * AB_V1_PAGE + k; const e = addrBook[i];
     rows.push(`<tr data-i="${i}"><td class="num">${i + 1}</td>
-      <td><select class="ab-ctype"><option value=""${e ? '' : ' selected'}></option>${CALL_TYPES.map(([v, l]) => `<option value="${v}"${e && v === e.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><select class="ab-ctype"><option value=""${e ? '' : ' selected'}></option>${CALL_TYPES.filter(([v]) => v === 0 || v === 1).map(([v, l]) => `<option value="${v}"${e && v === e.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input class="ab-alias" maxlength="16" value="${esc(e?.alias ?? '')}" style="width:110px"></td>
       <td><input class="ab-city" maxlength="16" value="${esc(e?.city ?? '')}" style="width:110px"></td>
       <td><input class="ab-state" maxlength="16" value="${esc(e?.state ?? '')}" style="width:110px"></td>
@@ -8239,7 +8243,7 @@ function renderV1AddrBook() {
   host.innerHTML = `<div class="v1-oem-title">Address Book Contacts</div>
     <fieldset class="v1-oem-grp" style="max-width:770px"><div class="frow" style="justify-content:space-between">
       <button id="abv1-import">Import Contacts</button>
-      <span class="frow" style="gap:24px"><button id="abv1-read" disabled title="The HD2 V1 address-book transfer has not been captured yet (PARITY_GAPS.md)">Read Contacts</button><button id="abv1-write" disabled title="The HD2 V1 address-book transfer has not been captured yet (PARITY_GAPS.md)">Write Contacts</button></span>
+      <span class="frow" style="gap:24px"><button id="abv1-read">Read Contacts</button><button id="abv1-write">Write Contacts</button></span>
       <button id="abv1-export">Export Contacts</button></div></fieldset>
     <div class="frow" style="gap:8px;margin:8px 0 8px 160px">
       <button id="abv1-first"${one || abV1Page === 0 ? ' disabled' : ''}>|&lt;</button><button id="abv1-prev"${one || abV1Page === 0 ? ' disabled' : ''}>&lt;&lt;</button>
@@ -8253,8 +8257,31 @@ function renderV1AddrBook() {
   ($('abv1-next') as HTMLButtonElement).onclick = () => go(abV1Page + 1);
   ($('abv1-last') as HTMLButtonElement).onclick = () => go(pages - 1);
   ($('abv1-page') as HTMLInputElement).onchange = (ev) => { const n = parseInt((ev.target as HTMLInputElement).value, 10); go(Number.isFinite(n) ? n - 1 : abV1Page); };
-  ($('abv1-import') as HTMLButtonElement).onclick = () => ($<HTMLInputElement>('ab-file')).click();
-  ($('abv1-export') as HTMLButtonElement).onclick = () => $<HTMLButtonElement>('ab-export').click();
+  // OEM CSV: `Call Type,Contacts Alias,City,Province,Country,Call ID,` (Private Call / Group Call)
+  const toAb = (e: AddrBookEntry): V1AbContact => ({ callType: e.callType === 0 ? 'Group Call' : 'Private Call', alias: e.alias, city: e.city, province: e.state, country: e.country, id: e.dmrId });
+  const fromAb = (c: V1AbContact): AddrBookEntry => ({ alias: c.alias, callType: c.callType === 'Group Call' ? 0 : 1, dmrId: c.id, city: c.city, state: c.province, country: c.country });
+  ($('abv1-import') as HTMLButtonElement).onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,text/csv';
+    inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; addrBook = v1AddrBookFromCsv(await f.text()).slice(0, V1_AB_MAX).map(fromAb); abV1Page = 0; renderV1AddrBook(); alert('Import success'); };
+    inp.click();
+  };
+  ($('abv1-export') as HTMLButtonElement).onclick = () => {
+    const blob = new Blob([v1AddrBookToCsv(addrBook.filter((e) => e.dmrId > 0).map(toAb))], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'address-book.csv'; a.click(); URL.revokeObjectURL(a.href);
+  };
+  ($('abv1-read') as HTMLButtonElement).onclick = async () => {
+    if (!confirm('Read data from radio\nDo you wish to continue?')) return;
+    setBusy(true);
+    try { const r = await window.radio.readV1AddrBook(); if (!r.ok) { alert('Read failed: ' + (r.error ?? '')); return; } addrBook = (r.contacts ?? []).map(fromAb); abV1Page = 0; renderV1AddrBook(); alert('ReadOK!'); }
+    finally { setBusy(false); }
+  };
+  ($('abv1-write') as HTMLButtonElement).onclick = async () => {
+    const list = addrBook.filter((e) => e.dmrId > 0).map(toAb);
+    if (!confirm(`Write data to radio\nDo you wish to continue?\n\n${list.length} contact(s) — this replaces the radio's whole address book.`)) return;
+    setBusy(true);
+    try { const r = await window.radio.writeV1AddrBook(list); alert(r.ok ? 'WriteOK!' : 'Write failed: ' + (r.error ?? '')); }
+    finally { setBusy(false); }
+  };
   host.querySelectorAll<HTMLTableRowElement>('#abv1Rows tr[data-i]').forEach((tr) => {
     const i = parseInt(tr.dataset.i!, 10);
     const ensure = () => { const grew = i >= addrBook.length; while (addrBook.length <= i) addrBook.push({ alias: '', callType: 0, dmrId: 0, city: '', state: '', country: '' }); return grew; };

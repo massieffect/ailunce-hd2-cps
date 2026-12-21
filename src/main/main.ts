@@ -1,3 +1,4 @@
+import type { DM32CsvContact } from '../codeplug/dm32_csvdb';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { SerialPort } from 'serialport';
 import * as path from 'node:path';
@@ -1250,6 +1251,25 @@ ipcMain.handle('radio:dm32Info', async () => {
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
+// DM-32 CSV Contacts (DMR address book) — its own Read/Write like the OEM page; touches only the CSV DB region.
+for (const [ch, fn] of [['radio:dm32CsvRead', 'read'], ['radio:dm32CsvWrite', 'write']] as const) {
+  ipcMain.handle(ch, async (_e, list?: DM32CsvContact[]) => {
+    const hit = findRadioPort(await SerialPort.list());
+    if (!hit) return { ok: false, error: 'no serial port found — plug in the DM-32 cable and power the radio on' };
+    if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+    let s: DM32Session | null = null;
+    const prog = (done: number, total: number) => win?.webContents.send('read:progress', { phase: `DM-32 CSV Contacts ${fn === 'read' ? 'read' : 'write'}`, done, total });
+    try {
+      s = await DM32Session.open(toCu(hit.path));
+      const out = fn === 'read' ? { ok: true, contacts: await s.readCsvDb(prog), max: s.csvMax } : { ok: true, pages: await s.writeCsvDb(list ?? [], prog), max: s.csvMax };
+      await s.disconnect(); s = null;
+      return out;
+    } catch (e: any) {
+      try { await s?.disconnect(); } catch { /* ignore */ }
+      return { ok: false, error: String(e?.message ?? e) };
+    }
+  });
+}
 ipcMain.handle('radio:readDM32', async () => {
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found — plug in the DM-32 cable and power the radio on' };

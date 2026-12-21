@@ -6,6 +6,7 @@
 // its logical id, then the codec assembles records. Writes send back a whole 4 KB page to its physical
 // address. SAFETY: we refuse to write the calibration page (logical id 0x02).
 
+import { DM32CsvContact, parseDM32CsvDb, encodeDM32CsvDb, dm32CsvCount, dm32CsvPageCount, DM32_CSV_PAGE, DM32_CSV_PER_PAGE } from '../codeplug/dm32_csvdb';
 import { SerialPort } from 'serialport';
 import {
   parseDM32Channel, type DM32Channel, DM32_CH_LEN, DM32_CH_FIRST_BLOCK, DM32_CH_LAST_BLOCK, DM32_CH_BLOCK0_HEADER,
@@ -124,7 +125,8 @@ export class DM32Session {
   private write(b: Buffer | number[]): void { this.port.write(Buffer.from(b)); }
 
   /** Handshake + enter PROGRAM mode. Returns {model, firmware}. */
-  async connect(): Promise<{ model: string; firmware: string }> {
+  csvBase = 0; csvMax = 0;
+  async connect(opts?: { csvInfo?: boolean }): Promise<{ model: string; firmware: string }> {
     await sleep(400); this.flush(); await sleep(200); this.flush(); await sleep(200);
     // PSEARCH -> 06 + 7-char model
     this.write(Buffer.from('PSEARCH', 'ascii')); await this.drain(); await sleep(150);
@@ -141,6 +143,12 @@ export class DM32Session {
     const si = await this.readN(1, 1000);
     if (si[0] !== 0x06) throw new Error(`SYSINFO fail: ${si.toString('hex')}`);
     const firmware = await this.vframe(0x01).then((b) => b.toString('latin1').replace(/\0+$/, '').trim()).catch(() => '');
+    if (opts?.csvInfo) {   // CSV Contacts DB location + capacity (the OEM queries these before PROGRAM, same order)
+      const f = await this.vframe(0x0f); const m = await this.vframe(0x10);
+      if (f.length < 4 || m.length < 3) throw new Error('radio did not report the CSV Contacts database location');
+      this.csvBase = f.readUInt32LE(0); this.csvMax = m[0] | m[1] << 8 | m[2] << 16;
+      if (this.csvBase & 0xfff || this.csvBase < 0x100000 || !this.csvMax) throw new Error(`unexpected CSV DB info base=0x${this.csvBase.toString(16)} max=${this.csvMax}`);
+    }
     // enter PROGRAM mode (10 ms apart)
     this.write([0xff, 0xff, 0xff, 0xff, 0x0c, ...Buffer.from('PROGRAM', 'ascii')]); await this.drain(); await sleep(10);
     const a1 = await this.readN(1, 1000); if (a1[0] !== 0x06) throw new Error('PROGRAM not acked');
@@ -204,6 +212,33 @@ export class DM32Session {
   async writePage(addr: number, data: Buffer): Promise<void> {
     if (data.length !== DM32_PAGE) throw new Error(`page must be ${DM32_PAGE} bytes`);
     if (data[0xfff] === DM32_CAL_BLOCK) throw new Error('refusing to write the calibration page (logical id 0x02)');
+    this.flush();
+    this.write(Buffer.concat([Buffer.from([0x57, addr & 0xff, (addr >> 8) & 0xff, (addr >> 16) & 0xff, 0x00, 0x10]), data]));
+    await this.drain();
+    const ack = await this.readN(1, 3000);
+    if (ack[0] !== 0x06) throw new Error(`write not acked @0x${addr.toString(16)}: 0x${ack[0].toString(16)}`);
+    await sleep(150);
+  }
+
+  /** CSV Contacts DB (OEM ▸ CSV Contacts ▸ Read): page 0 → count → the remaining ceil(count/44)-1 pages. */
+  async readCsvDb(progress?: (done: number, total: number) => void): Promise<DM32CsvContact[]> {
+    await this.connect({ csvInfo: true });
+    const p0 = await this.readPage(this.csvBase);
+    const total = dm32CsvPageCount(dm32CsvCount(p0, this.csvMax)); const pages = [p0];
+    for (let k = 1; k < total; k++) { pages.push(await this.readPage(this.csvBase + k * DM32_CSV_PAGE)); progress?.(k + 1, total); }
+    return parseDM32CsvDb(pages, this.csvMax);
+  }
+  /** CSV Contacts DB write (OEM ▸ CSV Contacts ▸ Write): exactly the pages the OEM writes, nothing else. */
+  async writeCsvDb(list: DM32CsvContact[], progress?: (done: number, total: number) => void): Promise<number> {
+    await this.connect({ csvInfo: true });
+    if (list.length > this.csvMax) throw new Error(`too many contacts (${list.length}); this radio holds ${this.csvMax}`);
+    const pages = encodeDM32CsvDb(list);
+    for (let k = 0; k < pages.length; k++) { await this.writeRawPage(this.csvBase + k * DM32_CSV_PAGE, Buffer.from(pages[k])); progress?.(k + 1, pages.length); }
+    return pages.length;
+  }
+  /** Raw page write for the CSV DB region only (outside the config area; no logical-id byte there). */
+  private async writeRawPage(addr: number, data: Buffer): Promise<void> {
+    if (addr < this.csvBase || !this.csvBase || addr >= this.csvBase + Math.ceil(this.csvMax / DM32_CSV_PER_PAGE) * DM32_CSV_PAGE) throw new Error(`refusing raw write outside the CSV DB @0x${addr.toString(16)}`);
     this.flush();
     this.write(Buffer.concat([Buffer.from([0x57, addr & 0xff, (addr >> 8) & 0xff, (addr >> 16) & 0xff, 0x00, 0x10]), data]));
     await this.drain();

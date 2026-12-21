@@ -320,9 +320,25 @@ Fixed so far:
   empty slot (his radio has empty slots 7/8 → Parrot, Tac310, …). Now mapped by slot both ways.
 - Talk Groups page = OEM (No.|Name|TG/DMR ID|Call Type, sorted by name, Add/Delete/Delete All/Import/Export, OEM CSV format,
   All Call → ID 16777215). File page 27 = block 0x0B added to the `.data` layout.
+- **CSV Contacts = the radio's DMR address book (built 2026-12-20).** Massi used to show the talk groups there; the OEM page
+  is a separate DB with its own Read/Write. Format from ONE real OEM write to his radio + an OEM write of 60 contacts into a
+  **fake radio** (`~/massi-config/tools/dm32_fakeradio.py`: a pty on Wine COM1 replaying the radio's recorded handshake replies,
+  ACKing `W` and saving each page — lets the OEM write anything without touching the radio). Base = V-frame 0x0F (0x278000),
+  capacity = V-frame 0x10 (150000). Page 0 = [u32 count][12×00] + 44 × 92-byte records; pages 1.. = 44 records from 0; record =
+  name 16 (00-pad) · ID u32 LE · repeater 8 · city/province/country/remark 16 each (text+NUL+FF fill, empty = all FF); page
+  buffers zeroed. OEM CSV file = `No.,ID,Repeater,Name,City,Province,Country,Remark,Type,Alert Call` (CRLF). Massi's page =
+  OEM columns + Add/Delete/Delete All/Read/Write/Import/Export, always ≥1 row ("Contacts 1" like the OEM).
+  `src/codeplug/dm32_csvdb.ts` + `DM32Session.readCsvDb/writeCsvDb` (raw writes refused outside the DB region). Encoder = the
+  OEM's 60-contact pages **0 byte diffs**; Massi's write over the fake radio = **byte-identical to the OEM's on the wire**;
+  Read from the real radio works. ⚠ A Massi CSV write to the REAL radio has not been run (owner OK needed).
+- **HW write proof (owner-approved, 2026-12-20):** backup (201 pages) → in the real Massi app: Group Call Tone on, talk group
+  Southwest Group→Private, new talk group MASSI TEST (12345) as ch17's TX Contact → Write = 4 pages (settings 0x20 b4, link
+  block 0x42, TG index 0x0B, contacts 0x44). **The OEM then read the radio clean and showed exactly those changes**: Option
+  Feature 220/221 controls unchanged + Group Call Tone checked; Talk Groups list with MASSI TEST sorted in and Southwest =
+  Private Call; channel 17 TX Contact = MASSI TEST (16/18 untouched). Restored from the backup → **re-read byte-identical,
+  201/201 pages** (`tools/dm32_backup.mts`, `tools/dm32_restore.mts`, `tools/dm32_writeproof.cjs`).
 Open (screen audit vs the OEM pages): Radio Information = OEM Serial/HW/FW dialog (its HW "6" appears to be the PSEARCH ACK byte; SN/FW blank) — owner call;
-CSV Contacts
-is a SEPARATE address book in the OEM (Read/Write) — Massi shows the talk groups there; DTMF Special Call; BDC1200 ID formatting.
+DTMF Special Call; BDC1200 ID formatting; Quick Text / One Key / Digital Emergency labels.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
 Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —

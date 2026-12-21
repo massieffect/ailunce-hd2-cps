@@ -2186,6 +2186,23 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DM-32 TG index: by ID 7, 50, 900', e(0x740, 0) === 0x3003 && e(0x740, 1) === 0x4001 && e(0x740, 2) === 0x4004 && e(0x740, 3) === 0xffff);
 }
 
+// ── DM-32 CSV Contacts DB = the OEM V1.45 bytes (one real OEM write to his radio + a 60-contact OEM write into a fake
+//    radio, 2026-12-20; full 2-page encode was 0 byte diffs). Expected hex below = OEM-written records (synthetic text). ──
+{
+  const { encodeDM32CsvDb, parseDM32CsvDb, dm32CsvToText, dm32CsvFromText, DM32_CSV_HEADER } = await import('../codeplug/dm32_csvdb.js');
+  const blank = { repeater: '', city: '', province: '', country: '', remark: '' };
+  const list = Array.from({ length: 60 }, (_, i) => ({ name: `Contacts ${i + 1}`, id: i + 1, ...blank }));
+  list[1] = { name: 'SECONDNAMEXXXXX', id: 7654321, repeater: 'RPT2', city: 'CITY2ABCDEFGHIJ', province: '', country: '', remark: 'REM2' };
+  const pg = encodeDM32CsvDb(list); const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
+  check('DM-32 CSV DB: 60 contacts → 2 pages, page 0 = [u32 count 60][12×00]', pg.length === 2 && hex(pg[0].subarray(0, 16)) === '3c000000000000000000000000000000');
+  check('DM-32 CSV DB: record 2 (page 0 @0x6c) == OEM bytes', hex(pg[0].subarray(0x6c, 0x6c + 92)) === '5345434f4e444e414d45585858585800b1cb74005250543200ffffff43495459324142434445464748494a00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff52454d3200ffffffffffffffffffffff');
+  check('DM-32 CSV DB: record 45 starts page 1 @0 == OEM bytes; 44 per page, tail zero', hex(pg[1].subarray(0, 92)) === '436f6e746163747320343500000000002d000000' + 'ff'.repeat(72) && pg[0].subarray(0xfe0).every((b) => b === 0) && pg[1].subarray(16 * 92).every((b) => b === 0));
+  check('DM-32 CSV DB: parse(encode) round-trips', JSON.stringify(parseDM32CsvDb(pg)) === JSON.stringify(list));
+  check('DM-32 CSV DB: erased page 0 (count FFFFFFFF) = 0 contacts', parseDM32CsvDb([new Uint8Array(0x1000).fill(0xff)]).length === 0);
+  const txt = dm32CsvToText(list.slice(0, 2));
+  check('DM-32 CSV file = OEM Export columns (No.,ID,Repeater,Name,…,Type,Alert Call) CRLF, round-trips', txt.startsWith(DM32_CSV_HEADER + '\r\n1,1,,Contacts 1,,,,,Private Call,0\r\n') && JSON.stringify(dm32CsvFromText(txt)) === JSON.stringify(list.slice(0, 2)));
+}
+
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
 {
   const oemFrame = '680d000100ef1000000010';

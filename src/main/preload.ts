@@ -103,6 +103,8 @@ contextBridge.exposeInMainWorld('radio', {
   zoneSetFormat: (massiOS: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('zone:setFormat', massiOS),
   checkUpdate: (): Promise<{ current: string; latest?: string; newer: boolean; url: string; error?: string }> => ipcRenderer.invoke('app:checkUpdate', true),
   about: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:about'),
+  dm32CsvRead: (): Promise<{ ok: boolean; error?: string; contacts?: any[]; max?: number }> => ipcRenderer.invoke('radio:dm32CsvRead'),
+  dm32CsvWrite: (list: any[]): Promise<{ ok: boolean; error?: string; pages?: number; max?: number }> => ipcRenderer.invoke('radio:dm32CsvWrite', list),
   dm32Info: (): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }> => ipcRenderer.invoke('radio:dm32Info'),
   picOpenBin: (): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }> => ipcRenderer.invoke('picture:openBin'),
   picSaveBin: (b64: string): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('picture:saveBin', b64),

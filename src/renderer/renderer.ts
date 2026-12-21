@@ -1,5 +1,6 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
+import { DM32CsvContact, DM32_CSV_MAX_DEFAULT, dm32CsvToText, dm32CsvFromText } from '../codeplug/dm32_csvdb';
 import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
 import { BUTTON_ENUMS } from '../codeplug/mototrbo_tables.js';
 import { V1_SETTINGS } from '../codeplug/hd2v1_radio.js';  // V1 settings schema: render the OEM screens up front, before any Read  // per-button feature value lists (MOTOTRBO Control Buttons)
@@ -230,6 +231,8 @@ declare global {
       about(): Promise<{ ok: boolean }>;
       fwDfuProbe(): Promise<{ ok: boolean; error?: string; responded?: boolean; knock?: string; link?: string; info?: string; infoAscii?: string; menu?: string }>;
       fwFlash(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
+      dm32CsvRead(): Promise<{ ok: boolean; error?: string; contacts?: DM32CsvContact[]; max?: number }>;
+      dm32CsvWrite(list: DM32CsvContact[]): Promise<{ ok: boolean; error?: string; pages?: number; max?: number }>;
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -365,6 +368,7 @@ function selectView(view: string) {
   });
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
   // OEM DM-32 CPS: clicking VFO A / VFO B opens the VFO dialog straight away (no intermediate table).
+  if (view === 'dm-csv' && dm32Mode) renderDM32Csv();   // settings-style page: controls up front, before any Read
   if ((view === 'dm-vfoa' || view === 'dm-vfob') && dm32Mode) setTimeout(() => openVfoModal(view === 'dm-vfoa' ? 'A' : 'B'), 0);
   if (view === 'chanpool') {
     // OEM Channels ▸ Channel Pool: the pool is Massi's isPool zone — show the Zone List and auto-select it.
@@ -2251,12 +2255,53 @@ function renderDM32Extras(extras: Record<string, string[]>) {
   // All DM-32 screens are now full editors (APRS, One Key Analog/One Touch/Fun+Number, etc.) — nothing left to stub.
 }
 // CSV Contacts = the DM-32's digital contact list (same records as Talk Groups, shown as the CSV import grid).
+// ---- CSV Contacts = the radio's DMR address book (OEM ▸ Digital ▸ CSV Contacts). Separate from Talk Groups and from
+// the main Read/Write: like the OEM page it has its own Read/Write buttons that touch ONLY the CSV DB region.
+// Format + OEM behaviour (always ≥1 row "Contacts 1", Private Call only, CSV file columns) captured from OEM V1.45.
+let dm32Csv: DM32CsvContact[] = [{ name: 'Contacts 1', id: 1, repeater: '', city: '', province: '', country: '', remark: '' }];
+let dm32CsvSel = -1; let dm32CsvShown = 500; let dm32CsvMax = DM32_CSV_MAX_DEFAULT;
 function renderDM32Csv() {
   const host = document.getElementById('dmCsv'); if (!host) return;
-  const rows = (contacts as any[]).map((c, i) => `<tr><td class="num">${i + 1}</td><td>${esc(c.alias ?? '')}</td><td>${esc(CALL_TYPES.find((t) => t[0] === c.callType)?.[1] ?? String(c.callType ?? ''))}</td><td>${c.dmrId ?? ''}</td></tr>`).join('');
-  host.innerHTML = `<p class="muted" style="font-size:12px;margin-top:0">The DM-32's digital contacts (the same list as Talk Groups — edit there).</p>
-    <table class="grid"><thead><tr><th>No.</th><th>Name</th><th>Call Type</th><th>DMR ID</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="4" class="placeholder">No contacts.</td></tr>'}</tbody></table>`;
+  host.classList.remove('dm-wip');
+  const h2 = document.querySelector('#view-dm-csv h2'); if (h2) h2.textContent = 'CSV Contacts';
+  const shown = dm32Csv.slice(0, dm32CsvShown);
+  const inp = (i: number, k: string, v: string, max: number, w: number) => `<td><input type="text" data-ci="${i}" data-cf="${k}" maxlength="${max}" value="${esc(v)}" style="width:${w}px"></td>`;
+  const rows = shown.map((c, i) => `<tr data-ci="${i}"${i === dm32CsvSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td>${inp(i, 'name', c.name, 16, 130)}
+    <td><input type="number" data-ci="${i}" data-cf="id" min="1" max="16777215" value="${c.id}" style="width:95px"></td><td>Private Call</td>
+    ${inp(i, 'repeater', c.repeater, 7, 80)}${inp(i, 'city', c.city, 15, 110)}${inp(i, 'province', c.province, 15, 110)}${inp(i, 'country', c.country, 15, 110)}${inp(i, 'remark', c.remark, 15, 110)}</tr>`).join('');
+  host.innerHTML = `<table class="grid"><thead><tr><th class="num">No.</th><th>Name</th><th>TG/DMR ID</th><th>Call Type</th><th>Repeater</th><th>City</th><th>Province</th><th>Country</th><th>Remark</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    ${dm32Csv.length > dm32CsvShown ? `<p><button id="csvMore">Show ${Math.min(500, dm32Csv.length - dm32CsvShown)} more (${dm32Csv.length - dm32CsvShown} not shown)</button></p>` : ''}
+    <div class="toolbar" style="margin-top:8px"><button id="csvAdd">Add</button><button id="csvDel"${dm32CsvSel < 0 || dm32Csv.length <= 1 ? ' disabled' : ''}>Delete</button><button id="csvDelAll">Delete All</button>
+      <button id="csvRead">Read</button><button id="csvWrite">Write</button><button id="csvImport">Import</button><button id="csvExport">Export</button>
+      <span class="muted" id="csvStatus" style="margin-left:8px">${dm32Csv.length} contact(s) · radio holds up to ${dm32CsvMax.toLocaleString()}</span></div>
+    <input type="file" id="csvFile" accept=".csv" hidden>`;
+  host.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => tr.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).tagName !== 'INPUT') { dm32CsvSel = parseInt(tr.dataset.ci!, 10); renderDM32Csv(); } }));
+  host.querySelectorAll<HTMLInputElement>('input[data-cf]').forEach((el) => el.addEventListener('change', () => {
+    const c = dm32Csv[parseInt(el.dataset.ci!, 10)] as any; const k = el.dataset.cf!;
+    c[k] = k === 'id' ? Math.max(1, Math.min(16777215, parseInt(el.value, 10) || 1)) : el.value; if (k === 'id') el.value = String(c.id); }));
+  const st = (t: string) => { const e = document.getElementById('csvStatus'); if (e) e.textContent = t; };
+  document.getElementById('csvMore')?.addEventListener('click', () => { dm32CsvShown += 500; renderDM32Csv(); });
+  $('csvAdd').onclick = () => { if (dm32Csv.length >= dm32CsvMax) { alert(`The radio holds at most ${dm32CsvMax} CSV contacts.`); return; }
+    const n = dm32Csv.length + 1; dm32Csv.push({ name: `Contacts ${n}`, id: n, repeater: '', city: '', province: '', country: '', remark: '' }); dm32CsvSel = n - 1;
+    if (dm32CsvSel >= dm32CsvShown) dm32CsvShown = dm32CsvSel + 1; renderDM32Csv(); };
+  $('csvDel').onclick = () => { if (dm32CsvSel < 0 || dm32Csv.length <= 1) return; dm32Csv.splice(dm32CsvSel, 1); dm32CsvSel = Math.min(dm32CsvSel, dm32Csv.length - 1); renderDM32Csv(); };
+  $('csvDelAll').onclick = () => { if (!confirm('Delete all CSV contacts?')) return; dm32Csv = [{ name: 'Contacts 1', id: 1, repeater: '', city: '', province: '', country: '', remark: '' }]; dm32CsvSel = -1; renderDM32Csv(); };
+  $('csvExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([dm32CsvToText(dm32Csv)], { type: 'text/csv' })); a.download = 'CSV Contacts.csv'; a.click(); URL.revokeObjectURL(a.href); };
+  $('csvImport').onclick = () => ($<HTMLInputElement>('csvFile')).click();
+  $<HTMLInputElement>('csvFile').onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    try { const l = dm32CsvFromText(await f.text()); if (!l.length) throw new Error('no contacts in file'); if (l.length > dm32CsvMax) throw new Error(`file has ${l.length} contacts; the radio holds ${dm32CsvMax}`);
+      dm32Csv = l; dm32CsvSel = -1; dm32CsvShown = 500; renderDM32Csv(); st(`Import successful! (${l.length})`); } catch (err: any) { alert('Import failed: ' + (err?.message ?? err)); } };
+  $('csvRead').onclick = async () => { setBusy(true);
+    try { const r = await window.radio.dm32CsvRead(); if (!r.ok) throw new Error(r.error);
+      if (r.max) dm32CsvMax = r.max;
+      dm32Csv = r.contacts?.length ? r.contacts : [{ name: 'Contacts 1', id: 1, repeater: '', city: '', province: '', country: '', remark: '' }];
+      dm32CsvSel = -1; dm32CsvShown = 500; renderDM32Csv(); st(`Read successful! (${r.contacts?.length ?? 0} on the radio)`); }
+    catch (err: any) { alert('CSV Contacts read failed: ' + (err?.message ?? err)); } finally { setBusy(false); } };
+  $('csvWrite').onclick = async () => { if (!confirm(`Write ${dm32Csv.length} CSV contact(s) to the radio? This replaces the radio's whole CSV Contacts list (nothing else is changed).`)) return;
+    setBusy(true);
+    try { const r = await window.radio.dm32CsvWrite(dm32Csv); if (!r.ok) throw new Error(r.error); st(`Write successful! (${dm32Csv.length} contacts, ${r.pages} page(s))`); }
+    catch (err: any) { alert('CSV Contacts write failed: ' + (err?.message ?? err)); } finally { setBusy(false); } };
 }
 
 // ---- Roaming Channel: editable grid (block 0x66, mini-channel records) ----

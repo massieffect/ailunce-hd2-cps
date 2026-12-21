@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Master Id, Friend List, GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Friend List (Digital Contact List DB = the remaining big item).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -259,6 +259,10 @@ General zone already has 22); now 250 (OEM).
 = ext **+0x6F** — the SAME byte APRS ▸ Fixed Location Beacon writes (the OEM shows it in both dialogs). Both added to Optional
 Setting; Massi encode = OEM capture. General +0x4E: the OEM rewrites 1→0 on EVERY write with no control attached (seen in 3
 captures) — Massi preserves the radio's byte. Remaining Optional Setting gap: none (TX preamble stays Massi-only, see above).
+**✅ Device Information:** OEM dialog = Model (D878UVII) · Band · Version (fw "V101" → "V1.01"); Massi's counts page replaced.
+**✅ GPS Roaming grid:** columns match; the OEM, like Massi, shows raw 255 for an uninitialized (0xFF) entry — cosmetic only: the OEM
+leaves N/S and E/W blank and shows radius 33488895 for all-0xFF bytes where Massi shows N/E and 4294967295 (his live radio's 32
+entries are all 0xFF).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

@@ -1944,7 +1944,7 @@ function applyRadioModel() {
   if (dm) void loadDM32SchemaOnly();
   if (any) void loadAnytoneSchemaOnly(model === 'gdat10g');
   if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
-  { const it = document.getElementById('infoTitle'); if (it) { it.textContent = trbo ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
+  { const it = document.getElementById('infoTitle'); if (it) { it.textContent = (trbo || ANYTONE_MODELS.has(currentRadioModel())) ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
   if (v1) renderV1BasicInfo();
   else if (!bf && !any && !dm && !rt && !trbo) renderV3Info();
   else { const ib = document.getElementById('infoBox'); if (ib && ib.querySelector('.v1-oem-info')) { ib.className = 'muted'; ib.textContent = 'Read the radio to see model / codeplug info.'; } }
@@ -2804,14 +2804,15 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     const fileBanner = fileOpen
       ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.4);color:#1d4ed8;font-size:12px">📂 <b>Opened from an OEM .rdt file</b> (view / edit). Imported: channel names, RX/TX, repeater offsets, CTCSS/DCS tones, FM/DMR mode, color code, encryption-key index and zones. <b>Writing an imported file to the radio is not enabled</b> — the .rdt carries no radio-slot baseline, so push changes to the radio by editing after a radio <b>Read</b> instead.</div>` : '';
     const srcNote = fileOpen ? '(from .rdt file)' : '(reported by radio)';
-    $('infoBox').innerHTML = `${fwBanner}${fileBanner}<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? rn)} <span class="muted">${srcNote}</span></div>
-       <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware || '—')}${r.fwTested ? ' <span class="muted">(tested ✓)</span>' : ''}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Contacts</b>${contacts.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Talkgroup lists</b>${anyGroupLists.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Scan lists</b>${anyScanLists.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Zones</b>${zones.length}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Radio IDs</b>${radioIds.length}</div>`;
+    // OEM "Device Information" dialog: Model · Band · Version (fw "V101" shows as "V1.01").
+    const isGdModel = String(r.model ?? '').includes('878S');
+    const ver = String(r.firmware || '').replace(/^V(\d)(\d\d)$/, 'V$1.$2') || '—';
+    { const h = document.querySelector('#view-info h2'); if (h) h.textContent = 'Device Information'; }
+    $('infoBox').innerHTML = `${fwBanner}${fileBanner}<div class="form4" style="grid-template-columns:max-content auto;max-width:420px">
+       <label>Model</label><input readonly value="${esc(isGdModel ? String(r.model) : 'D878UVII')}" style="width:220px">
+       <label>Band</label><textarea readonly rows="3" style="width:220px">UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)</textarea>
+       <label>Version</label><input readonly value="${esc(ver)}" style="width:220px"></div>
+       <p class="muted" style="font-size:12px">${srcNote}</p>`;
     renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans(); renderV1Settings();
     setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-rid', String(radioIds.length));
     selectView('channels');

@@ -1144,7 +1144,7 @@ function settingControl(f: V1SettingField): string {
   if ((f as any).pad) return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${String(Number(v) || 0).padStart((f as any).pad, '0')}" maxlength="${(f as any).pad}">`;   // OEM shows zero-padded digits (0001 / 001)
   if (f.kind === 'melody') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" style="min-width:220px;font-family:monospace" placeholder="910:6, 0:2, 910:3">`;
   if (f.kind === 'digits') return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 8}">`;
-  if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;
+  if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${v === undefined ? '' : Number(v).toFixed(1)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;   // OEM shows one decimal (609.0)
   if (f.kind === 'bcdfreq2') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v) || ''}" min="${f.min ?? 0}" max="${f.max ?? 600}" placeholder="0 = off"> <span style="opacity:.6">MHz</span>`;
   if (f.kind === 'freqle') return `<input type="number" step="0.00001" data-skey="${f.key}" value="${Number(v) || ''}" min="${f.min ?? 0}" max="${f.max ?? 9999}"> <span style="opacity:.6">MHz</span>`;
   if (settingIsBool(f)) return `<span style="justify-self:start"><input type="checkbox" data-skey="${f.key}"${v ? ' checked' : ''}></span>`;
@@ -6223,8 +6223,50 @@ function toneFromLabel(s: string): Tone {
   const hz = parseFloat(s); return isNaN(hz) ? { type: 'off' } : { type: 'ctcss', hz };
 }
 const CH_CSV_HEAD = ['No', 'Name', 'Type', 'RX Freq', 'TX Freq', 'Power', 'Bandwidth', 'RX Tone', 'TX Tone', 'Color Code', 'Time Slot', 'Admit', 'TOT', 'Contact Type', 'Contact', 'RX Group', 'Scan List'];
+
+// ---- DM-32 channel CSV = the OEM Export/Import format (40 columns, captured from CPS V1.45's own Export) ----
+const DM32_CH_CSV_HEAD = 'No.,Channel Name,Channel Type,RX Frequency[MHz],TX Frequency[MHz],Power,Band Width,Scan List,TX Admit,Emergency System,Squelch Level,APRS Report Type,Forbid TX,APRS Receive,Forbid Talkaround,Auto Scan,Lone Work,Emergency Indicator,Emergency ACK,Analog APRS PTT Mode,Digital APRS PTT Mode,TX Contact,RX Group List,Color Code,Time Slot,Encryption,Encryption ID,APRS Report Channel,Direct Dual Mode,Private Confirm,Short Data Confirm,DMR ID,CTC/DCS Decode,CTC/DCS Encode,Scramble,RX Squelch Mode,Signaling Type,PTT ID,VOX Function,PTT ID Display';
+const dmToneCsv = (t: Tone) => (t.type === 'off' ? 'None' : toneLabel(t));
+function dm32ChannelCsvRows(): (string | number)[][] {
+  const nm = (arr: any[], id: number, k = 'name') => (id > 0 && arr[id - 1] ? arr[id - 1][k] : 'None');
+  const b = (v: unknown) => (v ? 1 : 0);
+  return channels.map((c: any, i) => { const dig = c.dmMode === 1 || c.dmMode === 3;
+    return [i + 1, c.name, label(DM32_CH_MODES, c.dmMode ?? 0), c.rxMHz.toFixed(5), c.txMHz.toFixed(5), label(DM32_PWS, c.pwCode), label(DM32_BWS, c.bwCode),
+      nm(scans, c.dmScanListId ?? 0), label(dig ? DM32_TXADMIT_DIG : DM32_TXADMIT, c.dmTxAdmit ?? 0), nm(recRows('emergency'), c.dmEmergSys ?? 0), c.dmSquelch ?? 0, label(DM32_APRSMODE, c.dmAprsMode ?? 0),
+      b(c.dmForbidTX), b(c.dmAprsReceive), b(c.dmForbidTalkaround), b(c.scanAdd), b(c.dmLoneWorker), b(c.dmEmergInd), b(c.dmEmergAck), 0, 0,
+      c.txContactValid && contacts[c.txContact] ? (contacts[c.txContact] as any).alias : 'None', nm(rxGroups, c.dmRxGroupId ?? 0), c.colorCode ?? 0, c.slot ? 'Slot 2' : 'Slot 1',
+      b(c.dmEncryption), nm(recRows('encrypt'), c.dmEncId ?? 0), (c.dmAprsReportCh ?? 0) + 1, b(c.dmTdmaDirect), b(c.dmPrivateConfirm), b(c.dmShortData),
+      (radioIds[c.dmDmrId === 0xff ? 0 : c.dmDmrId ?? 0] ?? radioIds[0])?.alias ?? '', dmToneCsv(c.rxTone), dmToneCsv(c.txTone), c.dmScramble ? '1' : 'None',
+      label(DM32_RXSQ, c.dmRxSqMode ?? 0), label(DM32_SIGNAL, c.dmSignaling ?? 0), label(DM32_PTTID, c.dmPttIdType ?? 0), b(c.dmVox), b(c.dmPttIdDisplay)];
+  });
+}
+function dm32ChannelsFromCsv(rows: string[][]): Channel[] {
+  const head = rows[0].map((h) => h.trim()); const ix = (n: string) => head.indexOf(n);
+  if (ix('Channel Name') < 0 || ix('RX Frequency[MHz]') < 0) throw new Error('not a DM-32 channel CSV (needs the OEM Export columns)');
+  const g = (r: string[], n: string) => (ix(n) >= 0 ? (r[ix(n)] ?? '').trim() : '');
+  const byName = (arr: any[], n: string, k = 'name') => (n && n !== 'None' ? arr.findIndex((x) => x[k] === n) + 1 : 0);
+  return rows.slice(1).filter((r) => g(r, 'Channel Name') || g(r, 'RX Frequency[MHz]')).slice(0, 4000).map((r) => {
+    const mode = rlabel(DM32_CH_MODES, g(r, 'Channel Type')); const dig = mode === 1 || mode === 3; const tc = g(r, 'TX Contact');
+    const tci = tc && tc !== 'None' ? contacts.findIndex((x: any) => x.alias === tc) : -1; const rid = radioIds.findIndex((x) => x.alias === g(r, 'DMR ID'));
+    // name NOT trimmed: a trailing space is real data ("Mesa ")
+    const c: any = { ...blankChannel(), name: (ix('Channel Name') >= 0 ? r[ix('Channel Name')] ?? '' : '').slice(0, 16), rxMHz: parseFloat(g(r, 'RX Frequency[MHz]')) || 0, txMHz: parseFloat(g(r, 'TX Frequency[MHz]')) || 0,
+      dmMode: mode, modeCode: dig ? 1 : 0, pwCode: rlabel(DM32_PWS, g(r, 'Power')), bwCode: rlabel(DM32_BWS, g(r, 'Band Width')),
+      dmScanListId: byName(scans, g(r, 'Scan List')), dmTxAdmit: rlabel(dig ? DM32_TXADMIT_DIG : DM32_TXADMIT, g(r, 'TX Admit')), dmEmergSys: byName(recRows('emergency'), g(r, 'Emergency System')),
+      dmSquelch: parseInt(g(r, 'Squelch Level'), 10) || 0, dmAprsMode: rlabel(DM32_APRSMODE, g(r, 'APRS Report Type')),
+      dmForbidTX: g(r, 'Forbid TX') === '1', dmAprsReceive: g(r, 'APRS Receive') === '1', dmForbidTalkaround: g(r, 'Forbid Talkaround') === '1', scanAdd: g(r, 'Auto Scan') === '1',
+      dmLoneWorker: g(r, 'Lone Work') === '1', dmEmergInd: g(r, 'Emergency Indicator') === '1', dmEmergAck: g(r, 'Emergency ACK') === '1',
+      txContact: Math.max(0, tci), txContactValid: tci >= 0, dmRxGroupId: byName(rxGroups, g(r, 'RX Group List')), colorCode: Math.min(15, parseInt(g(r, 'Color Code'), 10) || 0), slot: g(r, 'Time Slot') === 'Slot 2' ? 1 : 0,
+      dmEncryption: g(r, 'Encryption') === '1', dmEncId: byName(recRows('encrypt'), g(r, 'Encryption ID')), dmAprsReportCh: Math.max(0, Math.min(7, (parseInt(g(r, 'APRS Report Channel'), 10) || 1) - 1)),
+      dmTdmaDirect: g(r, 'Direct Dual Mode') === '1', dmPrivateConfirm: g(r, 'Private Confirm') === '1', dmShortData: g(r, 'Short Data Confirm') === '1', dmDmrId: rid >= 0 ? rid : 0,
+      rxTone: toneFromLabel(g(r, 'CTC/DCS Decode')), txTone: toneFromLabel(g(r, 'CTC/DCS Encode')), dmScramble: !!g(r, 'Scramble') && g(r, 'Scramble') !== 'None',
+      dmRxSqMode: rlabel(DM32_RXSQ, g(r, 'RX Squelch Mode')), dmSignaling: rlabel(DM32_SIGNAL, g(r, 'Signaling Type')), dmPttIdType: rlabel(DM32_PTTID, g(r, 'PTT ID')),
+      dmVox: g(r, 'VOX Function') === '1', dmPttIdDisplay: g(r, 'PTT ID Display') === '1', _src: undefined };
+    return c as Channel;
+  });
+}
 $('tb-export').onclick = () => {
   if (currentRadioModel() === 'mototrbo') { trboExportCsv(); return; }
+  if (dm32Mode) { dmCsvDownload('Channel.csv', [DM32_CH_CSV_HEAD.split(','), ...dm32ChannelCsvRows()]); return; }
   const rows = channels.map((c) => [String(c.num), csvField(c.name), label(MODES, c.modeCode), c.rxMHz.toFixed(5), c.txMHz.toFixed(5), label(PWS, c.pwCode), label(BWS, c.bwCode), toneLabel(c.rxTone), toneLabel(c.txTone), String(c.colorCode), label(SLOTS, c.slot), label(ADMITS, c.admit), String(c.tot), label(CONTACT_TYPES, c.txContactType), String(c.txContact), String(c.rxGroup), String(c.scanList)].join(','));
   const blob = new Blob([[CH_CSV_HEAD.join(',')].concat(rows).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'channels.csv'; a.click(); URL.revokeObjectURL(a.href);
@@ -6287,6 +6329,7 @@ $('tb-file').addEventListener('change', async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
   const rows = parseCsv(await f.text()); if (!rows.length) { ($<HTMLInputElement>('tb-file')).value = ''; return; }
   if (currentRadioModel() === 'mototrbo') { trboImportCsv(rows); ($<HTMLInputElement>('tb-file')).value = ''; return; }
+  if (dm32Mode) { ($<HTMLInputElement>('tb-file')).value = ''; try { const next = dm32ChannelsFromCsv(rows); if (!next.length) throw new Error('no channels in file'); channels = next; channelsDirty = true; selIdx = 0; markCh(); renderGrid(); setStatus('ok', `Import successful! (${next.length} channels)`); } catch (err: any) { alert('Import failed: ' + (err?.message ?? err)); } return; }
   const start = /name/i.test(rows[0][1] ?? '') || /no/i.test(rows[0][0] ?? '') ? 1 : 0;
   channels = rows.slice(start).filter((r) => (r[1] ?? '').trim() !== '' || (r[3] ?? '').trim() !== '').map((r, i) => {
     const c = blankChannel(); c.num = i + 1;
@@ -9873,7 +9916,7 @@ function renderDM32Emergency() {
   const rev = (v: number) => (v > 0 ? channels[v - 1]?.name ?? `CH ${v}` : 'Select');
   dmListPage<any>({
     view: 'view-dm-emergency', key: 'emergency', title: 'Digital Emergency Systems', rows: () => recRows('emergency'), max: 8, min: 1,
-    make: (rows) => ({ name: dmUniqueName('DEmer ', rows.map((r) => r.name)), alarmType: 0, alarmMode: 3, revertChannel: 0, retries: 5, hotMic: 10, alarmCallNumber: 1, rxDuration: 10, autoEmergencyCall: false }),
+    make: (rows) => ({ name: dmUniqueName('DEmer ', rows.map((r) => r.name)), alarmType: 0, alarmMode: 3, revertChannel: 0, retries: 5, retransmission: 5, hotMic: 10, alarmCallNumber: 1, rxDuration: 10, autoEmergencyCall: false }),
     dirty: () => { recDirty.emergency = true; },
     cols: [{ h: 'Name', cell: (r) => esc(r.name) }, { h: 'Alarm Type', cell: (r) => esc(dmLabel(DM32_EMG_TYPE, r.alarmType)) },
       { h: 'Alarm Mode', cell: (r) => `<span${r.alarmType ? '' : ' class="muted"'}>${esc(dmLabel(DM32_EMG_MODE, r.alarmMode))}</span>` }, { h: 'Revert Channel', cell: (r) => `<span${r.alarmType ? '' : ' class="muted"'}>${esc(rev(r.revertChannel))}</span>` }],
@@ -9900,9 +9943,9 @@ function renderDM32Emergency() {
         r.retries = q('ret'); r.hotMic = q('hot'); r.alarmCallNumber = q('acn'); r.rxDuration = q('rxd'); r.autoEmergencyCall = root.querySelector<HTMLInputElement>('[data-dk="auto"]')!.checked; recDirty.emergency = true; },
       after: () => renderDM32Emergency() }, i),
     csv: { file: 'Digital Emergency Systems.csv', header: 'No.,Name,Alarm Type,Alarm Mode,Revert Channel,Retransmission,HOT MIC Duration,Emergency Calls Number,Rx Duration Time,Auto Emergency Call',
-      row: (r, i) => [i + 1, r.name, dmLabel(DM32_EMG_TYPE, r.alarmType), dmLabel(DM32_EMG_MODE, r.alarmMode), rev(r.revertChannel), r.retries, r.hotMic, r.alarmCallNumber, r.rxDuration, r.autoEmergencyCall ? 1 : 0],
+      row: (r, i) => [i + 1, r.name, dmLabel(DM32_EMG_TYPE, r.alarmType), dmLabel(DM32_EMG_MODE, r.alarmMode), rev(r.revertChannel), r.retransmission ?? 5, r.hotMic, r.alarmCallNumber, r.rxDuration, r.autoEmergencyCall ? 1 : 0],
       parse: (f) => { const rl = (o: [number, string][], t: string, d: number) => o.find((x) => x[1] === t)?.[0] ?? d; const rc = f[4] === 'Select' ? 0 : channels.findIndex((c) => c.name === f[4]) + 1;
-        return { name: (f[1] ?? '').slice(0, 10), alarmType: rl(DM32_EMG_TYPE, f[2], 0), alarmMode: rl(DM32_EMG_MODE, f[3], 3), revertChannel: rc, retries: Math.min(15, Math.max(1, parseInt(f[5], 10) || 5)),
+        return { name: (f[1] ?? '').slice(0, 10), alarmType: rl(DM32_EMG_TYPE, f[2], 0), alarmMode: rl(DM32_EMG_MODE, f[3], 3), revertChannel: rc, retries: 5, retransmission: Math.min(15, Math.max(1, parseInt(f[5], 10) || 5)),
           hotMic: Math.min(120, Math.max(10, parseInt(f[6], 10) || 10)), alarmCallNumber: Math.min(255, Math.max(1, parseInt(f[7], 10) || 1)), rxDuration: Math.min(120, Math.max(10, parseInt(f[8], 10) || 10)), autoEmergencyCall: f[9] === '1' }; } },
   });
 }

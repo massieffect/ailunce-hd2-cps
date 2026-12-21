@@ -81,14 +81,14 @@ export interface DM32Channel {
   emergencyIndicator: boolean; // 0x1b bit7
   emergencyAck: boolean;     // 0x1b bit6
   emergencySystem: number;   // 0x1b bits4-0 (0 = None)
-  encryption: boolean;       // 0x1d bit7 (digital) — same bit = VOX in analog mode
+  encryption: boolean;       // 0x1f bit6 (OEM checkbox diff 2026-12-20 — Massi had it swapped with Private Confirm)
   shortDataConfirm: boolean; // 0x1d bit6 (digital) — same bit = Scramble in analog mode
   tdmaDirect: boolean;       // 0x1d bit5 (digital) — same bit = Compander in analog mode
   // analog aliases of the same 0x1d bits (encode writes the pair that matches the channel's mode)
   vox: boolean;              // 0x1d bit7 (analog)
   scramble: boolean;         // 0x1d bit6 (analog)
   compander: boolean;        // 0x1d bit5 (analog)
-  privateConfirm: boolean;   // 0x1f bit6
+  privateConfirm: boolean;   // 0x1d bit7 (digital) — same bit = VOX in analog mode
   rxSquelchMode: number;     // 0x26 bits6-4 (0 = Carrier/CTC)
   pttIdDisplay: boolean;     // 0x26 bit7
   signalingType: number;     // 0x27 bits3-0 (0 none/1 DTMF/2 two-tone/3 five-tone/4 MDC1200)
@@ -130,13 +130,13 @@ export function parseDM32Channel(rec: Buffer, num: number): DM32Channel {
     emergencyIndicator: ((rec[0x1b] >> 7) & 1) === 1,
     emergencyAck: ((rec[0x1b] >> 6) & 1) === 1,
     emergencySystem: rec[0x1b] & 0x1f,
-    encryption: ((b1d >> 7) & 1) === 1,
+    encryption: ((rec[0x1f] >> 6) & 1) === 1,
     shortDataConfirm: ((b1d >> 6) & 1) === 1,
     tdmaDirect: ((b1d >> 5) & 1) === 1,
     vox: ((b1d >> 7) & 1) === 1,        // analog aliases of the same bits
     scramble: ((b1d >> 6) & 1) === 1,
     compander: ((b1d >> 5) & 1) === 1,
-    privateConfirm: ((rec[0x1f] >> 6) & 1) === 1,
+    privateConfirm: ((b1d >> 7) & 1) === 1,
     rxSquelchMode: (rec[0x26] >> 4) & 0x07,
     pttIdDisplay: ((rec[0x26] >> 7) & 1) === 1,
     signalingType: (rec[0x26] >> 1) & 0x07,   // 0x26 bits3-1, stored = index<<1 (HW: Two Tone=0x04, Five Tone=0x06)
@@ -168,15 +168,15 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   // 0x1c: squelch(b7-4) | aprs-mode(b3-2) | keep b1-0
   rec[0x1c] = (rec[0x1c] & 0x03) | ((c.squelch & 0x0f) << 4) | ((c.aprsMode & 0x03) << 2);
   rec[0x20] = c.aprsReportChannel & 0xff;   // APRS Report Channel (0-indexed 0-7 = 1-8)
-  // 0x1d: enc/vox(b7) | short-data(b6) | tdma(b5) | TS(b4) | color code(b3-0)
-  // 0x1d is dual-purpose by mode. DIGITAL (mode 1/3): enc b7, short-data b6, tdma b5, TS b4, CC b0-3.
+  // 0x1d: private-confirm/vox(b7) | short-data(b6) | tdma(b5) | TS(b4) | color code(b3-0)
+  // 0x1d is dual-purpose by mode. DIGITAL (mode 1/3): private-confirm b7, short-data b6, tdma b5, TS b4, CC b0-3.
   // ANALOG (mode 0/2): VOX b7, Scramble b6, Compander b5, and bits4-0 are not CC/TS → preserve the original.
   const digital1d = c.mode === 1 || c.mode === 3;
   rec[0x1d] = digital1d
-    ? ((c.encryption ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f)
+    ? ((c.privateConfirm ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f)
     : ((c.vox ? 1 : 0) << 7) | ((c.scramble ? 1 : 0) << 6) | ((c.compander ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | ((c.colorCode ?? 0) & 0x0f);   // bits4-0 = the record's own (OEM moves them with the record)
   // 0x1f: private-confirm(b6) | rx-group id(b5-0) | keep b7
-  rec[0x1f] = (rec[0x1f] & 0x80) | ((c.privateConfirm ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);
+  rec[0x1f] = (rec[0x1f] & 0x80) | ((c.encryption ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);   // 0x1f b6 = Encryption
   // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | signaling type(b3-1, stored = index<<1) | keep b0
   rec[0x26] = (rec[0x26] & 0x01) | ((c.pttIdDisplay ? 1 : 0) << 7) | ((c.rxSquelchMode & 0x07) << 4) | ((c.signalingType & 0x07) << 1);
   // 0x27: PRESERVE — signaling type is NOT here. HW-confirmed 2026-12-01 (0x27 b3-0 held real data our old write corrupted).
@@ -234,6 +234,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
       { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'chref' },  // u16 = channel NUMBER, 0 = "Select" (OEM dialog diff + OEM opening a Massi-written file, 2026-12-20)
       { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 15 },
+      { key: 'retransmission', label: 'Retransmission', off: 0x0f, kind: 'byte', min: 1, max: 15 },   // OEM: hidden combo (1565) on this model, default 5; it is the CSV "Retransmission" column
       { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 120 },
       { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },
       { key: 'rxDuration', label: 'RX Duration Time', off: 0x13, kind: 'byte', scale: 10, bias: 10, min: 10, max: 120 },

@@ -364,9 +364,28 @@ Fixed so far:
   structural op (zone/scan members, priority/designated, emergency revert, zone header, scan/RX/emergency/encrypt/radio-ID refs
   in channels, roam-zone members, one-key SMS).
 - CSV Contacts write to the REAL radio: done (owner OK) — OEM read Massi's 2 contacts exactly; restored byte-identical.
-Open (screen audit vs the OEM pages): Radio Information = OEM Serial/HW/FW dialog (its HW "6" appears to be the PSEARCH ACK byte; SN/FW blank) — owner call;
-DTMF Special Call; BDC1200 ID formatting; One Key (cell option lists + greying); APRS layout (Scheduled Send / Report Channel /
-Repeater Delay are OEM dropdowns); channel CSV Import/Export in the OEM format.
+- **Second screen-by-screen pass (2026-12-20) — every OEM page compared side by side (OEM dumpdlg + screenshots vs Massi):**
+  - **Channel data bug fixed:** Encryption = 0x1F b6 and Private Confirm = 0x1D b7 (Massi had them swapped — 4 EN-BUS channels
+    showed encryption OFF). Found by the channel CSV comparison, proved by OEM checkbox diffs.
+  - Channel CSV Import/Export = the OEM's 40-column format: Massi's export of a file == the OEM's export of the same file,
+    **byte-identical (256 channels)**; Import→Export round-trips byte-identical. All 10 list CSV exports (Zone, Scan, Roaming
+    Zone/Channel, DMR ID, RX Group, Emergency, Encrypt, Quick Text, Analog Contacts) byte-identical to the OEM's (the OEM's Scan
+    export blanks a priority channel until its dialog has been opened once — after that it matches Massi exactly).
+  - Radio Information = the radio's info block: read-only 'G' query (the OEM sends it before PROGRAM; file page 4) — Serial
+    @0x30, Hardware @0x40 ("6" on his radio — real data, not an ACK byte as previously guessed), Firmware @0x50.
+  - One Key Operation = OEM grids + option lists + dependent cells + greying (probed cell by cell on the running OEM); digital
+    Call Object = 1-based position in the name-sorted talk-group list (u16), re-pointed by identity when talk groups change.
+  - APRS: OEM dropdowns (Scheduled Send = index Off/30…7200, Repeater Active Delay = index Off/100…1000, Report Channel 1-8 =
+    channel number / Current Channel), APRS + Digital APRS boxes, lat/lon in the OEM text format (%09.6f).
+  - Digital Emergency: Revert Channel = channel NUMBER (confirmed by the OEM opening a Massi file); CSV "Retransmission" = a
+    hidden OEM field at +0x0F (default 5), not Retries Number.
+  - Five Tone Special Call = 32 rows (was 8; rows 9-32 exist on his radio), digit-string fields; DTMF Encode = fixed 16 rows;
+    BDC1200 checkboxes + zero-padded Personal/Group ID + OEM column order; OEM field order and group boxes (PTT ID Start(BOT) /
+    End(EOT), APRS / Digital APRS) on DTMF / Two Tone / Five Tone / BDC1200; settings screens render up front (static schema).
+  - Not exposed, by evidence: Five Tone "Side Tone" (OEM bug — it has no storage and overwrites the First Delay byte 0x73E);
+    Scramble / Analog & Digital APRS PTT Mode (hidden in the OEM channel dialog on this model; CSV carries the stored value).
+Open — owner decision: **DTMF ▸ Special Call ▸ Other Side Code lives in block 0x02 (the calibration page) @0xFE8** — Massi shows
+it read-only and never writes block 0x02 (hard safety rule). Writing it would mean rewriting the calibration page.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
 Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —

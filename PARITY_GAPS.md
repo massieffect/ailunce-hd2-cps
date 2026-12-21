@@ -112,6 +112,16 @@ show Off), Priority Zone stored = zone slot − 1, TOT Off..240s, VOX Delay 0.5-
 0.0-5.0s, Mute timing 1-255minute, Sate ANA Sql 0-5, Ana Mic Gain 1-5 (no Auto on 3.06), FM Work Channel = existing FM channels.
 Settings no-op writes 0 bytes. Still open: Volume Bar + Satellite Location (unmapped); TX preamble duration — the OEM control is stuck at
 300ms and never reflects +0x1B (Massi keeps editing qdmr's +0x1B); Sate Aos Limit — the OEM writes ext 0x72 but reads it back as 0 (OEM bug).
+**Remaining D878 pages — layouts found so far (2026-12-21, OEM display of Massi-patched images on the fake radio):**
+- **Master Id** = 0x02582000 (one 32-byte record): DMR ID 4-byte BCD @+0, Used flag @+4, name ASCII @+5 (OEM write capture).
+- **GPS Roaming** = 0x02504000, 32 entries × 0x20: OnOff @+0 (1 on), Zone @+1 (zone slot, 0xFF Off), Lat deg @+2, Lat min @+3,
+  Lat min-mark @+4, N/S @+5 (0 N / 1 S), Lon deg @+6, Lon min @+7, Lon min-mark @+8, E/W @+9 (0 E / 1 W); Radius(Meter) shown
+  1903884 for bytes +0x0C=0C +0x0D=0D +0x1D=1D (= 0x1D0D0C) → radius bytes still to confirm.
+- **Analog Address Book** (Number, Name) = what Massi calls "DTMF" (records 0x02940000, bytemap 0x02900100) — rename/re-home.
+- **Friends List** (0x02501800?, 32 × 8 B) references the **Digital Contact List** (the large DMR-ID user database, OEM pages of 20000)
+  — Massi has no Anytone user-database support yet; his radio's database is empty. Both still to build.
+- **Local Information** (Embedded Message) = factory data ~0x02FA0000 — the OEM itself marks it read-only.
+- VFO A/B records at 0x00FC0800 / 0x00FC2800 are read by the OEM but not shown in the 3.06 tree.
 **🐛 DATA BUGS found 2026-12-21 (Massi, not OEM):**
 1. **Structural writes never touch the presence bitmaps.** Massi READS channel (0x024C1500), zone (0x024C1300), radio-ID
    (0x024C1320), scan-list (0x024C1340), group-list (0x025C0B10) and contact (0x02640000, SET=invalid) bitmaps but `radio:

@@ -172,8 +172,18 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
 Emergency Information (Analog Alarm / Digital Alarm / Work Alone), Embedded Message (Local Information), Hot Key Set (Analog
-Quick Call / State Information / Hot Key tabs), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, DTMF (Special Call,
-Remote Kill/Stun, M1-M16), FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Quick Call / State Information / Hot Key tabs), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+**✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
+the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
+[5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
+[0x0B] PTT ID pause (seconds), [0x0C] **PTT ID** (on only if ==1 — his radio holds 0x0A = off; Massi's "off" keeps a non-1 byte),
+[0x0D] D code pause (s); BOT 0x10 / EOT 0x20 / Kill 0x30 / Stun 0x40 (digit per byte, 0xFF-terminated). **DTMF Transmitting
+Time** = General 0x23 (OEM labels 50/100/200/300/500Millisecond). **M1–M16 DTMF Encode** = General +0x500, 16 × 16 B, digit per
+byte, 0xFF-terminated (`dtmfM1..16`). **Special Call has NO storage**: Calling Type (ANI only) + The Other Side ID compose
+"OtherID + interval char + Self ID" into M1 (OEM capture: 456/*/789 → M1 "456*789"); Massi's Special Call panel does the same.
+Page laid out as the OEM dialog (left column order + DTMF Encode frame). Probe: every field Massi encoded displayed identically in
+the OEM; no-op = 0 bytes; 4 `npm run verify` anchors. Cosmetic: OEM timing fields are dropdowns, Massi uses number inputs (same
+bytes). Open: the OEM write also cleared **General 0x4E** 1→0 (unmapped in Massi) — identify the control.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

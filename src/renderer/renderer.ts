@@ -853,24 +853,52 @@ function renderAnytoneDtmfSet(): void {
   const num = (f: string, v: any, step = 10, max = 2550) => `<input type="number" min="0" max="${max}" step="${step}" data-ds="${f}" value="${v ?? 0}" style="width:90px">`;
   const txt = (f: string, v: any, ml: number) => `<input type="text" data-ds="${f}" value="${esc(v ?? '')}" maxlength="${ml}" spellcheck="false" style="font-family:monospace;width:150px" placeholder="0-9 A-D * #">`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-ds="${f}"${v ? ' checked' : ''}></span>`;
-  el.innerHTML = [
-    fieldRow('Interval Character', sel('intervalSymbol', DTMF_SYMS, s.intervalSymbol)),
+  // OEM DTMF Setting dialog order (left column) + the "DTMF Encode" M1–M16 frame (right column). Transmitting Time + M1–M16
+  // live in General settings (0x23 / +0x500), so they edit v1Settings like the Optional Setting page.
+  const dur = v1SettingsSchema.find((f) => f.key === 'dtmfDur') as any;
+  const gsel = (k: string, opts: [number, string][]) => `<select data-gs="${k}" style="min-width:170px">${opts.map(([val, lab]) => `<option value="${val}" ${val === Number(v1Settings[k] ?? 0) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+  const mrow = (n: number) => `<div style="display:flex;gap:8px;align-items:center;margin:2px 0"><span style="width:34px;text-align:right">M${n}</span><input type="text" data-gs="dtmfM${n}" value="${esc(String(v1Settings['dtmfM' + n] ?? ''))}" maxlength="16" spellcheck="false" style="font-family:monospace;width:200px"></div>`;
+  el.classList.remove('form4'); el.style.maxWidth = 'none';
+  el.innerHTML = `<div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap"><div class="form4" style="grid-template-columns:auto auto;max-width:520px">` + [
+    fieldRow('DTMF Transmitting Time', gsel('dtmfDur', dur?.options ?? [50, 100, 200, 300, 500].map((m, i) => [i, m + 'Millisecond'] as [number, string]))),
+    fieldRow('DTMF Self ID', txt('selfId', s.selfId, 3)),
+    fieldRow('DTMF Interval Character', sel('intervalSymbol', DTMF_SYMS, s.intervalSymbol)),
     fieldRow('Group Code', sel('groupCode', DTMF_SYMS, s.groupCode)),
     fieldRow('Decoding Response', sel('response', DTMF_RESP, s.response)),
-    fieldRow('DTMF Self ID', txt('selfId', s.selfId, 3)),
-    fieldRow('Pretime [ms]', num('preTimeMs', s.preTimeMs)),
-    fieldRow('First Digit Time [ms]', num('firstDigitMs', s.firstDigitMs)),
-    fieldRow('Time-Lapse After Encode [ms]', num('postEncodeMs', s.postEncodeMs)),
-    fieldRow('Auto Reset Time [s]', num('autoResetSec', s.autoResetSec, 10, 2550)),
-    fieldRow('PTT ID Pause Time [s]', num('pttIdPauseSec', s.pttIdPauseSec, 10, 2550)),
-    fieldRow('D Code Pause [s]', num('dCodePauseSec', s.dCodePauseSec, 1, 255)),
-    fieldRow('PTT ID', chk('pttIdEnabled', s.pttIdEnabled)),
+    fieldRow('First Digit Time[ms]', num('firstDigitMs', s.firstDigitMs)),
+    fieldRow('Pretime[ms]', num('preTimeMs', s.preTimeMs)),
+    fieldRow('Auto Reset Time[s]', num('autoResetSec', s.autoResetSec, 1, 255)),
+    fieldRow('Time-Lapse After Encode[ms]', num('postEncodeMs', s.postEncodeMs)),
+    fieldRow('PTT ID Pause Time[s]', num('pttIdPauseSec', s.pttIdPauseSec, 1, 255)),
+    fieldRow('D Code Pause[s]', num('dCodePauseSec', s.dCodePauseSec, 1, 255)),
     fieldRow('Side Tone', chk('sidetone', s.sidetone)),
-    fieldRow('PTT ID Starting (BOT)', txt('botId', s.botId, 16)),
-    fieldRow('PTT ID Ending (EOT)', txt('eotId', s.eotId, 16)),
+    fieldRow('PTT ID', chk('pttIdEnabled', s.pttIdEnabled)),
+    fieldRow('PTT ID Starting(BOT)', txt('botId', s.botId, 16)),
+    fieldRow('PTT ID Ending(EOT)', txt('eotId', s.eotId, 16)),
     fieldRow('Remotely Kill', txt('killId', s.killId, 16)),
     fieldRow('Remotely Stun', txt('stunId', s.stunId, 16)),
-  ].join('');
+  ].join('') + `</div><fieldset style="border:1px solid var(--border,#ccc);border-radius:6px;padding:8px 12px"><legend>DTMF Encode</legend>${Array.from({ length: 16 }, (_, i) => mrow(i + 1)).join('')}<div class="muted" style="margin-top:6px">Please Input 0~9,A,B,C,D,*,#</div><button type="button" id="anySpecialCall" style="margin-top:8px">Special Call</button>
+    <div id="anySpcPanel" style="display:none;margin-top:8px;padding:8px;border:1px solid var(--border,#ccc);border-radius:6px"><div style="font-weight:600;margin-bottom:6px">DTMF Special Call</div>
+      ${fieldRow('Choose Calling Type', '<select id="anySpcType"><option>ANI</option></select>')}${fieldRow('The Other Side ID', '<input id="anySpcId" type="text" value="000" maxlength="16" spellcheck="false" style="font-family:monospace;width:90px">')}
+      <div style="display:flex;gap:8px;margin-top:6px"><button type="button" id="anySpcOk">OK</button><button type="button" id="anySpcCancel">Cancel</button></div></div></fieldset></div>`;
+  el.querySelectorAll<HTMLElement>('[data-gs]').forEach((g) => { g.oninput = g.onchange = (e) => {
+    e.stopPropagation(); const t = e.target as HTMLInputElement; const k = t.dataset.gs!;
+    if (t.tagName === 'SELECT') v1Settings[k] = Number(t.value); else { t.value = t.value.toUpperCase().replace(/[^0-9A-D*#]/g, ''); v1Settings[k] = t.value; }
+    settingsDirty = true;
+  }; });
+  // OEM "DTMF Special Call" (Calling Type = ANI only): it has NO storage of its own — OK composes
+  // Other Side ID + DTMF Interval Character + DTMF Self ID into M1 (OEM write capture 2026-12-21: 456 / * / 789 → M1 "456*789").
+  const spc = document.getElementById('anySpecialCall'), pnl = document.getElementById('anySpcPanel');
+  if (spc && pnl) {
+    spc.onclick = () => { pnl.style.display = 'block'; };
+    ($('anySpcCancel') as HTMLButtonElement).onclick = () => { pnl.style.display = 'none'; };
+    const idIn = $('anySpcId') as HTMLInputElement; idIn.oninput = (e) => { e.stopPropagation(); idIn.value = idIn.value.toUpperCase().replace(/[^0-9A-D*#]/g, ''); };
+    ($('anySpcOk') as HTMLButtonElement).onclick = () => {
+      const sym = '0123456789ABCD*#'[Number(s.intervalSymbol) & 0x0f] ?? '';
+      v1Settings.dtmfM1 = (idIn.value + sym + String(s.selfId ?? '')).slice(0, 16); settingsDirty = true; renderAnytoneDtmfSet();
+    };
+  }
+
   el.oninput = el.onchange = (e) => {
     const t = e.target as HTMLInputElement | HTMLSelectElement; const f = (t as any).dataset.ds; if (!f) return;
     if ((t as HTMLInputElement).type === 'checkbox') s[f] = (t as HTMLInputElement).checked;
@@ -2973,7 +3001,7 @@ $('read').onclick = async () => {
     })) as unknown as Channel[];
     selIdx = channels.length ? 0 : -1;
     channelsDirty = false; settingsDirty = false; bffMode = true;
-    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) }; renderAnytoneDtmfSet();   // Transmitting Time + M1–M16 live in General settings
     settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;

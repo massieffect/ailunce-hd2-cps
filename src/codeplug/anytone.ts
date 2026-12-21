@@ -628,9 +628,11 @@ export function parseAnytoneDtmfSettings(rec: Buffer): AnytoneDtmfSettings {
   if (dtmfSettingsUninit(rec)) return { intervalSymbol: 14, groupCode: 0, response: 0, preTimeMs: 100, firstDigitMs: 100, autoResetSec: 10, selfId: '', postEncodeMs: 100, pttIdPauseSec: 10, pttIdEnabled: false, dCodePauseSec: 10, sidetone: false, botId: '', eotId: '', killId: '', stunId: '' };
   return {
     intervalSymbol: rec[0x00] & 0x0f, groupCode: rec[0x01] & 0x0f, response: rec[0x02],
-    preTimeMs: rec[0x03] * 10, firstDigitMs: rec[0x04] * 10, autoResetSec: rec[0x05] * 10,
-    selfId: parseDtmfDigits(rec, 0x06, 3), postEncodeMs: rec[0x09] * 10, pttIdPauseSec: rec[0x0a] * 10,
-    pttIdEnabled: !!rec[0x0b], dCodePauseSec: rec[0x0c], sidetone: !!rec[0x0d],
+    // OEM-confirmed map (fake-radio probes 2026-12-21): auto reset / PTT-ID pause / D-code pause are plain seconds; time-lapse
+    // after encode @+0x0A; Side Tone @+0x09 and PTT ID @+0x0C are ON only when == 1 (his radio holds 0x0A there = off).
+    preTimeMs: rec[0x03] * 10, firstDigitMs: rec[0x04] * 10, autoResetSec: rec[0x05],
+    selfId: parseDtmfDigits(rec, 0x06, 3), postEncodeMs: rec[0x0a] * 10, pttIdPauseSec: rec[0x0b],
+    pttIdEnabled: rec[0x0c] === 1, dCodePauseSec: rec[0x0d], sidetone: rec[0x09] === 1,
     botId: parseDtmfDigits(rec, 0x10, 16), eotId: parseDtmfDigits(rec, 0x20, 16),
     killId: parseDtmfDigits(rec, 0x30, 16), stunId: parseDtmfDigits(rec, 0x40, 16),
   };
@@ -640,12 +642,13 @@ export function encodeAnytoneDtmfSettings(orig: Buffer, s: AnytoneDtmfSettings):
   const rec = dtmfSettingsUninit(orig) ? Buffer.alloc(DTMFSET_LEN, 0x00) : Buffer.from(orig.subarray(0, DTMFSET_LEN));
   rec[0x00] = s.intervalSymbol & 0x0f; rec[0x01] = s.groupCode & 0x0f; rec[0x02] = s.response & 0xff;
   rec[0x03] = Math.round((s.preTimeMs || 0) / 10) & 0xff; rec[0x04] = Math.round((s.firstDigitMs || 0) / 10) & 0xff;
-  rec[0x05] = Math.round((s.autoResetSec || 0) / 10) & 0xff;
-  encodeDtmfDigits(rec, 0x06, 3, s.selfId);
-  rec[0x09] = Math.round((s.postEncodeMs || 0) / 10) & 0xff; rec[0x0a] = Math.round((s.pttIdPauseSec || 0) / 10) & 0xff;
-  rec[0x0b] = s.pttIdEnabled ? 1 : 0; rec[0x0c] = Math.round(s.dCodePauseSec || 0) & 0xff; rec[0x0d] = s.sidetone ? 1 : 0;
-  encodeDtmfDigits(rec, 0x10, 16, s.botId); encodeDtmfDigits(rec, 0x20, 16, s.eotId);
-  encodeDtmfDigits(rec, 0x30, 16, s.killId); encodeDtmfDigits(rec, 0x40, 16, s.stunId);
+  rec[0x05] = Math.round(s.autoResetSec || 0) & 0xff;
+  if (parseDtmfDigits(rec, 0x06, 3) !== (s.selfId || '').toUpperCase()) encodeDtmfDigits(rec, 0x06, 3, s.selfId);
+  rec[0x0a] = Math.round((s.postEncodeMs || 0) / 10) & 0xff; rec[0x0b] = Math.round(s.pttIdPauseSec || 0) & 0xff;
+  rec[0x0d] = Math.round(s.dCodePauseSec || 0) & 0xff;
+  const flag = (o: number, on: boolean) => { if (on) rec[o] = 1; else if (rec[o] === 1) rec[o] = 0; };   // off keeps a non-1 code (0x0A = off)
+  flag(0x09, !!s.sidetone); flag(0x0c, !!s.pttIdEnabled);
+  for (const [o, v] of [[0x10, s.botId], [0x20, s.eotId], [0x30, s.killId], [0x40, s.stunId]] as Array<[number, string]>) if (parseDtmfDigits(rec, o, 16) !== (v || '').toUpperCase()) encodeDtmfDigits(rec, o, 16, v);
   return rec;
 }
 
@@ -918,7 +921,7 @@ export function encodeAnytoneTalkAlias(orig: Buffer, t: AnytoneTalkAlias): Buffe
 const BL_DUR: [number, string][] = [[0, 'Always On'], [1, '5 s'], [2, '10 s'], [3, '15 s'], [4, '20 s'], [5, '25 s'], [6, '30 s'], [7, '1 min'], [8, '2 min'], [9, '3 min'], [10, '4 min'], [11, '5 min'], [12, '15 min'], [13, '30 min'], [14, '45 min'], [15, '1 h']];
 const NAME_COLOR: [number, string][] = [[0, 'Orange'], [1, 'Red'], [2, 'Yellow'], [3, 'Green'], [4, 'Turquoise'], [5, 'Blue'], [6, 'White']];
 const FREQ_STEP: [number, string][] = [[0, '2.5 kHz'], [1, '5 kHz'], [2, '6.25 kHz'], [3, '8.33 kHz'], [4, '10 kHz'], [5, '12.5 kHz'], [6, '20 kHz'], [7, '25 kHz'], [8, '50 kHz']];
-const DTMF_DUR: [number, string][] = [[0, '50 ms'], [1, '100 ms'], [2, '200 ms'], [3, '300 ms'], [4, '500 ms']];
+const DTMF_DUR: [number, string][] = [[0, '50Millisecond'], [1, '100Millisecond'], [2, '200Millisecond'], [3, '300Millisecond'], [4, '500Millisecond']];   // OEM labels
 const TBST: [number, string][] = [[0, '1000 Hz'], [1, '1450 Hz'], [2, '1750 Hz'], [3, '2100 Hz']];
 const LANGUAGE: [number, string][] = [[0, 'English'], [1, 'Chinese']];
 const TEXT_COLOR: [number, string][] = [[0, 'White'], [1, 'Black'], [2, 'Orange'], [3, 'Red'], [4, 'Yellow'], [5, 'Green'], [6, 'Turquoise'], [7, 'Blue']];
@@ -954,7 +957,7 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Audio & Tones', key: 'micGain', label: 'DMR Mic Gain', off: 0x000f, kind: 'byte', min: 0, max: 4, editable: true },
   { group: 'DMR', key: 'groupHang', label: 'Group Call Hang Time', off: 0x0019, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
   { group: 'DMR', key: 'privHang', label: 'Private Call Hang Time', off: 0x001a, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
-  { group: 'Audio & Tones', key: 'dtmfDur', label: 'DTMF Tone Duration', off: 0x0023, kind: 'byte', options: DTMF_DUR, editable: true },
+  { group: 'Audio & Tones', key: 'dtmfDur', label: 'DTMF Transmitting Time', off: 0x0023, kind: 'byte', options: DTMF_DUR, editable: true },
   { group: 'Display', key: 'brightness', label: 'Backlight Brightness', off: 0x0026, kind: 'byte', min: 0, max: 10, editable: true },
   { group: 'Display', key: 'backlight', label: 'Backlight Duration', off: 0x0027, kind: 'byte', options: BL_DUR, editable: true },
   { group: 'GPS', key: 'gps', label: 'GPS', off: 0x0028, kind: 'bool', editable: true },
@@ -1105,6 +1108,23 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Alert Tones', key: 'callToneMelody', label: 'Call Tone', off: 0x0072, kind: 'melody', editable: true, note: 'freq:dur pairs, e.g. 910:6, 0:2, 910:3 (Hz:ms, up to 5 steps, 0 Hz = rest)' },
   { group: 'Alert Tones', key: 'idleToneMelody', label: 'Idle Tone', off: 0x0086, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
   { group: 'Alert Tones', key: 'resetToneMelody', label: 'Call Reset Tone', off: 0x009a, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
+  // DTMF Setting ▸ DTMF Encode M1–M16 = general region +0x500, 16 × 16 B, one DTMF digit per byte (0-9, A-D = 10-13, * 14, # 15), 0xFF-terminated (OEM probe)
+  { group: 'DTMF Encode', key: 'dtmfM1', label: 'M1', off: 0x500, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM2', label: 'M2', off: 0x510, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM3', label: 'M3', off: 0x520, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM4', label: 'M4', off: 0x530, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM5', label: 'M5', off: 0x540, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM6', label: 'M6', off: 0x550, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM7', label: 'M7', off: 0x560, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM8', label: 'M8', off: 0x570, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM9', label: 'M9', off: 0x580, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM10', label: 'M10', off: 0x590, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM11', label: 'M11', off: 0x5a0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM12', label: 'M12', off: 0x5b0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM13', label: 'M13', off: 0x5c0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM14', label: 'M14', off: 0x5d0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM15', label: 'M15', off: 0x5e0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'DTMF Encode', key: 'dtmfM16', label: 'M16', off: 0x5f0, kind: 'dtmfdigits', len: 16, editable: true },
   // ---- D878 extended element @0x02501400 (region 'ext'; NOT written on the GD-AT10G — sector hazard). Offsets = qdmr
   //      ExtendedSettingsElement, each decoded from his radio = the OEM 3.06 display (2026-12-21); 0x6e/0x70/0x72 from OEM writes.
   { group: 'Auto Repeater', region: 'ext', key: 'ar2OffsetIdxUHF', label: 'Auto Repeater2(UHF)', off: 0x22, kind: 'byte', min: 0, max: 255, editable: true },
@@ -1147,6 +1167,7 @@ export function parseAnytoneSettings(general: Buffer, ext?: Buffer): Record<stri
     if (f.kind === 'bool') out[f.key] = region[f.off] !== 0;
     else if (f.kind === 'bits') out[f.key] = (region[f.off] >> (f as any).bit) & 1;
     else if (f.kind === 'ascii') out[f.key] = asciiAt(region, f.off, (f as any).len);
+    else if ((f.kind as string) === 'dtmfdigits') out[f.key] = parseDtmfDigits(region, f.off, (f as any).len);
     else if ((f.kind as string) === 'freqle') out[(f as any).key] = region.readUInt32LE((f as any).off) / 1e5;   // uint32 LE, 10 Hz units -> MHz
     else if ((f.kind as string) === 'melody') {   // 5 steps: freq@off+2i, dur@off+0x0a+2i (uint16 LE); dur 0 ends
       const o = (f as any).off; const pairs: string[] = [];
@@ -1166,6 +1187,7 @@ export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVa
     if (f.kind === 'bool') out[f.off] = v ? (out[f.off] || 1) : 0;   // "on" keeps the radio's existing non-zero code (e.g. repCheckNotify=2), so a no-op write doesn't squash it to 1
     else if (f.kind === 'bits') out[f.off] = (out[f.off] & ~(1 << (f as any).bit)) | ((v ? 1 : 0) << (f as any).bit);
     else if (f.kind === 'ascii') writeAscii(out, f.off, (f as any).len, String(v));
+    else if ((f.kind as string) === 'dtmfdigits') { if (parseDtmfDigits(out, f.off, (f as any).len) !== String(v ?? '').toUpperCase()) encodeDtmfDigits(out, f.off, (f as any).len, String(v ?? '')); }
     else if ((f.kind as string) === 'freqle') out.writeUInt32LE(Math.round(Number(v) * 1e5) >>> 0, (f as any).off);   // MHz -> 10 Hz units, uint32 LE
     else if ((f.kind as string) === 'melody') {   // "freq:dur, …" -> 5 steps freq@off+2i / dur@off+0x0a+2i; pad unused with 0,0
       const o = (f as any).off;

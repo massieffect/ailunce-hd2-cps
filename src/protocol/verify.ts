@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -174,6 +174,16 @@ console.log('\nAnytone codec round-trip:');
   // ---- Anytone structural/encoder anchors (D878 running-OEM audit 2026-12-21) ----
   check('Anytone contact-map key: 3221581 private = BCD<<1 (0x06442B02)', contactMapKey(3221581, 0) === 0x06442b02);
   check('Anytone contact-map key: TG 2 group = 0x05 (OEM capture)', contactMapKey(2, 1) === 0x05);
+  { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
+    const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);
+    const d = parseAnytoneDtmfSettings(r);
+    check('Anytone DTMF: 0x0A at Side Tone/PTT ID = off; auto reset / PTT-ID pause in seconds', !d.sidetone && !d.pttIdEnabled && d.autoResetSec === 10 && d.pttIdPauseSec === 10 && d.postEncodeMs === 200);
+    check('Anytone DTMF: no-op encode byte-identical (keeps 0x0A)', encodeAnytoneDtmfSettings(r, d).equals(r));
+    const e = encodeAnytoneDtmfSettings(r, { ...d, sidetone: true, pttIdEnabled: true, autoResetSec: 7, postEncodeMs: 300, pttIdPauseSec: 5, dCodePauseSec: 3 });
+    check('Anytone DTMF: Side Tone @+9 / PTT ID @+0x0C = 1, time-lapse @+0x0A ×10 (OEM probe)', e[9] === 1 && e[0x0c] === 1 && e[5] === 7 && e[0x0a] === 30 && e[0x0b] === 5 && e[0x0d] === 3);
+    const g = Buffer.alloc(0x640, 0xff); const gs = encodeAnytoneSettings(g, { dtmfM1: '456*789' });
+    check('Anytone DTMF M1 @general+0x500 = digit/byte, 0xFF-terminated (OEM Special Call capture)', gs.subarray(0x500, 0x508).equals(Buffer.from([4, 5, 6, 14, 7, 8, 9, 0xff])) && parseAnytoneSettings(gs).dtmfM1 === '456*789');
+  }
   { const r = Buffer.from(OEM_NEW_CHANNEL); Buffer.from(' Kingman GMRS\0\0\0', 'latin1').copy(r, 35);
     const c = parseAnytoneChannel(r, 1, 0); check('Anytone channel name keeps a leading space', c.name === ' Kingman GMRS');
     check('Anytone channel no-op encode byte-identical (leading space, simplex TX field 0)', encodeAnytoneChannel(r, c).equals(r.subarray(0, 64))); }

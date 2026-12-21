@@ -11,7 +11,10 @@
 // Addresses are RADIO addresses (left column of anytone_ht-map.h). A channel is 64B = one R read,
 // or four 16B W writes. Reads are driven by validity bitmaps so only used entries are fetched.
 
-import { encodeUserDb, parseUserDb, udbIndexAddr, udbEntryAddr, UDB_LIMITS, UDB_MAX, UDB_ENTRIES, UDB_ENTRY_BANK, UDB_INDEX_BANK, UDB_STRIDE, type AnytoneUser } from '../codeplug/anytone_userdb.js';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { readFileSync, writeFileSync } from 'fs';
+import { encodeUserDb, parseUserEntry, udbEntryAddr, udbVirtOf as virtOf, UDB_LIMITS, UDB_MAX, UDB_ENTRIES, UDB_ENTRY_BANK, UDB_INDEX_BANK, UDB_STRIDE, type AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { SerialPort } from 'serialport';
 import {
   channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, CHANNEL_EXT_R5BOT, CHANNEL_EXT_R5EOT, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
@@ -150,7 +153,12 @@ export class AnytoneSession {
     this.port.on('data', (d: Buffer) => { this.buf = Buffer.concat([this.buf, d]); });
   }
 
-  static open(path: string): Promise<AnytoneSession> {
+  /** D878 hangs (2026-12-21, battery pull needed) when a session opens while it is still restarting after END — enforce a 35 s gap,
+   *  across processes (the app and the tools share this timestamp file). */
+  static readonly END_GAP_MS = 35000;
+  static readonly END_STAMP = join(tmpdir(), 'massi-anytone-last-end');
+  static async open(path: string): Promise<AnytoneSession> {
+    try { const t = Number(readFileSync(AnytoneSession.END_STAMP, 'utf8')); const wait = t + AnytoneSession.END_GAP_MS - Date.now(); if (wait > 0) await sleep(wait); } catch { /* no previous END */ }
     return new Promise((resolve, reject) => {
       const port = new SerialPort({ path, baudRate: ANYTONE_BAUD, dataBits: 8, parity: 'none', stopBits: 1, rtscts: false, autoOpen: false });
       port.open((err) => (err ? reject(err) : resolve(new AnytoneSession(port))));
@@ -209,6 +217,17 @@ export class AnytoneSession {
     throw new Error('unreachable');
   }
 
+  /** Read ONE 16-byte block (the OEM's request size — used for the Digital Contact List, where a 64-byte read runs past the 16-byte
+   *  limits element into flash the OEM never touches; that read preceded a hard hang on 2026-12-21). */
+  async readBlock16(addr: number): Promise<Buffer> {
+    const msg = Buffer.alloc(6); msg[0] = 0x52; msg.writeUInt32BE(addr >>> 0, 1); msg[5] = 0x10;
+    this.flush(); this.port.write(msg); await this.drain();
+    const r = await this.readN(24, 2000);
+    if (r[0] !== 0x57) throw new Error(`bad read reply @0x${addr.toString(16)}`);
+    let sum = 0; for (let i = 1; i <= 21; i++) sum = (sum + r[i]) & 0xff;
+    if (r[22] !== sum || r[23] !== 0x06) throw new Error(`read checksum @0x${addr.toString(16)}`);
+    return Buffer.from(r.subarray(6, 22));
+  }
   /** Read `len` bytes across consecutive 64B blocks starting at `addr`. */
   async readRegion(addr: number, len: number): Promise<Buffer> {
     const out = Buffer.alloc(len);
@@ -236,7 +255,7 @@ export class AnytoneSession {
     if (ack[0] !== 0x06) throw new Error(`write ACK fail @0x${addr.toString(16)}`);
   }
 
-  async end(): Promise<void> { this.port.write(Buffer.from('END', 'ascii')); await this.drain(); try { await this.readN(1, 500); } catch { /* some fw stay quiet */ } }
+  async end(): Promise<void> { this.port.write(Buffer.from('END', 'ascii')); await this.drain(); try { writeFileSync(AnytoneSession.END_STAMP, String(Date.now())); } catch { /* ignore */ } try { await this.readN(1, 500); } catch { /* some fw stay quiet */ } }
   async close(): Promise<void> { await new Promise<void>((r) => this.port.close(() => r())); }
 
   /** Write a 16B-aligned record whose length is a multiple of 16 (channels/zones/radioIds/grouplists/scanlists). */
@@ -558,21 +577,19 @@ export class AnytoneSession {
 
   /** D878 flash erase unit: channel banks were proven to erase 16 KB at a time (2026-12-21 HW test #2) — use 16 KB everywhere. */
   static readonly ERASE_UNIT = 0x4000;
-  /** Digital Contact List (DMR-ID database): read limits, index and entry banks (read-only session). */
+  /** Digital Contact List (DMR-ID database), read EXACTLY like the OEM (fake-radio trace 2026-12-21): 16-byte requests only — the
+   *  limits block, then the entry banks from 0x05500000 up to the end address; the index is never read. Entries are parsed in order. */
   async readUserDb(progress?: (label: string, done: number, total: number) => void): Promise<AnytoneUser[]> {
     await this.ident();
-    const lim = await this.readRegion(UDB_LIMITS, 16); const count = lim.readUInt32LE(0);
-    if (lim.every((b) => b === 0xff) || count === 0 || count > UDB_MAX) return [];
-    const endPhys = lim.readUInt32LE(4); const bankOf = (a: number) => Math.floor((a - UDB_ENTRIES) / UDB_STRIDE);
-    const total = bankOf(endPhys) * UDB_ENTRY_BANK + ((endPhys - UDB_ENTRIES) % UDB_STRIDE);
-    const cache = new Map<number, Buffer>();   // 64-byte block cache
-    const CH = 0x400; let done = 0; const work = Math.ceil(count * 8 / CH) + Math.ceil(total / CH);
-    const fetch = async (addr: number, len: number) => { for (let a = addr - (addr % CH); a < addr + len; a += CH) if (!cache.has(a)) { cache.set(a, await this.readRegion(a, CH)); progress?.('Digital Contact List', ++done, work); } };
-    await fetch(UDB_LIMITS, 16);
-    for (let n = 0; n < count; n += UDB_INDEX_BANK) await fetch(udbIndexAddr(n), Math.min(UDB_INDEX_BANK, count - n) * 8);
-    for (let v = 0; v < total; v += UDB_ENTRY_BANK) await fetch(udbEntryAddr(v), Math.min(UDB_ENTRY_BANK, total - v) + 0x80);
-    const read = (addr: number, n: number) => { const out = Buffer.alloc(n); for (let i = 0; i < n; i++) { const a = addr + i, b = cache.get(a - (a % CH)); out[i] = b ? b[a % CH] : 0xff; } return out; };
-    return parseUserDb(read);
+    const lim = await this.readBlock16(UDB_LIMITS); const count = lim.readUInt32LE(0); const endPhys = lim.readUInt32LE(4);
+    if (count === 0 || count > UDB_MAX || endPhys < UDB_ENTRIES || endPhys === 0xffffffff) return [];
+    const bank = Math.floor((endPhys - UDB_ENTRIES) / UDB_STRIDE); const total = bank * UDB_ENTRY_BANK + ((endPhys - UDB_ENTRIES) % UDB_STRIDE);
+    if (total <= 0 || total > UDB_MAX * 100) return [];
+    const virt = Buffer.alloc(Math.ceil(total / 16) * 16); const nblk = virt.length / 16;
+    for (let k = 0; k < nblk; k++) { (await this.readBlock16(udbEntryAddr(k * 16))).copy(virt, k * 16); if (k % 64 === 0) progress?.('Digital Contact List', k, nblk); }
+    const out: AnytoneUser[] = []; let v = 0;
+    for (let n = 0; n < count && v < total; n++) { const { user, len } = parseUserEntry((addr, len2) => { const vv = virtOf(addr); return virt.subarray(vv, vv + len2); }, v); out.push(user); v += len; }
+    return out;
   }
   /** Write a Digital Contact List exactly as the OEM does: every block of encodeUserDb, ascending, ONE write-only session (no reads). */
   async writeUserDb(users: AnytoneUser[], progress?: (label: string, done: number, total: number) => void): Promise<number> {

@@ -16,6 +16,8 @@ const bcd4 = (id: number) => { const s = String(Math.max(0, Math.min(99999999, M
 const unbcd4 = (b: Buffer, o: number) => { let v = 0; for (let i = 0; i < 4; i++) v = v * 100 + ((b[o + i] >> 4) & 0xf) * 10 + (b[o + i] & 0xf); return v; };
 export const udbKey = (id: number, callType: number) => ((bcd4(id).readUInt32BE(0) << 1) | (callType === 1 ? 1 : 0)) >>> 0;
 export const udbIndexAddr = (n: number) => UDB_INDEX + Math.floor(n / UDB_INDEX_BANK) * UDB_STRIDE + (n % UDB_INDEX_BANK) * 8;
+/** Physical entry address → virtual offset. */
+export const udbVirtOf = (a: number) => Math.floor((a - UDB_ENTRIES) / UDB_STRIDE) * UDB_ENTRY_BANK + ((a - UDB_ENTRIES) % UDB_STRIDE);
 export const udbEntryAddr = (v: number) => UDB_ENTRIES + Math.floor(v / UDB_ENTRY_BANK) * UDB_STRIDE + (v % UDB_ENTRY_BANK);
 const LIM = [16, 15, 8, 16, 16, 16];   // name, city, callsign, state, country, remarks (qdmr max lengths)
 const clean = (s: string, n: number) => Buffer.from((s ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, n), 'latin1');

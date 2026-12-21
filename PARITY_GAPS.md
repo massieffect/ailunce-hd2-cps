@@ -292,6 +292,13 @@ bit4] + NUL-terminated name/city/callsign/state/country/remarks; full banks writ
 Radio / Write To Radio / Import CSV — OEM or radioid.net headers / Export CSV in OEM format, search, inline edit, first 500 shown) and
 Friends List page (search by DMR ID / Name / Call Sign, Add / Del). Write = the OEM's blocks ascending in ONE write-only session.
 ⚠ NOT yet written to a real radio (needs the owner's OK + a backup of the DB region first); GD-AT10G refused like other GD writes.
+**⚠ D878 HANG (2026-12-21, battery pull needed) → fixed reads + session gate.** After a Massi session that read the DB limits block
+with a 64-byte request at 0x04840000 (48 bytes past the 16-byte element, flash the OEM never touches), the radio stopped answering and
+would not power on until the battery was removed. An earlier hang (power-cycle) followed a session opened while the radio was still
+restarting after END. Fake-radio trace of the OEM reading the Digital Contact List: it uses ONLY 16-byte requests, reads the limits
+block then the entries up to the end address, and NEVER reads the index. Massi now does exactly that (`readBlock16`, `readUserDb`;
+mock test = the OEM's request list) and `AnytoneSession.open()` waits until 35 s after the last END (timestamp shared by the app and
+all tools via the temp dir). Never issue 64-byte reads in the 0x0400_0000–0x05FF_FFFF DB area.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

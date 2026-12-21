@@ -345,7 +345,13 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   1024 sixteen-byte writes in its no-op write) and never touches 0x024C8000 — but Massi's GD AES path (2026-11-29, "HW-proven" by a
   Massi write + Massi read-back) uses **0x024C8000**. Not changed. Next time the GD is connected: OEM-read it (approved) and see
   where its keys really live / which bank the radio uses on air.
-- **Still to audit on the GD:** Talk Alias, Friends List,
+- **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
+  0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
+- **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878
+  pages Massi already mirrors (screenshots 2026-12-21); option lists not individually probed.
+- **AES Encryption Code / Encryption Code presentation:** GD lists No. · Encryption Id (1…255 for AES; FFFF for the 32 basic codes)
+  · Encryption Key; Massi shows the D878 layout (Encryption ID "Off" dropdown) — open (cosmetic + tied to the AES bank conflict).
+- **Still to audit on the GD:**
   AES / Encryption Code pages, Analog pages, channel editor columns/dialog, Zone/Scan/Roaming dialogs, and the Tool menu (GD: Aprs
   Information Manager, Import, Export, Mode, eXtended, Firmware and Icon Update, Boot Image, Default Channel Information, Options,
   Standby BK Picture1/2, Zone Hide Operation, Channel Talker Alias Operation, export Data Conversion File).

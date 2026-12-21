@@ -673,13 +673,15 @@ function renderAnytoneTalkAlias(): void {
   const row = (k: string, ctrl: string) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${ctrl}</div>`;
   const dd = (f: string, opts: string[], v: number) => `<select class="cell-in" data-ta="${f}">${opts.map((o, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
   el.innerHTML = [
-    // OEM 3.06 dialog = these two fields only; the Send bit (ext +0x00 b0) is preserved untouched, as the OEM does
+    // D878 OEM 3.06 dialog = the two fields below (Send bit ext +0x00 b0 preserved untouched, as that OEM does); the GD-AT10G CPS
+    // v1.27 adds "Send Talker Alias" (Off/On) first — = ext +0x00 (GD CPS write capture 2026-12-21)
+    ...(currentRadioModel() === 'gdat10g' ? [row('Send Talker Alias', dd('send', ['Off', 'On'], t.send ? 1 : 0))] : []),
     row('Alias Display Priority', dd('display', TALKALIAS_DISPLAY, t.display)),
     row('Alias Data Format', dd('encoding', TALKALIAS_FORMAT, t.encoding)),
   ].join('');
   el.oninput = el.onchange = (e) => {
     const x = e.target as HTMLInputElement | HTMLSelectElement; const f = (x as any).dataset.ta; if (!f) return;
-    if (f === 'send') anyTalkAlias.send = (x as HTMLInputElement).checked;
+    if (f === 'send') anyTalkAlias.send = (x as HTMLSelectElement).value === '1';
     else anyTalkAlias[f] = parseInt((x as HTMLInputElement).value) || 0;
     anyTalkAliasDirty = true;
   };
@@ -1969,7 +1971,7 @@ function applyRadioModel() {
   for (const id of ['ct-load', 'rg-load', 'ab-read', 'ab-write']) { const b = document.getElementById(id); if (b) b.hidden = v1; }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
   if (dm) void loadDM32SchemaOnly();
-  if (any) void loadAnytoneSchemaOnly(model === 'gdat10g');
+  if (any) { void loadAnytoneSchemaOnly(model === 'gdat10g'); renderAnytoneTalkAlias(); }
   if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) { it.textContent = (trbo || ANYTONE_MODELS.has(currentRadioModel())) ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
   if (v1) renderV1BasicInfo();

@@ -66,7 +66,7 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
 ## Architecture
 - `src/protocol/rdtp.ts` — RDTP serial protocol (115200 baud, CRC-16/ARC byte-swapped, "HD2 " handshake, block read/write by type number). `buildHandshake/buildReadRequest/buildWriteRequest`, `DEFAULT_BAUD`, `HD2_RADIO_ID`.
 - `src/codeplug/hd2.ts` — all parse/apply. `codeplugToJson(blob)` is the top-level parse. Per-block `parseX`/`writeXData`/`applyX`. `OFF` = block offsets into the concatenated `.bin` blob (1065300 bytes). Universal list block = `[u16 count][MaxCount×u16 index][MaxCount×record]`; `listBase`/`writeListBlock`.
-  **V3 card = READY (owner, 2026-12-20).** **V3 = OEM-as-oracle (2026-12-20):** the real RetevisCps runs natively here (`~/massi-config/v3host`, see PARITY_GAPS); its
+  **V3 card = READY (owner, 2026-12-20).** **Third-party check (2026-12-21):** NewChirp's read-only HD2 V3 web driver (built from the owner's protocol notes) was validated against Massi — its `.img` is Massi's raw blob + a 169-byte CHIRP trailer, every block it reads is byte-identical, decode correct. ⚠ When parsing a raw V3 blob in a script, call `setZoneFormat(detectZoneFormat(blob))` before `codeplugToJson` (the owner's radio is MassiOS 80-byte zones). **V3 = OEM-as-oracle (2026-12-20):** the real RetevisCps runs natively here (`~/massi-config/v3host`, see PARITY_GAPS); its
   parser + `~/massi-config/tools/v3oracle_cmp.mts` compares every field. OEM ByteField(…, false) = BIG-endian: tones (24/27),
   24-bit contacts (39/52/56/59). Power level = 0.5W bit ? Extra Low : ChPower+1. DTMF items at +82 (190 B). FM list slot-addressed.
   **V3 channels are SLOT-addressed (2026-12-19):** count = programmed channels, `index[k]` = ChNum, record at 6002 + ChNum×64 —

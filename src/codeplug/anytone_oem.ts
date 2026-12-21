@@ -170,19 +170,51 @@ export const ANYTONE_OEM_TABS: Array<{ tab: string; fields: OemField[] }> = [
     { key: 'anaMicGain', label: 'Ana Mic Gain', options: range(1, 5, String, 0) }] },
 ];
 
-/** The settings schema the renderer gets for a D878: every OEM-visible field tagged screen 'anyopt' + its tab (group), frame,
- *  OEM label/options/kind; every other field kept (screen 'anyhidden' → no control, bytes preserved). GD-AT10G: no ext fields. */
+/** Radioddity GD-AT10G CPS v1.27 key-function list (display probe on the fake radio, 2026-12-21: every code 0–69 served in
+ *  the PF/P short+long slots and read back in the GD CPS). vs the D878: +6 Call, +12 Alarm; no 18 Monitor, 53 GPS Roaming,
+ *  54 Dim Shut, 55 Satellite Predicting, 56 ANA SQL (those show as Off). */
+export const GD_KEYFUNC_OEM: Opt[] = [
+  ...ANY_KEYFUNC_OEM.filter(([c]) => c < 6), [6, 'Call'], ...ANY_KEYFUNC_OEM.filter(([c]) => c > 6 && c < 12), [12, 'Alarm'],
+  ...ANY_KEYFUNC_OEM.filter(([c]) => c > 12 && c <= 52 && c !== 18),
+];
+const KEYFUNC_KEYS = new Set(['pfKeyAShort', 'pfKeyBShort', 'pfKeyCShort', 'pfKey1Short', 'pfKey2Short', 'pfKeyALong', 'pfKeyBLong', 'pfKeyCLong', 'pfKey1Long', 'pfKey2Long']);
+
+/** The GD-AT10G CPS v1.27 Optional Setting (16 tabs, screenshots of every tab on the fake radio, 2026-12-21) = the D878 page
+ *  minus: the Alert Tone1 tab, Voice header repetitions, Satellite Location / Sate TX Power / Sate ANA Sql / Sate Aos Limit;
+ *  and with: Digital Func "Prewave Time" + "Wake Head Period" (General 0x1b / 0x1c, 20 ms units: raw 5 shows 100ms; lists
+ *  100–1000 ms and 100–1200 ms) in place of "TX preamble duration"; Gps Mode = GPS/BDS/GPS+BDS only; Encryption Type =
+ *  Common/AES. The GD CPS reads only ext 0x02501400–0x025014FF: it shows every ext field up to +0x44 and none beyond. */
+const GD_SKIP = new Set(['voiceHeaderRep', 'aprsFixBeacon', 'sateTxPower', 'sateAnaSql', 'sateAosLimit', 'callEndToneMelody', 'allCallToneMelody']);
+const GD_OVERRIDE: Record<string, Partial<OemField>> = {
+  preWaveDelay: { label: 'Prewave Time', options: range(5, 50, (n) => `${n * 20}ms`) },
+  gpsMode: { options: [[0, 'GPS'], [1, 'BDS'], [2, 'GPS+BDS']] },
+  encryptionType: { options: [[0, 'Common'], [1, 'AES']] },
+};
+const GD_INSERT_AFTER: Record<string, OemField> = {
+  preWaveDelay: { key: 'wakeHeadPeriod', label: 'Wake Head Period', options: range(5, 60, (n) => `${n * 20}ms`) },
+};
+function gdTabs(): Array<{ tab: string; fields: OemField[] }> {
+  return ANYTONE_OEM_TABS.filter((t) => t.tab !== 'Alert Tone1').map((t) => ({ tab: t.tab, fields: t.fields.flatMap((o) => {
+    if (GD_SKIP.has(o.key)) return [];
+    const f: OemField = { ...o, ...(GD_OVERRIDE[o.key] ?? {}), ...(KEYFUNC_KEYS.has(o.key) ? { options: GD_KEYFUNC_OEM } : {}) };
+    return GD_INSERT_AFTER[o.key] ? [f, GD_INSERT_AFTER[o.key]] : [f];
+  }) }));
+}
+
+/** The settings schema the renderer gets: every OEM-visible field tagged screen 'anyopt' + its tab (group), frame,
+ *  OEM label/options/kind; every other field kept (screen 'anyhidden' → no control, bytes preserved).
+ *  gd = the GD-AT10G's own CPS page (gdTabs); ext fields past +0x44 are outside what the GD CPS reads and stay hidden. */
 export function buildAnytoneOemSchema(gd: boolean): Array<Record<string, unknown>> {
   const byKey = new Map(ANYTONE_SETTINGS_SCHEMA.map((f) => [f.key as string, f as Record<string, unknown>]));
   const out: Array<Record<string, unknown>> = []; const used = new Set<string>();
-  for (const t of ANYTONE_OEM_TABS) for (const o of t.fields) {
+  for (const t of (gd ? gdTabs() : ANYTONE_OEM_TABS)) for (const o of t.fields) {
     const f = byKey.get(o.key); if (!f) continue;
-    if (gd && f.region === 'ext') continue;
+    if (gd && f.region === 'ext' && Number(f.off) > 0x44) continue;
     used.add(o.key);
     // OEM shows booleans as Off/On dropdowns: a bool field with options is rendered as a select of its raw 0/1
     const kind = o.kind ?? (o.options ? 'byte' : f.kind);
     out.push({ ...f, screen: 'anyopt', group: t.tab, frame: o.frame, label: o.label, ...(o.options ? { options: o.options, min: undefined, max: undefined } : {}), kind, zoneKey: o.zoneKey, disabled: o.disabled, col: o.col, boolOrig: f.kind === 'bool' });
   }
-  for (const f of ANYTONE_SETTINGS_SCHEMA) if (!used.has(f.key as string) && !(gd && (f as any).region === 'ext')) out.push({ ...f, screen: 'anyhidden' });
+  for (const f of ANYTONE_SETTINGS_SCHEMA) if (!used.has(f.key as string) && !(gd && (f as any).region === 'ext' && Number((f as any).off) > 0x44)) out.push({ ...f, screen: 'anyhidden' });
   return out;
 }

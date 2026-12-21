@@ -1178,9 +1178,33 @@ function applyPageVisibility(model: string) {
   // data-tool-radio may list several models (space-separated), e.g. the Anytone pair "d878 gdat10g".
   document.querySelectorAll<HTMLElement>('[data-tool-radio]').forEach((el) => { el.hidden = !(el.dataset.toolRadio ?? '').split(/\s+/).includes(model); });
   document.querySelectorAll<HTMLElement>('[data-hide-radio]').forEach((el) => { el.hidden = (el.dataset.hideRadio ?? '').split(/\s+/).includes(model); });
+  if (any) orderAnytoneNav(model === 'gdat10g');
   const views = bf ? BFF8HP_VIEWS : dm ? DM32_VIEWS : rt ? RT97_VIEWS : any ? ANYTONE_VIEWS : v1 ? V1_VIEWS : trbo ? TRBO_VIEWS : null;
   const active = document.querySelector<HTMLElement>('.navitem.active[data-view]');
   if (views && active && !views.has(active.dataset.view!)) selectView('channels');
+}
+
+// The D878UVII and the GD-AT10G share one nav block, but their vendor trees order the nodes differently
+// (GD CPS v1.27 tree, read 2026-12-21: Common = Channel, Zone, Scan List, Roaming Zone, FM, Auto Repeater
+// Offset, Roaming Channel, Device Information, Optional Setting, Alarm, Local Information, Hot Key;
+// Digital = Radio ID List, Contact/Talk Group, Prefabricated SMS, Receive Group Call List, AES Encryption
+// Code, Digital Contact List, Friends List, Talk Alias Settings, Encryption Code). The GD's own CPS has no
+// APRS, GPS Roaming, Master Id or ARC4 node; those carry data-hide-radio="gdat10g" in index.html.
+function anyNavKey(el: HTMLElement): string { return el.dataset.view + (el.dataset.anyenc ? ':' + el.dataset.anyenc : ''); }
+const ANY_NAV_D878_ORDER: Record<string, string[]> = {};
+const ANY_NAV_GD_ORDER: Record<string, string[]> = {
+  anyCommon: ['channels', 'zones', 'scans', 'anyRoamZone', 'anyFm', 'anyOffset', 'anyRoamCh', 'info', 'settings', 'anyAlarm', 'anyLocalInfo', 'anyHotKey'],
+  anyDigital: ['radioids', 'contacts', 'anySms', 'rxgroups', 'anyEnc:AES', 'anyDigContacts', 'anyFriends', 'anyTalkAlias', 'anyEnc:BASIC'],
+};
+function orderAnytoneNav(gd: boolean) {
+  for (const grp of ['anyCommon', 'anyDigital']) {
+    const sub = document.querySelector<HTMLElement>(`.navsub[data-sub="${grp}"]`); if (!sub) continue;
+    const items = Array.from(sub.querySelectorAll<HTMLElement>(':scope > .navitem'));
+    if (!ANY_NAV_D878_ORDER[grp]) ANY_NAV_D878_ORDER[grp] = items.map(anyNavKey);   // the HTML order = the D878 OEM tree
+    const order = gd ? ANY_NAV_GD_ORDER[grp] : ANY_NAV_D878_ORDER[grp];
+    const rank = (el: HTMLElement) => { const i = order.indexOf(anyNavKey(el)); return i < 0 ? 999 : i; };
+    items.sort((a, b) => rank(a) - rank(b)).forEach((el) => sub.appendChild(el));
+  }
 }
 
 // collapsible sidebar groups (Retevis-style)
@@ -10465,7 +10489,7 @@ function renderAnyUserDb(host: HTMLElement, friends: boolean): void {
     host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-ui]').forEach((el) => el.addEventListener('change', () => { const u = anyUserDb[Number(el.dataset.ui)]; const f = el.dataset.uf!; u[f] = (f === 'id' || f === 'alert' || f === 'callType') ? Number(el.value) : el.value; anyUserDbDirty = true; }));
     host.querySelector('#udb-import')?.addEventListener('click', () => (host.querySelector('#udb-file') as HTMLInputElement).click());
     host.querySelector('#udb-file')?.addEventListener('change', async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const list = anyUdbFromCsv(await f.text());
-      if (!list.length) { setStatus('bad', 'no contacts found in that CSV'); return; } anyUserDb = list.slice(0, 500000); anyUserDbDirty = true; setStatus('ok', `imported ${anyUserDb.length.toLocaleString()} digital contacts — ⬆ Write To Radio to send them`); renderAnyUserDb(host, false); });
+      if (!list.length) { setStatus('bad', 'no contacts found in that CSV'); return; } anyUserDb = list.slice(0, currentRadioModel() === 'gdat10g' ? 200000 : 500000); /* GD CPS lists 1–200000; D878 500000 */ anyUserDbDirty = true; setStatus('ok', `imported ${anyUserDb.length.toLocaleString()} digital contacts — ⬆ Write To Radio to send them`); renderAnyUserDb(host, false); });
     host.querySelector('#udb-export')?.addEventListener('click', () => {
       const lines = ['"No.","Radio ID","Callsign","Name","City","State","Country","Remarks","Call Type","Call Alert"'].concat(anyUserDb.map((u, i) => [String(i + 1), String(u.id), u.callsign, u.name, u.city, u.state, u.country, u.remarks, UDB_CT.find(([c]) => c === u.callType)?.[1] ?? 'Private Call', UDB_ALERT.find(([c]) => c === u.alert)?.[1] ?? 'None'].map((x) => '"' + String(x).replace(/"/g, '""') + '"').join(',')));
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' })); a.download = 'DigitalContactList.CSV'; a.click(); URL.revokeObjectURL(a.href); });

@@ -12,7 +12,8 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { encodeUserDb } from '../codeplug/anytone_userdb.js';
+import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
+import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
@@ -239,6 +240,23 @@ console.log('\nAnytone codec round-trip:');
     const h = (a: number) => db.get(a)?.toString('hex');
     check('Anytone Digital Contact List = OEM bytes (index, limits, entries)', db.size === 15 && h(0x04000000) === '096200003b000000ce8a460200000000' && h(0x04000010) === '86ca0e1353000000ffffffffffffffff'
       && h(0x04840000) === '03000000710050050000000000000000' && h(0x05500000) === '000123456700416c6963652054657374' && h(0x05500050) === '000000000987654302426f62004d6573');
+  }
+  { // GD-AT10G Digital Contact List — GD CPS v1.27 CSV-import + write capture (3 entries) reproduced block-for-block
+    const db = encodeUserDb([
+      { id: 1234567, callsign: 'TEST1', name: 'Alpha', city: 'Phoenix', state: 'Arizona', country: 'United States', remarks: 'r1', callType: 0, alert: 0 },
+      { id: 2345678, callsign: 'TEST2', name: 'Bravo', city: 'Mesa', state: 'Arizona', country: 'United States', remarks: '', callType: 0, alert: 1 },
+      { id: 3456789, callsign: 'TEST3', name: 'Charlie', city: 'Tempe', state: 'Arizona', country: 'United States', remarks: '', callType: 1, alert: 0 }], UDB_GD);
+    const h = (a: number) => db.get(a)?.toString('hex');
+    check('GD-AT10G Digital Contact List = GD CPS bytes (limits 0x044C0000, entries 0x04500000, tail fill)', db.size === 16 && h(0x04000000) === 'ce8a460200000000f0ac680433000000'
+      && h(0x044c0000) === '03000000920050040000000000000000' && h(0x04500030) === '723100000234567801427261766f004d' && h(0x045000c0) === '00000000000000000000000000000000' && !db.has(0x045000d0));
+  }
+  { // GD-AT10G Optional Setting = the GD CPS v1.27 page (16 tabs; Prewave/Wake Head; no Satellite / Voice header / Alert Tone1)
+    const gd = buildAnytoneOemSchema(true).filter((f) => f.screen === 'anyopt'); const by = (k: string) => gd.find((f) => f.key === k) as any;
+    const tabs = new Set(gd.map((f) => f.group));
+    check('GD-AT10G Optional Setting tabs/fields = GD CPS', tabs.size === 16 && !tabs.has('Alert Tone1') && !by('voiceHeaderRep') && !by('sateTxPower') && !by('aprsFixBeacon')
+      && by('wakeHeadPeriod')?.options?.[0]?.[1] === '100ms' && by('preWaveDelay')?.label === 'Prewave Time' && by('gpsMode')?.options?.length === 3
+      && by('encryptionType')?.options?.[1]?.[1] === 'AES' && by('pfKeyAShort')?.options?.some((o: any) => o[0] === 6 && o[1] === 'Call') && !by('pfKeyAShort')?.options?.some((o: any) => o[0] === 18)
+      && !!by('chBNameColor') && !!by('gpsRoaming'));
   }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);

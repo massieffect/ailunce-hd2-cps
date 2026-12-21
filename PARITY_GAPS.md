@@ -304,6 +304,41 @@ mock test = the OEM's request list) and `AnytoneSession.open()` waits until 35 s
 all tools via the temp dir). Never issue 64-byte reads in the 0x0400_0000–0x05FF_FFFF DB area.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
+## Radioddity GD-AT10G — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1 yet
+Oracle = the GD's own CPS **AT10_G v1.27** in Wine (`C:\GDCPS`, baud-patched copy `AT10_G_wine.exe`, launcher `rungd.bat`) on the
+fake radio (`at878_fakeradio.py` with `FAKE_IDENT=49443837385300000056313030000006` = ident "D878S"/V100). No radio connected.
+- **Nav tree = the GD CPS tree (DONE).** Common: Channel, Zone, Scan List, Roaming Zone, FM, Auto Repeater Offset Freq, Roaming
+  Channel, Device Information, Optional Setting, Alarm Setting, Local Information, Hot Key. Digital: Radio ID List, Contact/Talk
+  Group, Prefabricated SMS, Receive Group Call List, AES Encryption Code, Digital Contact List, Friends List, Talk Alias Settings,
+  Encryption Code. Analog: Analog Address Book, 5Tone, 2Tone, DTMF. The GD has **no APRS, GPS Roaming, Master Id or ARC4** node
+  (`data-hide-radio="gdat10g"`); order applied by `orderAnytoneNav()`. Real-app check: Massi's GD tree = this list exactly.
+- **Optional Setting = the GD page (DONE, `gdTabs()` in anytone_oem.ts):** all 16 GD tabs screenshotted; = the D878 page minus
+  the Alert Tone1 tab, Voice header repetitions and Satellite Location / Sate TX Power / Sate ANA Sql / Sate Aos Limit; Digital
+  Func has **Prewave Time** (General 0x1b) + **Wake Head Period** (0x1c), both 20 ms units starting at raw 5 = 100ms (lists
+  100–1000 ms / 100–1200 ms, read off the GD dropdowns); **Gps Mode** = GPS/BDS/GPS+BDS; **Encryption Type** = Common/AES.
+  Key-function list by display probe (codes 0–69 served in the 10 PF/P slots, read back): = the D878 list **+6 Call, +12 Alarm**,
+  **without 18 Monitor, 53 GPS Roaming, 54 Dim Shut, 55 Satellite Predicting, 56 ANA SQL** (`GD_KEYFUNC_OEM`). Other option lists
+  are taken as the D878's (same labels for the same bytes on every tab of the base image) — not individually probed.
+- **Ext element:** the GD CPS reads AND writes ext 0x02501400–0x025014FF (and APRS 0x02501000–10FF, 0x02501200, 0x02501280,
+  0x02501800) in its normal ascending write, right after General — so the old "GD has no ext element / sector hazard" note was the
+  16 KB erase unit, not a missing element. The GD page binds every ext field up to +0x44 (AR2 offsets/limits, Gps Mode, GPS Roaming,
+  Ste Time, Manual Dial hold times, B channel / zone colours, Encryption Type, TOT Predict, TxPow Agc, Auto Shutdown Type, display
+  toggles, Ana Idle Tone, Date format, Ana Mic Gain) and none past it. Massi now shows those on the GD and the planner no longer
+  drops ext-settings / Talk Alias edits on the GD (the two-session whole-unit write covers the unit). APRS stays skipped (no GD page).
+- **GD CPS no-op write vs a D878 image** zeroes D878-only bytes the GD doesn't use: channel-extension byte 3, the Anytone AES bank
+  0x024c4000 (GD's is 0x024c8000), General +0x4F (Man Down Delay), analog-APRS tail. Massi preserves bytes, so nothing to copy.
+- **Digital Contact List (DONE, codec):** same index/entry/limits formats and bank sizes as the D878 but **limits 0x044C0000,
+  entries 0x04500000, max 200,000** (`UDB_GD`). GD CPS write captures (3 and 20,000 entries) reproduced block-for-block (16/16,
+  62,081/62,081, ascending); GD CPS read = limits then entries to the end, 16-byte reads (same pattern as Massi's `readUserDb`).
+  Tail-fill rule corrected for both radios: zero-fill to (start of the last entry + 0x63) rounded up to 16 (the old "end + 0x40"
+  missed the GD 3-entry capture; D878 3/17,000-entry captures still exact). `readUserDb`/`writeUserDb` pick the layout from the
+  ident (Massi used to read the D878 limits address on a GD — an address the GD CPS never touches). DB write stays refused on the GD.
+- **Still to audit on the GD:** Device Information, Alarm Setting, Local Information, Hot Key (3 tabs), Talk Alias, Friends List,
+  AES / Encryption Code pages, Analog pages, channel editor columns/dialog, Zone/Scan/Roaming dialogs, and the Tool menu (GD: Aprs
+  Information Manager, Import, Export, Mode, eXtended, Firmware and Icon Update, Boot Image, Default Channel Information, Options,
+  Standby BK Picture1/2, Zone Hide Operation, Channel Talker Alias Operation, export Data Conversion File).
+- **GD writes stay DISABLED** until the two-session erase-safe write passes on a real GD (owner approval + GD connected).
+
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)
 Covers every channel field, the 143-field Optional-Settings schema, Scan Information (fixed this
 session), zones, contacts, radio-IDs, group lists, DTMF/2-Tone/5-Tone, APRS, Talk-Alias, roaming,
@@ -331,9 +366,8 @@ Residual low-risk notes (do NOT block Ready; none is a missing programmable cont
 - **Contact friends/alert nibble** (rec[39]) — encoder writes the whole byte; his contacts are all CA=0x00 so
   no live impact; split the nibble when next touching the contact codec.
 - **ARC4 channel-key path** (@0x3d) unverified vs qdmr; he uses AES (HW-proven), so unexercised.
-- **GD-AT10G only:** the 0x02501000-1fff ext-sector is not writable on the GD (page-erase hazard), so a few
-  D878 ext fields aren't programmable *on the GD* — a hardware limit, not an editor gap. On the real D878UV2
-  that sector IS writable.
+- ~~GD-AT10G only: the 0x02501000-1fff ext-sector is not writable on the GD~~ — WRONG (2026-12-21): the GD CPS writes ext
+  0x02501400–14FF itself; the hazard was the 16 KB erase unit. See the GD running-OEM audit above.
 
 ### OEM `.rdt` FILE import (added 2026-12-10)
 The Open action for D878/GD-AT10G now imports the OEM CPS's own `.rdt` file (the CPS serialization

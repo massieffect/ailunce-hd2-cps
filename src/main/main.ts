@@ -1550,7 +1550,7 @@ ipcMain.handle('radio:writeAnytoneUserDb', async (_e, users: AnytoneUser[]) => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
-  try { s = await AnytoneSession.open(toCu(hit.path)); const n = await s.writeUserDb(users, (l, d, t) => win?.webContents.send('read:progress', { phase: `writing ${l}`, done: d, total: t }));
+  try { s = await AnytoneSession.open(toCu(hit.path)); const n = await s.writeUserDb(users, lp.model ?? '', (l, d, t) => win?.webContents.send('read:progress', { phase: `writing ${l}`, done: d, total: t }));
     await s.close(); s = null; return { ok: true, blocks: n, count: users.length }; }
   catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
 });
@@ -1590,7 +1590,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     plan.refresh();
     const warnings: string[] = [];
     if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);
-    if (extSectorSkipped) warnings.push(`APRS / Talk Alias settings were NOT written on this Radioddity GD-AT10G. On the GD those live in a flash sector that shares an erase block with the main settings, so writing them in isolation would wipe your General Settings. They're kept in the codeplug; all other settings wrote normally.`);
+    if (extSectorSkipped) warnings.push(`APRS settings were NOT written: the Radioddity GD-AT10G's own CPS has no APRS page. They're kept in the codeplug; all other settings wrote normally.`);
     // structural lists after the write (slots allocated, contacts compacted) — the renderer re-keys its editors from these
     const refreshed = { channels: lp.channels, contacts: lp.contacts, radioIds: lp.radioIds, zones: lp.zones, groupLists: lp.groupLists, scanLists: lp.scanLists, hotKeys: lp.hotKeys };
     return { ok: true, wrote, warnings, refreshed };

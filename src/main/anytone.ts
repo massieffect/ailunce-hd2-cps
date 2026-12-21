@@ -14,7 +14,7 @@
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { readFileSync, writeFileSync } from 'fs';
-import { encodeUserDb, parseUserEntry, udbEntryAddr, udbVirtOf as virtOf, UDB_LIMITS, UDB_MAX, UDB_ENTRIES, UDB_ENTRY_BANK, UDB_INDEX_BANK, UDB_STRIDE, type AnytoneUser } from '../codeplug/anytone_userdb.js';
+import { encodeUserDb, parseUserEntry, udbEntryAddr, udbVirtOf as virtOf, udbLayout, UDB_ENTRY_BANK, UDB_INDEX_BANK, UDB_STRIDE, type AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { SerialPort } from 'serialport';
 import {
   channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, CHANNEL_EXT_R5BOT, CHANNEL_EXT_R5EOT, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
@@ -578,23 +578,26 @@ export class AnytoneSession {
   /** D878 flash erase unit: channel banks were proven to erase 16 KB at a time (2026-12-21 HW test #2) — use 16 KB everywhere. */
   static readonly ERASE_UNIT = 0x4000;
   /** Digital Contact List (DMR-ID database), read EXACTLY like the OEM (fake-radio trace 2026-12-21): 16-byte requests only — the
-   *  limits block, then the entry banks from 0x05500000 up to the end address; the index is never read. Entries are parsed in order. */
+   *  limits block, then the entry banks up to the end address; the index is never read. Entries are parsed in order.
+   *  Addresses by model (ident): D878 limits 0x04840000 / entries 0x05500000; GD-AT10G ("878S") 0x044C0000 / 0x04500000 — the GD
+   *  CPS reads exactly that (fake-radio trace 2026-12-21) and never touches the D878 addresses. */
   async readUserDb(progress?: (label: string, done: number, total: number) => void): Promise<AnytoneUser[]> {
-    await this.ident();
-    const lim = await this.readBlock16(UDB_LIMITS); const count = lim.readUInt32LE(0); const endPhys = lim.readUInt32LE(4);
-    if (count === 0 || count > UDB_MAX || endPhys < UDB_ENTRIES || endPhys === 0xffffffff) return [];
-    const bank = Math.floor((endPhys - UDB_ENTRIES) / UDB_STRIDE); const total = bank * UDB_ENTRY_BANK + ((endPhys - UDB_ENTRIES) % UDB_STRIDE);
-    if (total <= 0 || total > UDB_MAX * 100) return [];
+    const L = udbLayout(await this.ident());
+    const lim = await this.readBlock16(L.limits); const count = lim.readUInt32LE(0); const endPhys = lim.readUInt32LE(4);
+    if (count === 0 || count > L.max || endPhys < L.entries || endPhys === 0xffffffff) return [];
+    const bank = Math.floor((endPhys - L.entries) / UDB_STRIDE); const total = bank * UDB_ENTRY_BANK + ((endPhys - L.entries) % UDB_STRIDE);
+    if (total <= 0 || total > L.max * 100) return [];
     const virt = Buffer.alloc(Math.ceil(total / 16) * 16); const nblk = virt.length / 16;
-    for (let k = 0; k < nblk; k++) { (await this.readBlock16(udbEntryAddr(k * 16))).copy(virt, k * 16); if (k % 64 === 0) progress?.('Digital Contact List', k, nblk); }
+    for (let k = 0; k < nblk; k++) { (await this.readBlock16(udbEntryAddr(k * 16, L))).copy(virt, k * 16); if (k % 64 === 0) progress?.('Digital Contact List', k, nblk); }
     const out: AnytoneUser[] = []; let v = 0;
-    for (let n = 0; n < count && v < total; n++) { const { user, len } = parseUserEntry((addr, len2) => { const vv = virtOf(addr); return virt.subarray(vv, vv + len2); }, v); out.push(user); v += len; }
+    for (let n = 0; n < count && v < total; n++) { const { user, len } = parseUserEntry((addr, len2) => { const vv = virtOf(addr, L); return virt.subarray(vv, vv + len2); }, v, L); out.push(user); v += len; }
     return out;
   }
   /** Write a Digital Contact List exactly as the OEM does: every block of encodeUserDb, ascending, ONE write-only session (no reads). */
-  async writeUserDb(users: AnytoneUser[], progress?: (label: string, done: number, total: number) => void): Promise<number> {
-    const blocks = encodeUserDb(users); const addrs = Array.from(blocks.keys()).sort((a, b) => a - b);
-    await this.ident(); let n = 0;
+  async writeUserDb(users: AnytoneUser[], model: string, progress?: (label: string, done: number, total: number) => void): Promise<number> {
+    const L = udbLayout(model);   // encode BEFORE ident (no idle gap inside the session); the ident must match the model read earlier
+    const blocks = encodeUserDb(users, L); const addrs = Array.from(blocks.keys()).sort((a, b) => a - b); let n = 0;
+    const id = await this.ident(); if (udbLayout(id) !== L) { await this.end(); throw new Error(`radio model changed (${id} vs ${model}) — read it again`); }
     for (const a of addrs) { await this.rawWriteBlock(a, blocks.get(a)!); if (++n % 64 === 0) progress?.('Digital Contact List', n, addrs.length); }
     await this.end(); return addrs.length;
   }

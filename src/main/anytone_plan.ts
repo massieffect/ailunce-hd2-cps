@@ -240,8 +240,10 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (!r.equals(lp.settings)) settingsRegion = r;
   }
   const aprsRegion = (payload.aprs && !isGd) ? ((r) => changed(r, lp.rawAprs) ? r : undefined)(encodeAnytoneAprs(lp.rawAprs, payload.aprs)) : undefined;
-  // Optional Setting fields in the D878 extended element (0x02501420+; Talk Alias owns +0x00..0x1f). Never on the GD (sector hazard).
-  if (payload.settings && lp.rawExt && !isGd) {
+  // Optional Setting fields in the extended element (0x02501420+; Talk Alias owns +0x00..0x1f). The GD-AT10G CPS writes this
+  // element too (ext 0x02501400–0x025014FF, captured 2026-12-21); the old "GD sector hazard" was the 16 KB erase unit, which the
+  // two-session whole-unit write already handles. The GD page only shows ext fields ≤ +0x44, so nothing past 0x025014FF changes.
+  if (payload.settings && lp.rawExt) {
     const ext = encodeAnytoneSettings(lp.rawExt, payload.settings, 'ext');
     for (let o = 0x20; o < ext.length; o += 16) if (!ext.subarray(o, o + 16).equals(lp.rawExt.subarray(o, o + 16))) norm.extra.push({ addr: EXT_SETTINGS_BASE + o, data: Buffer.from(ext.subarray(o, o + 16)) });
   }
@@ -251,8 +253,8 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   if (masterIdRec) diff16(MASTERID_BASE, lp.rawMasterId, masterIdRec);
   const gpsRoamRec = payload.gpsRoam && lp.rawGpsRoam ? encodeAnytoneGpsRoam(lp.rawGpsRoam, payload.gpsRoam) : undefined;
   if (gpsRoamRec) diff16(GPSROAM_BASE, lp.rawGpsRoam, gpsRoamRec);
-  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? ((r) => changed(r, lp.rawTalkAlias) ? r : undefined)(encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias)) : undefined;
-  const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
+  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias) ? ((r) => changed(r, lp.rawTalkAlias) ? r : undefined)(encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias)) : undefined;
+  const extSectorSkipped = isGd && !!payload.aprs;   // the GD CPS has no APRS page; surfaced to the user in the write summary
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
   const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
   const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;

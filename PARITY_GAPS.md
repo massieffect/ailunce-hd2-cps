@@ -330,15 +330,43 @@ Fixed so far:
   OEM columns + Add/Delete/Delete All/Read/Write/Import/Export, always ≥1 row ("Contacts 1" like the OEM).
   `src/codeplug/dm32_csvdb.ts` + `DM32Session.readCsvDb/writeCsvDb` (raw writes refused outside the DB region). Encoder = the
   OEM's 60-contact pages **0 byte diffs**; Massi's write over the fake radio = **byte-identical to the OEM's on the wire**;
-  Read from the real radio works. ⚠ A Massi CSV write to the REAL radio has not been run (owner OK needed).
+  Read from the real radio works; Massi's write to the real radio then read by the OEM: exact (owner-approved, restored after).
 - **HW write proof (owner-approved, 2026-12-20):** backup (201 pages) → in the real Massi app: Group Call Tone on, talk group
   Southwest Group→Private, new talk group MASSI TEST (12345) as ch17's TX Contact → Write = 4 pages (settings 0x20 b4, link
   block 0x42, TG index 0x0B, contacts 0x44). **The OEM then read the radio clean and showed exactly those changes**: Option
   Feature 220/221 controls unchanged + Group Call Tone checked; Talk Groups list with MASSI TEST sorted in and Southwest =
   Private Call; channel 17 TX Contact = MASSI TEST (16/18 untouched). Restored from the backup → **re-read byte-identical,
   201/201 pages** (`tools/dm32_backup.mts`, `tools/dm32_restore.mts`, `tools/dm32_writeproof.cjs`).
+- **⚠ STRUCTURAL WRITE BUG CLASS — FIXED (2026-12-20).** Massi never wrote any list's count: channels (u16 @ block 0x12),
+  zones (0x5C[0]), scan lists (0x11[0]), radio IDs (0x67[0]), quick text (0x0A[0]), RX groups (0x0F[0..3] = a packed used-slot
+  BITMAP, not a count — the reader also treated it as a count), roaming channels (0x66 @0xFF0), analog contacts (0x06 @0x1FF);
+  and it paired records with the baseline by POSITION, so after a Delete the next channel's undecoded bytes and TX-link flags
+  landed on the wrong record. Add/Delete in Massi therefore never reached the radio correctly. Fix = `writeDM32List` in
+  src/main/dm32.ts: the OEM's own semantics, captured by doing Add/Delete in the running OEM and diffing its saved files —
+  count/bitmap, packed records, Add patches fields onto the tail slot, Delete re-writes each moved record's FIELDS into the slot
+  (Quick Text copies whole records), vacated slot = the list's blank record (channels: name FF only; scan: name FF + hang 1;
+  radio ID: 000000+FF×12+00; RX: 00+FF×11+0…; encrypt: 00+FF…, ID = row number; emergency/analog contacts/roam ch: all FF).
+  Renderer items carry `_src` (original slot) so every decoded field comes from its own record. Proof:
+  `~/massi-config/tools/dm32_struct_harness.mts` — **31 OEM before/after file pairs, all byte-identical** (Add ×2 + Delete for
+  every list incl. channels with zone/scan renumbering). Two documented deviations: the OEM's scan Delete leaves each moved
+  list's Designated Tx (0x0F) in the old slot (an OEM bug — Massi moves it), and unused zone-member slots hold OEM memory
+  leftovers (radio reads only `count`). End-to-end: real Massi app on an OEM-saved .data (no radio) — delete zone/scan/channel,
+  add zone/ID/text/RX/emergency/roam ch, dialog edits, Current Zone A → saved → **the OEM opened Massi's file and showed every
+  change** (`tools/dm32_struct_ui.cjs`). OEM maxima measured: 4000 ch, 250 zones, 32 scans, 64 IDs, 32 RX groups, 20 quick
+  texts (Massi said 50), 150 roam ch, 64 roam zones, 8 emergency, 32 encrypt, 64 analog contacts.
+- **Scan record = the OEM dialog** (file diffs): 0x0B count incl. "Current Channel", 0x0C CTC b1-0 + TX mode **b5-4** (Massi
+  wrote b3-2), 0x0D hang (index+1), 0x0E priority types, **0x0F Designated Tx / 0x11 / 0x13 Priority 1/2** (Massi had 0x0F and
+  0x11 swapped), 0x15 sweep b7-2 + talkback b1. Scan page = OEM grid + "Scan Information" dialog.
+- **List pages = OEM** (grid columns, Add/Delete/Insert/Up/Down/Import/Export, OEM dialogs with Previous/Next, OEM CSV formats,
+  OEM Add defaults "<prefix> N"): Zone (+ Current Zone/Channel A/B panel = block 0x5C [1]/[3]/[5]/[7] — was missing), Scan,
+  DMR ID, Quick Text, RX Group, Digital Emergency (dialog with the OEM's exact enable rules per Alarm Type × Mode; Retries 1-15,
+  HOT MIC/RX 10-120 s), Digital Encrypt, Analog Contacts, Roaming Zone, Roaming Channel. References re-map by identity on every
+  structural op (zone/scan members, priority/designated, emergency revert, zone header, scan/RX/emergency/encrypt/radio-ID refs
+  in channels, roam-zone members, one-key SMS).
+- CSV Contacts write to the REAL radio: done (owner OK) — OEM read Massi's 2 contacts exactly; restored byte-identical.
 Open (screen audit vs the OEM pages): Radio Information = OEM Serial/HW/FW dialog (its HW "6" appears to be the PSEARCH ACK byte; SN/FW blank) — owner call;
-DTMF Special Call; BDC1200 ID formatting; Quick Text / One Key / Digital Emergency labels.
+DTMF Special Call; BDC1200 ID formatting; One Key (cell option lists + greying); APRS layout (Scheduled Send / Report Channel /
+Repeater Delay are OEM dropdowns); channel CSV Import/Export in the OEM format.
 
 ## HD2 V3 — ⚠️ Beta: ONE capture-blocked field (audited vs the REAL V3 CPS, 2026-12-01)
 Audited field-by-field + screen-by-screen against the **actual Ailunce HD2 V3 CPS** (RETEVIS CPS, fw V3.1.9 —

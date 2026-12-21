@@ -5,7 +5,7 @@
   "license": "MIT",
   "main": "dist/main.js",
   "scripts": {
-    "verify": "esbuild src/protocol/verify.ts --bundle --platform=node --format=esm --outfile=dist/verify.mjs && node dist/verify.mjs",
+    "verify": "esbuild src/protocol/verify.ts --bundle --platform=node --format=esm --external:serialport --outfile=dist/verify.mjs && node dist/verify.mjs",
     "build": "node build.mjs",
     "start": "npm run build && electron dist/main.js",
     "typecheck": "tsc --noEmit",

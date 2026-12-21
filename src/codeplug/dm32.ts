@@ -174,7 +174,7 @@ export function encodeDM32Channel(orig: Buffer, c: DM32Channel): Buffer {
   const digital1d = c.mode === 1 || c.mode === 3;
   rec[0x1d] = digital1d
     ? ((c.encryption ? 1 : 0) << 7) | ((c.shortDataConfirm ? 1 : 0) << 6) | ((c.tdmaDirect ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | (c.colorCode & 0x0f)
-    : ((c.vox ? 1 : 0) << 7) | ((c.scramble ? 1 : 0) << 6) | ((c.compander ? 1 : 0) << 5) | (orig[0x1d] & 0x1f);
+    : ((c.vox ? 1 : 0) << 7) | ((c.scramble ? 1 : 0) << 6) | ((c.compander ? 1 : 0) << 5) | ((c.slot2 ? 1 : 0) << 4) | ((c.colorCode ?? 0) & 0x0f);   // bits4-0 = the record's own (OEM moves them with the record)
   // 0x1f: private-confirm(b6) | rx-group id(b5-0) | keep b7
   rec[0x1f] = (rec[0x1f] & 0x80) | ((c.privateConfirm ? 1 : 0) << 6) | (c.rxGroupId & 0x3f);
   // 0x26: ptt-id display(b7) | rx squelch mode(b6-4) | signaling type(b3-1, stored = index<<1) | keep b0
@@ -232,11 +232,11 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 10 },
       { key: 'alarmType', label: 'Alarm Type', off: 0x0a, kind: 'byte', options: DM_EMERG_ALARMTYPE },
       { key: 'alarmMode', label: 'Alarm Mode', off: 0x0b, kind: 'byte', options: DM_EMERG_ALARMMODE },
-      { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'chref' },  // HW-captured: 0 = "Selected" (current channel), else channel number (MURS4-1D=16)
-      { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 10 },
-      { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
+      { key: 'revertChannel', label: 'Revert Channel', off: 0x0c, kind: 'chref' },  // u16 = channel NUMBER, 0 = "Select" (OEM dialog diff + OEM opening a Massi-written file, 2026-12-20)
+      { key: 'retries', label: 'Retries Number', off: 0x0e, kind: 'byte', min: 1, max: 15 },
+      { key: 'hotMic', label: 'HOT MIC Duration', off: 0x10, kind: 'byte', scale: 10, bias: 10, min: 10, max: 120 },
       { key: 'alarmCallNumber', label: 'Alarm Call Number', off: 0x12, kind: 'byte', min: 1, max: 255 },
-      { key: 'rxDuration', label: 'RX Duration Time', off: 0x13, kind: 'byte', scale: 10, bias: 10, min: 10, max: 2560 },
+      { key: 'rxDuration', label: 'RX Duration Time', off: 0x13, kind: 'byte', scale: 10, bias: 10, min: 10, max: 120 },
       { key: 'autoEmergencyCall', label: 'Auto Emergency Call', off: 0x11, kind: 'bits', bit: 0 },   // HW-captured 2026-12-01 (checkbox; 0x11.b0)
     ],
   },
@@ -457,29 +457,39 @@ export const DM32_SCAN_LEN = 57;
 export const DM32_SCAN_BLOCK = 0x11;
 export const DM32_SCAN_FIRST = 0x001;
 export const DM32_SCAN_MAX_CH = 15;
-// Extra scan fields from infamy spec (0x0C CTC/TX mode, 0x0E priority types, 0x11/0x13 pri2/designated as raw u16).
-// ctcMode/scanTxMode enums are ⚠️DERIVED in the spec; priCh2/designatedTx kept RAW (the "stored = actual−2" rule is DERIVED
-// and 0=None is ambiguous) so they round-trip exactly. All read-verified non-corrupting on his DP570UV.
-export interface DM32ScanList { index: number; name: string; members: number[]; priCh1: number; ctcMode: number; scanTxMode: number; priType1: number; priType2: number; priCh2: number; designatedTx: number; }
+// Scan record = the OEM "Scan Information" dialog, every offset from OEM edit + File▸Save diffs (2026-12-20):
+//   0x00 name 11 · 0x0B member count INCLUDING the implicit first member "Current Channel" (Net = 3 channels → 4)
+//   0x0C CTC Scan Mode b1-0 (Not Detection CTC / Detection CTC Non Priority / Detection CTC Priority / Detection CTC)
+//        + Scan TX Mode b5-4 (Current Channel / Last Actived Channel / Designed Channel)
+//   0x0D Hang Time = index+1 (0.5 … 10.0 s in 0.5 s) · 0x0E Priority Channel 1 type b3-0, 2 type b7-4 (0 None/1 Current/2 Channel)
+//   0x0F Designated Tx Channel u16 (1-based channel number) · 0x11 / 0x13 Priority Channel 1 / 2 u16 (channel number)
+//   0x15 Priority Sweep Time b7-2 = index (500 … 19400 ms, 300 ms steps) + Talkback b1 · 0x1A channel list u16 × 15 (0-terminated)
+// (Massi used to read 0x0F as Priority 1, 0x11 as Designated, TX mode at b3-2, and never wrote the count — fixed.)
+export interface DM32ScanList { index: number; name: string; members: number[]; ctcMode: number; scanTxMode: number; hangTime: number;
+  priType1: number; priType2: number; priCh1: number; priCh2: number; designatedTx: number; sweep: number; talkback: boolean; }
 export function parseDM32ScanList(rec: Buffer, index: number): DM32ScanList {
   const members: number[] = [];
   for (let i = 0; i < DM32_SCAN_MAX_CH; i++) { const v = rec.readUInt16LE(0x1a + i * 2); if (v === 0x0000 || v === 0xffff) break; members.push(v); }
   return {
-    index, name: readName(rec, 0, 11), members, priCh1: rec.readUInt16LE(0x0f),
-    ctcMode: rec[0x0c] & 0x03, scanTxMode: (rec[0x0c] >> 2) & 0x03,
+    index, name: readName(rec, 0, 11), members,
+    ctcMode: rec[0x0c] & 0x03, scanTxMode: (rec[0x0c] >> 4) & 0x03, hangTime: rec[0x0d],
     priType1: rec[0x0e] & 0x0f, priType2: (rec[0x0e] >> 4) & 0x0f,
-    designatedTx: rec.readUInt16LE(0x11), priCh2: rec.readUInt16LE(0x13),
+    designatedTx: rec.readUInt16LE(0x0f), priCh1: rec.readUInt16LE(0x11), priCh2: rec.readUInt16LE(0x13),
+    sweep: rec[0x15] >> 2, talkback: ((rec[0x15] >> 1) & 1) === 1,
   };
 }
 export function encodeDM32ScanList(orig: Buffer, s: DM32ScanList): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_SCAN_LEN));
   writeName(rec, 0, 11, s.name);
-  rec.writeUInt16LE(s.priCh1 & 0xffff, 0x0f);
-  if (s.ctcMode != null) rec[0x0c] = (rec[0x0c] & ~0x0f) | (s.ctcMode & 0x03) | ((s.scanTxMode & 0x03) << 2);
-  if (s.priType1 != null) rec[0x0e] = (s.priType1 & 0x0f) | ((s.priType2 & 0x0f) << 4);
-  if (s.designatedTx != null) rec.writeUInt16LE(s.designatedTx & 0xffff, 0x11);
-  if (s.priCh2 != null) rec.writeUInt16LE(s.priCh2 & 0xffff, 0x13);
   const n = Math.min(s.members.length, DM32_SCAN_MAX_CH);
+  rec[0x0b] = n + 1;   // + the implicit "Current Channel" member
+  if (s.ctcMode != null) rec[0x0c] = (rec[0x0c] & 0xcc) | (s.ctcMode & 0x03) | ((s.scanTxMode & 0x03) << 4);
+  if (s.hangTime != null) rec[0x0d] = s.hangTime & 0xff;
+  if (s.priType1 != null) rec[0x0e] = (s.priType1 & 0x0f) | ((s.priType2 & 0x0f) << 4);
+  if (s.designatedTx != null) rec.writeUInt16LE(s.designatedTx & 0xffff, 0x0f);
+  if (s.priCh1 != null) rec.writeUInt16LE(s.priCh1 & 0xffff, 0x11);
+  if (s.priCh2 != null) rec.writeUInt16LE(s.priCh2 & 0xffff, 0x13);
+  if (s.sweep != null) rec[0x15] = (rec[0x15] & 0x01) | ((s.sweep & 0x3f) << 2) | ((s.talkback ? 1 : 0) << 1);
   for (let i = 0; i < n; i++) rec.writeUInt16LE(s.members[i] & 0xffff, 0x1a + i * 2);
   for (let i = n; i < DM32_SCAN_MAX_CH; i++) rec.writeUInt16LE(0x0000, 0x1a + i * 2);
   return rec;
@@ -512,6 +522,7 @@ export function encodeDM32QuickText(orig: Buffer, q: DM32QuickText): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_QT_LEN));
   if (rec[0] === 0x00 || rec[0] === 0xff) rec[0] = 0x01;   // mark the slot used
   writeName(rec, 0x01, 100, q.text);
+  rec[DM32_QT_LEN - 1] = 0x00;   // OEM always writes the record's last byte = 0 (seen on Add into a blank FF slot)
   return rec;
 }
 
@@ -541,7 +552,7 @@ export function parseDM32RxGroup(rec: Buffer, index: number): DM32RxGroup {
 }
 export function encodeDM32RxGroup(orig: Buffer, g: DM32RxGroup): Buffer {
   const rec = Buffer.from(orig.subarray(0, DM32_RXG_LEN));
-  if (rec[0] === 0x00 || rec[0] === 0xff) rec[0] = 0x01;
+  if (rec[0] === 0xff) rec[0] = 0x00;   // OEM leaves byte 0 alone (a new group keeps 00); only an erased FF slot is normalised
   writeName(rec, 0x01, DM32_RXG_NAME_LEN, g.name);
   // Rewrite the member array in place (clear then fill), preserving the +0x6c trailing flag and everything after.
   const end = DM32_RXG_MEMBERS_OFF + DM32_RXG_MAX_MEMBERS * 3;   // 0x6c
@@ -905,7 +916,7 @@ function readField(page: Buffer, f: any): DMVal {
   if (f.kind === 'digits') { let s = ''; for (let i = 0; i < (f.len ?? 8); i++) { const d = page[f.off + i]; if (d > 9) break; s += d; } return s; }  // DTMF digit-per-byte
   if (f.kind === 'chlist') { const n = page[f.off]; const arr: number[] = []; for (let i = 0; i < n && i < (f.len ?? 16); i++) arr.push(page[f.off + 1 + i]); return arr.join(','); }  // count byte + 1-byte members
   if (f.kind === 'utf16') { let s = ''; for (let i = 0; i < (f.len ?? 16); i++) { const c = page[f.off + i * 2] | (page[f.off + i * 2 + 1] << 8); if (c === 0) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); } return s; }
-  if (f.kind === 'u16') return page[f.off] | (page[f.off + 1] << 8);                // plain u16 LE decimal
+  if (f.kind === 'u16' || f.kind === 'chref') return page[f.off] | (page[f.off + 1] << 8);   // plain u16 LE; chref = channel NUMBER (0 = Select)
   if (f.kind === 'freq10') return (page[f.off] | (page[f.off + 1] << 8)) / 10;      // u16 LE, 0.1 Hz units
   if (f.kind === 'hex16') return ((page[f.off + 1] << 8) | page[f.off]).toString(16).toUpperCase().padStart(4, '0');  // u16 LE as hex (BDC Exxx id)
   if (f.kind === 'hexkey') { let h = ''; for (let i = 0; i < (f.len ?? 32); i++) h += page[f.off + i].toString(16).padStart(2, '0'); return h.toUpperCase(); }  // N-byte encryption key, ALL 2N hex digits (OEM Key Value shows e.g. A000…0 / 64 zeros — not trimmed)
@@ -921,7 +932,7 @@ function writeField(out: Buffer, f: any, v: DMVal): void {
   if (f.kind === 'digits') { const s = String(v).replace(/\D/g, '').slice(0, f.len ?? 8); for (let i = 0; i < (f.len ?? 8); i++) out[f.off + i] = i < s.length ? Number(s[i]) : 0xff; return; }
   if (f.kind === 'chlist') { const arr = String(v).split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0).slice(0, f.len ?? 16); out[f.off] = arr.length; for (let i = 0; i < (f.len ?? 16); i++) out[f.off + 1 + i] = i < arr.length ? arr[i] : 0; return; }
   if (f.kind === 'utf16') { const s = String(v).replace(/[^\x20-\x7e]/g, '').slice(0, f.len ?? 16); for (let i = 0; i < s.length; i++) { out[f.off + i * 2] = s.charCodeAt(i); out[f.off + i * 2 + 1] = 0; } if (s.length < (f.len ?? 16)) { out[f.off + s.length * 2] = 0; out[f.off + s.length * 2 + 1] = 0; } return; }
-  if (f.kind === 'u16') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
+  if (f.kind === 'u16' || f.kind === 'chref') { const n = Math.max(0, Math.round(Number(v))); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'freq10') { const n = Math.max(0, Math.round(Number(v) * 10)); out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'hex16') { const n = parseInt(String(v), 16) || 0; out[f.off] = n & 0xff; out[f.off + 1] = (n >> 8) & 0xff; return; }
   if (f.kind === 'hexkey') { const L = f.len ?? 32; const clean = String(v).replace(/[^0-9a-fA-F]/g, '').slice(0, L * 2).padEnd(L * 2, '0'); for (let i = 0; i < L; i++) out[f.off + i] = parseInt(clean.substr(i * 2, 2), 16); return; }

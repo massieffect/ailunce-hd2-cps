@@ -14,7 +14,7 @@ import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, parseBFF8HPSettings, encodeBFF8HPSettings, parseBFDtmf, encodeBFDtmf, parseBFVfos, encodeBFVfos, BFF8HP_SETTINGS_SCHEMA, type BFChannel, type BFDtmf, type BFVfos } from '../codeplug/bff8hp.js';
 import { RT97Session } from './rt97.js';
 import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
-import { DM32Session, parseDM32Buffer, buildDM32EditedPages, DM32_CFG_START, DM32_PAGE, type DM32Codeplug, type DM32Edits } from './dm32.js';
+import { DM32Session, parseDM32Buffer, buildDM32EditedPages, DM32_CFG_START, DM32_PAGE, type DM32Codeplug, type DM32Edits, type DM32ZoneHeader } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
   encodeDM32QuickText, encodeDM32RxGroup, parseDM32Settings, defaultDM32Vfo, encodeDM32Vfo, DM32_REC_SCREENS,
@@ -1284,7 +1284,7 @@ ipcMain.handle('radio:readDM32', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
       quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-      vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages),
+      vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader,
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
@@ -1311,7 +1311,7 @@ ipcMain.handle('codeplug:dm32Blank', async () => {
   const cp: DM32Codeplug = {
     model: 'Baofeng DM-32UV', firmware: '(default)', channels: [], zones: [], scanLists: [],
     radioIds: [], contacts: [], quickText: [], rxGroups: [], settings: parseDM32Settings(Buffer.alloc(0x1000)),
-    vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2), roamChannels: [], records: {}, pages: new Map(),
+    vfoA: defaultDM32Vfo(1), vfoB: defaultDM32Vfo(2), roamChannels: [], records: {}, pages: new Map(), zoneHeader: { chA: 1, chB: 1, zoneA: 1, zoneB: 1 },
   };
   lastDM32 = cp;
   return { ...dm32OpenResult(cp, ''), blank: true, path: undefined, channelCount: 0 };
@@ -1325,7 +1325,7 @@ function dm32OpenResult(cp: DM32Codeplug, path: string) {
     ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path,
     channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
     quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages),
+    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader,
   };
 }
 // Auto-load the most recent valid DM-32 codeplug from Home/Desktop so Massi is always populated.
@@ -1370,7 +1370,7 @@ const DM32_ENCODERS = { channel: encodeDM32Channel, zone: encodeDM32Zone, scan: 
 ipcMain.handle('radio:writeDM32', async (_e, payload: {
   channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
   quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
-  settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo; roamChannels?: DM32RoamChannel[]; records?: Record<string, Array<Record<string, unknown>>>;
+  settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo; roamChannels?: DM32RoamChannel[]; records?: Record<string, Array<Record<string, unknown>>>; zoneHeader?: DM32ZoneHeader;
 }) => {
   const cp = lastDM32;
   if (!cp) return { ok: false, error: 'read the DM-32 first (need the baseline pages to write back)' };
@@ -1394,6 +1394,7 @@ ipcMain.handle('radio:writeDM32', async (_e, payload: {
     if (payload.vfoB) cp.vfoB = payload.vfoB;
     if (payload.roamChannels) cp.roamChannels = payload.roamChannels;
     if (payload.records) cp.records = payload.records;
+    if (payload.zoneHeader) cp.zoneHeader = payload.zoneHeader;
     return { ok: true, wrote };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }

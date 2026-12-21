@@ -445,7 +445,11 @@
     .tag.ok { background: rgba(22,163,74,.16); color: #16a34a; }
     .tag.soon { background: rgba(127,127,127,.16); }
     .tag.beta { background: rgba(217,119,6,.16); color: #d97706; }
-  </style>
+    .dmgrid tbody tr.sel td { background: var(--sel, #dbe6ff); }
+  .dmgrid tbody tr { cursor: default; }
+  fieldset.dmemg { border: 0; padding: 0; margin: 0; }
+  .frow.dimmed label { opacity: .45; }
+</style>
 </head>
 <body>
   <select id="radioModel" hidden>
@@ -1645,6 +1649,15 @@
       <header><b id="tmTitle">Channel</b><button class="x" id="tmClose">✕</button></header>
       <div class="mbody" id="tmBody"></div>
       <footer><button id="tmPrev">← Prev</button><button id="tmNext" style="margin-right:auto">Next →</button><button id="tmCancel">Cancel</button><button id="tmOk" class="primary">OK</button></footer>
+    </div>
+  </div>
+
+  <!-- DM-32 OEM list dialogs (Zone / Scan / RX Group / Emergency / Roaming Zone Information) -->
+  <div class="overlay" id="dmDlg">
+    <div class="modal" id="dmDlgBox" style="max-width:640px">
+      <header><b id="dmDlgTitle"></b><button class="x" id="dmDlgX">✕</button></header>
+      <div class="mbody" id="dmDlgBody"></div>
+      <footer><button id="dmDlgPrev">Previous</button><button id="dmDlgNext" style="margin-right:auto">Next</button><button id="dmDlgOk" class="primary">OK</button><button id="dmDlgCancel">Cancel</button></footer>
     </div>
   </div>
 

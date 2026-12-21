@@ -369,6 +369,7 @@ function selectView(view: string) {
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
   // OEM DM-32 CPS: clicking VFO A / VFO B opens the VFO dialog straight away (no intermediate table).
   if (view === 'dm-csv' && dm32Mode) renderDM32Csv();   // settings-style page: controls up front, before any Read
+  if (dm32Mode) { const pg: Record<string, () => void> = { 'dm-emergency': renderDM32Emergency, 'dm-encrypt': renderDM32Encrypt, 'dm-analogcontacts': renderDM32AnalogContacts, 'dm-roamzone': renderDM32RoamZones, 'dm-roamchan': renderDM32RoamChannels }; pg[view]?.(); }
   if ((view === 'dm-vfoa' || view === 'dm-vfob') && dm32Mode) setTimeout(() => openVfoModal(view === 'dm-vfoa' ? 'A' : 'B'), 0);
   if (view === 'chanpool') {
     // OEM Channels ▸ Channel Pool: the pool is Massi's isPool zone — show the Zone List and auto-select it.
@@ -2403,19 +2404,20 @@ function populateDM32(r: any, verb: string) {
     dmScramble: c.scramble, dmCompander: c.compander, dmVox: c.vox,   // analog 0x1d aliases (mode-aware)
     dmRxGroupId: c.rxGroupId, dmSquelch: c.squelch, dmRxSqMode: c.rxSquelchMode, dmPttIdDisplay: c.pttIdDisplay,
     dmSignaling: c.signalingType, dmPttIdType: c.pttIdType, dmEncId: c.encryptionId, dmDmrId: c.dmrId, dmScanListId: c.scanListId,
-    dmMode: c.mode, dmTxAdmit: c.txAdmit,
+    dmMode: c.mode, dmTxAdmit: c.txAdmit, _src: c.num - 1,
   })) as unknown as Channel[];
   // DM-32 channel numbers are sequential 1..N, so zone/scan member channel-numbers map directly (no slot conversion).
   // DM-32 byte 0=Private/1=Group/2=All → canonical callType (CALL_TYPES: 0=Group/1=Private/2=All, matches HD2).
   contacts = dm32Contacts.map((c: any) => ({ num: 0, alias: c.name, callType: c.callType === 1 ? 0 : c.callType === 0 ? 1 : 2, dmrId: c.id, slot: c.index })).map((c, i) => ({ ...c, num: i + 1 })) as unknown as typeof contacts;
   dm32DeletedSlots = new Set();
-  zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [] })) as unknown as typeof zones;
+  zones = dm32Zones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: (z.members as number[]) ?? [], _src: i })) as unknown as typeof zones;
+  dm32ZoneHeader = { ...(r.zoneHeader ?? { chA: 1, chB: 1, zoneA: 1, zoneB: 1 }) }; zoneHeaderDirty = false;
   // DM-32 scan record fields → shared ScanList slots: scanMode=ctcMode, txMode=scanTxMode, txChannel=designatedTx (infamy spec 0x0C/0x11).
-  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: 0, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, priType1: s.priType1 ?? 0, priType2: s.priType2 ?? 0, talkback: false })) as unknown as typeof scans;
-  radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
-  quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text })) as unknown as typeof quickText;
+  scans = dm32ScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: (s.members as number[]) ?? [], scanMode: s.ctcMode ?? 0, scanCond: 0, txMode: s.scanTxMode ?? 0, hangTime: s.hangTime || 6, txChannel: s.designatedTx ?? 0, priCh1: s.priCh1 ?? 0, priCh2: s.priCh2 ?? 0, priType1: s.priType1 ?? 0, priType2: s.priType2 ?? 0, sweep: s.sweep ?? 0, talkback: !!s.talkback, _src: i })) as unknown as typeof scans;
+  radioIds = dm32RadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id, _src: i })) as unknown as typeof radioIds;
+  quickText = dm32QuickText.map((q: any, i: number) => ({ num: i + 1, text: q.text, _src: i })) as unknown as typeof quickText;
   // DM-32 RX groups store members as contact DMR IDs; map each back to its 0-based index in `contacts` for the UI.
-  rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name,
+  rxGroups = dm32RxGroups.map((g: any, i: number) => ({ num: i + 1, name: g.name, _src: i,
     members: ((g.members as number[]) ?? []).map((id) => contacts.findIndex((c: any) => c.dmrId === id)).filter((ix) => ix >= 0) })) as unknown as typeof rxGroups;
   selIdx = channels.length ? 0 : -1;
   v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
@@ -2434,11 +2436,12 @@ function populateDM32(r: any, verb: string) {
   dm32VfoDraftA = r.vfoA ? vfoToDraft(r.vfoA) : null;
   dm32VfoDraftB = r.vfoB ? vfoToDraft(r.vfoB) : null;
   vfoDirty = false;
-  dm32RoamChannels = ((r.roamChannels ?? []) as any[]).map((c) => ({ ...c }));
+  dm32RoamChannels = ((r.roamChannels ?? []) as any[]).map((c, i) => ({ ...c, _src: i }));
   roamChannelsDirty = false;
   renderGrid(); renderContacts(); renderZones(); renderScans(); renderRadioIds(); renderRxGroups(); renderQuickText(); renderV1Settings(); renderDM32KeyFunc(); renderDM32Extras(r.extras ?? {});
   dm32RecScreens = (r.recScreens ?? []) as any[];
   dm32Records = JSON.parse(JSON.stringify(r.records ?? {}));
+  for (const k of ['roamZone', 'emergency', 'encrypt', 'analogContacts']) (dm32Records[k] ?? []).forEach((x: any, i: number) => { x._src = i; });
   for (const k of Object.keys(recDirty)) delete recDirty[k];
   renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens(); renderDM32Csv();
   renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
@@ -2468,17 +2471,17 @@ function buildDM32Payload() {
     const taken = new Set<number>((contacts as any[]).map((c) => c.slot).filter((x) => typeof x === 'number'));
     let next = 0; for (const c of contacts as any[]) if (typeof c.slot !== 'number') { while (taken.has(next)) next++; c.slot = next; taken.add(next); }   // OEM reuses the lowest free slot
   }
-  const payload: { channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any; roamChannels?: any[]; records?: Record<string, any[]> } = {};
+  const payload: { zoneHeader?: any; channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any; roamChannels?: any[]; records?: Record<string, any[]> } = {};
   if (vfoDirty) { if (dm32VfoDraftA) payload.vfoA = draftToVfo(dm32VfoDraftA, 1); if (dm32VfoDraftB) payload.vfoB = draftToVfo(dm32VfoDraftB, 2); }
-  if (roamChannelsDirty) payload.roamChannels = dm32RoamChannels.map((c, i) => ({ ...c, index: i }));
-  { const rec: Record<string, any[]> = {}; let any = false; for (const k of Object.keys(recDirty)) if (recDirty[k]) { rec[k] = dm32Records[k].map((r, i) => ({ ...r, index: i })); any = true; } if (any) payload.records = rec; }
+  if (roamChannelsDirty) payload.roamChannels = dm32RoamChannels.map((c: any, i) => ({ ...c, index: i, src: c._src ?? -1 }));
+  { const rec: Record<string, any[]> = {}; let any = false; for (const k of Object.keys(recDirty)) if (recDirty[k]) { rec[k] = dm32Records[k].map((r: any, i) => ({ ...r, index: i, ...(['roamZone', 'emergency', 'encrypt', 'analogContacts'].includes(k) ? { src: r._src ?? -1 } : {}) })); any = true; } if (any) payload.records = rec; }
   if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
-  if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[i] ?? {}), text: q.text }));
-  if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[i] ?? {}), name: g.name,
+  if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[q._src] ?? {}), index: i, text: q.text, src: q._src ?? -1 }));
+  if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[g._src] ?? {}), index: i, src: g._src ?? -1, name: g.name,
     members: (g.members as number[]).map((ix) => (contacts[ix] as any)?.dmrId).filter((id) => id != null && id !== 0) }));   // contact index → DMR ID
   if (channelsDirty) payload.channels = channels.map((c, i) => { const x = c as any; return {
-    ...(dm32Base[i] ?? {}),
-    name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: x.dmMode ?? (dm32Base[i] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
+    ...(dm32Base[x._src] ?? {}), num: i + 1, src: x._src ?? -1,
+    name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: x.dmMode ?? (dm32Base[x._src] as any)?.mode ?? (c.modeCode === 1 ? 1 : 0),
     power: c.pwCode, wide: c.bwCode === 1, rxTone: c.rxTone, txTone: c.txTone,
     colorCode: c.colorCode, slot2: c.slot === 1, scanAdd: !!x.scanAdd,
     txContact: dm32LinkOfContactIdx(x.txContact, !!x.txContactValid),   // index → storage slot+1
@@ -2496,9 +2499,10 @@ function buildDM32Payload() {
       ...[...dm32DeletedSlots].filter((sl) => !taken.has(sl)).map((sl) => ({ index: sl, name: '', id: 0, callType: 0, deleted: true })),
     ];
   }
-  if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[i] ?? {}), name: z.name, members: z.channels }));
-  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[i] ?? {}), name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, priType1: s.priType1, priType2: s.priType2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel }));
-  if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
+  if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(dm32Zones[z._src] ?? {}), index: i, src: z._src ?? -1, name: z.name, members: z.channels }));
+  if (zoneHeaderDirty || zonesDirty) payload.zoneHeader = { ...dm32ZoneHeader };
+  if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(dm32ScanLists[s._src] ?? {}), index: i, src: s._src ?? -1, name: s.name, members: s.channels, priCh1: s.priCh1, priCh2: s.priCh2, priType1: s.priType1, priType2: s.priType2, ctcMode: s.scanMode, scanTxMode: s.txMode, designatedTx: s.txChannel || 1, hangTime: s.hangTime || 6, sweep: s.sweep ?? 0, talkback: !!s.talkback }));
+  if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(dm32RadioIds[r2._src] ?? {}), index: i, src: r2._src ?? -1, name: r2.alias, id: r2.id }));
   return payload;
 }
 // File > Save for the DM-32: write every edit back into the opened .data file (offline persistence).
@@ -2506,7 +2510,7 @@ async function saveDM32File() {
   setStatus('idle', 'saving DM-32 codeplug…');
   const r = await window.radio.saveDM32(buildDM32Payload());
   if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'save failed: ' + r.error); else setStatus('idle', ''); return; }
-  channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
+  channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = zoneHeaderDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
   try { if (r.path) localStorage.setItem('massi.dm32File', r.path); } catch { /* ignore */ }
   setStatus('ok', `saved ${r.changed ?? 0} page(s) → ${(r.path ?? '').split('/').pop()} ✓`);
 }
@@ -6124,7 +6128,8 @@ function v1ChannelOp(op: () => void) {
 // DM-32 channel numbers are positions 1..N, and zones / scan lists store those numbers (also the scan's designated TX
 // channel). Every structural op re-maps them by channel identity so nothing points at the wrong channel after a shift
 // (the generic Delete/Up/Down/Duplicate used to leave them stale). A deleted channel drops out of its zones/scans.
-function dm32ChannelOp(op: () => void) {
+function dm32ChannelOp(op: () => void) { dm32ChannelStructOp(op); }
+function dm32ChannelOpOld(op: () => void) {
   const zr = zones.map((z) => z.channels.map((n) => channels[n - 1]));
   const sr = scans.map((sc: any) => ({ m: (sc.channels ?? []).map((n: number) => channels[n - 1]), tx: sc.txChannel ? channels[sc.txChannel - 1] : null }));
   op();
@@ -7319,7 +7324,7 @@ $('write').onclick = async () => {
     const r = await window.radio.writeDM32(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
+    channelsDirty = contactsDirty = zonesDirty = scansDirty = radioIdsDirty = quickTextDirty = rxGroupsDirty = settingsDirty = vfoDirty = roamChannelsDirty = zoneHeaderDirty = false; for (const k of Object.keys(recDirty)) delete recDirty[k];
     setStatus('ok', `wrote ${r.wrote ?? 0} page(s) to the DM-32 ✓`);
     return;
   }
@@ -7641,6 +7646,7 @@ function renderV3Zones() {
   });
 }
 function renderZones() {
+  if (dm32Mode) { renderDM32Zones(); return; } dmOwnOff('view-zones');
   if (v1Mode) { v3ShowOwn('znV3', [], false); renderV1Zones(); return; }
   if (isV3()) { renderV3Zones(); return; }
   v3ShowOwn('znV3', ['znGenHead', 'znGenBody'], false);
@@ -7799,6 +7805,7 @@ function renderV3RadioIds() {
   });
 }
 function renderRadioIds() {
+  if (dm32Mode) { renderDM32RadioIds(); return; } dmOwnOff('view-radioids');
   if (isV3()) { renderV3RadioIds(); return; }
   v3Own('view-radioids', 'ridV3', false);
   if (v1Mode) { renderV1RadioIds(); return; }
@@ -8170,6 +8177,7 @@ function renderV3RxGroups() {
   });
 }
 function renderRxGroups() {
+  if (dm32Mode) { renderDM32RxGroups(); return; } dmOwnOff('view-rxgroups');
   if (v1Mode) { v3ShowOwn('rgV3', [], false); renderV1RxGroups(); return; }
   if (isV3()) { renderV3RxGroups(); return; }
   v3ShowOwn('rgV3', ['rgGenHead', 'rgGenGrid', 'rgdetail'], false);
@@ -8289,6 +8297,7 @@ function renderV3QuickText() {
   });
 }
 function renderQuickText() {
+  if (dm32Mode) { renderDM32QuickText(); return; } dmOwnOff('view-quicktext');
   if (isV3()) { renderV3QuickText(); return; }
   v3Own('view-quicktext', 'qtV3', false);
   setCount('c-qt', quickText.length ? String(quickText.length) : '');
@@ -8897,6 +8906,7 @@ function renderV3Scans() {
   document.getElementById('scanListEnable')?.addEventListener('change', (e) => { (window as any).__v3ScanEn = (e.target as HTMLSelectElement).value; settingsDirty = true; });
 }
 function renderScans() {
+  if (dm32Mode) { renderDM32Scans(); return; } dmOwnOff('view-scans');
   if (isV3()) { renderV3Scans(); return; }
   v3ShowOwn('scV3', ['scGenHead', 'scGenBody'], false);
   setCount('c-sc', scans.length ? String(scans.length) : '');
@@ -9527,6 +9537,405 @@ if ((window as any).radio?.testMode) {
     payload: () => buildV1Payload(false),
   };
 }
+
+// ===================================================================================================================
+// DM-32 OEM LIST PAGES (CPS V1.45, running-OEM audit 2026-12-20). Every list page = the OEM grid (its columns) + the OEM
+// toolbar (Add / Delete / Insert / Up / Down / Import / Export — placed above the grid, owner rule "nothing below a list") +,
+// where the OEM opens one, its double-click dialog (Previous / Next / OK / Cancel). Limits, Add defaults ("<prefix> N" =
+// lowest unused N) and CSV formats are the OEM's. Structural ops keep every item's original storage slot in `_src`
+// (the writer rebuilds the list block the OEM way) and re-map every reference by object identity.
+// ===================================================================================================================
+let dm32ZoneHeader: { chA: number; chB: number; zoneA: number; zoneB: number } = { chA: 1, chB: 1, zoneA: 1, zoneB: 1 };
+let zoneHeaderDirty = false;
+const dmSel: Record<string, number> = {};
+function dmOwn(view: string): HTMLElement | null {
+  const sec = document.getElementById(view); if (!sec) return null;
+  let own = document.getElementById(view + '-dm');
+  if (!own) { own = document.createElement('div'); own.id = view + '-dm'; own.hidden = true; sec.appendChild(own); }
+  v3Own(view, view + '-dm', true);
+  return own;
+}
+function dmOwnOff(view: string) { if (document.getElementById(view + '-dm')) v3Own(view, view + '-dm', false); }
+function dmUniqueName(prefix: string, used: string[]): string { let n = 1; const s = new Set(used); while (s.has(prefix + n)) n++; return prefix + n; }
+function dmUniqueNum(used: number[]): number { let n = 1; const s = new Set(used); while (s.has(n)) n++; return n; }
+function dmCsvDownload(name: string, lines: (string | number)[][]) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.map((l) => l.join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+function dmCsvPick(onRows: (rows: string[][]) => void) {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = '.csv';
+  f.onchange = async () => { const file = f.files?.[0]; if (!file) return; const t = await file.text();
+    const rows = t.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(','));
+    try { onRows(rows.slice(1)); } catch (e: any) { alert('Import failed: ' + (e?.message ?? e)); } };
+  f.click();
+}
+/** Run a structural op on `list`, then call remap(old0 → new0 | -1) for every reference into it (identity based). */
+function dmRefOp<T extends object>(list: T[], op: () => void, remap: (m: (old0: number) => number) => void) {
+  const before = list.slice(); op();
+  const idx = new Map<T, number>(); list.forEach((x, i) => idx.set(x, i));
+  remap((o) => (o >= 0 && o < before.length ? idx.get(before[o]) ?? -1 : -1));
+}
+const dmMap1 = (m: (o: number) => number, v: number) => (v > 0 ? m(v - 1) + 1 : 0);   // 1-based ref, 0 = none (deleted → none)
+
+// ---- generic OEM dialog (Previous / Next / OK / Cancel) ----
+interface DmDlg { title: (i: number) => string; count: () => number; body: (i: number) => string; wire?: (root: HTMLElement, i: number) => void; commit: (root: HTMLElement, i: number) => void; after: () => void; width?: number }
+let dmDlgCur: { d: DmDlg; i: number } | null = null;
+function dmDialog(d: DmDlg, i: number) {
+  dmDlgCur = { d, i };
+  const root = $('dmDlgBody'); $('dmDlgTitle').textContent = d.title(i); root.innerHTML = d.body(i); d.wire?.(root, i);
+  ($('dmDlgBox') as HTMLElement).style.maxWidth = (d.width ?? 640) + 'px';
+  ($('dmDlgPrev') as HTMLButtonElement).disabled = i <= 0; ($('dmDlgNext') as HTMLButtonElement).disabled = i >= d.count() - 1;
+  $('dmDlg').classList.add('show');
+}
+function dmDlgClose() { $('dmDlg').classList.remove('show'); dmDlgCur = null; }
+function dmDlgStep(delta: number) { if (!dmDlgCur) return; const { d, i } = dmDlgCur; d.commit($('dmDlgBody'), i); d.after(); const j = i + delta; if (delta === 0 || j < 0 || j >= d.count()) { dmDlgClose(); return; } dmDialog(d, j); }
+// Dual list (OEM "Available … >> << … Members  Up Down"). items = [value, label]; members = values (ordered).
+function dmDualHtml(id: string, availTitle: string, memTitle: string, fixed?: string) {
+  return `<div class="dmdual" data-dual="${id}" style="display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:start;margin-top:8px">
+    <div><div class="muted" style="font-size:12px">${esc(availTitle)}</div><select multiple size="14" class="dd-av" style="width:100%"></select></div>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:60px"><button class="dd-add">&gt;&gt;</button><button class="dd-rm">&lt;&lt;</button></div>
+    <div><div class="muted" style="font-size:12px">${esc(memTitle)}</div><select multiple size="14" class="dd-mem" style="width:100%">${fixed ? `<option disabled>${esc(fixed)}</option>` : ''}</select></div>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:60px"><button class="dd-up">Up</button><button class="dd-dn">Down</button></div></div>`;
+}
+function dmDualWire(root: HTMLElement, id: string, items: [number, string][], members: number[], max: number, fixed?: string, onChange?: () => void) {
+  const host = root.querySelector<HTMLElement>(`[data-dual="${id}"]`)!; const av = host.querySelector<HTMLSelectElement>('.dd-av')!, mem = host.querySelector<HTMLSelectElement>('.dd-mem')!;
+  const lab = new Map(items);
+  const draw = () => {
+    const ms = new Set(members);
+    av.innerHTML = items.filter(([v]) => !ms.has(v)).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+    mem.innerHTML = (fixed ? `<option disabled>${esc(fixed)}</option>` : '') + members.map((v) => `<option value="${v}">${esc(lab.get(v) ?? String(v))}</option>`).join('');
+    onChange?.();
+  };
+  const picked = (s: HTMLSelectElement) => Array.from(s.selectedOptions).filter((o) => !o.disabled).map((o) => Number(o.value));
+  host.querySelector<HTMLElement>('.dd-add')!.onclick = () => { for (const v of picked(av)) { if (members.length >= max) { alert(`At most ${max} members.`); break; } members.push(v); } draw(); };
+  host.querySelector<HTMLElement>('.dd-rm')!.onclick = () => { const p = new Set(picked(mem)); for (let k = members.length - 1; k >= 0; k--) if (p.has(members[k])) members.splice(k, 1); draw(); };
+  const move = (d: number) => { const p = picked(mem); if (p.length !== 1) return; const k = members.indexOf(p[0]), j = k + d; if (j < 0 || j >= members.length) return; [members[k], members[j]] = [members[j], members[k]]; draw(); mem.value = String(p[0]); };
+  host.querySelector<HTMLElement>('.dd-up')!.onclick = () => move(-1); host.querySelector<HTMLElement>('.dd-dn')!.onclick = () => move(1);
+  av.ondblclick = () => host.querySelector<HTMLElement>('.dd-add')!.click(); mem.ondblclick = () => host.querySelector<HTMLElement>('.dd-rm')!.click();
+  draw();
+}
+
+// ---- generic OEM list page ----
+interface DmCol<T> { h: string; cell: (r: T, i: number) => string }
+interface DmList<T extends object> {
+  view: string; key: string; title: string;
+  rows: () => T[]; max: number; min?: number;
+  make: (rows: T[]) => T; dirty: () => void;
+  cols: DmCol<T>[];
+  remap?: (m: (o: number) => number) => void;
+  dialog?: (i: number) => void;
+  bind?: (root: HTMLElement, rerender: () => void) => void;
+  csv?: { file: string; header: string; row: (r: T, i: number) => (string | number)[]; parse: (f: string[], i: number) => T };
+  side?: () => string; bindSide?: (root: HTMLElement) => void;
+  canDelete?: (i: number) => string | null;
+}
+function dmListPage<T extends object>(sp: DmList<T>) {
+  const own = dmOwn(sp.view); if (!own) return;
+  const rows = sp.rows(); let sel = dmSel[sp.key] ?? -1; if (sel >= rows.length) sel = rows.length - 1; dmSel[sp.key] = sel;
+  const min = sp.min ?? 0; const rerender = () => dmListPage(sp);
+  own.innerHTML = `<div class="sechead"><h2>${esc(sp.title)}</h2>
+      <button data-op="add"${rows.length >= sp.max ? ' disabled' : ''}>Add</button><button data-op="del"${sel < 0 || rows.length <= min ? ' disabled' : ''}>Delete</button>
+      <button data-op="ins"${sel < 0 || rows.length >= sp.max ? ' disabled' : ''}>Insert</button><button data-op="up"${sel <= 0 ? ' disabled' : ''}>Up</button>
+      <button data-op="dn"${sel < 0 || sel >= rows.length - 1 ? ' disabled' : ''}>Down</button>
+      ${sp.csv ? '<button data-op="imp">Import</button><button data-op="exp">Export</button>' : ''}
+      <span class="muted" style="font-size:12px">${rows.length} / ${sp.max}</span></div>
+    <div style="display:flex;gap:18px;align-items:flex-start"><div style="flex:1;min-width:0;overflow:auto">
+    <table class="grid dmgrid"><thead><tr><th class="num">No.</th>${sp.cols.map((c) => `<th>${esc(c.h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r, i) => `<tr data-i="${i}"${i === sel ? ' class="sel"' : ''}><td class="num">${i + 1}</td>${sp.cols.map((c) => `<td>${c.cell(r, i)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${sp.cols.length + 1}" class="placeholder">Empty.</td></tr>`}</tbody></table></div>
+    ${sp.side ? `<div class="card dmside" style="min-width:280px">${sp.side()}</div>` : ''}</div>`;
+  own.querySelectorAll<HTMLTableRowElement>('tbody tr[data-i]').forEach((tr) => {
+    const i = Number(tr.dataset.i);
+    tr.addEventListener('click', (ev) => { const t = (ev.target as HTMLElement).tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'BUTTON') return; if (dmSel[sp.key] !== i) { dmSel[sp.key] = i; rerender(); } });
+    if (sp.dialog) tr.addEventListener('dblclick', (ev) => { const t = (ev.target as HTMLElement).tagName; if (t === 'INPUT' || t === 'SELECT') return; dmSel[sp.key] = i; sp.dialog!(i); });
+  });
+  const op = (fn: () => void) => { dmRefOp(rows, fn, (m) => sp.remap?.(m)); sp.dirty(); rerender(); };
+  const btn = (o: string, fn: () => void) => { const b = own.querySelector<HTMLButtonElement>(`[data-op="${o}"]`); if (b) b.onclick = fn; };
+  btn('add', () => op(() => { rows.push(sp.make(rows)); dmSel[sp.key] = rows.length - 1; }));
+  btn('ins', () => op(() => { rows.splice(sel, 0, sp.make(rows)); }));
+  btn('del', () => { const why = sp.canDelete?.(sel); if (why) { alert(why); return; } op(() => { rows.splice(sel, 1); dmSel[sp.key] = Math.min(sel, rows.length - 1); }); });
+  btn('up', () => op(() => { [rows[sel - 1], rows[sel]] = [rows[sel], rows[sel - 1]]; dmSel[sp.key] = sel - 1; }));
+  btn('dn', () => op(() => { [rows[sel + 1], rows[sel]] = [rows[sel], rows[sel + 1]]; dmSel[sp.key] = sel + 1; }));
+  if (sp.csv) {
+    btn('exp', () => dmCsvDownload(sp.csv!.file, [sp.csv!.header.split(','), ...rows.map((r, i) => sp.csv!.row(r, i))]));
+    btn('imp', () => dmCsvPick((lines) => { const next = lines.slice(0, sp.max).map((f, i) => sp.csv!.parse(f, i)); if (!next.length) throw new Error('no rows');
+      rows.splice(0, rows.length, ...next); sp.dirty(); dmSel[sp.key] = -1; rerender(); alert(`Import successful! (${next.length})`); }));
+  }
+  sp.bind?.(own, rerender);
+  if (sp.side) sp.bindSide?.(own);
+}
+// inline cell helpers (grid cells the OEM edits in place)
+const dmIn = (k: string, i: number, v: string | number, max = 16, w = 140) => `<input type="text" data-dk="${k}" data-di="${i}" maxlength="${max}" value="${esc(String(v ?? ''))}" style="width:${w}px">`;
+const dmNum = (k: string, i: number, v: number, lo: number, hi: number, w = 100, step = '1') => `<input type="number" data-dk="${k}" data-di="${i}" min="${lo}" max="${hi}" step="${step}" value="${v}" style="width:${w}px">`;
+const dmSelC = (k: string, i: number, v: number, opts: [number, string][], w = 0) => `<select data-dk="${k}" data-di="${i}"${w ? ` style="width:${w}px"` : ''}>${opts.map(([o, l]) => `<option value="${o}"${o === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+function dmBindInline<T>(root: HTMLElement, rows: () => T[], set: (r: T, k: string, el: HTMLInputElement | HTMLSelectElement) => void, dirty: () => void, rerender?: () => void) {
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-dk]').forEach((el) => el.addEventListener('change', () => {
+    const r = rows()[Number(el.dataset.di)]; if (!r) return; set(r, el.dataset.dk!, el); dirty(); rerender?.(); }));
+}
+const dmLabel = (opts: [number, string][], v: number) => opts.find((o) => o[0] === v)?.[1] ?? String(v);
+
+// ---------- reference re-maps (who points into which list) ----------
+function dmRemapChannels(m: (o: number) => number, before: Channel[]) {
+  const nz = (n: number) => dmMap1(m, n);
+  zones.forEach((z) => { z.channels = z.channels.map(nz).filter((n) => n > 0); });
+  scans.forEach((s: any) => {
+    s.channels = (s.channels as number[]).map(nz).filter((n) => n > 0);
+    if (s.txChannel > 0) s.txChannel = nz(s.txChannel) || 1;
+    if (s.priType1 === 2) { s.priCh1 = nz(s.priCh1); if (!s.priCh1) s.priType1 = 0; }
+    if (s.priType2 === 2) { s.priCh2 = nz(s.priCh2); if (!s.priCh2) s.priType2 = 0; }
+  });
+  for (const e of dm32Records.emergency ?? []) e.revertChannel = dmMap1(m, Number(e.revertChannel) || 0);   // stored = channel NUMBER, 0 = Select (deleted → Select)
+  // Current Channel A/B = 1-based position inside the current zone: keep the same channel selected (by identity)
+  const keep = (zone: number, pos: number, oldZoneMembers: number[] | undefined) => { const ch = oldZoneMembers ? before[(oldZoneMembers[pos - 1] ?? 0) - 1] : undefined; const z = zones[zone - 1]; if (!ch || !z) return pos; const k = z.channels.indexOf(channels.indexOf(ch) + 1); return k >= 0 ? k + 1 : 1; };
+  return keep;
+}
+function dm32ChannelStructOp(op: () => void) {
+  const before = channels.slice(); const zm = zones.map((z) => z.channels.slice());
+  const h = dm32ZoneHeader; const zA = zm[h.zoneA - 1], zB = zm[h.zoneB - 1];
+  let keep: any = null;
+  dmRefOp(channels, op, (m) => { keep = dmRemapChannels(m, before); });
+  if (keep) { dm32ZoneHeader = { ...h, chA: keep(h.zoneA, h.chA, zA), chB: keep(h.zoneB, h.chB, zB) }; zoneHeaderDirty = true; }
+  channelsDirty = true; zonesDirty = true; scansDirty = true; recDirty.emergency = true; markCh(); renderGrid(); renderZones(); renderScans();
+}
+
+// ---------- Zone (grid No./Name/Channel Number + Current Zone/Channel A/B panel + "Zone Information" dialog) ----------
+function renderDM32Zones() {
+  const chName = (n: number) => channels[n - 1]?.name ?? `CH ${n}`;
+  dmListPage<Zone>({
+    view: 'view-zones', key: 'zones', title: 'Zone', rows: () => zones as Zone[], max: 250, min: 1,
+    make: (rows) => ({ name: dmUniqueName('Zone ', rows.map((z) => z.name)), channels: channels.length ? [1] : [] } as any),
+    dirty: () => { zonesDirty = true; zoneHeaderDirty = true; },
+    cols: [{ h: 'Name', cell: (z) => esc(z.name) }, { h: 'Channel Number', cell: (z) => String(z.channels.length) }],
+    remap: (m) => { const h = dm32ZoneHeader; const f = (v: number) => { const n = dmMap1(m, v); return n || 1; };
+      const a = f(h.zoneA), b = f(h.zoneB); dm32ZoneHeader = { chA: a === h.zoneA || dmMap1(m, h.zoneA) ? h.chA : 1, chB: b === h.zoneB || dmMap1(m, h.zoneB) ? h.chB : 1, zoneA: a, zoneB: b }; },
+    dialog: (i) => dmDialog({ title: (k) => `Zone Information ${k + 1}`, count: () => zones.length, width: 760,
+      body: (k) => `<div class="frow"><label style="width:110px">Zone Name</label><input id="dzName" maxlength="16" value="${esc(zones[k].name)}"></div>${dmDualHtml('z', 'Available Channel', 'Zone Channel Member')}`,
+      wire: (root, k) => { (root as any)._mem = zones[k].channels.slice(); dmDualWire(root, 'z', channels.map((c, j) => [j + 1, `${j + 1}  ${c.name}`]), (root as any)._mem, 64); },
+      commit: (root, k) => { zones[k].name = (root.querySelector<HTMLInputElement>('#dzName')!.value || zones[k].name).slice(0, 16); zones[k].channels = (root as any)._mem; zonesDirty = true; zoneHeaderDirty = true; },
+      after: () => renderDM32Zones() }, i),
+    csv: { file: 'Zone.csv', header: 'No.,Zone Name,Channel Members', row: (z, i) => [i + 1, z.name, z.channels.map(chName).join('|')],
+      parse: (f) => ({ name: (f[1] ?? '').slice(0, 16), channels: (f[2] ?? '').split('|').filter(Boolean).map((n) => channels.findIndex((c) => c.name === n) + 1).filter((n) => n > 0).slice(0, 64) } as any) },
+    side: () => { const h = dm32ZoneHeader; const zo = (v: number) => zones.map((z, k) => `<option value="${k + 1}"${k + 1 === v ? ' selected' : ''}>${esc(z.name)}</option>`).join('');
+      const co = (zone: number, v: number) => (zones[zone - 1]?.channels ?? []).map((n, k) => `<option value="${k + 1}"${k + 1 === v ? ' selected' : ''}>${esc(chName(n))}</option>`).join('');
+      return `<div class="frow"><label style="width:130px">Current Zone A</label><select id="dzZA">${zo(h.zoneA)}</select></div>
+        <div class="frow"><label style="width:130px">Current Channel A</label><select id="dzCA">${co(h.zoneA, h.chA)}</select></div>
+        <div class="frow"><label style="width:130px">Current Zone B</label><select id="dzZB">${zo(h.zoneB)}</select></div>
+        <div class="frow"><label style="width:130px">Current Channel B</label><select id="dzCB">${co(h.zoneB, h.chB)}</select></div>`; },
+    bindSide: (root) => {
+      const g = (id: string) => Number(root.querySelector<HTMLSelectElement>('#' + id)!.value) || 1;
+      root.querySelector<HTMLSelectElement>('#dzZA')!.onchange = () => { dm32ZoneHeader = { ...dm32ZoneHeader, zoneA: g('dzZA'), chA: 1 }; zoneHeaderDirty = true; renderDM32Zones(); };   // OEM: changing the zone resets its channel to 1
+      root.querySelector<HTMLSelectElement>('#dzZB')!.onchange = () => { dm32ZoneHeader = { ...dm32ZoneHeader, zoneB: g('dzZB'), chB: 1 }; zoneHeaderDirty = true; renderDM32Zones(); };
+      root.querySelector<HTMLSelectElement>('#dzCA')!.onchange = () => { dm32ZoneHeader = { ...dm32ZoneHeader, chA: g('dzCA') }; zoneHeaderDirty = true; };
+      root.querySelector<HTMLSelectElement>('#dzCB')!.onchange = () => { dm32ZoneHeader = { ...dm32ZoneHeader, chB: g('dzCB') }; zoneHeaderDirty = true; };
+    },
+  });
+  setCount('c-zones', zones.length ? String(zones.length) : '');
+}
+
+// ---------- Scan (grid + "Scan Information" dialog; Current Channel is the implicit first member) ----------
+const DM32_SCAN_CTC: [number, string][] = [[0, 'Not Detection CTC'], [1, 'Detection CTC Non Priority'], [2, 'Detection CTC Priority'], [3, 'Detection CTC']];
+const DM32_SCAN_TX: [number, string][] = [[0, 'Current Channel'], [1, 'Last Actived Channel'], [2, 'Designed Channel']];
+const DM32_SCAN_HANG: [number, string][] = Array.from({ length: 20 }, (_, k) => [k + 1, ((k + 1) / 2).toFixed(1)] as [number, string]);
+const DM32_SCAN_SWEEP: [number, string][] = Array.from({ length: 64 }, (_, k) => [k, String(500 + 300 * k)] as [number, string]);
+function renderDM32Scans() {
+  const chName = (n: number) => channels[n - 1]?.name ?? `CH ${n}`;
+  const priLabel = (t: number, ch: number) => (t === 1 ? 'Current Channel' : t === 2 ? chName(ch) : 'None');
+  dmListPage<any>({
+    view: 'view-scans', key: 'scans', title: 'Scan', rows: () => scans as any[], max: 32, min: 1,
+    make: (rows) => ({ name: dmUniqueName('ScanList ', rows.map((s) => s.name)), channels: [], scanMode: 3, txMode: 0, hangTime: 6, txChannel: 1, priType1: 0, priType2: 0, priCh1: 0, priCh2: 0, sweep: 0, talkback: false, scanCond: 0 }),
+    dirty: () => { scansDirty = true; },
+    cols: [{ h: 'Name', cell: (s) => esc(s.name) }, { h: 'Scan Number', cell: (s) => String(s.channels.length + 1) },
+      { h: 'CTC Scan Mode', cell: (s) => esc(dmLabel(DM32_SCAN_CTC, s.scanMode)) }, { h: 'Scan TX Mode', cell: (s) => esc(dmLabel(DM32_SCAN_TX, s.txMode)) },
+      { h: 'Stay Time[s]', cell: (s) => esc(dmLabel(DM32_SCAN_HANG, s.hangTime)) }],
+    remap: (m) => { for (const c of channels as any[]) c.dmScanListId = dmMap1(m, c.dmScanListId ?? 0); channelsDirty = true; },
+    dialog: (i) => dmDialog({ title: (k) => `Scan Information ${k + 1}`, count: () => scans.length, width: 820,
+      body: (k) => { const s: any = scans[k];
+        return `<div class="frow"><label style="width:150px">Scan Name</label><input id="dsName" maxlength="10" value="${esc(s.name)}"></div>
+          ${dmDualHtml('s', 'Available Channel', 'Scan Channel Members', '0  Current Channel')}
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-top:10px">
+            <div class="frow"><label style="width:150px">CTC Scan Mode</label>${dmSelC('ctc', 0, s.scanMode, DM32_SCAN_CTC)}</div>
+            <div class="frow"><label style="width:170px">Designated Tx Channel</label>${dmSelC('dtx', 0, s.txChannel || 1, channels.map((c, j) => [j + 1, c.name] as [number, string]), 190)}</div>
+            <div class="frow"><label style="width:150px">Scan TX Mode</label>${dmSelC('tx', 0, s.txMode, DM32_SCAN_TX)}</div>
+            <div class="frow"><label style="width:170px">Priority Sweep Time[ms]</label>${dmSelC('sw', 0, s.sweep ?? 0, DM32_SCAN_SWEEP)}</div>
+            <div class="frow"><label style="width:150px">Hang Time[s]</label>${dmSelC('hang', 0, s.hangTime || 6, DM32_SCAN_HANG)}</div>
+            <div class="frow"><label style="width:170px">Talkback</label><input type="checkbox" data-dk="tb"${s.talkback ? ' checked' : ''}></div>
+            <div class="frow"><label style="width:150px">Priority Channel 1</label><select data-dk="p1"></select></div><div></div>
+            <div class="frow"><label style="width:150px">Priority Channel 2</label><select data-dk="p2"></select></div></div>`; },
+      wire: (root, k) => { const s: any = scans[k]; const mem = (root as any)._mem = (s.channels as number[]).slice();
+        const pri = (sel: HTMLSelectElement, t: number, ch: number) => { const v = t === 1 ? -1 : t === 2 ? ch : 0;
+          sel.innerHTML = `<option value="0">None</option><option value="-1">Current Channel</option>` + mem.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('');
+          sel.value = mem.includes(v) || v <= 0 ? String(v) : '0'; };
+        const p1 = root.querySelector<HTMLSelectElement>('[data-dk="p1"]')!, p2 = root.querySelector<HTMLSelectElement>('[data-dk="p2"]')!;
+        dmDualWire(root, 's', channels.map((c, j) => [j + 1, `${j + 1}  ${c.name}`]), mem, 15, '0  Current Channel', () => { pri(p1, s.priType1, s.priCh1); pri(p2, s.priType2, s.priCh2); }); },
+      commit: (root, k) => { const s: any = scans[k]; const q = (d: string) => root.querySelector<HTMLSelectElement>(`[data-dk="${d}"]`)!;
+        s.name = (root.querySelector<HTMLInputElement>('#dsName')!.value || s.name).slice(0, 10); s.channels = (root as any)._mem;
+        s.scanMode = Number(q('ctc').value); s.txMode = Number(q('tx').value); s.hangTime = Number(q('hang').value); s.txChannel = Number(q('dtx').value);
+        s.sweep = Number(q('sw').value); s.talkback = (root.querySelector<HTMLInputElement>('[data-dk="tb"]')!).checked;
+        const pv = (v: number) => (v === -1 ? [1, 0] : v > 0 ? [2, v] : [0, 0]);
+        [s.priType1, s.priCh1] = pv(Number(q('p1').value)); [s.priType2, s.priCh2] = pv(Number(q('p2').value)); scansDirty = true; },
+      after: () => renderDM32Scans() }, i),
+    csv: { file: 'Scan.csv', header: 'No.,Scan Name,CTC Scan Mode,Scan Tx Mode,Hang Time,Priority Channel 1,Priority Channel 2,Designed Channel,Priority Sweep Time,Talkback,Channel Members',
+      row: (s, i) => [i + 1, s.name, dmLabel(DM32_SCAN_CTC, s.scanMode), dmLabel(DM32_SCAN_TX, s.txMode), dmLabel(DM32_SCAN_HANG, s.hangTime), priLabel(s.priType1, s.priCh1), priLabel(s.priType2, s.priCh2), chName(s.txChannel || 1), 500 + 300 * (s.sweep ?? 0), s.talkback ? 1 : 0, s.channels.map(chName).join('|') + '|'],
+      parse: (f) => { const byName = (n: string) => channels.findIndex((c) => c.name === n) + 1; const rl = (o: [number, string][], t: string) => o.find((x) => x[1] === t)?.[0] ?? 0;
+        const pr = (t: string) => (t === 'Current Channel' ? [1, 0] : t && t !== 'None' && byName(t) ? [2, byName(t)] : [0, 0]);
+        const [t1, c1] = pr(f[5] ?? ''), [t2, c2] = pr(f[6] ?? '');
+        return { name: (f[1] ?? '').slice(0, 10), scanMode: rl(DM32_SCAN_CTC, f[2] ?? ''), txMode: rl(DM32_SCAN_TX, f[3] ?? ''), hangTime: rl(DM32_SCAN_HANG, f[4] ?? '') || 6,
+          priType1: t1, priCh1: c1, priType2: t2, priCh2: c2, txChannel: byName(f[7] ?? '') || 1, sweep: Math.max(0, Math.round(((parseInt(f[8], 10) || 500) - 500) / 300)), talkback: f[9] === '1',
+          channels: (f[10] ?? '').split('|').filter(Boolean).map(byName).filter((n) => n > 0).slice(0, 15), scanCond: 0 }; } },
+  });
+  setCount('c-scans', scans.length ? String(scans.length) : '');
+}
+
+// ---------- DMR ID (grid No./ID/Name, edited in place) ----------
+function renderDM32RadioIds() {
+  dmListPage<RadioIdEntry>({
+    view: 'view-radioids', key: 'radioids', title: 'DMR ID', rows: () => radioIds, max: 64, min: 1,
+    make: (rows) => { const n = dmUniqueNum(rows.map((r) => Number(/^Radio (\d+)$/.exec(r.alias)?.[1] ?? 0))); return { num: 0, alias: `Radio ${n}`, id: n }; },
+    dirty: () => { radioIdsDirty = true; },
+    cols: [{ h: 'ID', cell: (r, i) => dmNum('id', i, r.id, 1, 16776415, 120) }, { h: 'Name', cell: (r, i) => dmIn('alias', i, r.alias, 12, 160) }],
+    remap: (m) => { for (const c of channels as any[]) { const v = Number(c.dmDmrId ?? 0); if (v === 0xff) continue; const n = m(v); c.dmDmrId = n >= 0 ? n : 0; } channelsDirty = true; },   // OEM: a channel on a deleted ID falls back to the first
+    bind: (root) => dmBindInline<RadioIdEntry>(root, () => radioIds, (r, k, el) => { if (k === 'id') r.id = Math.max(1, Math.min(16776415, parseInt(el.value, 10) || 1)); else r.alias = el.value.slice(0, 12); }, () => { radioIdsDirty = true; }),
+    csv: { file: 'DMR ID.csv', header: 'No.,Radio ID,Radio Name', row: (r, i) => [i + 1, r.id, r.alias], parse: (f) => ({ num: 0, id: parseInt(f[1], 10) || 1, alias: (f[2] ?? '').slice(0, 12) }) },
+  });
+}
+
+// ---------- Quick Text messages (grid No./Data) ----------
+function renderDM32QuickText() {
+  dmListPage<QuickText>({
+    view: 'view-quicktext', key: 'quicktext', title: 'Quick Text messages', rows: () => quickText, max: 20, min: 1,
+    make: (rows) => ({ num: 0, text: String(dmUniqueNum(rows.map((q) => (/^\d+$/.test(q.text) ? Number(q.text) : 0)))) }),
+    dirty: () => { quickTextDirty = true; },
+    cols: [{ h: 'Data', cell: (q, i) => dmIn('text', i, q.text, 100, 520) }],
+    remap: (m) => { for (const k of ['okTouch', 'okFun']) for (const r of dm32Records[k] ?? []) { const v = Number(r.sms) || 0; if (v > 0) { const n = m(v - 1); r.sms = n >= 0 ? n + 1 : 0; } } recDirty.okTouch = recDirty.okFun = true; },
+    bind: (root) => dmBindInline<QuickText>(root, () => quickText, (q, _k, el) => { q.text = el.value.slice(0, 100); }, () => { quickTextDirty = true; }),
+    csv: { file: 'Quick Text.csv', header: 'No.,Data', row: (q, i) => [i + 1, q.text], parse: (f) => ({ num: 0, text: (f.slice(1).join(',') ?? '').slice(0, 100) }) },
+  });
+}
+
+// ---------- RX Group List (grid + "RX Group" dialog with talk-group members) ----------
+function renderDM32RxGroups() {
+  const tg = (ix: number) => (contacts[ix] as any)?.alias ?? '?';
+  dmListPage<RxGroup>({
+    view: 'view-rxgroups', key: 'rxgroups', title: 'RX Group List', rows: () => rxGroups, max: 32, min: 1,
+    make: (rows) => ({ num: 0, name: dmUniqueName('RX Group ', rows.map((g) => g.name)), members: [] }),
+    dirty: () => { rxGroupsDirty = true; },
+    cols: [{ h: 'Name', cell: (g) => esc(g.name) }, { h: 'Contacts Number', cell: (g) => String(g.members.length) }, { h: 'Contacts', cell: (g) => esc(g.members.map(tg).join(' | ') + (g.members.length ? ' |' : '')) }],
+    remap: (m) => { for (const c of channels as any[]) c.dmRxGroupId = dmMap1(m, c.dmRxGroupId ?? 0); channelsDirty = true; },
+    dialog: (i) => dmDialog({ title: (k) => `RX Group ${k + 1}`, count: () => rxGroups.length, width: 760,
+      body: (k) => `<div class="frow"><label style="width:110px">Name</label><input id="drName" maxlength="10" value="${esc(rxGroups[k].name)}"></div>${dmDualHtml('r', 'Available Contacts', 'Contacts Member')}`,
+      wire: (root, k) => { (root as any)._mem = rxGroups[k].members.slice(); dmDualWire(root, 'r', dm32SortedContactIdx().filter((ix) => (contacts[ix] as any).callType !== 2).map((ix) => [ix, tg(ix)]), (root as any)._mem, 32); },
+      commit: (root, k) => { rxGroups[k].name = (root.querySelector<HTMLInputElement>('#drName')!.value || rxGroups[k].name).slice(0, 10); rxGroups[k].members = (root as any)._mem; rxGroupsDirty = true; },
+      after: () => renderDM32RxGroups() }, i),
+    csv: { file: 'RX Group List.csv', header: 'No.,RX Group Name,Contact Members', row: (g, i) => [i + 1, g.name, g.members.map(tg).join('|') + (g.members.length ? '|' : '')],
+      parse: (f) => ({ num: 0, name: (f[1] ?? '').slice(0, 10), members: (f[2] ?? '').split('|').filter(Boolean).map((n) => contacts.findIndex((c: any) => c.alias === n)).filter((x) => x >= 0).slice(0, 32) }) },
+  });
+}
+
+// ---------- record-backed lists (Emergency, Encrypt, Analog Contacts, Roaming Zone) + Roaming Channel ----------
+const recRows = (k: string) => { if (!dm32Records[k]) dm32Records[k] = []; return dm32Records[k] as any[]; };
+const DM32_EMG_TYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle'], [2, 'Normal'], [3, 'Secret'], [4, 'Secret With Voice'], [5, 'Alarm Whistle']];
+const DM32_EMG_MODE: [number, string][] = [[1, 'Emergency Alarm'], [2, 'Alarm Call'], [3, 'Emergency Call']];   // stored = index + 1
+const DM32_EMG_SEC: [number, string][] = Array.from({ length: 12 }, (_, k) => [(k + 1) * 10, String((k + 1) * 10)] as [number, string]);
+const dmDigitalChannels = () => channels.map((c: any, j) => [j, c] as [number, any]).filter(([, c]) => c.dmMode === 1 || c.dmMode === 3);
+function renderDM32Emergency() {
+  const rev = (v: number) => (v > 0 ? channels[v - 1]?.name ?? `CH ${v}` : 'Select');
+  dmListPage<any>({
+    view: 'view-dm-emergency', key: 'emergency', title: 'Digital Emergency Systems', rows: () => recRows('emergency'), max: 8, min: 1,
+    make: (rows) => ({ name: dmUniqueName('DEmer ', rows.map((r) => r.name)), alarmType: 0, alarmMode: 3, revertChannel: 0, retries: 5, hotMic: 10, alarmCallNumber: 1, rxDuration: 10, autoEmergencyCall: false }),
+    dirty: () => { recDirty.emergency = true; },
+    cols: [{ h: 'Name', cell: (r) => esc(r.name) }, { h: 'Alarm Type', cell: (r) => esc(dmLabel(DM32_EMG_TYPE, r.alarmType)) },
+      { h: 'Alarm Mode', cell: (r) => `<span${r.alarmType ? '' : ' class="muted"'}>${esc(dmLabel(DM32_EMG_MODE, r.alarmMode))}</span>` }, { h: 'Revert Channel', cell: (r) => `<span${r.alarmType ? '' : ' class="muted"'}>${esc(rev(r.revertChannel))}</span>` }],
+    remap: (m) => { for (const c of channels as any[]) c.dmEmergSys = dmMap1(m, c.dmEmergSys ?? 0); channelsDirty = true; },
+    dialog: (i) => dmDialog({ title: (k) => `Digital Emergency System ${k + 1}`, count: () => recRows('emergency').length, width: 520,
+      body: (k) => { const r = recRows('emergency')[k]; const dis = r.alarmType ? '' : ' disabled';
+        const row = (l: string, c: string) => `<div class="frow"><label style="width:170px">${l}</label>${c}</div>`;
+        void dis;
+        return row('Emergency Name', `<input id="deName" maxlength="10" value="${esc(r.name)}">`) + row('Alarm Type', dmSelC('type', 0, r.alarmType, DM32_EMG_TYPE)) +
+          `<fieldset class="dmemg">` + row('Alarm Mode', dmSelC('mode', 0, r.alarmMode, DM32_EMG_MODE)) +
+          row('Revert Channel', dmSelC('rev', 0, r.revertChannel, [[0, 'Select'], ...dmDigitalChannels().map(([j, c]) => [j + 1, c.name] as [number, string])], 200)) +
+          row('Retries Number', dmSelC('ret', 0, r.retries, Array.from({ length: 15 }, (_, k2) => [k2 + 1, String(k2 + 1)] as [number, string]))) +
+          row('HOT MIC Duration', dmSelC('hot', 0, r.hotMic, DM32_EMG_SEC)) + row('Alarm Call Number', dmSelC('acn', 0, r.alarmCallNumber, Array.from({ length: 255 }, (_, k2) => [k2 + 1, String(k2 + 1)] as [number, string]))) +
+          row('RX Duration Time', dmSelC('rxd', 0, r.rxDuration, DM32_EMG_SEC)) + row('Auto Emergency Call', `<input type="checkbox" data-dk="auto"${r.autoEmergencyCall ? ' checked' : ''}>`) + '</fieldset>'; },
+      wire: (root) => {   // OEM enable rules (probed per Alarm Type × Alarm Mode on the running OEM, 2026-12-20)
+        const q = (d: string) => root.querySelector<HTMLSelectElement | HTMLInputElement>(`[data-dk="${d}"]`)!;
+        const upd = () => { const t = Number(q('type').value), m = Number(q('mode').value) - 1;   // m: 0 Emergency Alarm / 1 Alarm Call / 2 Emergency Call
+          const en: Record<string, boolean> = { mode: t >= 2 && t <= 4, rev: t >= 2, ret: t >= 2 && t <= 4 && m !== 2,
+            hot: t === 3 && m >= 1, acn: t === 3 && m >= 1, rxd: t === 3 && m >= 1, auto: ((t === 2 || t === 4) && m >= 1) || (t === 3 && m === 1) };
+          for (const [k, on] of Object.entries(en)) { const el = q(k); el.disabled = !on; (el.closest('.frow') as HTMLElement | null)?.classList.toggle('dimmed', !on); } };
+        q('type').addEventListener('change', upd); q('mode').addEventListener('change', upd); upd(); },
+      commit: (root, k) => { const r = recRows('emergency')[k]; const q = (d: string) => Number(root.querySelector<HTMLSelectElement>(`[data-dk="${d}"]`)!.value);
+        r.name = (root.querySelector<HTMLInputElement>('#deName')!.value || r.name).slice(0, 10); r.alarmType = q('type'); r.alarmMode = q('mode'); r.revertChannel = q('rev');
+        r.retries = q('ret'); r.hotMic = q('hot'); r.alarmCallNumber = q('acn'); r.rxDuration = q('rxd'); r.autoEmergencyCall = root.querySelector<HTMLInputElement>('[data-dk="auto"]')!.checked; recDirty.emergency = true; },
+      after: () => renderDM32Emergency() }, i),
+    csv: { file: 'Digital Emergency Systems.csv', header: 'No.,Name,Alarm Type,Alarm Mode,Revert Channel,Retransmission,HOT MIC Duration,Emergency Calls Number,Rx Duration Time,Auto Emergency Call',
+      row: (r, i) => [i + 1, r.name, dmLabel(DM32_EMG_TYPE, r.alarmType), dmLabel(DM32_EMG_MODE, r.alarmMode), rev(r.revertChannel), r.retries, r.hotMic, r.alarmCallNumber, r.rxDuration, r.autoEmergencyCall ? 1 : 0],
+      parse: (f) => { const rl = (o: [number, string][], t: string, d: number) => o.find((x) => x[1] === t)?.[0] ?? d; const rc = f[4] === 'Select' ? 0 : channels.findIndex((c) => c.name === f[4]) + 1;
+        return { name: (f[1] ?? '').slice(0, 10), alarmType: rl(DM32_EMG_TYPE, f[2], 0), alarmMode: rl(DM32_EMG_MODE, f[3], 3), revertChannel: rc, retries: Math.min(15, Math.max(1, parseInt(f[5], 10) || 5)),
+          hotMic: Math.min(120, Math.max(10, parseInt(f[6], 10) || 10)), alarmCallNumber: Math.min(255, Math.max(1, parseInt(f[7], 10) || 1)), rxDuration: Math.min(120, Math.max(10, parseInt(f[8], 10) || 10)), autoEmergencyCall: f[9] === '1' }; } },
+  });
+}
+function renderDM32Encrypt() {
+  const types: [number, string][] = (dm32RecScreens.find((s: any) => s.key === 'encrypt')?.fields.find((f: any) => f.key === 'type')?.options) ?? [[4, 'AES256']];
+  dmListPage<any>({
+    view: 'view-dm-encrypt', key: 'encrypt', title: 'Digital Encrypt Systems', rows: () => recRows('encrypt'), max: 32, min: 1,
+    make: (rows) => ({ name: dmUniqueName('Encrypt ', rows.map((r) => r.name)), type: rows[0]?.type ?? 4, encKey: '0'.repeat(64), encId: rows.length + 1 }),
+    dirty: () => { recDirty.encrypt = true; },
+    cols: [{ h: 'Name', cell: (r, i) => dmIn('name', i, r.name, 10, 120) }, { h: 'Type', cell: (r, i) => dmSelC('type', i, Number(r.type), types) },
+      { h: 'Encryption', cell: (r, i) => dmIn('encKey', i, r.encKey, 64, 470).replace('<input', '<input style="font-family:monospace" ') }, { h: 'Encryption ID', cell: (_r, i) => String(i + 1) }],   // OEM: the ID is the row number
+    remap: (m) => { for (const c of channels as any[]) c.dmEncId = dmMap1(m, c.dmEncId ?? 0); channelsDirty = true; },
+    bind: (root) => dmBindInline<any>(root, () => recRows('encrypt'), (r, k, el) => {
+      if (k === 'encKey') { const raw = el.value; const v = /[^0-9a-fA-F]/.test(raw) ? oemAesToHex(raw).toUpperCase() : raw.toUpperCase(); r.encKey = v; el.value = v; }
+      else if (k === 'type') r.type = Number(el.value); else r.name = el.value.slice(0, 10); }, () => { recDirty.encrypt = true; }),
+    csv: { file: 'Digital Encrypt Systems.csv', header: 'No.,Name,Type,Key Value,Encryption ID', row: (r, i) => [i + 1, r.name, dmLabel(types, Number(r.type)), r.encKey, i + 1],
+      parse: (f, i) => ({ name: (f[1] ?? '').slice(0, 10), type: types.find((x) => x[1] === f[2])?.[0] ?? 4, encKey: (f[3] ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase(), encId: i + 1 }) },
+  });
+}
+function renderDM32AnalogContacts() {
+  dmListPage<any>({
+    view: 'view-dm-analogcontacts', key: 'analogContacts', title: 'Analog Contacts', rows: () => recRows('analogContacts'), max: 64, min: 1,
+    make: (rows) => { const n = dmUniqueNum(rows.map((r) => Number(/^AContacts (\d+)$/.exec(r.name)?.[1] ?? 0))); return { name: `AContacts ${n}`, number: String(n) }; },
+    dirty: () => { recDirty.analogContacts = true; },
+    cols: [{ h: 'Name', cell: (r, i) => dmIn('name', i, r.name, 12, 180) }, { h: 'ID', cell: (r, i) => dmIn('number', i, r.number, 16, 160) }],
+    bind: (root) => dmBindInline<any>(root, () => recRows('analogContacts'), (r, k, el) => { r[k] = el.value; }, () => { recDirty.analogContacts = true; }),
+    csv: { file: 'Analog Contacts.csv', header: 'No.,Analog Contacts,ID', row: (r, i) => [i + 1, r.name, r.number], parse: (f) => ({ name: (f[1] ?? '').slice(0, 12), number: (f[2] ?? '').trim() }) },
+  });
+}
+function renderDM32RoamZones() {
+  const rcName = (n: number) => dm32RoamChannels[n - 1]?.name ?? `Roam CH ${n}`;
+  const mem = (r: any) => String(r.channels ?? '').split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0);
+  dmListPage<any>({
+    view: 'view-dm-roamzone', key: 'roamZone', title: 'Roaming Zone', rows: () => recRows('roamZone'), max: 64, min: 1,
+    make: (rows) => ({ name: dmUniqueName('Roam Zone ', rows.map((r) => r.name)), channels: dm32RoamChannels.length ? '1' : '' }),
+    dirty: () => { recDirty.roamZone = true; },
+    cols: [{ h: 'Name', cell: (r) => esc(r.name) }, { h: 'Channel Numbers', cell: (r) => String(mem(r).length) }],
+    remap: (m) => { const v = Number(v1Settings.roamZoneSel ?? 1); const n = dmMap1(m, v); if (n !== v) { v1Settings.roamZoneSel = n || 1; settingsDirty = true; } },
+    dialog: (i) => dmDialog({ title: (k) => `Roaming Zone ${k + 1}`, count: () => recRows('roamZone').length, width: 720,
+      body: (k) => `<div class="frow"><label style="width:110px">Zone Name</label><input id="drzName" maxlength="16" value="${esc(recRows('roamZone')[k].name)}"></div>${dmDualHtml('rz', 'Available Channel', 'Zone Channel Member')}`,
+      wire: (root, k) => { (root as any)._mem = mem(recRows('roamZone')[k]); dmDualWire(root, 'rz', dm32RoamChannels.map((c, j) => [j + 1, `${j + 1}  ${c.name}`]), (root as any)._mem, 16); },
+      commit: (root, k) => { const r = recRows('roamZone')[k]; r.name = (root.querySelector<HTMLInputElement>('#drzName')!.value || r.name).slice(0, 16); r.channels = ((root as any)._mem as number[]).join(','); recDirty.roamZone = true; },
+      after: () => renderDM32RoamZones() }, i),
+    csv: { file: 'Roaming Zone.csv', header: 'No.,Zone Name,Channel Members', row: (r, i) => [i + 1, r.name, mem(r).map(rcName).join('|')],
+      parse: (f) => ({ name: (f[1] ?? '').slice(0, 16), channels: (f[2] ?? '').split('|').filter(Boolean).map((n) => dm32RoamChannels.findIndex((c) => c.name === n) + 1).filter((n) => n > 0).slice(0, 16).join(',') }) },
+    side: () => `<div id="dmRoamCfgSide"></div>`,
+    bindSide: (root) => { const s = root.querySelector('#dmRoamCfgSide'); const cfg = document.getElementById('dmRoamCfg'); if (s && cfg) { s.appendChild(cfg); cfg.hidden = false; renderDM32RoamCfg(); } },
+  });
+}
+function renderDM32RoamChannels() {
+  dmListPage<any>({
+    view: 'view-dm-roamchan', key: 'roamChan', title: 'Roaming Channel', rows: () => dm32RoamChannels, max: 150, min: 1,
+    make: (rows) => ({ name: dmUniqueName('Roam CH ', rows.map((r) => r.name)), rxMHz: 400, txMHz: 410, colorCode: 0, slot2: false }),
+    dirty: () => { roamChannelsDirty = true; },
+    cols: [{ h: 'Name', cell: (r, i) => dmIn('name', i, r.name, 16, 140) }, { h: 'RX Frequency', cell: (r, i) => dmNum('rxMHz', i, r.rxMHz, 0, 999, 110, '0.00001') },
+      { h: 'TX Frequency', cell: (r, i) => dmNum('txMHz', i, r.txMHz, 0, 999, 110, '0.00001') }, { h: 'Color Code', cell: (r, i) => dmNum('colorCode', i, r.colorCode, 0, 15, 60) },
+      { h: 'Time Slot', cell: (r, i) => dmSelC('slot2', i, r.slot2 ? 1 : 0, [[0, 'Slot 1'], [1, 'Slot 2']]) }],
+    remap: (m) => { for (const z of recRows('roamZone')) z.channels = String(z.channels ?? '').split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0).map((n) => dmMap1(m, n)).filter((n) => n > 0).join(','); recDirty.roamZone = true; },
+    bind: (root) => dmBindInline<any>(root, () => dm32RoamChannels, (r, k, el) => { if (k === 'name') r.name = el.value.slice(0, 16); else if (k === 'slot2') r.slot2 = el.value === '1'; else r[k] = parseFloat(el.value) || 0; }, () => { roamChannelsDirty = true; }),
+    csv: { file: 'Roaming Channel.csv', header: 'No.,Channel Name,RX Frequency,TX Frequency,Color Code,Time Slot', row: (r, i) => [i + 1, r.name, Number(r.rxMHz).toFixed(5), Number(r.txMHz).toFixed(5), r.colorCode, r.slot2 ? 1 : 0],
+      parse: (f) => ({ name: (f[1] ?? '').slice(0, 16), rxMHz: parseFloat(f[2]) || 400, txMHz: parseFloat(f[3]) || 410, colorCode: Math.min(15, parseInt(f[4], 10) || 0), slot2: f[5] === '1' }) },
+  });
+}
+
+$('dmDlgOk').onclick = () => dmDlgStep(0); $('dmDlgCancel').onclick = () => dmDlgClose(); $('dmDlgX').onclick = () => dmDlgClose();
+$('dmDlgPrev').onclick = () => dmDlgStep(-1); $('dmDlgNext').onclick = () => dmDlgStep(1);
 // ---- boot ----
 renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Open)
 { // MOTOTRBO Basic/Expert view: OEM default Basic, else the user's last choice — applied silently at startup.

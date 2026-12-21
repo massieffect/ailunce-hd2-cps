@@ -2203,6 +2203,35 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DM-32 CSV file = OEM Export columns (No.,ID,Repeater,Name,…,Type,Alert Call) CRLF, round-trips', txt.startsWith(DM32_CSV_HEADER + '\r\n1,1,,Contacts 1,,,,,Private Call,0\r\n') && JSON.stringify(dm32CsvFromText(txt)) === JSON.stringify(list.slice(0, 2)));
 }
 
+// ── DM-32 structural list writes = the OEM's Add/Delete (31 OEM before/after file pairs byte-identical in
+//    ~/massi-config/tools/dm32_struct_harness.mts; anchors below are synthetic) + scan record = the OEM dialog's offsets ──
+{
+  const { buildDM32EditedPages } = await import('../main/dm32.js');
+  const C = await import('../codeplug/dm32.js');
+  const ENC = { channel: C.encodeDM32Channel, zone: C.encodeDM32Zone, scan: C.encodeDM32ScanList, radioId: C.encodeDM32RadioId, contact: C.encodeDM32Contact, quickText: C.encodeDM32QuickText, rxGroup: C.encodeDM32RxGroup } as any;
+  const pg = (lid: number, fill = 0) => { const d = Buffer.alloc(0x1000, fill); d[0xfff] = lid; return { addr: 0x1000 * lid, data: d }; };
+  // Quick Text (block 0x0A): count @0, 129-B records @0x10, Delete shifts whole records, vacated slot = all FF
+  const qt = pg(0x0a); qt.data[0] = 3; ['A', 'B', 'C'].forEach((t, i) => { const o = 0x10 + 129 * i; qt.data[o] = 1; qt.data.write(t + '\0', o + 1, 'latin1'); });
+  let W = buildDM32EditedPages({ quickText: [{ index: 0, text: 'A', src: 0 }, { index: 1, text: 'C', src: 2 }] as any }, new Map([[0x0a, qt]]), ENC).get(0x0a)!;
+  check('DM-32 Quick Text delete: count 3→2, C moved up, vacated record = FF×129', W[0] === 2 && W[0x10 + 129 + 1] === 0x43 && W.subarray(0x10 + 258, 0x10 + 387).every((b) => b === 0xff));
+  // Radio IDs (block 0x67): Add patches the tail slot + count
+  const ri = pg(0x67); ri.data[0] = 1; ri.data.writeUIntLE(3221581, 0x10, 3); ri.data.write('A\0', 0x13, 'latin1');
+  W = buildDM32EditedPages({ radioIds: [{ index: 0, id: 3221581, name: 'A', src: 0 }, { index: 1, id: 2, name: 'Radio 2', src: -1 }] as any }, new Map([[0x67, ri]]), ENC).get(0x67)!;
+  check('DM-32 Radio ID add: count 1→2, record 2 = id 2 + "Radio 2"', W[0] === 2 && W.readUIntLE(0x20, 3) === 2 && W.toString('latin1', 0x23, 0x2a) === 'Radio 2');
+  // RX groups (block 0x0F): [0..3] = packed used-slot BITMAP (1→3→7), not a count
+  const rx = pg(0x0f); rx.data[0] = 0x07; rx.data[4] = 1; ['G1', 'G2', 'G3'].forEach((t, i) => rx.data.write(t + '\0', 0x10 + 109 * i + 1, 'latin1'));
+  W = buildDM32EditedPages({ rxGroups: [{ index: 0, name: 'G1', members: [], src: 0 }, { index: 1, name: 'G3', members: [], src: 2 }] as any }, new Map([[0x0f, rx]]), ENC).get(0x0f)!;
+  check('DM-32 RX group delete: bitmap 07→03, byte 4 untouched, vacated = 00+FF×11+00…', W[0] === 0x03 && W[4] === 1 && W[0x10 + 218] === 0 && W.subarray(0x10 + 219, 0x10 + 230).every((b) => b === 0xff) && W[0x10 + 230] === 0);
+  // Scan record (block 0x11): OEM dialog offsets; count byte includes the implicit Current Channel
+  const sc = pg(0x11); sc.data[0] = 1;
+  W = buildDM32EditedPages({ scanLists: [{ index: 0, src: -1, name: 'Net', members: [191, 192, 193], ctcMode: 3, scanTxMode: 2, hangTime: 20, priType1: 2, priType2: 1, priCh1: 192, priCh2: 0, designatedTx: 17, sweep: 63, talkback: true }] as any }, new Map([[0x11, sc]]), ENC).get(0x11)!;
+  const r0 = W.subarray(1, 58);
+  check('DM-32 scan: 0x0B = members+1, 0x0C ctc b1-0 / TX mode b5-4, 0x0D hang, 0x0E types, 0x0F designated, 0x11 pri1, 0x15 sweep<<2|talkback<<1',
+    r0[0x0b] === 4 && r0[0x0c] === 0x23 && r0[0x0d] === 20 && r0[0x0e] === 0x12 && r0.readUInt16LE(0x0f) === 17 && r0.readUInt16LE(0x11) === 192 && r0[0x15] === 0xfe && r0.readUInt16LE(0x1a) === 191);
+  const back = C.parseDM32ScanList(Buffer.from(r0), 0);
+  check('DM-32 scan: parse(encode) round-trips every OEM field', back.designatedTx === 17 && back.priCh1 === 192 && back.priType2 === 1 && back.hangTime === 20 && back.sweep === 63 && back.talkback && back.scanTxMode === 2 && back.members.length === 3);
+}
+
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
 {
   const oemFrame = '680d000100ef1000000010';

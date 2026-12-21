@@ -40,6 +40,7 @@ export interface DM32Codeplug {
   contacts: DM32Contact[];
   quickText: DM32QuickText[];
   rxGroups: DM32RxGroup[];
+  zoneHeader: DM32ZoneHeader;
   settings: Record<string, string | number | boolean>;
   vfoA: DM32Vfo;
   vfoB: DM32Vfo;
@@ -271,7 +272,7 @@ export class DM32Session {
       rxGroups: assembleRxGroups(pages),
       settings: parseDM32SettingsPages(pages),
       ...assembleVfos(pages),
-      roamChannels: assembleRoamChannels(pages),
+      roamChannels: assembleRoamChannels(pages), zoneHeader: parseDM32ZoneHeader(pages),
       records: assembleRecScreens(pages),
     };
   }
@@ -294,13 +295,104 @@ export class DM32Session {
   }
 }
 
+type Src = { src?: number };   // original slot (as read) — present on every item of a structurally-edited list
 export type DM32Edits = {
-  channels?: DM32Channel[]; zones?: DM32Zone[]; scanLists?: DM32ScanList[]; radioIds?: DM32RadioId[]; contacts?: DM32Contact[];
-  quickText?: DM32QuickText[]; rxGroups?: DM32RxGroup[];
+  channels?: (DM32Channel & Src)[]; zones?: (DM32Zone & Src)[]; scanLists?: (DM32ScanList & Src)[]; radioIds?: (DM32RadioId & Src)[]; contacts?: DM32Contact[];
+  quickText?: (DM32QuickText & Src)[]; rxGroups?: (DM32RxGroup & Src)[];
   settings?: Record<string, string | number | boolean>; vfoA?: DM32Vfo; vfoB?: DM32Vfo;
-  roamChannels?: DM32RoamChannel[];
+  roamChannels?: (DM32RoamChannel & Src)[];
   records?: Record<string, Array<Record<string, unknown>>>;
+  zoneHeader?: DM32ZoneHeader;
 };
+// Zone page side panel (OEM "Current Zone A / Current Channel A / Current Zone B / Current Channel B") = block 0x5C header:
+// [1] channel A = 1-based position inside zone A, [3] channel B, [5] zone A (1-based), [7] zone B — OEM file diffs 2026-12-20.
+// (The OEM resets both channel bytes to 0 when a channel is deleted.)
+export interface DM32ZoneHeader { chA: number; chB: number; zoneA: number; zoneB: number }
+export function parseDM32ZoneHeader(pages: Map<number, { addr: number; data: Buffer }>): DM32ZoneHeader {
+  const d = pages.get(DM32_ZONE_FIRST_BLOCK)?.data; if (!d) return { chA: 1, chB: 1, zoneA: 1, zoneB: 1 };
+  return { chA: d[1], chB: d[3], zoneA: d[5], zoneB: d[7] };
+}
+// ── Structural list writes = the OEM's (captured 2026-12-20 by doing Add/Delete in the running OEM V1.45 and diffing its saved
+//    files; byte-checked by ~/massi-config/tools/dm32_struct_harness.mts). The OEM keeps each list as packed records + a count:
+//    Add patches the new record's fields onto whatever the tail slot holds; Delete moves every later record up (whole record)
+//    and turns the vacated last slot into the list's blank record. Items carry `src` = their ORIGINAL slot (as read), so a moved
+//    record keeps its own undecoded bytes; an item without `src` is new. ──
+interface DM32ListSpec {
+  count: { block: number; off: number; size: 1 | 2 | 'bitmap' | 'names'; nameOff?: number; maxSlots?: number };
+  loc: (i: number) => { block: number; off: number };
+  len: number;
+  blank: (rec: Buffer) => void;          // vacated tail slot (OEM blank record)
+  template?: (rec: Buffer) => void;      // baseline for an item inserted inside the old list (no tail slot to reuse)
+  move?: 'fields' | 'record';           // how the OEM moves a record on Delete/Up/Down: re-write its fields into the slot, or copy it whole
+  onMoved?: (rec: Buffer) => void;      // bits the OEM re-serialises differently when it moves a record
+  onNew?: (rec: Buffer) => void;        // undecoded bytes the OEM's Add sets on a new record
+}
+const ffRange = (rec: Buffer, a: number, b: number) => rec.fill(0xff, a, b);
+export const DM32_LIST_SPECS = {
+  channels: { count: { block: DM32_CH_FIRST_BLOCK, off: 0, size: 2 }, loc: (i: number) => channelLoc(i + 1), len: DM32_CH_LEN,
+    blank: (r: Buffer) => ffRange(r, 0, 16),   // OEM: only the name is blanked; the rest of the slot is left as it was
+    template: (r: Buffer) => Buffer.from('4368616e6e656c2031000000000000000000004000000040000000003000000000ffffffff0000000000000000000000', 'hex').copy(r),
+    onMoved: (r: Buffer) => { r[0x19] &= ~0x03; } },   // the OEM model has no 0x19 b1-0: a re-written (moved) channel gets 0 there
+  zones: { count: { block: DM32_ZONE_FIRST_BLOCK, off: 0, size: 1 }, loc: (i: number) => zoneLoc(i), len: DM32_ZONE_LEN,
+    blank: (r: Buffer) => { r.fill(0); ffRange(r, 0, 16); } },   // (the OEM leaves whatever its memory held in unused member slots — the radio reads only `count`)
+  scanLists: { count: { block: DM32_SCAN_BLOCK, off: 0, size: 1 }, loc: (i: number) => scanlistLoc(i), len: DM32_SCAN_LEN,
+    blank: (r: Buffer) => { r.fill(0); ffRange(r, 0, 11); r[0x0d] = 1; } },
+  radioIds: { count: { block: DM32_RID_BLOCK, off: 0, size: 1 }, loc: (i: number) => radioIdLoc(i), len: DM32_RID_LEN,
+    blank: (r: Buffer) => { r.fill(0); ffRange(r, 3, 15); } },
+  quickText: { count: { block: DM32_QT_BLOCK, off: 0, size: 1 }, loc: (i: number) => quickTextLoc(i), len: DM32_QT_LEN,
+    blank: (r: Buffer) => r.fill(0xff), move: 'record' as const },
+  rxGroups: { count: { block: DM32_RXG_BLOCK, off: 0, size: 'bitmap' }, loc: (i: number) => rxGroupLoc(i), len: DM32_RXG_LEN,
+    blank: (r: Buffer) => { r.fill(0); ffRange(r, 1, 12); } },
+  roamChannels: { count: { block: DM32_ROAMCH_BLOCK, off: 0xff0, size: 1 }, loc: (i: number) => roamChannelLoc(i), len: DM32_ROAMCH_LEN,
+    blank: (r: Buffer) => r.fill(0xff) },
+} satisfies Record<string, DM32ListSpec>;
+// Generic record screens that are OEM lists (Add/Delete/Insert/Up/Down) — blank records + count rules from OEM file diffs.
+export const DM32_REC_LIST_SPECS: Record<string, { countOff?: number; blank: (r: Buffer) => void; idPlusOne?: boolean; onNew?: (r: Buffer) => void }> = {
+  roamZone: { countOff: 0x00, blank: (r) => { r.fill(0); ffRange(r, 0, 16); } },
+  emergency: { blank: (r) => r.fill(0xff), onNew: (r) => { r[0x0f] = 5; } },   // OEM Add: +0x0F = 5 (not on the dialog)
+  encrypt: { blank: (r) => { r.fill(0xff); r[0] = 0; }, idPlusOne: true },   // Encryption ID (byte 0) = row number, it stays with the row
+  analogContacts: { countOff: 0x1ff, blank: (r) => r.fill(0xff) },
+};
+function dm32ListCount(pages: Map<number, { addr: number; data: Buffer }>, spec: DM32ListSpec): number {
+  const pg = pages.get(spec.count.block)?.data; if (!pg) return 0;
+  if (spec.count.size === 2) return pg[spec.count.off] | (pg[spec.count.off + 1] << 8);
+  if (spec.count.size === 1) return pg[spec.count.off];
+  if (spec.count.size === 'names') {   // no count byte: the list ends at the first empty name
+    let n = 0; for (; n < (spec.count.maxSlots ?? 64); n++) { const { block, off } = spec.loc(n); const d = pages.get(block)?.data; if (!d || off + spec.len > 0x1000) break; const b = d[off + (spec.count.nameOff ?? 0)]; if (b === 0x00 || b === 0xff) break; }
+    return n;
+  }
+  let n = 0; while (n < 32 && (pg[spec.count.off + (n >> 3)] >> (n & 7)) & 1) n++; return n;   // packed used-slot bitmap, 4 bytes = 32 groups (OEM max; byte 4 is separate)
+}
+function writeDM32List<T extends { src?: number }>(list: T[], spec: DM32ListSpec, pages: Map<number, { addr: number; data: Buffer }>,
+  working: Map<number, Buffer>, encode: (orig: Buffer, item: T, i: number) => Buffer): void {
+  const page = (b: number) => { if (!working.has(b)) { const p = pages.get(b); if (!p) return null; working.set(b, Buffer.from(p.data)); } return working.get(b)!; };
+  const orig = (i: number) => { const { block, off } = spec.loc(i); const p = pages.get(block)?.data; return p && off + spec.len <= 0x1000 ? Buffer.from(p.subarray(off, off + spec.len)) : null; };
+  const was = dm32ListCount(pages, spec);
+  list.forEach((item, i) => {
+    const { block, off } = spec.loc(i); const pg = page(block); if (!pg || off + spec.len > 0x1000) return;
+    // The OEM re-writes each record's FIELDS into the slot's existing bytes (undecoded residue stays with the slot, it does
+    // not move with the record) — so the baseline is always the destination slot; `src` matters only for the decoded fields
+    // (the renderer builds each item from its own source record). A new item inside the old list gets the OEM template.
+    const move = process.env.DM32_MOVE ?? spec.move ?? 'fields';
+    let base: Buffer | null = typeof item.src === 'number' && item.src < 0 && i < was && spec.template ? (() => { const b = orig(i)!; spec.blank(b); spec.template!(b); return b; })()
+      : move === 'record' && typeof item.src === 'number' && item.src >= 0 && item.src < was ? orig(item.src) : orig(i);
+    if (!base) return;
+    if (spec.onNew && typeof item.src === 'number' && item.src < 0) spec.onNew(base);
+    const rec = encode(base, item, i);
+    if (spec.onMoved && typeof item.src === 'number' && item.src >= 0 && item.src !== i) spec.onMoved(rec);
+    rec.copy(pg, off, 0, spec.len);
+  });
+  for (let i = list.length; i < was; i++) {   // vacated tail slots → blank record (whole record, except channels: name only)
+    const { block, off } = spec.loc(i); const pg = page(block); if (!pg || off + spec.len > 0x1000) continue;
+    const r = Buffer.from(pg.subarray(off, off + spec.len)); spec.blank(r); r.copy(pg, off);
+  }
+  const cp = page(spec.count.block); if (!cp) return; const n = list.length;
+  if (spec.count.size === 2) { cp[spec.count.off] = n & 0xff; cp[spec.count.off + 1] = (n >> 8) & 0xff; }
+  else if (spec.count.size === 1) cp[spec.count.off] = n;
+  else if (spec.count.size === 'names') { /* no count byte */ }
+  else for (let k = 0; k < Math.max(n, was); k++) { const o = spec.count.off + (k >> 3); if (k < n) cp[o] |= 1 << (k & 7); else cp[o] &= ~(1 << (k & 7)); }
+}
+
 /** Re-encode every edited record into its 4 KB page (raw-baseline). Returns logical id -> new page bytes. */
 export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr: number; data: Buffer }>, enc: DM32Encoders): Map<number, Buffer> {
   const working = new Map<number, Buffer>();
@@ -314,18 +406,24 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
       encode(pg.subarray(off, off + len), r).copy(pg, off, 0, len);
     }
   };
-  put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
-  for (const c of edits.channels ?? []) {   // talk-group link lives in block 0x42/0x43 (2 bytes/channel)
-    const tl = txContactLoc(c.num);
-    if (!pages.has(tl.block)) continue;
+  const structural = (l?: Array<{ src?: number }>) => !!l && l.some((x) => 'src' in x);   // renderer sends the whole list with src
+  if (structural(edits.channels)) writeDM32List(edits.channels!, DM32_LIST_SPECS.channels, pages, working, (o, c, i) => enc.channel(o, { ...c, num: i + 1 }));
+  else put(edits.channels, (c) => channelLoc(c.num), DM32_CH_LEN, enc.channel);
+  (edits.channels ?? []).forEach((c, i) => {   // talk-group link lives in block 0x42/0x43 (2 bytes/channel); flags come from the record's own link
+    const num = structural(edits.channels) ? i + 1 : c.num;
+    const tl = txContactLoc(num); const sl = typeof c.src === 'number' ? txContactLoc(c.src + 1) : tl;
+    if (!pages.has(tl.block)) return;
     if (!working.has(tl.block)) working.set(tl.block, Buffer.from(pages.get(tl.block)!.data));
-    const pg = working.get(tl.block)!;
-    const [b0, b1] = encodeTxContact(pg[tl.off], c.txContact, isDigital(c.mode));
+    const pg = working.get(tl.block)!; const srcB0 = pages.get(sl.block)?.data[sl.off] ?? pg[tl.off];
+    const [b0, b1] = encodeTxContact(srcB0, c.txContact, isDigital(c.mode));
     pg[tl.off] = b0; pg[tl.off + 1] = b1;
-  }
-  put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
-  put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
-  put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
+  });
+  if (structural(edits.zones)) writeDM32List(edits.zones!, DM32_LIST_SPECS.zones, pages, working, (o, z, i) => enc.zone(o, { ...z, index: i }));
+  else put(edits.zones, (z) => zoneLoc(z.index), DM32_ZONE_LEN, enc.zone);
+  if (structural(edits.scanLists)) writeDM32List(edits.scanLists!, DM32_LIST_SPECS.scanLists, pages, working, (o, x, i) => enc.scan(o, { ...x, index: i }));
+  else put(edits.scanLists, (s) => scanlistLoc(s.index), DM32_SCAN_LEN, enc.scan);
+  if (structural(edits.radioIds)) writeDM32List(edits.radioIds!, DM32_LIST_SPECS.radioIds, pages, working, (o, x, i) => enc.radioId(o, { ...x, index: i }));
+  else put(edits.radioIds, (r) => radioIdLoc(r.index), DM32_RID_LEN, enc.radioId);
   put(edits.contacts, (c) => contactLoc(c.index), DM32_TG_LEN, enc.contact);
   if (edits.contacts?.length && pages.has(DM32_TGIDX_BLOCK)) {   // rebuild the radio's talk-group lookup index from the final table
     if (!working.has(DM32_TGIDX_BLOCK)) working.set(DM32_TGIDX_BLOCK, Buffer.from(pages.get(DM32_TGIDX_BLOCK)!.data));
@@ -341,11 +439,23 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     }
     rebuildDM32TgIndex(idx, used, total);
   }
-  put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
-  put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
-  put(edits.roamChannels, (c) => roamChannelLoc(c.index), DM32_ROAMCH_LEN, encodeDM32RoamChannel);
+  if (structural(edits.quickText)) writeDM32List(edits.quickText!, DM32_LIST_SPECS.quickText, pages, working, (o, x, i) => enc.quickText(o, { ...x, index: i }));
+  else put(edits.quickText, (q) => quickTextLoc(q.index), DM32_QT_LEN, enc.quickText);
+  if (structural(edits.rxGroups)) writeDM32List(edits.rxGroups!, DM32_LIST_SPECS.rxGroups, pages, working, (o, x, i) => enc.rxGroup(o, { ...x, index: i }));
+  else put(edits.rxGroups, (g) => rxGroupLoc(g.index), DM32_RXG_LEN, enc.rxGroup);
+  if (structural(edits.roamChannels)) writeDM32List(edits.roamChannels!, DM32_LIST_SPECS.roamChannels, pages, working, (o, c, i) => encodeDM32RoamChannel(o, { ...c, index: i }));
+  else put(edits.roamChannels, (c) => roamChannelLoc(c.index), DM32_ROAMCH_LEN, encodeDM32RoamChannel);
   for (const sc of DM32_REC_SCREENS) {   // generic record screens
     const recs = edits.records?.[sc.key]; if (!recs || !pages.has(sc.block)) continue;
+    const ls = DM32_REC_LIST_SPECS[sc.key];
+    if (ls && structural(recs as Array<{ src?: number }>)) {   // OEM list semantics (count / shift / blank tail)
+      const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
+      writeDM32List(recs as Array<Record<string, unknown> & { src?: number }>, {
+        count: ls.countOff != null ? { block: sc.block, off: ls.countOff, size: 1 } : { block: sc.block, off: 0, size: 'names', nameOff, maxSlots: Math.floor((sc.endOff - sc.start) / sc.recordLen) },
+        loc: (i) => ({ block: sc.block, off: sc.start + i * sc.recordLen }), len: sc.recordLen, blank: ls.blank, onNew: ls.onNew,
+      }, pages, working, (o, r, i) => encodeDM32Record(o, sc.fields, (ls.idPlusOne ? { ...r, encId: i + 1 } : r) as any));
+      continue;
+    }
     if (!working.has(sc.block)) working.set(sc.block, Buffer.from(pages.get(sc.block)!.data));
     const pg = working.get(sc.block)!;
     const nameOff = sc.fields.find((f) => f.kind === 'ascii' || f.kind === 'utf16')?.off ?? 0;
@@ -354,6 +464,11 @@ export function buildDM32EditedPages(edits: DM32Edits, pages: Map<number, { addr
     if ((sc as any).fixedCount) continue;   // fixed tables have no count header or terminator
     const endOff = sc.start + recs.length * sc.recordLen;   // terminate the list (empty name) if it shrank
     if (endOff + sc.recordLen <= sc.endOff && (pg[endOff + nameOff] !== 0x00 && pg[endOff + nameOff] !== 0xff)) pg[endOff + nameOff] = 0x00;
+  }
+  if (edits.zoneHeader && pages.has(DM32_ZONE_FIRST_BLOCK)) {
+    if (!working.has(DM32_ZONE_FIRST_BLOCK)) working.set(DM32_ZONE_FIRST_BLOCK, Buffer.from(pages.get(DM32_ZONE_FIRST_BLOCK)!.data));
+    const z = working.get(DM32_ZONE_FIRST_BLOCK)!, h = edits.zoneHeader;
+    z[1] = h.chA & 0xff; z[3] = h.chB & 0xff; z[5] = h.zoneA & 0xff; z[7] = h.zoneB & 0xff;
   }
   if ((edits.vfoA || edits.vfoB) && pages.has(DM32_VFO_BLOCK)) {   // VFO A/B = tail of block 0x41
     if (!working.has(DM32_VFO_BLOCK)) working.set(DM32_VFO_BLOCK, Buffer.from(pages.get(DM32_VFO_BLOCK)!.data));
@@ -418,7 +533,7 @@ export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
     rxGroups: assembleRxGroups(pages),
     settings: parseDM32SettingsPages(pages),
     ...assembleVfos(pages),
-      roamChannels: assembleRoamChannels(pages),
+      roamChannels: assembleRoamChannels(pages), zoneHeader: parseDM32ZoneHeader(pages),
       records: assembleRecScreens(pages),
   };
 }
@@ -489,7 +604,7 @@ export function assembleQuickText(pages: Map<number, { addr: number; data: Buffe
 }
 export function assembleRxGroups(pages: Map<number, { addr: number; data: Buffer }>): DM32RxGroup[] {
   const pg = pages.get(DM32_RXG_BLOCK); if (!pg) return [];
-  const count = pg.data[0]; const out: DM32RxGroup[] = [];
+  const count = dm32ListCount(pages, DM32_LIST_SPECS.rxGroups); const out: DM32RxGroup[] = [];   // [0..] = packed used-slot BITMAP (OEM), not a count
   for (let s = 0; s < count && s < 76; s++) { const { off } = rxGroupLoc(s); if (off + DM32_RXG_LEN > 0x1000) break; out.push(parseDM32RxGroup(pg.data.subarray(off, off + DM32_RXG_LEN), s)); }
   return out;
 }

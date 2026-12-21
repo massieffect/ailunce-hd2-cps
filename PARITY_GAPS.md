@@ -247,6 +247,9 @@ add/remove entries before); replay = OEM capture; record nibbles @0 / count @7 /
 it is a bitmap @0x02480220, SET = Add (OEM probe: 0x02 → row 1 Del, row 2 Add). Massi's extra "VFO frequency" input (not on the OEM
 page) is hidden (value preserved). Writes are now an overlay (his radio holds 0xFF past the first block; the old dense rebuild
 zero-filled the whole region) and the presence bitmap is only written when it changes. No-op 0.
+**✅ Contact/Talk Group — 1:1:** OEM columns No. · TG/DMR ID · **Call Alert** · Name · Call Type (Call Alert column added; +0x27,
+OEM probe 1 = Ring, 2 = Online Alert, 0 = None). The HD2-V3 "⬇ Load contacts" button is hidden on Anytone and its handler now refuses
+on any radio but the V3 (it would have sent RDTP frames to an Anytone).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

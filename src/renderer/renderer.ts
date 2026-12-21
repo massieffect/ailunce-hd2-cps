@@ -2785,7 +2785,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     const slotsToNums = (slots: number[]) => slots.map((s) => chSlotToNum.get(s)).filter((n): n is number => n !== undefined);
     // display mappings (edits flow back onto the any* arrays by position on Write)
     // Anytone byte 0=Private/1=Group/2=All → canonical callType (0=Group/1=Private/2=All).
-    contacts = anyContacts.map((c: any, i: number) => ({ _k: c.index, num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id })) as unknown as typeof contacts;
+    contacts = anyContacts.map((c: any, i: number) => ({ _k: c.index, num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id, alert: c.alert ?? 0 })) as unknown as typeof contacts;
     zones = anyZones.map((z: any, i: number) => { const m = (z.members as number[]) ?? []; return { _k: z.index, _aKey: m[z.aPos ?? 0], _bKey: m[z.bPos ?? 0], num: i + 1, name: z.name, channels: slotsToNums(m), hidden: !!z.hidden }; }) as unknown as typeof zones;
     radioIds = anyRadioIds.map((r2: any, i: number) => ({ _k: r2.index, num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     rxGroups = anyGroupLists.map((g: any, i: number) => ({ _k: g.index, num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
@@ -7631,7 +7631,7 @@ $('write').onclick = async () => {
     const posToCtSlot = (pos: number) => (contacts[pos] ? anyKey(contacts[pos]) : undefined);
     const mapDefined = <T>(arr: T[], f: (x: T) => number | undefined) => arr.map(f).filter((n): n is number => n !== undefined);
     const ctBase = new Map<number, any>(); anyContacts.forEach((b: any) => ctBase.set(b.index, b));
-    if (contactsDirty) payload.contacts = contacts.map((c: any) => { const k = anyKey(c); return { alert: 0, ...(ctBase.get(k) ?? {}), index: k, type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }; });   // canonical → Anytone byte
+    if (contactsDirty) payload.contacts = contacts.map((c: any) => { const k = anyKey(c); return { alert: 0, ...(ctBase.get(k) ?? {}), ...(c.alert !== undefined ? { alert: c.alert } : {}), index: k, type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }; });   // canonical → Anytone byte
     if (zonesDirty) payload.zones = zones.map((z: any) => { const members = mapDefined(z.channels as number[], numToChSlot); const pos = (k: any) => Math.max(0, members.indexOf(k));
       return { index: anyKey(z), name: z.name, members, hidden: !!z.hidden, aPos: pos(z._aKey), bPos: pos(z._bKey) }; });
     if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any) => ({ index: anyKey(r2), name: r2.alias, id: r2.id }));
@@ -8278,6 +8278,26 @@ function renderContacts() {
       }));
     }
     if (sb) sb.hidden = !v3; }
+  if (ANYTONE_MODELS.has(currentRadioModel())) {   // OEM Contact/Talk Group list: No. · TG/DMR ID · Call Alert · Name · Call Type
+    { const ld = document.getElementById('ct-load'); if (ld) ld.hidden = true; const h = document.querySelector('#ctGenHead h2'); if (h) h.textContent = 'Contact/Talk Group'; }   // ct-load = HD2 V3 (RDTP) address-book read — never on an Anytone
+    const th = document.querySelector('#ctGenGrid thead tr'); if (th) th.innerHTML = '<th class="num">No.</th><th>TG/DMR ID</th><th>Call Alert</th><th>Name</th><th>Call Type</th>';
+    const ALERT: [number, string][] = [[0, 'None'], [1, 'Ring'], [2, 'Online Alert']];   // english.ini 20553/20554/20557; raw = qdmr AlertType (+0x27)
+    (['ct-add', 'ct-del'] as const).forEach((id) => { ($<HTMLButtonElement>(id)).disabled = id === 'ct-del' ? ctSel < 0 : false; });
+    $('ctRows').innerHTML = contacts.length ? contacts.map((c: any, i) => `<tr data-i="${i}"${i === ctSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td>
+      <td><input type="number" class="ct-id" min="0" max="16776415" value="${c.dmrId}" style="width:120px"></td>
+      <td><select class="ct-alert">${(ALERT.some(([v]) => v === (c.alert ?? 0)) ? ALERT : [...ALERT, [c.alert, String(c.alert)] as [number, string]]).map(([v, l]) => `<option value="${v}"${v === (c.alert ?? 0) ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input type="text" class="ct-alias" maxlength="16" value="${esc(c.alias)}" style="width:160px"></td>
+      <td><select class="ct-type">${CALL_TYPES.map(([v, l]) => `<option value="${v}"${v === c.callType ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') : '<tr><td colspan="5" class="placeholder">Read the radio (or Open a codeplug) to load contacts.</td></tr>';
+    $('ctRows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
+      const c: any = contacts[parseInt(tr.dataset.i!, 10)];
+      tr.addEventListener('click', (ev) => { const tg = (ev.target as HTMLElement).tagName; if (tg !== 'INPUT' && tg !== 'SELECT') { ctSel = parseInt(tr.dataset.i!, 10); $('ctRows').querySelectorAll('tr[data-i]').forEach((x) => x.classList.toggle('sel', x === tr)); ($<HTMLButtonElement>('ct-del')).disabled = false; } });
+      tr.querySelector<HTMLInputElement>('.ct-alias')!.addEventListener('input', (e) => { c.alias = (e.target as HTMLInputElement).value; contactsDirty = true; });
+      tr.querySelector<HTMLSelectElement>('.ct-type')!.addEventListener('input', (e) => { c.callType = parseInt((e.target as HTMLSelectElement).value, 10); contactsDirty = true; });
+      tr.querySelector<HTMLSelectElement>('.ct-alert')!.addEventListener('input', (e) => { c.alert = parseInt((e.target as HTMLSelectElement).value, 10); contactsDirty = true; });
+      tr.querySelector<HTMLInputElement>('.ct-id')!.addEventListener('input', (e) => { c.dmrId = parseInt((e.target as HTMLInputElement).value, 10) || 0; contactsDirty = true; });
+    });
+    return;
+  }
   const loaded = contacts.length > 0;
   (['ct-add', 'ct-del'] as const).forEach((id) => { if (id === 'ct-del') ($<HTMLButtonElement>(id)).disabled = ctSel < 0; else ($<HTMLButtonElement>(id)).disabled = false; });
   $('ctRows').innerHTML = loaded ? contacts.map((c, i) => `<tr data-i="${i}"${i === ctSel ? ' class="sel"' : ''}>
@@ -8302,6 +8322,7 @@ function renderContacts() {
 }
 $('ct-load').onclick = async () => {
   if (v1Mode) { setStatus('bad', 'Not available for the HD2 V1 — this button uses the HD2 V3 protocol. V1 data comes from Device ▸ Read.'); return; }   // safety: never send V3 (RDTP) frames to a V1 radio
+  if (currentRadioModel() !== 'v3') { setStatus('bad', 'This button reads the HD2 V3 address book — use Read for this radio.'); return; }   // never send RDTP frames to another radio
   const btn = $<HTMLButtonElement>('ct-load'); btn.disabled = true;
   $('ctStatus').textContent = 'reading contacts from radio…';
   const r = await window.radio.readContacts();

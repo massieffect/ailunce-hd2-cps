@@ -221,6 +221,15 @@ console.log('\nAnytone codec round-trip:');
     check('Anytone 2Tone encode/decode new rows = OEM capture bytes', e.toString('hex') === '10279d3a00000000454e433100000000' && d.toString('hex') === '7517282301444543310000000000000000000000000000000000000000000000');
   }
   check('Anytone Analog Address Book record = OEM capture (nibbles @0, count @7, name @8)', encodeAnytoneDtmf(Buffer.alloc(0x18, 0), { index: 0, number: '12345', name: 'AB1' } as any).toString('hex') === '123450000000000541423100000000000000000000000000');
+  { // Channel DMR MODE / Slot Suit / APRS / encryption type — OEM CSV-import write capture 2026-12-21
+    const base = Buffer.alloc(64, 0); base[0x34] = 0x02;   // DMO/simplex (Through Mode on)
+    const c0 = parseAnytoneChannel(base, 1, 0);
+    const enc = (p: any) => encodeAnytoneChannel(base, { ...c0, ...p });
+    check('Anytone channel DMR MODE: Repeater clears 0x34 b1; DCDM sets 0x21 b2; TS split sets 0x21 b3 (= OEM)', c0.dmrMode === 0 && enc({ dmrMode: 1 })[0x34] === 0 && enc({ dmrMode: 2 })[0x21] === 0x04 && enc({ dmrMode: 2 })[0x34] === 0x02 && enc({ dmrMode: 3 })[0x21] === 0x08);
+    const e = enc({ slotSuit: true, encEnhanced: true, aprsReportType: 2, anaAprsPtt: 2, digAprsPtt: 1, digAprsReportCh: 4, anaAprsMute: true });
+    check('Anytone channel Slot Suit 0x21 b4, Enhanced 0x21 b6, APRS 0x35–0x38, Ana Aprs Mute 0x3b b3 (= OEM)', e[0x21] === 0x50 && e[0x35] === 2 && e[0x36] === 2 && e[0x37] === 1 && e[0x38] === 4 && e[0x3b] === 0x08);
+    check('Anytone channel no-op byte-identical incl. new fields', enc({}).equals(base));
+  }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);
     const d = parseAnytoneDtmfSettings(r);

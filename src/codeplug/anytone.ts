@@ -122,7 +122,14 @@ export interface AnytoneChannel {
   smsForbid: boolean;     // SMS Forbid @0x3b bit2
   freqCorrection: number; // Correct Frequency [Hz]  @0x39 signed ×10
   reverse: boolean;       // Reverse (swap RX/TX) @0x09 bit4
-  slotSuit: boolean;      // DCDM / Simplex TDMA (qdmr simplexTDMA / enableDCDM) @0x21 bit2
+  slotSuit: boolean;      // OEM "Slot Suit" @0x21 bit4 (OEM CSV-import + write capture 2026-12-21; was wrongly bit2 = DCDM)
+  dmrMode?: number;       // OEM "DMR MODE": 0 DMO/simplex (0x34 b1 set) · 1 Repeater (0x34 b1 clear) · 2 DCDM/Double Slot (0x21 b2) · 3 DCDM TS split (0x21 b3)
+  encEnhanced?: boolean;  // OEM "Digital Encryption" Normal/Enhanced Encryption @0x21 bit6
+  aprsReportType?: number;   // APRS Report Type @0x35: Off / Analog / Digital
+  anaAprsPtt?: number;       // Analog APRS PTT Mode @0x36: Off / Start Of Transmission / End Of Transmission
+  digAprsPtt?: number;       // Digital APRS PTT Mode @0x37: Off / On
+  digAprsReportCh?: number;  // Digital APRS Report Channel @0x38 (shown +1)
+  anaAprsMute?: boolean;     // Ana Aprs Mute @0x3b bit3
   aprsReportFreq: number; // Analog APRS Report Freq index @0x3c
   txColorCode?: number;   // separate TX color code — lives in the channel EXTENSION element (ch+0x2000, @0x03)
   r5toneBot?: number;     // Custom CTCSS R5toneBot — extension @0x00
@@ -169,6 +176,8 @@ function chName(rec: Buffer): string {
   return s;   // keep leading/trailing spaces exactly as stored (the OEM shows them; trimming shifted " Kingman GMRS" on re-encode)
 }
 
+/** OEM DMR MODE from its three bits (OEM CSV decode of probe images, 2026-12-21). */
+function dmrModeOf(rec: Buffer): number { return (rec[0x21] >> 3) & 1 ? 3 : (rec[0x21] >> 2) & 1 ? 2 : ((rec[0x34] >> 1) & 1) ? 0 : 1; }
 export function parseAnytoneChannel(rec: Buffer, num: number, index: number): AnytoneChannel {
   const b8 = rec[8];
   const repMode = (b8 >> 6) & 3;   // 0 simplex / 1 TXpos / 2 TXneg
@@ -219,7 +228,11 @@ export function parseAnytoneChannel(rec: Buffer, num: number, index: number): An
     smsForbid: ((rec[0x3b] >> 2) & 1) === 1,
     freqCorrection: (((rec[0x39] << 24) >> 24)) * 10,
     reverse: ((rec[9] >> 4) & 1) === 1,
-    slotSuit: ((rec[0x21] >> 2) & 1) === 1,
+    slotSuit: ((rec[0x21] >> 4) & 1) === 1,
+    dmrMode: dmrModeOf(rec),
+    encEnhanced: ((rec[0x21] >> 6) & 1) === 1,
+    aprsReportType: rec[0x35], anaAprsPtt: rec[0x36], digAprsPtt: rec[0x37], digAprsReportCh: rec[0x38],
+    anaAprsMute: ((rec[0x3b] >> 3) & 1) === 1,
     aprsReportFreq: rec[0x3c],
   };
 }
@@ -258,7 +271,13 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[0x1d] = c.twoToneID & 0xff; rec[0x1e] = c.fiveToneID & 0xff; rec[0x1f] = c.dtmfID & 0xff;
   rec[0x12] = c.twoToneDecode & 0xff;   // 2-Tone decode index
   rec[32] = (rec[32] & ~0x0f) | (c.colorCode & 0x0f);
-  rec[33] = (rec[33] & ~0xa7) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.slotSuit ? 0x04 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21
+  const prevMode = dmrModeOf(rec);
+  rec[33] = (rec[33] & ~0xb3) | (c.slot2 ? 0x01 : 0) | (c.smsConfirm ? 0x02 : 0) | (c.slotSuit ? 0x10 : 0) | (c.rxAPRS ? 0x20 : 0) | (c.workAlone ? 0x80 : 0);  // 0x21 (b2/b3 = DMR MODE, b6 = enc type)
+  if (c.encEnhanced !== undefined) rec[33] = (rec[33] & ~0x40) | (c.encEnhanced ? 0x40 : 0);
+  if (c.dmrMode !== undefined && c.dmrMode !== prevMode) {   // OEM write capture: Repeater clears 0x34 b1; DCDM sets 0x21 b2; TS split sets 0x21 b3
+    rec[33] &= ~0x0c; rec[0x34] |= 0x02;
+    if (c.dmrMode === 1) rec[0x34] &= ~0x02; else if (c.dmrMode === 2) rec[33] |= 0x04; else if (c.dmrMode === 3) rec[33] |= 0x08;
+  }
   rec[0x34] = (rec[0x34] & ~0x1d) | (c.ranging ? 0x01 : 0) | (c.excludeRoaming ? 0x04 : 0) | (c.dataAckDisable ? 0x08 : 0) | (c.autoScan ? 0x10 : 0);
   // 0x3b: multipleKey(0) randomKey(1) sms(2) [mute@3 kept] talkerAlias(4) extendEncType(5)
   rec[0x3b] = (rec[0x3b] & ~0x37) | (c.multipleKey ? 0x01 : 0) | (c.randomKey ? 0x02 : 0) | (c.smsForbid ? 0x04 : 0) | (c.talkerAlias ? 0x10 : 0) | (c.extendEncType ? 0x20 : 0);
@@ -266,6 +285,11 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   rec[0x39] = Math.round((c.freqCorrection || 0) / 10) & 0xff;         // signed freq correction (×10 Hz)
   rec[0x3d] = c.arc4KeyIndex & 0xff;                                    // ARC4 key index
   rec[0x3c] = c.aprsReportFreq & 0xff;                                  // Analog APRS Report Freq index
+  if (c.aprsReportType !== undefined) rec[0x35] = c.aprsReportType & 0xff;
+  if (c.anaAprsPtt !== undefined) rec[0x36] = c.anaAprsPtt & 0xff;
+  if (c.digAprsPtt !== undefined && (c.digAprsPtt !== 0) !== (rec[0x37] !== 0)) rec[0x37] = c.digAprsPtt ? 1 : 0;   // OEM shows any non-0 as On — keep the radio's byte unless toggled
+  if (c.digAprsReportCh !== undefined) rec[0x38] = c.digAprsReportCh & 0xff;
+  if (c.anaAprsMute !== undefined) rec[0x3b] = (rec[0x3b] & ~0x08) | (c.anaAprsMute ? 0x08 : 0);
   // name[16] @35, zero-filled
   const nm = Buffer.alloc(16, 0x00);
   Buffer.from((c.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 16), 'ascii').copy(nm);

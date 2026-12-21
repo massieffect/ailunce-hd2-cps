@@ -2777,7 +2777,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
       fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
       extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
       randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
-      txColorCode: c.txColorCode ?? c.colorCode, reverse: c.reverse, slotSuit: c.slotSuit, aprsReportFreq: c.aprsReportFreq, r5toneBot: c.r5toneBot, r5toneEot: c.r5toneEot,
+      txColorCode: c.txColorCode ?? c.colorCode, reverse: c.reverse, slotSuit: c.slotSuit, dmrMode: c.dmrMode, encEnhanced: c.encEnhanced, aprsReportType: c.aprsReportType, anaAprsPtt: c.anaAprsPtt, digAprsPtt: c.digAprsPtt, digAprsReportCh: c.digAprsReportCh, anaAprsMute: c.anaAprsMute, aprsReportFreq: c.aprsReportFreq, r5toneBot: c.r5toneBot, r5toneEot: c.r5toneEot,
     })) as unknown as Channel[];
     // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
     const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
@@ -7063,7 +7063,9 @@ function openVfoModal(which: 'A' | 'B') {
 
 // Anytone D878UVII+ / GD-AT10G channel editor — fields match the anytone write mapping (name, rx/tx,
 // modeCode, pwCode, bwCode, rxTone/txTone, colorCode, slot, txContact, scanAdd).
-const ANY_ADMIT: [number, string][] = [[0, 'Always'], [1, 'Channel Free'], [2, 'Different CC'], [3, 'Same CC']];
+const ANY_ADMIT: [number, string][] = [[0, 'Always'], [1, 'ChannelFree'], [2, 'Different Color Code'], [3, 'Same Color Code']];   // digital "TX Permit" (OEM CSV probe)
+const ANY_BUSYLOCK: [number, string][] = [[0, 'Off'], [1, 'Different CDT'], [2, 'Channel Free']];   // analog "Busy Lock" (OEM CSV probe: 1 Different CDT, 2 Channel Free)
+const ANY_DMRMODE_OEM: [number, string][] = [[0, 'DMO/simplex'], [1, 'Repeater'], [2, 'DCDM/Double Slot'], [3, 'DCDM TS split']];   // OEM DMR MODE dropdown (Default Channel Information)
 const ANY_DMRMODE: [number, string][] = [[0, 'Simplex'], [1, 'Positive (+)'], [2, 'Negative (−)']];
 const ANY_SQUELCH: [number, string][] = [[0, 'Carrier'], [1, 'CTCSS/DCS']];
 const ANY_OPTSIG: [number, string][] = [[0, 'Off'], [1, 'DTMF'], [2, '2Tone'], [3, '5Tone']];
@@ -7080,41 +7082,47 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
     <div class="form4">
       ${fieldRow('Channel Name', `<input type="text" maxlength="16" data-f="name" value="${esc(c.name)}">`)}
       ${fieldRow('Channel Type', sel('modeCode', ANY_MODES, c.modeCode))}
-      ${fieldRow('RX Frequency (MHz)', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
-      ${fieldRow('TX Frequency (MHz)', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
-      ${fieldRow('Correct Frequency [Hz]', `<input type="number" step="10" data-f="freqCorrection" value="${c.freqCorrection ?? 0}" style="width:90px">`)}
-      ${fieldRow('TX Power', sel('pwCode', ANY_PWS, c.pwCode))}
+      ${fieldRow('Receive Frequency', `<input type="number" step="0.00001" data-f="rxMHz" value="${c.rxMHz || ''}">`)}
+      ${fieldRow('Transmit Frequency', `<input type="number" step="0.00001" data-f="txMHz" value="${c.txMHz || ''}">`)}
+      ${fieldRow('Correct Frequency[Hz]', `<input type="number" step="10" data-f="freqCorrection" value="${c.freqCorrection ?? 0}" style="width:90px">`)}
+      ${fieldRow('Transmit Power', sel('pwCode', ANY_PWS, c.pwCode))}
       ${fieldRow('Band Width', sel('bwCode', ANY_BWS, c.bwCode))}
-      ${fieldRow('TX Permit', sel('admit', ANY_ADMIT, c.admit))}
-      ${fieldRow('DMR Mode', sel('repeaterMode', ANY_DMRMODE, c.repeaterMode))}
+      ${Number(c.modeCode ?? 0) === 0 ? fieldRow('Busy Lock', sel('admit', ANY_BUSYLOCK, c.admit)) : fieldRow('TX Permit', sel('admit', ANY_ADMIT, c.admit))}
+      ${fieldRow('DMR MODE', sel('dmrMode', ANY_DMRMODE_OEM, c.dmrMode ?? 0))}
       ${fieldRow('PTT Prohibit', chk('rxOnly', c.rxOnly))}
-      ${fieldRow('Talk Around', chk('talkaround', c.talkaround))}
+      ${fieldRow('Talk Around(Simplex)', chk('talkaround', c.talkaround))}
       ${fieldRow('Work Alone', chk('workAlone', c.workAlone))}
       ${fieldRow('Reverse', chk('reverse', c.reverse))}
       ${fieldRow('Auto Scan', chk('autoScan', c.autoScan))}
       ${fieldRow('Scan List', sel('scanListIndex', [[255, 'None'] as [number, string], ...(anyScanLists as any[]).map((s: any, i) => [i, String(s.name || `Scan ${i + 1}`)] as [number, string])], c.scanListIndex ?? 255))}
       ${fieldRow('APRS RX', chk('rxAPRS', c.rxAPRS))}
       ${fieldRow('Analog APRS Report Freq', numIn('aprsReportFreq', c.aprsReportFreq, 7))}
-      ${fieldRow('Exclude from Roaming', chk('excludeRoaming', c.excludeRoaming))}
+      ${fieldRow('Exclude channel from roaming', chk('excludeRoaming', c.excludeRoaming))}
+      ${fieldRow('APRS Report Type', sel('aprsReportType', [[0, 'Off'], [1, 'Analog'], [2, 'Digital']], c.aprsReportType ?? 0))}
+      ${fieldRow('Analog APRS PTT Mode', sel('anaAprsPtt', [[0, 'Off'], [1, 'Start Of Transmission'], [2, 'End Of Transmission']], c.anaAprsPtt ?? 0))}
+      ${fieldRow('Digital APRS PTT Mode', sel('digAprsPtt', [[0, 'Off'], [1, 'On']], c.digAprsPtt ? 1 : 0))}
+      ${fieldRow('Digital APRS Report Channel', sel('digAprsReportCh', Array.from({ length: 8 }, (_, i) => [i, String(i + 1)] as [number, string]), c.digAprsReportCh ?? 0))}
+      ${fieldRow('Ana Aprs Mute', chk('anaAprsMute', !!c.anaAprsMute))}
     </div>
     <div class="sec">Digital (DMR)</div>
     <div class="form4">
-      ${fieldRow('Contact (TX)', sel('txContact', ctOpts, c.txContact))}
+      ${fieldRow('Contact', sel('txContact', ctOpts, c.txContact))}
       ${fieldRow('Radio ID', sel('radioId', ridOpts, c.radioId))}
       ${fieldRow('RX Color Code', `<input type="number" min="0" max="15" data-f="colorCode" value="${c.colorCode ?? 0}" style="width:70px">`)}
       ${fieldRow('TX Color Code', `<input type="number" min="0" max="15" data-f="txColorCode" value="${c.txColorCode ?? c.colorCode ?? 0}" style="width:70px">`)}
-      ${fieldRow('Time Slot', sel('slot', [[0, 'Slot 1'], [1, 'Slot 2']], c.slot))}
+      ${fieldRow('Slot', sel('slot', [[0, 'Slot1'], [1, 'Slot2']], c.slot))}
       ${fieldRow('Receive Group List', sel('rxGroupIndex', rgOpts, c.rxGroupIndex))}
       ${fieldRow('DataACK Disable', chk('dataAckDisable', c.dataAckDisable))}
       ${fieldRow('SMS Confirmation', chk('smsConfirm', c.smsConfirm))}
       ${fieldRow('Call Confirmation', chk('callConfirm', c.callConfirm))}
       ${fieldRow('Ranging', chk('ranging', c.ranging))}
-      ${fieldRow('DCDM / Simplex TDMA', chk('slotSuit', c.slotSuit))}
+      ${fieldRow('Slot Suit', chk('slotSuit', c.slotSuit))}
       ${fieldRow('Send Talker Alias', chk('talkerAlias', c.talkerAlias))}
     </div>
     <div class="sec">Encryption</div>
     <div class="form4">
       ${fieldRow('Extend Encryption', sel('extendEncType', [[0, 'AES'], [1, 'ARC4']], c.extendEncType))}
+      ${fieldRow('Digital Encryption', sel('encEnhanced', [[0, 'Normal Encryption'], [1, 'Enhanced Encryption']], c.encEnhanced ? 1 : 0))}
       ${fieldRow('AES Digital Encryption', numIn('aesKeyIndex', c.aesKeyIndex))}
       ${fieldRow('ARC4 Encryption Code', numIn('arc4KeyIndex', c.arc4KeyIndex))}
       ${fieldRow('Multiple Key', chk('multipleKey', c.multipleKey))}
@@ -7123,17 +7131,17 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
     </div>
     <div class="sec">Analog (FM)</div>
     <div class="form4">
-      ${fieldRow('CTCSS/DCS Decode (RX)', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('CTCSS/DCS Encode (TX)', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
+      ${fieldRow('CTCSS/DCS Decode', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
+      ${fieldRow('CTCSS/DCS Encode', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
       ${fieldRow('Squelch Mode', sel('squelchMode', ANY_SQUELCH, c.squelchMode))}
       ${fieldRow('Optional Signal', sel('optSignal', ANY_OPTSIG, c.optSignal))}
       ${fieldRow('PTT ID', sel('pttID', ANY_PTTID, c.pttID))}
       ${fieldRow('DTMF ID', numIn('dtmfID', c.dtmfID))}
       ${fieldRow('2Tone ID', numIn('twoToneID', c.twoToneID))}
-      ${fieldRow('2Tone Decode', numIn('twoToneDecode', c.twoToneDecode))}
+      ${fieldRow('2TONE Decode', numIn('twoToneDecode', c.twoToneDecode))}
       ${fieldRow('5Tone ID', numIn('fiveToneID', c.fiveToneID))}
-      ${fieldRow('Custom CTCSS BOT (5Tone)', numIn('r5toneBot', c.r5toneBot ?? 0))}
-      ${fieldRow('Custom CTCSS EOT (5Tone)', numIn('r5toneEot', c.r5toneEot ?? 0))}
+      ${fieldRow('R5toneBot', numIn('r5toneBot', c.r5toneBot ?? 0))}
+      ${fieldRow('R5ToneEot', numIn('r5toneEot', c.r5toneEot ?? 0))}
     </div>`;
 }
 // Retevis RT97S GMRS repeater channel editor — exactly the OEM RT97 Channel page columns:
@@ -7623,7 +7631,7 @@ $('write').onclick = async () => {
         dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
         extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
         randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,
-        txColorCode: x.txColorCode, reverse: x.reverse, slotSuit: x.slotSuit, aprsReportFreq: x.aprsReportFreq, r5toneBot: x.r5toneBot, r5toneEot: x.r5toneEot,
+        txColorCode: x.txColorCode, reverse: x.reverse, slotSuit: x.slotSuit, dmrMode: x.dmrMode, encEnhanced: x.encEnhanced, aprsReportType: x.aprsReportType, anaAprsPtt: x.anaAprsPtt, digAprsPtt: x.digAprsPtt, digAprsReportCh: x.digAprsReportCh, anaAprsMute: x.anaAprsMute, aprsReportFreq: x.aprsReportFreq, r5toneBot: x.r5toneBot, r5toneEot: x.r5toneEot,
       }; });
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices

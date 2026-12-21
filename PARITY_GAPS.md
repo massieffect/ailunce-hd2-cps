@@ -270,6 +270,18 @@ planned edits (0 other bytes). The OEM CPS then read the radio clean and showed 
 its bytes passed). Restored with `~/massi-config/tools/at878_unit_restore.mts` (whole units, write-only session) → verified
 byte-identical. ⚠ Lesson: opening a session while the radio is still re-enumerating after END (< ~30 s) left it stuck in PC mode
 until a power cycle — the restore tool now waits 35 s before verifying.
+**✅ Channel editor — OEM fields mapped via the OEM's own CSV Export/Import (2026-12-21).** The OEM channel dialog crashes under Wine
+(VB6 run-time error 7), so the oracle is **Tool ▸ Export** (all 25 sections as CSV = the OEM's decode; `~/massi-config/tools/
+at878_oemexport.sh`) + **Tool ▸ Import** of an edited Channel.CSV then Program ▸ Write to the fake radio (= OEM encode). Massi's decode
+of all 200 channels already matched the OEM on every mapped column. Fixed/added: **DMR MODE** (OEM dropdown DMO/simplex · Repeater ·
+DCDM/Double Slot · DCDM TS split = 0x34 b1 set / 0x34 b1 clear / 0x21 b2 / 0x21 b3 — OEM write: each choice flips only its bit;
+CSV "Through Mode" is a derived view), **Slot Suit = 0x21 bit4** (Massi had put its checkbox on bit2 = DCDM), **Digital Encryption
+Normal/Enhanced = 0x21 bit6** (missing), **APRS Report Type 0x35** (Off/Analog/Digital), **Analog APRS PTT Mode 0x36** (Off/Start Of
+Transmission/End Of Transmission), **Digital APRS PTT Mode 0x37**, **Digital APRS Report Channel 0x38**, **Ana Aprs Mute 0x3b b3**,
+and **Busy Lock** for analog (Off / Different CDT / Channel Free — Massi showed the digital TX Permit list on analog channels). OEM
+labels throughout (Receive/Transmit Frequency, Transmit Power, Talk Around(Simplex), Slot, R5toneBot/R5ToneEot — Massi called those
+"Custom CTCSS"). Massi replay of the OEM import = OEM capture on every edited byte (12,800 bytes compared; the only diffs are unused
+bits I injected that the OEM zeroes); no-op 0; 3 verify anchors. Layout reference = Tool ▸ Default Channel Information (same form).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

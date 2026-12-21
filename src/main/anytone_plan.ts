@@ -21,10 +21,11 @@ import {
 import type { AnytoneCodeplug } from './anytone.js';
 import {
   CH_BITMAP_ADDR, ZSL_BITMAP_ADDR, ZONE_BIT_OFF, SCANL_BIT_OFF, RADIOID_BIT_OFF, GLIST_BITMAP, CONTACT_BITMAP_ADDR, NCONTACTS,
-  CONTACT_INDEX_BASE, CONTACT_IDTABLE_878, contactMapKey, EXT_SETTINGS_BASE, ZONE_A_OFF, ZONE_B_OFF, OEM_NEW_CHANNEL, OEM_NEW_CHANNEL_EXT,
+  CONTACT_INDEX_BASE, CONTACT_IDTABLE_878, contactMapKey, EXT_SETTINGS_BASE, MASTERID_BASE, GPSROAM_BASE, encodeAnytoneMasterId, encodeAnytoneGpsRoam, type AnytoneMasterId, type AnytoneGpsRoam, ZONE_A_OFF, ZONE_B_OFF, OEM_NEW_CHANNEL, OEM_NEW_CHANNEL_EXT,
 } from '../codeplug/anytone.js';
 
 export interface AnytoneWritePayload {
+  masterId?: AnytoneMasterId; gpsRoam?: AnytoneGpsRoam[];
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
@@ -214,6 +215,12 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     const ext = encodeAnytoneSettings(lp.rawExt, payload.settings, 'ext');
     for (let o = 0x20; o < ext.length; o += 16) if (!ext.subarray(o, o + 16).equals(lp.rawExt.subarray(o, o + 16))) norm.extra.push({ addr: EXT_SETTINGS_BASE + o, data: Buffer.from(ext.subarray(o, o + 16)) });
   }
+  // Master Id / GPS Roaming (whole-unit rewrite keeps every neighbour — radio IDs share the Master Id unit)
+  const diff16 = (base: number, oldB: Buffer, newB: Buffer) => { for (let o = 0; o < newB.length; o += 16) if (!newB.subarray(o, o + 16).equals(oldB.subarray(o, o + 16))) norm.extra.push({ addr: base + o, data: Buffer.from(newB.subarray(o, o + 16)) }); };
+  const masterIdRec = payload.masterId && lp.rawMasterId ? encodeAnytoneMasterId(lp.rawMasterId, payload.masterId) : undefined;
+  if (masterIdRec) diff16(MASTERID_BASE, lp.rawMasterId, masterIdRec);
+  const gpsRoamRec = payload.gpsRoam && lp.rawGpsRoam ? encodeAnytoneGpsRoam(lp.rawGpsRoam, payload.gpsRoam) : undefined;
+  if (gpsRoamRec) diff16(GPSROAM_BASE, lp.rawGpsRoam, gpsRoamRec);
   const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
   const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
@@ -302,6 +309,8 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     // structural baselines: apply every bitmap/table write to the cached raw buffers, then adopt the final lists
     const applyTo = (base: number, buf: Buffer) => { for (const w of norm.extra) if (w.addr >= base && w.addr + 16 <= base + buf.length) w.data.copy(buf, w.addr - base); };
     if (lp.rawExt) applyTo(EXT_SETTINGS_BASE, lp.rawExt);
+    if (masterIdRec) { lp.rawMasterId = masterIdRec; lp.masterId = payload.masterId!; }
+    if (gpsRoamRec) { lp.rawGpsRoam = gpsRoamRec; lp.gpsRoam = payload.gpsRoam!.map((g) => ({ ...g })); }
     applyTo(CH_BITMAP_ADDR, lp.rawChBm); applyTo(ZSL_BITMAP_ADDR, lp.rawZsl); applyTo(GLIST_BITMAP, lp.rawGlBm); applyTo(CONTACT_BITMAP_ADDR, lp.rawCtBm);
     if (payload.channels) lp.channels = payload.channels.map((c) => ({ ...c }));   // includes channels re-pointed by a contact compaction
     if (payload.zones) lp.zones = payload.zones.map((z) => ({ ...z }));

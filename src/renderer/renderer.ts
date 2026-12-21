@@ -396,7 +396,15 @@ function selectView(view: string) {
 // Codeplug file extension per radio: the DM-32 reads/writes .data; the HD2/others use .json.
 function codeplugExt(): string { return currentRadioModel() === 'dm32' ? '.data' : '.json'; }
 document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
-  item.addEventListener('click', () => { if (item.dataset.view) selectView(item.dataset.view); }));
+  item.addEventListener('click', () => {
+    if (item.dataset.view) selectView(item.dataset.view);
+    // OEM pages that combine a list with its settings (5Tone / 2Tone Setting): show the companion section too
+    if (item.dataset.also) { const sec = document.getElementById('view-' + item.dataset.also); if (sec) sec.hidden = false; }
+    // OEM Encryption Code / AES / ARC4 are three tree nodes → one editor with the matching view
+    if (item.dataset.anyenc) { anyEncView = item.dataset.anyenc as EncView; const sel = document.getElementById('anyEncType') as HTMLSelectElement | null; if (sel) sel.value = anyEncView; renderAnytoneEnc();
+      document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active')); item.classList.add('active'); }
+    if (item.dataset.view && /^any(LocalInfo|GpsRoam|MasterId|DigContacts|Friends)$/.test(item.dataset.view)) renderAnyNewPage(item.dataset.view);
+  }));
 
 // MOTOTRBO typed Contacts / RX-Group sub-nodes (mirror the OEM tree: Contacts → MDC/Quik-Call II/Digital/
 // Capacity Plus/Phone; RX Group Lists → Digital/Capacity Plus). Each node shows the same view filtered to its
@@ -2577,6 +2585,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsDirty = false; renderAnySms();
     anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false; renderAnyStatus();
     anyAlarm = r.alarm ? { ...(r.alarm as any) } : {}; anyAlarmDirty = false; renderAnyAlarm();
+    if (r.masterId) anyMasterId = { ...(r.masterId as any) }; if (r.gpsRoam) anyGpsRoam = (r.gpsRoam as any[]).map((g) => ({ ...g })); if (r.localInfo) anyLocalInfo = { ...(r.localInfo as any) }; anyMasterIdDirty = anyGpsRoamDirty = false;
     anyAprs = r.aprs ?? {}; anyAprsDirty = false; renderAnytoneAprs();
     anyTalkAlias = (r as any).talkAlias ?? talkAliasDefaults(); anyTalkAliasDirty = false; renderAnytoneTalkAlias();
     channels = anytoneBase.map((c: any) => ({
@@ -7414,7 +7423,7 @@ $('write').onclick = async () => {
   }
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty
         && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
@@ -7477,11 +7486,13 @@ $('write').onclick = async () => {
     if (anySmsDirty) payload.sms = anySms.map((m) => (m || '').slice(0, 99)).filter((m) => m.length > 0);
     if (anyStatusDirty) payload.statusMsgs = anyStatus.map((m) => (m || '').slice(0, 32)).filter((m) => m.length > 0);
     if (anyAlarmDirty && anyAlarm) payload.alarm = anyAlarm;
+    if (anyMasterIdDirty) (payload as any).masterId = anyMasterId;
+    if (anyGpsRoamDirty) (payload as any).gpsRoam = anyGpsRoam;
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     anyAdoptRefreshed((r as any).refreshed);
-    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
     if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
@@ -10161,6 +10172,47 @@ function renderAnyOptional(): void {
 async function loadAnytoneSchemaOnly(gd: boolean): Promise<void> {
   try { const r = await window.radio.anytoneSchema(gd); if (!r?.ok || channels.length) return;
     v1SettingsSchema = r.settingsSchema as V1SettingField[]; v1Settings = {}; settingsRadioLabel = RADIO_NAMES[currentRadioModel()] ?? 'Anytone'; renderV1Settings(); } catch { /* main too old */ }
+}
+
+
+// ── D878 OEM pages added 2026-12-21: Master Id, GPS Roaming, Local Information (read-only, as in the OEM), Digital Contact List / Friends List
+let anyMasterId: any = { id: 0, used: false, name: '' }, anyMasterIdDirty = false;
+let anyGpsRoam: any[] = Array.from({ length: 32 }, () => ({ on: false, zone: 0xff, latDeg: 0, latMin: 0, latMark: 0, south: false, lonDeg: 0, lonMin: 0, lonMark: 0, west: false, radius: 0 })), anyGpsRoamDirty = false;
+let anyLocalInfo: any = { producedDate: '', description: '' };
+function renderAnyNewPage(view: string): void {
+  const host = document.getElementById('view-' + view); if (!host) return;
+  const ro = (v: string) => `<input value="${esc(v)}" readonly style="width:240px">`;
+  if (view === 'anyMasterId') {
+    host.innerHTML = `<h2 style="margin-top:0">Master Id</h2><fieldset><legend>Mastid ID Edit</legend><div class="form4" style="grid-template-columns:max-content 1fr">
+      <label>Mastid ID</label><input id="amId" type="number" min="0" max="16776415" value="${Number(anyMasterId.id) || 0}" style="width:160px">
+      <label>Mastid ID Name</label><input id="amName" maxlength="16" value="${esc(anyMasterId.name ?? '')}" style="width:220px">
+      <label></label><label style="justify-self:start;display:flex;gap:6px;align-items:center"><input id="amUsed" type="checkbox"${anyMasterId.used ? ' checked' : ''}> Used</label></div></fieldset>`;
+    const upd = () => { anyMasterId = { id: Number(($('amId') as HTMLInputElement).value) || 0, name: ($('amName') as HTMLInputElement).value, used: ($('amUsed') as HTMLInputElement).checked }; anyMasterIdDirty = true; };
+    ['amId', 'amName', 'amUsed'].forEach((id) => $(id).addEventListener('change', upd));
+  } else if (view === 'anyGpsRoam') {
+    const zopt = (v: number) => `<option value="255"${v === 255 ? ' selected' : ''}>Off</option>` + (zones as any[]).map((z, i) => { const k = z._k ?? i; return `<option value="${k}"${k === v ? ' selected' : ''}>${esc(z.name || 'Zone ' + (i + 1))}</option>`; }).join('');
+    const num = (i: number, f: string, max: number, w = 56) => `<input type="number" min="0" max="${max}" data-gr="${i}:${f}" value="${anyGpsRoam[i][f]}" style="width:${w}px">`;
+    host.innerHTML = `<h2 style="margin-top:0">GPS Roaming</h2><div class="gridwrap"><table class="grid"><thead><tr><th>No.</th><th>OnOff</th><th>Zone</th><th>Latitude Degree</th><th>Latitude Minute</th><th>LatiMinMark</th><th>North or South</th><th>Longtitude Degree</th><th>Longtitude Minute</th><th>LongiMinMark</th><th>East or West</th><th>Radius(Meter)</th></tr></thead><tbody>${anyGpsRoam.map((g, i) => `<tr>
+      <td class="num">${i + 1}</td><td><select data-gr="${i}:on"><option value="0"${g.on ? '' : ' selected'}>off</option><option value="1"${g.on ? ' selected' : ''}>on</option></select></td><td><select data-gr="${i}:zone">${zopt(g.zone)}</select></td>
+      <td>${num(i, 'latDeg', 90)}</td><td>${num(i, 'latMin', 59)}</td><td>${num(i, 'latMark', 99)}</td><td><select data-gr="${i}:south"><option value="0"${g.south ? '' : ' selected'}>N</option><option value="1"${g.south ? ' selected' : ''}>S</option></select></td>
+      <td>${num(i, 'lonDeg', 180)}</td><td>${num(i, 'lonMin', 59)}</td><td>${num(i, 'lonMark', 99)}</td><td><select data-gr="${i}:west"><option value="0"${g.west ? '' : ' selected'}>E</option><option value="1"${g.west ? ' selected' : ''}>W</option></select></td>
+      <td>${num(i, 'radius', 99999999, 90)}</td></tr>`).join('')}</tbody></table></div>`;
+    host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-gr]').forEach((el) => el.addEventListener('change', () => { const [i, f] = el.dataset.gr!.split(':'); const v = Number(el.value) || 0;
+      anyGpsRoam[+i][f] = (f === 'on' || f === 'south' || f === 'west') ? v === 1 : v; anyGpsRoamDirty = true; }));
+  } else if (view === 'anyLocalInfo') {
+    host.innerHTML = `<h2 style="margin-top:0">Local Information</h2><fieldset><legend>Embedded Message</legend><div class="form4" style="grid-template-columns:max-content 1fr">
+      <label>Manufacture Code</label>${ro('')}<label>Area Code</label>${ro('')}<label>Radio Type</label>${ro('D878UVII')}
+      <label>Frequency</label><textarea readonly rows="3" style="width:240px">UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)</textarea>
+      <label>Serial Number</label>${ro('')}<label>Producted Date</label>${ro(anyLocalInfo.producedDate ?? '')}<label>Maintained Date</label>${ro('')}
+      <label>Maintained Description</label><textarea readonly rows="4" style="width:240px">${esc(anyLocalInfo.description ?? '')}</textarea></div></fieldset>
+      <fieldset><legend>Dealer Information</legend><div class="form4" style="grid-template-columns:max-content 1fr"><label>Dealer Code</label>${ro('')}<label>Stock Date</label>${ro('')}<label>Sell Date</label>${ro('')}<label>Seller</label>${ro('')}</div></fieldset>
+      <p class="muted" style="font-size:12px">Embedded Message information about the radio. As in the OEM CPS, it can't be changed here.</p>`;
+  } else if (view === 'anyDigContacts') {
+    host.innerHTML = `<h2 style="margin-top:0">Digital Contact List</h2><div class="gridwrap"><table class="grid"><thead><tr><th>No.</th><th>TG/DMR ID</th><th>Call Alert</th><th>Name</th><th>City</th><th>Call Type</th><th>Callsign</th><th>State/Prov</th><th>Country</th><th>Remarks</th></tr></thead><tbody></tbody></table></div>
+      <p class="muted" style="font-size:12px">Reading and writing the radio's Digital Contact List (the DMR-ID user database) isn't supported in Massi yet — use the OEM CPS for it for now.</p>`;
+  } else if (view === 'anyFriends') {
+    host.innerHTML = `<h2 style="margin-top:0">Friends List</h2><p class="muted" style="font-size:12px">Friends are picked from the Digital Contact List, which Massi can't read or write yet — use the OEM CPS for the Friends List for now.</p>`;
+  }
 }
 
 // ---- boot ----

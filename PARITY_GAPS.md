@@ -142,6 +142,13 @@ show Off), Priority Zone stored = zone slot − 1, TOT Off..240s, VOX Delay 0.5-
 0.0-5.0s, Mute timing 1-255minute, Sate ANA Sql 0-5, Ana Mic Gain 1-5 (no Auto on 3.06), FM Work Channel = existing FM channels.
 Settings no-op writes 0 bytes. Still open: Volume Bar + Satellite Location (unmapped); TX preamble duration — the OEM control is stuck at
 300ms and never reflects +0x1B (Massi keeps editing qdmr's +0x1B); Sate Aos Limit — the OEM writes ext 0x72 but reads it back as 0 (OEM bug).
+**✅ OEM tree + new pages (2026-12-21):** the D878 nav is now the OEM 3.06 tree (Common Setting / Digital / Analog, OEM labels and
+order; Status Message and the separate Key Function node removed — Key Function is an Optional Setting tab; 5Tone/2Tone Setting
+nodes show list + settings together; Encryption Code / AES / ARC4 are three nodes opening the matching view; "DTMF" list renamed
+Analog Address Book). New pages: **Master Id** (0x02582000, write matches the OEM's own captured write), **GPS Roaming** (0x02504000,
+32 rows, radius u32 LE @+0x0C confirmed by the OEM display), **Local Information** (read-only like the OEM: Producted Date @+0x40,
+Maintained Description @+0xB0; the other OEM fields are blank on his radio and unmapped). **Digital Contact List / Friends List**:
+OEM grid shown with an honest "not supported yet" note — building the DMR-ID user database is still open.
 **Remaining D878 pages — layouts found so far (2026-12-21, OEM display of Massi-patched images on the fake radio):**
 - **Master Id** = 0x02582000 (one 32-byte record): DMR ID 4-byte BCD @+0, Used flag @+4, name ASCII @+5 (OEM write capture).
 - **GPS Roaming** = 0x02504000, 32 entries × 0x20: OnOff @+0 (1 on), Zone @+1 (zone slot, 0xFF Off), Lat deg @+2, Lat min @+3,

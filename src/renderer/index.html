@@ -926,52 +926,55 @@
 
       <!-- Anytone D878UVII+ / Radioddity GD-AT10G -->
       <div id="navAny" hidden>
-        <div class="navhdr" id="navhdrD878">Anytone D878</div>
-        <div class="navitem" data-view="info">Radio Information</div>
-        <div class="navgrp collapsed" data-grp="anyBasic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="anyBasic">
-          <div class="navitem" data-view="settings">General Settings</div>
-          <div class="navitem" data-view="anyKeyFunc">Key Function</div>
-          <div class="navitem" data-view="anyHotKey">Hot Key</div>
-          <div class="navitem" data-view="anyAlarm">Alarm Setting</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="anyChan">Channels</div>
-        <div class="navsub collapsed" data-sub="anyChan">
-          <div class="navitem" data-view="channels">Channel List</div>
-          <div class="navitem" data-view="zones">Zone List</div>
+        <!-- 1:1 the OEM D878UVII CPS 3.06 tree (owner rule: each radio's tree = its vendor tree) -->
+        <div class="navhdr" id="navhdrD878">D878UVII</div>
+        <div class="navgrp" data-grp="anyCommon">Common Setting</div>
+        <div class="navsub" data-sub="anyCommon">
+          <div class="navitem" data-view="channels">Channel</div>
+          <div class="navitem" data-view="zones">Zone</div>
           <div class="navitem" data-view="scans">Scan List</div>
-          <div class="navitem" data-view="anyOffset">Auto Repeater Offset</div>
+          <div class="navitem" data-view="anyRoamCh">Roaming Channel</div>
+          <div class="navitem" data-view="anyRoamZone">Roaming Zone</div>
+          <div class="navitem" data-view="anyFm">FM</div>
+          <div class="navitem" data-view="anyOffset">Auto Repeater Offset Frequency</div>
+          <div class="navitem" data-view="info">Device information</div>
+          <div class="navitem" data-view="settings">Optional Setting</div>
+          <div class="navitem" data-view="anyAlarm">Alarm Setting</div>
+          <div class="navitem" data-view="anyLocalInfo">Local Information</div>
+          <div class="navitem" data-view="anyHotKey">Hot Key</div>
+          <div class="navitem" data-view="anyAprs">APRS</div>
+          <div class="navitem" data-view="anyGpsRoam">GPS Roaming</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyDigital">Digital</div>
         <div class="navsub collapsed" data-sub="anyDigital">
+          <div class="navitem" data-view="anyMasterId">Master Id</div>
           <div class="navitem" data-view="radioids">Radio ID List</div>
-          <div class="navitem" data-view="contacts">Contacts</div>
-          <div class="navitem" data-view="rxgroups">RX Group List</div>
-          <div class="navitem" data-view="anyRoamCh">Roaming Channel</div>
-          <div class="navitem" data-view="anyRoamZone">Roaming Zone</div>
-          <div class="navitem" data-view="anyEnc">Encryption</div>
-          <div class="navitem" data-view="anyTalkAlias">Talk Alias Settings</div>
+          <div class="navitem" data-view="contacts">Contact/Talk Group</div>
           <div class="navitem" data-view="anySms">Prefabricated SMS</div>
-          <div class="navitem" data-view="anyStatus">Status Message</div>
+          <div class="navitem" data-view="rxgroups">Receive Group Call List</div>
+          <div class="navitem" data-view="anyEnc" data-anyenc="BASIC">Encryption Code</div>
+          <div class="navitem" data-view="anyEnc" data-anyenc="AES">AES Encryption Code</div>
+          <div class="navitem" data-view="anyEnc" data-anyenc="ARC4">ARC4 Encryption Code</div>
+          <div class="navitem" data-view="anyDigContacts">Digital Contact List</div>
+          <div class="navitem" data-view="anyFriends">Friends List</div>
+          <div class="navitem" data-view="anyTalkAlias">Talk Alias Settings</div>
         </div>
         <div class="navgrp collapsed" data-grp="anyAnalog">Analog</div>
         <div class="navsub collapsed" data-sub="anyAnalog">
-          <div class="navitem" data-view="anyDtmf">DTMF</div>
+          <div class="navitem" data-view="anyDtmf">Analog Address Book</div>
+          <div class="navitem" data-view="any5tone" data-also="any5toneSet">5Tone Setting</div>
+          <div class="navitem" data-view="any2tone" data-also="any2toneSet">2Tone Setting</div>
           <div class="navitem" data-view="anyDtmfSet">DTMF Setting</div>
-          <div class="navitem" data-view="any2tone">2-Tone</div>
-          <div class="navitem" data-view="any2toneSet">2-Tone Setting</div>
-          <div class="navitem" data-view="any5tone">5-Tone</div>
-          <div class="navitem" data-view="any5toneSet">5-Tone Setting</div>
-          <div class="navitem" data-view="anyFm">FM Broadcast</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="anyAprs">APRS</div>
-        <div class="navsub collapsed" data-sub="anyAprs">
-          <div class="navitem" data-view="anyAprs">APRS</div>
         </div>
       </div>
     </nav>
 
     <main class="content">
+      <section id="view-anyLocalInfo" hidden></section>
+      <section id="view-anyGpsRoam" hidden></section>
+      <section id="view-anyMasterId" hidden></section>
+      <section id="view-anyDigContacts" hidden></section>
+      <section id="view-anyFriends" hidden></section>
       <section id="view-channels">
         <div id="chV1" hidden></div>
         <div class="frow" id="chGenHead" style="margin-bottom:8px"><h2 style="margin:0">Channel List</h2>

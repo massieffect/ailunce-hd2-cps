@@ -1177,3 +1177,39 @@ export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVa
   }
   return out;
 }
+
+// ========= D878 pages mapped 2026-12-21 (OEM display of Massi-patched images on the fake radio + OEM write capture) =========
+/** Digital ▸ Master Id: one 32-byte record — DMR ID 4-byte BCD (big-endian digits) @+0, Used flag @+4, name ASCII @+5. */
+export const MASTERID_BASE = 0x02582000, MASTERID_LEN = 0x20;
+export interface AnytoneMasterId { id: number; used: boolean; name: string }
+export function parseAnytoneMasterId(r: Buffer): AnytoneMasterId {
+  let id = 0; for (let i = 0; i < 4; i++) id = id * 100 + ((r[i] >> 4) & 0x0f) * 10 + (r[i] & 0x0f);
+  return { id, used: r[4] === 1, name: asciiAt(r, 5, 16) };
+}
+export function encodeAnytoneMasterId(orig: Buffer, m: AnytoneMasterId): Buffer {
+  const r = Buffer.from(orig.subarray(0, MASTERID_LEN));
+  let v = Math.max(0, Math.min(99999999, Math.floor(m.id))); for (let i = 3; i >= 0; i--) { const lo = v % 10; v = Math.floor(v / 10); const hi = v % 10; v = Math.floor(v / 10); r[i] = (hi << 4) | lo; }
+  r[4] = m.used ? 1 : 0; writeAscii(r, 5, 16, m.name ?? '');
+  return r;
+}
+/** Common Setting ▸ GPS Roaming: 32 entries × 0x20 — OnOff @+0, Zone @+1 (zone slot, 0xFF Off), Lat deg/min/min-mark @+2..4,
+ *  N/S @+5 (0 N, 1 S), Lon deg/min/min-mark @+6..8, E/W @+9 (0 E, 1 W), Radius (m) u32 LE @+0x0C. */
+export const GPSROAM_BASE = 0x02504000, GPSROAM_STRIDE = 0x20, GPSROAM_COUNT = 32;
+export interface AnytoneGpsRoam { on: boolean; zone: number; latDeg: number; latMin: number; latMark: number; south: boolean; lonDeg: number; lonMin: number; lonMark: number; west: boolean; radius: number }
+export function parseAnytoneGpsRoam(region: Buffer): AnytoneGpsRoam[] {
+  return Array.from({ length: GPSROAM_COUNT }, (_, i) => { const o = i * GPSROAM_STRIDE; const r = region;
+    return { on: r[o] === 1, zone: r[o + 1], latDeg: r[o + 2], latMin: r[o + 3], latMark: r[o + 4], south: r[o + 5] === 1, lonDeg: r[o + 6], lonMin: r[o + 7], lonMark: r[o + 8], west: r[o + 9] === 1, radius: r.readUInt32LE(o + 0x0c) }; });
+}
+export function encodeAnytoneGpsRoam(orig: Buffer, list: AnytoneGpsRoam[]): Buffer {
+  const r = Buffer.from(orig.subarray(0, GPSROAM_COUNT * GPSROAM_STRIDE)); const prev = parseAnytoneGpsRoam(r);
+  list.slice(0, GPSROAM_COUNT).forEach((g, i) => { if (JSON.stringify(prev[i]) === JSON.stringify(g)) return;   // raw-baseline: untouched rows keep their bytes
+    const o = i * GPSROAM_STRIDE; r[o] = g.on ? 1 : 0; r[o + 1] = g.zone & 0xff; r[o + 2] = g.latDeg & 0xff; r[o + 3] = g.latMin & 0xff; r[o + 4] = g.latMark & 0xff; r[o + 5] = g.south ? 1 : 0;
+    r[o + 6] = g.lonDeg & 0xff; r[o + 7] = g.lonMin & 0xff; r[o + 8] = g.lonMark & 0xff; r[o + 9] = g.west ? 1 : 0; r.writeUInt32LE(Math.max(0, Math.floor(g.radius)) >>> 0, o + 0x0c); });
+  return r;
+}
+/** Common Setting ▸ Local Information ("Embedded Message", read-only in the OEM): Producted Date @+0x40, Maintained Description @+0xB0. */
+export const LOCALINFO_BASE = 0x02fa0000, LOCALINFO_LEN = 0x100;
+export function parseAnytoneLocalInfo(r: Buffer): { producedDate: string; description: string } {
+  const txt = (o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = r[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
+  return { producedDate: txt(0x40, 16), description: txt(0xb0, 0x50) };
+}

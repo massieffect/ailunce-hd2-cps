@@ -44,6 +44,8 @@ import {
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP, GD_AES_BASE,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
   parseAnytoneTalkAlias, encodeAnytoneTalkAlias, type AnytoneTalkAlias, TALKALIAS_BASE, TALKALIAS_LEN, EXT_SETTINGS_BASE, EXT_SETTINGS_LEN,
+  MASTERID_BASE, MASTERID_LEN, parseAnytoneMasterId, type AnytoneMasterId, GPSROAM_BASE, GPSROAM_STRIDE, GPSROAM_COUNT, parseAnytoneGpsRoam, type AnytoneGpsRoam,
+  LOCALINFO_BASE, LOCALINFO_LEN, parseAnytoneLocalInfo,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -114,7 +116,10 @@ export interface AnytoneCodeplug {
   rawAprs: Buffer;
   talkAlias: AnytoneTalkAlias;
   rawTalkAlias: Buffer;
-  rawExt: Buffer;                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
+  rawExt: Buffer;
+  masterId: AnytoneMasterId; rawMasterId: Buffer;
+  gpsRoam: AnytoneGpsRoam[]; rawGpsRoam: Buffer;
+  localInfo: { producedDate: string; description: string };                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
 }
 
 export class AnytoneSession {
@@ -410,6 +415,9 @@ export class AnytoneSession {
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
     const aprs = parseAnytoneAprs(rawAprs);
     const rawExt = await this.readRegion(EXT_SETTINGS_BASE, EXT_SETTINGS_LEN);
+    const rawMasterId = await this.readRegion(MASTERID_BASE, MASTERID_LEN);
+    const rawGpsRoam = await this.readRegion(GPSROAM_BASE, GPSROAM_COUNT * GPSROAM_STRIDE);
+    const localInfo = parseAnytoneLocalInfo(await this.readRegion(LOCALINFO_BASE, LOCALINFO_LEN));
     const rawTalkAlias = Buffer.from(rawExt.subarray(0, TALKALIAS_LEN));
     const talkAlias = parseAnytoneTalkAlias(rawTalkAlias);
 
@@ -417,7 +425,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**

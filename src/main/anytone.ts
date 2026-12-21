@@ -37,7 +37,7 @@ import {
   parseAnytoneArc4, parseAnytoneAes, encBitmapUninit, type AnytoneEncKey, BASICENC_BASE, BASICENC_LEN, parseBasicEncCodes,
   FM_BASE, FM_BITMAP, FM_VFO, FM_COUNT, FM_STRIDE, fmBcdToMHz, type AnytoneFmChannel,
   OFFSETFREQ_BASE, OFFSETFREQ_LEN, parseAnytoneOffsetFreqs,
-  HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey,
+  HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey, QUICKCALL_BASE, QUICKCALL_LEN, parseAnytoneQuickCalls, type AnytoneQuickCall,
   SMS_BYTEMAP, SMS_BYTEMAP_LEN, SMS_INDEX_BASE, SMS_COUNT, SMS_MSG_STRIDE, smsMsgAddr, smsPresent, parseSmsText, type AnytoneSms,
   STATUSMSG_BASE, STATUSMSG_LEN, STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN, parseStatusMsgs,
   ALARM_BASE, ALARM_LEN, ALARMEXT_BASE, ALARMEXT_LEN, parseAnytoneAlarm, type AnytoneAlarm,
@@ -104,9 +104,11 @@ export interface AnytoneCodeplug {
   rawOffsetFreq: Buffer;         // 0x3f0 offset-frequency table baseline
   hotKeys: AnytoneHotKey[];      // 18 one-touch entries
   rawHotKey: Buffer;             // 0x360 hot-key region baseline
+  quickCalls: AnytoneQuickCall[]; // Hot Key Set ▸ Analog Quick Call (4)
+  rawQuickCall: Buffer;          // 0x10 baseline @QUICKCALL_BASE
   sms: AnytoneSms[];             // prefabricated SMS (dense list in slot order)
   rawSms: Map<number, Buffer>;   // 0-based slot -> raw 0x100 text block baseline
-  statusMsgs: string[];          // status messages (dense list)
+  statusMsgs: string[];          // status messages (32 fixed slots, '' = empty)
   rawStatusMsg: Buffer;          // 0x400 status-message region baseline
   rawStatusMsgBm: Buffer;        // 0x10 status-message bitmap baseline
   alarm: AnytoneAlarm;           // alarm setting (analog + digital + call target)
@@ -392,6 +394,7 @@ export class AnytoneSession {
     const offsetFreqs = parseAnytoneOffsetFreqs(rawOffsetFreq);
     const rawHotKey = await this.readRegion(HOTKEY_BASE, HOTKEY_LEN);   // Hot Key / One-Touch (18 × 0x30)
     const hotKeys = parseAnytoneHotKeys(rawHotKey);
+    const rawQuickCall = await this.readRegion(QUICKCALL_BASE, QUICKCALL_LEN); const quickCalls = parseAnytoneQuickCalls(rawQuickCall);
     // --- Prefabricated SMS: inverted bytemap (0x00=present), text in scattered banks ---
     const smsBytemap = await this.readRegion(SMS_BYTEMAP, SMS_BYTEMAP_LEN);
     const sms: AnytoneSms[] = [];
@@ -425,7 +428,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**
@@ -460,6 +463,7 @@ export class AnytoneSession {
       fmVfo?: Buffer;                                     // 4B FM VFO freq (written at FM_VFO)
       offsetFreqRegion?: Buffer;                          // whole 0x3f0 offset-frequency table (at OFFSETFREQ_BASE)
       hotKeyRegion?: Buffer;                              // whole 0x360 hot-key region (at HOTKEY_BASE)
+      quickCallRegion?: Buffer;                           // 0x10 Analog Quick Call (at QUICKCALL_BASE)
       smsText?: Array<{ rec: Buffer; addr: number }>;     // per-message 0x100 text blocks (scattered bank addrs)
       smsBytemap?: Buffer;                                // 0x90 presence bytemap (at SMS_BYTEMAP)
       smsIndex?: Buffer;                                  // 0x640 display-order index list (at SMS_INDEX_BASE)
@@ -520,6 +524,7 @@ export class AnytoneSession {
     if (edits.fmVfo) { await this.writeBytesAt(FM_VFO, edits.fmVfo); progress?.('FM VFO', 1, 1); }
     if (edits.offsetFreqRegion) { await this.writeAligned(OFFSETFREQ_BASE, edits.offsetFreqRegion); progress?.('Offset freqs', 1, 1); }
     if (edits.hotKeyRegion) { await this.writeAligned(HOTKEY_BASE, edits.hotKeyRegion); progress?.('Hot keys', 1, 1); }
+    if (edits.quickCallRegion) await this.writeAligned(QUICKCALL_BASE, edits.quickCallRegion);
     const smsT = edits.smsText ?? [];
     for (let k = 0; k < smsT.length; k++) { await this.writeAligned(smsT[k].addr, smsT[k].rec); progress?.('SMS text', k + 1, smsT.length); }
     if (edits.smsBytemap) { await this.writeAligned(SMS_BYTEMAP, edits.smsBytemap); progress?.('SMS bytemap', 1, 1); }

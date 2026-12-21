@@ -171,8 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Embedded Message (Local Information), Hot Key Set (Analog
-Quick Call / State Information / Hot Key tabs), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Embedded Message (Local Information), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -192,6 +191,17 @@ Transpond+NoLocalAlarm / Transpond+LocalAlarm; ENI Type = None/DTMF/5Tone; Send 
 0 = Continuous; Call Type Private/Group/All; voice switch = raw+1 minutes, **area switch = raw+1 SECONDS** (qdmr said minutes);
 mic switch = Key / Voice Transmit; Emergency Channel = channel by slot; Emergency ID = entry number. OEM greying: Emergency ID +
 TX/RX off when ENI = None, Alarm Time only for "Alarm", Emergency Channel off for Selected Channel. No-op = 0 bytes.
+**✅ Hot Key Set — 1:1 (2026-12-21):** the OEM dialog's 3 tabs. **Hot Key** (18 rows: Hot Key 1–6, Fun Key+0–9/*/#; columns
+Key/Mode/Menu/Call Type/Call Object/Digi Call Type/Content): raw fields mode@0 (0 Call, 1 Menu), menu@1 (1–14 = SMS … Radio Set,
+Channel Set), callType@2 (FF Off/0 Analog/1 Digital), digiCallType@3 (FF Off, 0 "Group Call" = call the contact, 3 Hot Text, 4 Call
+Tip, 5 State Information — OEM rewrites 1/2 → 0), callObject@4 u32 (contact slot / Quick Call 0–3), content@8 (SMS slot / status
+slot). Massi's old qdmr model zero-filled the record and had an 8-item wrong menu list; the encoder now writes ONLY changed fields
+like the OEM (Massi encode of the OEM's own UI edit = OEM capture byte-for-byte). **Analog Quick Call** (NEW) = 0x025C0000, 4 ×
+[Operation Type Off/DTMF/2Tone/5Tone][Call ID]. **State Information** = the status messages, now **32 FIXED SLOTS** (the old dense
+model would have shifted messages past a gap; OEM probe slot 2 → row 3) — region + bitmap = OEM write capture. The separate
+"Status Message" view (not in the OEM tree) is gone. OEM greying: Menu only for Mode=Menu; Digi/Content only for Digital; Content
+only for Hot Text / State. No-op = 0 bytes; 3 verify anchors. ⚠ Prefabricated SMS is still a DENSE model — audit it vs the OEM
+(Hot Text content refers to an SMS SLOT).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

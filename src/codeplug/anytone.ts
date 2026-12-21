@@ -486,13 +486,15 @@ export function encodeSmsIndex(count: number): Buffer {
 // text @slot+0, max 32 chars ASCII. Regular bitmap @0x025C0B00 (SET=present); factory 0xFF = uninitialized. ----
 export const STATUSMSG_BASE = 0x025c0100, STATUSMSG_STRIDE = 0x20, STATUSMSG_COUNT = 32, STATUSMSG_LEN = 0x400, STATUSMSG_MAXLEN = 32;
 export const STATUSMSG_BITMAP = 0x025c0b00, STATUSMSG_BITMAP_LEN = 0x10;
+/** OEM "Hot Key Set ▸ State Information": 32 FIXED slots (OEM probe 2026-12-21: slot 2 shows in row 3 with row 2 empty).
+ *  Returns 32 strings ('' = empty slot). Empty slot = 32 × 0x00 and its bitmap bit clear (OEM write capture). */
 export function parseStatusMsgs(region: Buffer, bitmap: Buffer): string[] {
-  if (bitmap.subarray(0, STATUSMSG_BITMAP_LEN).every((b) => b === 0xff)) return [];   // uninitialized
-  const out: string[] = [];
+  const out: string[] = Array(STATUSMSG_COUNT).fill('');
+  if (bitmap.subarray(0, STATUSMSG_BITMAP_LEN).every((b) => b === 0xff)) return out;   // uninitialized
   for (let n = 0; n < STATUSMSG_COUNT; n++) {
     if (!((bitmap[n >> 3] >> (n & 7)) & 1)) continue;
     let s = ''; for (let i = 0; i < STATUSMSG_MAXLEN; i++) { const c = region[n * STATUSMSG_STRIDE + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
-    out.push(s);
+    out[n] = s;
   }
   return out;
 }
@@ -501,9 +503,9 @@ export function encodeStatusMsgRegion(msgs: string[]): Buffer {
   msgs.slice(0, STATUSMSG_COUNT).forEach((m, n) => { Buffer.from((m || '').replace(/[^\x20-\x7e]/g, '').slice(0, STATUSMSG_MAXLEN), 'ascii').copy(region, n * STATUSMSG_STRIDE); });
   return region;
 }
-export function encodeStatusMsgBitmap(count: number): Buffer {
+export function encodeStatusMsgBitmap(msgs: string[]): Buffer {
   const bm = Buffer.alloc(STATUSMSG_BITMAP_LEN, 0x00);
-  for (let i = 0; i < Math.min(count, STATUSMSG_COUNT); i++) bm[i >> 3] |= 1 << (i & 7);
+  msgs.slice(0, STATUSMSG_COUNT).forEach((m, i) => { if (m) bm[i >> 3] |= 1 << (i & 7); });
   return bm;
 }
 
@@ -553,41 +555,43 @@ export function encodeAnytoneAlarmExt(orig: Buffer, s: AnytoneAlarm): Buffer {
   ext[0x00] = s.callType & 0xff; writeBcd8beId(ext, 0x23, s.destination || 0);
   return ext;
 }
-export interface AnytoneHotKey { type: 'none' | 'call' | 'menu'; callType: number; digiCallType: number; contactIndex: number; messageIndex: number; menuItem: number; }
-function blankHotKey(): AnytoneHotKey { return { type: 'none', callType: 0, digiCallType: 0xff, contactIndex: -1, messageIndex: -1, menuItem: 1 }; }
+/** OEM "Hot Key Set ▸ Hot Key" row, RAW field values (OEM-display + OEM-write proven 2026-12-21):
+ *  mode @0 (0 = Call, 1 = Menu; other values display as Call) · menu @1 (1..14 = SMS … Radio Set, Channel Set; else Off) ·
+ *  callType @2 (0 Analog, 1 Digital, 0xFF Off) · digiCallType @3 (0xFF Off, 0 "Group Call" = call the contact, 3 Hot Text,
+ *  4 Call Tip, 5 State Information; the OEM rewrites 1/2 → 0) · callObject @4 u32-LE (0xFFFFFFFF = Off; Digital = contact
+ *  slot, Analog = Analog Quick Call 0..3) · content @8 (0xFF Off; Hot Text = Prefabricated SMS slot, State = status slot). */
+export interface AnytoneHotKey { mode: number; menu: number; callType: number; digiCallType: number; callObject: number; content: number; }
 export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {
   const out: AnytoneHotKey[] = [];
   for (let i = 0; i < HOTKEY_COUNT; i++) {
-    const o = i * HOTKEY_STRIDE; const t = region[o];
-    if (t === 0xff) { out.push(blankHotKey()); continue; }
-    const ci = region.readUInt32LE(o + 4) >>> 0; const mi = region[o + 8];
-    out.push({
-      type: t === 1 ? 'menu' : 'call', callType: region[o + 2], digiCallType: region[o + 3],
-      contactIndex: ci === 0xffffffff ? -1 : ci, messageIndex: mi === 0xff ? -1 : mi, menuItem: region[o + 1] || 1,
-    });
+    const o = i * HOTKEY_STRIDE; const obj = region.readUInt32LE(o + 4) >>> 0;
+    out.push({ mode: region[o], menu: region[o + 1], callType: region[o + 2], digiCallType: region[o + 3], callObject: obj === 0xffffffff ? -1 : obj, content: region[o + 8] });
   }
   return out;
 }
+/** Like the OEM: only the fields that changed are written; every other byte of the entry keeps the radio's value. */
 export function encodeAnytoneHotKeys(keys: AnytoneHotKey[], orig?: Buffer): Buffer {
-  const region = Buffer.alloc(HOTKEY_LEN, 0xff);   // default = every entry "none" (factory 0xFF)
-  const prev = orig && orig.length >= HOTKEY_LEN ? parseAnytoneHotKeys(orig) : undefined;
+  const region = orig && orig.length >= HOTKEY_LEN ? Buffer.from(orig.subarray(0, HOTKEY_LEN)) : Buffer.alloc(HOTKEY_LEN, 0xff);
+  const prev = parseAnytoneHotKeys(region);
   keys.slice(0, HOTKEY_COUNT).forEach((k, i) => {
-    const o = i * HOTKEY_STRIDE;
-    // raw-baseline: an entry whose decoded value is unchanged keeps the radio's exact bytes (the OEM stores e.g. 0xFF in the
-    // digital-call-type byte of a menu entry, which the qdmr clear() form below would rewrite as 0)
-    if (prev && orig && JSON.stringify(prev[i]) === JSON.stringify(k)) { orig.copy(region, o, o, o + HOTKEY_STRIDE); return; }
-    if (k.type === 'none') return;                 // leave 0xFF
-    region.fill(0x00, o, o + HOTKEY_STRIDE);       // qdmr clear() form for a set entry
-    region.writeUInt32LE(0xffffffff, o + 4); region[o + 8] = 0xff;
-    if (k.type === 'menu') { region[o] = 1; region[o + 1] = k.menuItem & 0xff; }
-    else {
-      region[o] = 0; region[o + 2] = k.callType & 0xff;
-      if (k.callType === 1) { region[o + 3] = k.digiCallType & 0xff; if (k.contactIndex >= 0) region.writeUInt32LE(k.contactIndex >>> 0, o + 4); }
-      else if (k.contactIndex >= 0) region.writeUInt32LE(k.contactIndex >>> 0, o + 4);  // analog quick-call index
-      if (k.messageIndex >= 0) region[o + 8] = k.messageIndex & 0xff;
-    }
+    const o = i * HOTKEY_STRIDE, p = prev[i];
+    if (k.mode !== p.mode) region[o] = k.mode & 0xff;
+    if (k.menu !== p.menu) region[o + 1] = k.menu & 0xff;
+    if (k.callType !== p.callType) region[o + 2] = k.callType & 0xff;
+    if (k.digiCallType !== p.digiCallType) region[o + 3] = k.digiCallType & 0xff;
+    if (k.callObject !== p.callObject) region.writeUInt32LE(k.callObject < 0 ? 0xffffffff : k.callObject >>> 0, o + 4);
+    if (k.content !== p.content) region[o + 8] = k.content & 0xff;
   });
   return region;
+}
+/** OEM "Hot Key Set ▸ Analog Quick Call": 4 × [operation type (0 Off, 1 DTMF, 2 2Tone, 3 5Tone)][call ID = encode-list index, 0xFF Off]. */
+export const QUICKCALL_BASE = 0x025c0000, QUICKCALL_COUNT = 4, QUICKCALL_LEN = 0x10;
+export interface AnytoneQuickCall { opType: number; callId: number; }
+export function parseAnytoneQuickCalls(r: Buffer): AnytoneQuickCall[] { return Array.from({ length: QUICKCALL_COUNT }, (_, i) => ({ opType: r[i * 2], callId: r[i * 2 + 1] })); }
+export function encodeAnytoneQuickCalls(orig: Buffer, q: AnytoneQuickCall[]): Buffer {
+  const r = Buffer.from(orig.subarray(0, QUICKCALL_LEN)); const p = parseAnytoneQuickCalls(r);
+  q.slice(0, QUICKCALL_COUNT).forEach((x, i) => { if (x.opType !== p[i].opType) r[i * 2] = x.opType & 0xff; if (x.callId !== p[i].callId) r[i * 2 + 1] = x.callId & 0xff; });
+  return r;
 }
 export const FIVETONE_STD = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
 

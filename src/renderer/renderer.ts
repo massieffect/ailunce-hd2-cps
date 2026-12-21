@@ -753,16 +753,8 @@ function renderAnySms(): void {
 }
 document.getElementById('anySms-add')?.addEventListener('click', () => { anySms.push(''); anySmsDirty = true; renderAnySms(); });
 // ---- Status Messages ----
-let anyStatus: string[] = []; let anyStatusDirty = false;
-function renderAnyStatus(): void {
-  const el = document.getElementById('anyStatusRows'); if (!el) return;
-  el.innerHTML = anyStatus.length ? anyStatus.map((m, i) => `<tr><td>${i + 1}</td>
-    <td><input class="cell-in" data-xi="${i}" value="${esc(m)}" maxlength="32" style="width:100%"></td>
-    <td><button class="mini" data-xdel="${i}" title="Delete">✕</button></td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No status messages — click “Add message”.</td></tr>';
-  el.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.dataset.xi == null) return; anyStatus[+t.dataset.xi] = t.value; anyStatusDirty = true; };
-  el.querySelectorAll<HTMLElement>('[data-xdel]').forEach((b) => b.onclick = () => { anyStatus.splice(+b.dataset.xdel!, 1); anyStatusDirty = true; renderAnyStatus(); });
-}
-document.getElementById('anyStatus-add')?.addEventListener('click', () => { anyStatus.push(''); anyStatusDirty = true; renderAnyStatus(); });
+let anyStatus: string[] = []; let anyStatusDirty = false;   // 32 fixed slots — rendered on Hot Key ▸ State Information (OEM)
+function renderAnyStatus(): void { renderAnyHotKey(); }
 // ---- Alarm Setting ----
 let anyAlarm: any = {}; let anyAlarmDirty = false;
 // OEM "Emergency Information" dialog (Alarm Setting). Labels/option lists = english.ini 2600–2636 / 30230–30250 / 330220–2;
@@ -830,35 +822,53 @@ function renderAnyAlarm(): void {
 }
 // ---- Hot Key / One-Touch ----
 let anyHotKeys: any[] = []; let anyHotKeyDirty = false;
-const HK_MENU: [number, string][] = [[1, 'SMS'], [2, 'New SMS'], [3, 'Hot Text'], [4, 'Inbox'], [5, 'Outbox'], [6, 'Contacts'], [7, 'Manual Dial'], [8, 'Call Log']];
-const HK_DIGI: [number, string][] = [[0, 'Group Call'], [1, 'Private Call'], [2, 'All Call'], [3, 'Hot Text'], [4, 'Call Tip'], [5, 'Status Message']];
-// Flatten type+callType into one Action choice.
-function hkAction(k: any): string { return k.type === 'none' ? 'none' : k.type === 'menu' ? 'menu' : (k.callType === 1 ? 'digital' : 'analog'); }
+let anyQuickCalls: any[] = []; let anyQuickCallDirty = false; let anySmsSlots: number[] = [];
+let anyHkTab: 'quick' | 'state' | 'hot' = 'hot';
+// OEM "Hot Key Set" (english.ini 30300–30384). Raw codes proven by OEM display + OEM write capture 2026-12-21.
+const HK_KEYS = ['Hot Key 1', 'Hot Key 2', 'Hot Key 3', 'Hot Key 4', 'Hot Key 5', 'Hot Key 6', ...'0123456789*#'.split('').map((c) => `Fun Key+${c}`)];
+const HK_MODE: [number, string][] = [[0, 'Call'], [1, 'Menu']];
+const HK_MENU: [number, string][] = ['SMS', 'New SMS', 'Hot Text', 'Received SMS', 'Send SMS', 'Contact List', 'Manual Dial', 'Call Log', 'Dialed Call', 'Received Call', 'Missed Call', 'Zone', 'Radio Set', 'Channel Set'].map((n, i) => [i + 1, n]);
+const HK_CALLTYPE: [number, string][] = [[0xff, 'Off'], [0, 'Analog'], [1, 'Digital']];
+const HK_DIGI: [number, string][] = [[0xff, 'Off'], [0, 'Group Call'], [3, 'Hot Text'], [4, 'Call Tip'], [5, 'State Information']];
+const QC_OP: [number, string][] = [[0, 'Off'], [1, 'DTMF'], [2, '2Tone'], [3, '5Tone']];
 function renderAnyHotKey(): void {
-  const el = document.getElementById('anyHotKeyRows'); if (!el) return;
-  const optS = (opts: [number, string][], v: any) => opts.map(([val, lab]) => `<option value="${val}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('');
-  const ctOpts = (anyContacts as any[]).map((c: any) => `<option value="${c.index}">${esc(c.name || ('Contact ' + (c.index + 1)))}</option>`).join('');
-  el.innerHTML = anyHotKeys.map((k, i) => {
-    const act = hkAction(k);
-    let target = '';
-    if (act === 'digital') target = `<select class="cell-in" data-hi="${i}" data-hf="digiCallType">${optS(HK_DIGI, k.digiCallType)}</select> <select class="cell-in" data-hi="${i}" data-hf="contactIndex"><option value="-1">— contact —</option>${ctOpts.replace(`value="${k.contactIndex}"`, `value="${k.contactIndex}" selected`)}</select>`;
-    else if (act === 'analog') target = `<input class="cell-in" type="number" min="0" data-hi="${i}" data-hf="contactIndex" value="${k.contactIndex < 0 ? '' : k.contactIndex}" placeholder="quick-call #" style="width:110px">`;
-    else if (act === 'menu') target = `<select class="cell-in" data-hi="${i}" data-hf="menuItem">${optS(HK_MENU, k.menuItem)}</select>`;
-    return `<tr><td>One Touch ${i + 1}</td>
-      <td><select class="cell-in" data-hi="${i}" data-hf="action">
-        <option value="none" ${act === 'none' ? 'selected' : ''}>None</option>
-        <option value="digital" ${act === 'digital' ? 'selected' : ''}>Digital Call</option>
-        <option value="analog" ${act === 'analog' ? 'selected' : ''}>Analog Call</option>
-        <option value="menu" ${act === 'menu' ? 'selected' : ''}>Menu</option></select></td>
-      <td>${target}</td></tr>`;
-  }).join('');
-  el.onchange = el.oninput = (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement; const i = (t as any).dataset.hi; const f = (t as any).dataset.hf; if (i == null || !f) return;
-    const k = anyHotKeys[+i];
-    if (f === 'action') { const v = (t as HTMLSelectElement).value; if (v === 'none') k.type = 'none'; else if (v === 'menu') k.type = 'menu'; else { k.type = 'call'; k.callType = v === 'digital' ? 1 : 0; } renderAnyHotKey(); }
-    else if (f === 'contactIndex') k.contactIndex = parseInt((t as HTMLInputElement).value, 10);
-    else k[f] = parseInt((t as HTMLInputElement).value, 10) || 0;
-    anyHotKeyDirty = true;
+  const host = document.getElementById('anyHotKeyHost'); if (!host) return;
+  const opt = (o: [number, string][], v: number) => (o.some(([c]) => c === v) ? o : [...o, [v, v === 0xff || v === -1 ? 'Off' : String(v)] as [number, string]]).map(([c, l]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const sel = (attrs: string, o: [number, string][], v: number, dis = false) => `<select class="cell-in" ${attrs}${dis ? ' disabled' : ''}>${opt(o, v)}</select>`;
+  const tabs = ([['quick', 'Analog Quick Call'], ['state', 'State Information'], ['hot', 'Hot Key']] as const).map(([k, l]) => `<button class="${anyHkTab === k ? 'primary' : ''}" data-hktab="${k}" style="padding:3px 14px">${l}</button>`).join('');
+  let body = '';
+  if (anyHkTab === 'quick') {
+    while (anyQuickCalls.length < 4) anyQuickCalls.push({ opType: 0, callId: 0xff });
+    body = `<table class="grid" style="width:auto"><thead><tr><th style="width:50px">No.</th><th style="width:140px">Operation Type</th><th style="width:110px">Call ID</th></tr></thead><tbody>${anyQuickCalls.slice(0, 4).map((q, i) => {
+      const n = q.opType === 1 ? 16 : q.opType === 2 ? 24 : q.opType === 3 ? 100 : 0;   // DTMF M1–16 · 2Tone · 5Tone encode lists
+      const ids: [number, string][] = [[0xff, 'Off'], ...Array.from({ length: n }, (_, j) => [j, String(j + 1)] as [number, string])];
+      return `<tr><td>${i + 1}</td><td>${sel(`data-qi="${i}" data-qf="opType"`, QC_OP, q.opType)}</td><td>${sel(`data-qi="${i}" data-qf="callId"`, ids, q.callId, q.opType === 0)}</td></tr>`; }).join('')}</tbody></table>`;
+  } else if (anyHkTab === 'state') {
+    while (anyStatus.length < 32) anyStatus.push('');
+    body = `<table class="grid" style="max-width:520px"><thead><tr><th style="width:50px">No.</th><th>State Content</th></tr></thead><tbody>${anyStatus.slice(0, 32).map((m, i) => `<tr><td>${i + 1}</td><td><input class="cell-in" data-xi="${i}" value="${esc(m)}" maxlength="32" style="width:100%"></td></tr>`).join('')}</tbody></table>`;
+  } else {
+    while (anyHotKeys.length < 18) anyHotKeys.push({ mode: 0xff, menu: 0xff, callType: 0xff, digiCallType: 0xff, callObject: -1, content: 0xff });   // factory form, before a Read
+    const cts: [number, string][] = [[-1, 'Off'], ...(contacts as any[]).filter((c) => c._k != null && c._k < 100000).map((c) => [c._k, String(c.alias || `Contact ${c._k + 1}`)] as [number, string])];
+    const qcs: [number, string][] = [[-1, 'Off'], [0, 'QuickCall 1'], [1, 'QuickCall 2'], [2, 'QuickCall 3'], [3, 'QuickCall 4']];
+    const smsO: [number, string][] = [[0xff, 'Off'], ...anySmsSlots.map((slot, j) => [slot, anySms[j] || `SMS ${slot + 1}`] as [number, string])];
+    const stO: [number, string][] = [[0xff, 'Off'], ...anyStatus.map((m, j) => [j, m] as [number, string]).filter(([, m]) => !!m)];
+    body = `<table class="grid"><thead><tr><th style="width:90px">Key</th><th style="width:90px">Mode</th><th style="width:130px">Menu</th><th style="width:100px">Call Type</th><th style="width:160px">Call Object</th><th style="width:150px">Digi Call Type</th><th>Content</th></tr></thead><tbody>${anyHotKeys.slice(0, 18).map((k, i) => {
+      const menu = k.mode === 1, dig = !menu && k.callType === 1, ana = !menu && k.callType === 0;
+      const content = dig && k.digiCallType === 3 ? smsO : dig && k.digiCallType === 5 ? stO : [[0xff, 'Off']] as [number, string][];
+      return `<tr><td>${HK_KEYS[i]}</td><td>${sel(`data-hi="${i}" data-hf="mode"`, HK_MODE, k.mode)}</td>
+        <td>${sel(`data-hi="${i}" data-hf="menu"`, [[0, 'Off'], ...HK_MENU], k.menu, !menu)}</td>
+        <td>${sel(`data-hi="${i}" data-hf="callType"`, HK_CALLTYPE, k.callType, menu)}</td>
+        <td>${sel(`data-hi="${i}" data-hf="callObject"`, dig ? cts : ana ? qcs : [[-1, 'Off']], k.callObject, !(dig || ana))}</td>
+        <td>${sel(`data-hi="${i}" data-hf="digiCallType"`, HK_DIGI, k.digiCallType, !dig)}</td>
+        <td>${sel(`data-hi="${i}" data-hf="content"`, content, k.content, !(dig && (k.digiCallType === 3 || k.digiCallType === 5)))}</td></tr>`; }).join('')}</tbody></table>`;
+  }
+  host.innerHTML = `<div style="display:flex;gap:2px;margin-bottom:8px">${tabs}</div>${body}`;
+  host.querySelectorAll<HTMLButtonElement>('[data-hktab]').forEach((b) => b.onclick = () => { anyHkTab = b.dataset.hktab as any; renderAnyHotKey(); });
+  host.oninput = host.onchange = (e) => {
+    const t = e.target as HTMLInputElement | HTMLSelectElement; const d = (t as any).dataset;
+    if (d.xi != null) { anyStatus[+d.xi] = (t as HTMLInputElement).value.replace(/[^\x20-\x7e]/g, ''); anyStatusDirty = true; return; }
+    if (d.qi != null) { anyQuickCalls[+d.qi][d.qf] = Number(t.value); anyQuickCallDirty = true; if (e.type === 'change') renderAnyHotKey(); return; }
+    if (d.hi != null) { anyHotKeys[+d.hi][d.hf] = Number(t.value); anyHotKeyDirty = true; if (e.type === 'change') renderAnyHotKey(); }   // OEM greying follows mode / call type
   };
 }
 // ---- DTMF Setting (signaling) ----
@@ -1854,7 +1864,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -1885,7 +1895,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -2629,8 +2639,9 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     any5toneSet = r.fiveToneSettings ? { ...(r.fiveToneSettings as any) } : {}; any5toneSetDirty = false; renderAny5toneSet();
     anyOffsetFreqs = ((r.offsetFreqs ?? []) as number[]).slice(); anyOffsetDirty = false; renderAnyOffset();
     anyHotKeys = ((r.hotKeys ?? []) as any[]).map((k) => ({ ...k })); anyHotKeyDirty = false; renderAnyHotKey();
-    anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsDirty = false; renderAnySms();
-    anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false; renderAnyStatus();
+    anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsSlots = ((r.sms ?? []) as any[]).map((m: any, j: number) => m.index ?? j); anySmsDirty = false; renderAnySms();
+    anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false;
+    anyQuickCalls = ((r.quickCalls ?? []) as any[]).map((q) => ({ ...q })); anyQuickCallDirty = false; renderAnyHotKey();
     anyAlarm = r.alarm ? { ...(r.alarm as any) } : {}; anyAlarmDirty = false; renderAnyAlarm();
     if (r.masterId) anyMasterId = { ...(r.masterId as any) }; if (r.gpsRoam) anyGpsRoam = (r.gpsRoam as any[]).map((g) => ({ ...g })); if (r.localInfo) anyLocalInfo = { ...(r.localInfo as any) }; anyMasterIdDirty = anyGpsRoamDirty = false;
     anyAprs = r.aprs ?? {}; anyAprsDirty = false; renderAnytoneAprs();
@@ -7471,11 +7482,11 @@ $('write').onclick = async () => {
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty
-        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
+        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -7531,7 +7542,8 @@ $('write').onclick = async () => {
     if (anyOffsetDirty) payload.offsetFreqs = anyOffsetFreqs.filter((f) => f > 0);
     if (anyHotKeyDirty) payload.hotKeys = anyHotKeys;
     if (anySmsDirty) payload.sms = anySms.map((m) => (m || '').slice(0, 99)).filter((m) => m.length > 0);
-    if (anyStatusDirty) payload.statusMsgs = anyStatus.map((m) => (m || '').slice(0, 32)).filter((m) => m.length > 0);
+    if (anyStatusDirty) payload.statusMsgs = anyStatus.slice(0, 32).map((m) => (m || '').slice(0, 32));   // 32 fixed slots (OEM)
+    if (anyQuickCallDirty) payload.quickCalls = anyQuickCalls;
     if (anyAlarmDirty && anyAlarm) payload.alarm = anyAlarm;
     if (anyMasterIdDirty) (payload as any).masterId = anyMasterId;
     if (anyGpsRoamDirty) (payload as any).gpsRoam = anyGpsRoam;
@@ -7540,7 +7552,7 @@ $('write').onclick = async () => {
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     anyAdoptRefreshed((r as any).refreshed);
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false;
-    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
     if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
     else setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
@@ -7593,7 +7605,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }
@@ -10278,7 +10290,7 @@ renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Ope
 initTrboHelpDock();                                                    // wire the MOTOTRBO help dock (focus → help, splitter drag) once
 wireTrboTypedNav();                                                    // wire the MOTOTRBO typed Contacts / RX-Group sub-nodes (filtered views)
 applyRadioModel();
-renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm();  // settings screens visible before a read (rule)
+renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm(); renderAnyHotKey();  // settings screens visible before a read (rule)
 // Comparison convenience: if launched with MASSI_AUTOLOAD_CTB, open that codeplug into MOTOTRBO on boot
 // (so screens can be compared to the OEM CPS side by side). No-op in normal launches.
 void (async () => {

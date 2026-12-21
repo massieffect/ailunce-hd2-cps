@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -174,6 +174,18 @@ console.log('\nAnytone codec round-trip:');
   // ---- Anytone structural/encoder anchors (D878 running-OEM audit 2026-12-21) ----
   check('Anytone contact-map key: 3221581 private = BCD<<1 (0x06442B02)', contactMapKey(3221581, 0) === 0x06442b02);
   check('Anytone contact-map key: TG 2 group = 0x05 (OEM capture)', contactMapKey(2, 1) === 0x05);
+  { // Hot Key Set — OEM display + OEM write capture 2026-12-21
+    const hk = Buffer.alloc(0x360, 0x00); for (let i = 0; i < 18; i++) hk.set(Buffer.from('010100ffffffffffff', 'hex'), i * 0x30);
+    hk.set(Buffer.from('ffffffffffffffffff', 'hex'), 12 * 0x30);
+    const k = parseAnytoneHotKeys(hk); k[12] = { ...k[12], callType: 1, callObject: 13, digiCallType: 0 };
+    const e = encodeAnytoneHotKeys(k, hk);
+    check('Anytone hot key: Call/Digital/contact 13 writes only those fields (= OEM capture ffff01000d000000ff)', e.subarray(12 * 0x30, 12 * 0x30 + 9).toString('hex') === 'ffff01000d000000ff' && e.subarray(0, 12 * 0x30).equals(hk.subarray(0, 12 * 0x30)));
+    const reg = Buffer.alloc(0x400, 0); reg.write('AAA', 0); reg.write('CCC', 0x40); const bm = Buffer.alloc(16, 0); bm[0] = 0x05;
+    const m = parseStatusMsgs(reg, bm);
+    check('Anytone State Information = 32 fixed slots (slot 2 stays slot 2; OEM probe)', m.length === 32 && m[0] === 'AAA' && m[1] === '' && m[2] === 'CCC' && encodeStatusMsgRegion(m).equals(reg) && encodeStatusMsgBitmap(m).equals(bm));
+    const q = Buffer.from('0100020103020000ffffffffffffffff', 'hex');
+    check('Anytone Analog Quick Call: [op type][call id] ×4, no-op byte-identical', parseAnytoneQuickCalls(q)[2].opType === 3 && encodeAnytoneQuickCalls(q, parseAnytoneQuickCalls(q)).equals(q));
+  }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);
     const d = parseAnytoneDtmfSettings(r);

@@ -515,6 +515,7 @@
       <div class="mitem" data-tool-radio="rt97" data-act="rt97Factory">Reset to Factory GMRS Channels</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
+      <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyTalkerAliasOp">Channel Talker Alias Operation</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="v1" data-act="v1PowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="dm32" data-act="powerpic">Power On Picture</div>
@@ -1609,6 +1610,16 @@
   <!-- Channel Edit modal -->
   <!-- OEM-style member picker dialog (HD2 V3: Zone "Channel List", Scan "Scan Channel List", "RX Group Members") -->
   <!-- OEM password dialog (HD2 V3 address book: the radio has a Reading/Writing password) -->
+  <!-- Anytone/GD Tool ▸ Channel Talker Alias Operation (OEM: one frame, All Checked / All UNChecked, OK) -->
+  <div class="overlay" id="anyTaOpModal">
+    <div class="modal" style="max-width:360px">
+      <header><b>Channel Talker Alias Operation</b><button class="x" id="anyTaOpClose">✕</button></header>
+      <div class="mbody"><fieldset><legend>Channel Talker Alias Operation</legend>
+        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="anyTaOp" value="1"> All Checked</label>
+        <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="radio" name="anyTaOp" value="0" checked> All UNChecked</label></fieldset></div>
+      <footer><button id="anyTaOpOk" class="primary">OK</button></footer>
+    </div>
+  </div>
   <div class="overlay" id="pwdModal">
     <div class="modal" style="max-width:380px">
       <header><b id="pwdTitle">Password</b><button class="x" id="pwdClose">✕</button></header>

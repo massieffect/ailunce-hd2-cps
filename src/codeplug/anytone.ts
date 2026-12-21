@@ -39,6 +39,8 @@ export const SETTINGS_ADDR = 0x02500000;   // general settings, 0x640
 export const SETTINGS_LEN = 0x640;
 
 /** Radio-memory address of channel `i` (0-based). */
+/** VFO A / VFO B live in channel slots 4000 / 4001 (0x00FC0800 / 0x00FC0840, ext +0x2000) — the OEM list's "VFO A"/"VFO B" rows. */
+export const ANY_VFO_SLOT = 4000;
 export function channelAddr(i: number): number {
   return CH_BANK_BASE + (i >> 7) * CH_BANK_STEP + (i & 127) * CH_STRIDE;
 }

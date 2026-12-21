@@ -540,6 +540,8 @@ ipcMain.handle('radio:writeV1', async (_e, payload: { channels?: Array<Partial<V
 // ---- Baofeng BF-F8HP (UV-5R protocol) ----
 let lastBF: Buffer | null = null;   // baseline image from the last BF-F8HP read (for write-back)
 function findRadioPort(list: Awaited<ReturnType<typeof SerialPort.list>>) {
+  // Test hook: MASSI_TEST_PORT=/dev/ttysNNN drives the app against a fake radio (a pty, e.g. ~/massi-config/tools/at878_fakeradio.py).
+  if (process.env.MASSI_TEST_PORT) return { path: process.env.MASSI_TEST_PORT, vendorId: '28e9' } as (typeof list)[number];
   return list.find((p) => RADIO_VIDS.includes((p.vendorId ?? '').toLowerCase()) || /usbserial|wchusb|SLAB/i.test(p.path));
 }
 ipcMain.handle('radio:readBFF8HP', async () => {
@@ -1523,7 +1525,7 @@ ipcMain.handle('radio:readAnytone', async () => {
              : `This radio's firmware (${cp.firmware || '?'}) is newer/untested — tested: ${known.join(', ')}. Reads are safe; verify a write round-trip before relying on writes.`;
     return {
       ok: true, model: cp.model, firmware: cp.firmware, fwTested, fwNote, channelCount: cp.channels.length,
-      channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
+      channels: cp.channels, vfoChannels: cp.vfoChannels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
       settings: parseAnytoneSettings(cp.settings, cp.rawExt), settingsSchema: buildAnytoneOemSchema(cp.model.includes('878S')),
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,

@@ -1322,6 +1322,7 @@ let dm32RxGroups: Array<Record<string, unknown>> = [];
 let dm32EmergNames: string[] = [];
 let dm32EncryptNames: string[] = [];
 let anytoneMode = false;    // true when an Anytone (D878UVII+ / GD-AT10G, dmrconfig protocol) is active
+let anyVfoBase: any[] = []; let anyVfos: Channel[] = []; let anyVfoDirty = false; let anyVfoModal = -1;   // Anytone/GD VFO A/B = channel slots 4000/4001 (0x00FC0800)
 let anytoneBase: Array<Record<string, unknown>> = []; // last-read AnytoneChannel[] — preserves index + non-grid fields for write-back
 // Full as-read Anytone record arrays (carry `index` + every field) — the source of truth for safe write-back.
 let anyContacts: Array<Record<string, unknown>> = [];
@@ -2011,7 +2012,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty || anyVfoDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -2042,7 +2043,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty || anyVfoDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -2063,6 +2064,7 @@ function runMenuAction(act: string) {
     case 'radios': showRadioSelect(); break;
     case 'rt97Factory': rt97FactoryReset(); break;
     case 'anyDefaultCh': openDefaultChannelModal(); break;
+    case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
     case 'powerpic': openPowerPic(); break;
     case 'v1PowerPic': openV1PowerPic(); break;
@@ -2793,21 +2795,8 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     if (r.masterId) anyMasterId = { ...(r.masterId as any) }; if (r.gpsRoam) anyGpsRoam = (r.gpsRoam as any[]).map((g) => ({ ...g })); if (r.localInfo) anyLocalInfo = { ...(r.localInfo as any) }; anyMasterIdDirty = anyGpsRoamDirty = false;
     anyAprs = r.aprs ? JSON.parse(JSON.stringify(r.aprs)) : aprsDefaults(); anyAprsDirty = false; renderAnytoneAprs();
     anyTalkAlias = (r as any).talkAlias ?? talkAliasDefaults(); anyTalkAliasDirty = false; renderAnytoneTalkAlias();
-    channels = anytoneBase.map((c: any) => ({
-      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
-      _k: c.index,   // radio slot = stable key (structural writes: planAnytoneWrite)
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex,   // raw contact key (0xFFFF = none)
-      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, scanListIndex: c.scanListIndex, autoScan: c.autoScan,
-      // OEM channel-edit fields (flow through the write mapping below)
-      radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
-      talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
-      squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID, twoToneDecode: c.twoToneDecode,
-      fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
-      extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
-      randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
-      txColorCode: c.txColorCode ?? c.colorCode, reverse: c.reverse, slotSuit: c.slotSuit, dmrMode: c.dmrMode, encEnhanced: c.encEnhanced, aprsReportType: c.aprsReportType, anaAprsPtt: c.anaAprsPtt, digAprsPtt: c.digAprsPtt, digAprsReportCh: c.digAprsReportCh, anaAprsMute: c.anaAprsMute, aprsReportFreq: c.aprsReportFreq, r5toneBot: c.r5toneBot, r5toneEot: c.r5toneEot,
-    })) as unknown as Channel[];
+    channels = anytoneBase.map(anyChToEditor);
+    anyVfoBase = ((r as any).vfoChannels ?? []) as any[]; anyVfos = anyVfoBase.map(anyChToEditor); anyVfoDirty = false;
     // Anytone stores raw record-slot indices; the editors use 1-based list positions. Convert both ways.
     const chSlotToNum = new Map<number, number>(); anytoneBase.forEach((c: any, p) => chSlotToNum.set(c.index, p + 1));
     const ctSlotToPos = new Map<number, number>(); anyContacts.forEach((c: any, p) => ctSlotToPos.set(c.index, p));
@@ -3365,6 +3354,42 @@ function openV1VfoModal(which: 'A' | 'B') {
   dimModal(); wireV1RxPanel();
   $('chModal').classList.add('show');
 }
+// Anytone/GD channel record (main's AnytoneChannel) → the editor's Channel. Used for channels 1–4000 and the VFO A/B records.
+function anyChToEditor(c: any): Channel {
+  return ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
+      _k: c.index,   // radio slot = stable key (structural writes: planAnytoneWrite)
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex,   // raw contact key (0xFFFF = none)
+      encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, scanListIndex: c.scanListIndex, autoScan: c.autoScan,
+      // OEM channel-edit fields (flow through the write mapping below)
+      radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
+      talkaround: c.talkaround, callConfirm: c.callConfirm, workAlone: c.workAlone, rxAPRS: c.rxAPRS, smsConfirm: c.smsConfirm,
+      squelchMode: c.squelchMode, optSignal: c.optSignal, pttID: c.pttID, dtmfID: c.dtmfID, twoToneID: c.twoToneID, twoToneDecode: c.twoToneDecode,
+      fiveToneID: c.fiveToneID, excludeRoaming: c.excludeRoaming, dataAckDisable: c.dataAckDisable, ranging: c.ranging, talkerAlias: c.talkerAlias,
+      extendEncType: c.extendEncType, aesKeyIndex: c.aesKeyIndex, arc4KeyIndex: c.arc4KeyIndex, multipleKey: c.multipleKey,
+      randomKey: c.randomKey, smsForbid: c.smsForbid, freqCorrection: c.freqCorrection,
+      txColorCode: c.txColorCode ?? c.colorCode, reverse: c.reverse, slotSuit: c.slotSuit, dmrMode: c.dmrMode, encEnhanced: c.encEnhanced, aprsReportType: c.aprsReportType, anaAprsPtt: c.anaAprsPtt, digAprsPtt: c.digAprsPtt, digAprsReportCh: c.digAprsReportCh, anaAprsMute: c.anaAprsMute, aprsReportFreq: c.aprsReportFreq, r5toneBot: c.r5toneBot, r5toneEot: c.r5toneEot,
+  }) as unknown as Channel;
+}
+// Editor Channel → the planner's AnytoneChannel, merged over the record read from the radio (`base`).
+function anyEditorToPayload(c: Channel, base: any, k: number): any {
+  const x = c as any;
+  return {
+        ...(base ?? {}), index: k,
+    name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
+    rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
+    contactIndex: x.txContact ?? 0xffff,
+    radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((base as any)?.scanListIndex ?? 0) : 0xff),
+    rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
+    rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
+    dtmfID: x.dtmfID, twoToneID: x.twoToneID, twoToneDecode: x.twoToneDecode, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
+    dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
+    extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
+    randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,
+    txColorCode: x.txColorCode, reverse: x.reverse, slotSuit: x.slotSuit, dmrMode: x.dmrMode, encEnhanced: x.encEnhanced, aprsReportType: x.aprsReportType, anaAprsPtt: x.anaAprsPtt, digAprsPtt: x.digAprsPtt, digAprsReportCh: x.digAprsReportCh, anaAprsMute: x.anaAprsMute, aprsReportFreq: x.aprsReportFreq, r5toneBot: x.r5toneBot, r5toneEot: x.r5toneEot,
+  };
+}
 function renderGrid() {
   if (v1Mode) { renderV1Grid(); return; }
   if (currentRadioModel() === 'v3' && !rt97Mode && !bffMode && !anytoneMode && !dm32Mode) { renderV3Grid(); return; }
@@ -3417,6 +3442,15 @@ function renderGrid() {
       <td class="pencil" title="Edit">✎</td>
     </tr>`;
   }).join('') || '<tr><td colspan="14" class="placeholder">No channels.</td></tr>';
+  // Anytone/GD: the OEM channel list ends with the VFO A / VFO B rows (channel slots 4000/4001); edited in the same dialog.
+  if (anytoneMode && anyVfos.length) $('rows').insertAdjacentHTML('beforeend', anyVfos.map((c, k) => { const dig = c.modeCode === 1;
+    return `<tr data-vfo="${k}" title="Double-click to edit"><td class="num">VFO ${k ? 'B' : 'A'}</td><td class="num">${f5(c.rxMHz)}</td><td class="num">${f5(c.txMHz)}</td>
+      <td class="col-dmr">Channel VFO ${k ? 'B' : 'A'}</td><td class="col-dmr"><span class="badge ${dig ? 'dmr' : 'fm'}">${dig ? 'Digital' : 'Analog'}</span></td>
+      <td>${esc(label(ANY_BWS, c.bwCode))}</td><td>${esc(label(ANY_PWS, c.pwCode))}</td><td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.rxTone))}</td>
+      <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td><td class="num col-dmr col-x3">${dig ? c.colorCode : ''}</td><td class="col-dmr col-x3">${dig ? 'TS' + (c.slot + 1) : ''}</td>
+      <td class="col-dmr col-x3"></td><td class="col-dmr col-x3"></td><td class="pencil" title="Edit">✎</td></tr>`; }).join(''));
+  $('rows').querySelectorAll<HTMLTableRowElement>('tr[data-vfo]').forEach((tr) => { const k = Number(tr.dataset.vfo);
+    tr.addEventListener('dblclick', () => openAnyVfoModal(k)); tr.querySelector('.pencil')!.addEventListener('click', (e) => { e.stopPropagation(); openAnyVfoModal(k); }); });
 
   $('rows').querySelectorAll<HTMLTableRowElement>('tr[data-i]').forEach((tr) => {
     const i = parseInt(tr.dataset.i!, 10);
@@ -7279,6 +7313,30 @@ function dimModal() {
 }
 
 // Tool > Default Channel Information: edit the template in the normal channel modal (Anytone only).
+// Tool ▸ Channel Talker Alias Operation (OEM 3.06 / GD 1.27): sets every channel's "Send Talker Alias" (channel +0x3B bit4) at once.
+function wireAnyTalkerAliasOp() {
+  const m = document.getElementById('anyTaOpModal'); if (!m) return;
+  const close = () => m.classList.remove('show');
+  $('anyTaOpClose').onclick = close;
+  $('anyTaOpOk').onclick = () => {
+    const on = (document.querySelector<HTMLInputElement>('input[name="anyTaOp"]:checked')?.value ?? '0') === '1';
+    let n = 0; for (const c of channels as any[]) { if (!!c.talkerAlias !== on) { c.talkerAlias = on; n++; } }
+    if (n) { channelsDirty = true; renderGrid(); }
+    setStatus('idle', `Send Talker Alias ${on ? 'checked' : 'unchecked'} on all ${channels.length} channels${n ? ' — ⬆ Write to send' : ' (no change)'}`); close();
+  };
+}
+wireAnyTalkerAliasOp();
+function openAnyVfoModal(k: number) {
+  const src = anyVfos[k]; if (!src) return;
+  anyVfoModal = k; draftIdx = -1; pendingNewIdx = -1; draft = JSON.parse(JSON.stringify(src));
+  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
+  $('mTitle').textContent = `Channel VFO ${k ? 'B' : 'A'}`;
+  $('mBody').classList.remove('v3m'); v1ModalChrome(0);
+  $('mBody').innerHTML = anytoneModalBody(draft!, chk);
+  $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) => el.addEventListener('input', () => onModalField(el)));
+  dimModal(); $<HTMLButtonElement>('mPrev').disabled = true; $<HTMLButtonElement>('mNext').disabled = true;
+  $('chModal').classList.add('show');
+}
 function openDefaultChannelModal() {
   if (!anytoneMode) return;
   templateMode = true; draftIdx = -1; pendingNewIdx = -1;
@@ -7444,6 +7502,7 @@ const closeModal = () => {
     vfoModalWhich = null; $('chModal').classList.remove('show'); draft = null; renderGrid(); return;
   }
   if (vfoModalWhich) { vfoModalWhich = null; $('chModal').classList.remove('show'); draft = null; return; }
+  if (anyVfoModal >= 0) { anyVfoModal = -1; $('chModal').classList.remove('show'); draft = null; return; }   // Anytone VFO Cancel
   if (v3VfoModal >= 0) { v3VfoModal = -1; $('chModal').classList.remove('show'); draft = null; return; }   // V3 VFO Cancel
   // HD2 V1: the OEM dialog has no OK/Cancel — edits apply live, so closing keeps them.
   if (v1Mode && draft && draftIdx >= 0 && pendingNewIdx < 0) {
@@ -7474,6 +7533,7 @@ $('mOk').onclick = () => {
     $('chModal').classList.remove('show'); draft = null; renderDM32Vfo(w);
     return;
   }
+  if (anyVfoModal >= 0) { if (draft && JSON.stringify(anyVfos[anyVfoModal]) !== JSON.stringify(draft)) { anyVfos[anyVfoModal] = draft; anyVfoDirty = true; } anyVfoModal = -1; $('chModal').classList.remove('show'); draft = null; renderGrid(); return; }
   if (v3VfoModal >= 0) { if (draft) { v3Vfos[v3VfoModal] = draft; v3VfoDirty = true; channelsDirty = true; } v3VfoModal = -1; $('chModal').classList.remove('show'); draft = null; renderGrid(); return; }
   if (draft && draftIdx >= 0) { channels[draftIdx] = draft; channelsDirty = true; pendingNewIdx = -1; select(draftIdx); renderGrid(); }
   $('chModal').classList.remove('show'); draft = null;
@@ -7638,7 +7698,7 @@ $('write').onclick = async () => {
   }
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
-    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty
+    if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty && !anyVfoDirty
         && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anyTwoToneDecDirty && !anyFiveToneFnDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
@@ -7648,20 +7708,7 @@ $('write').onclick = async () => {
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
       const baseByKey = new Map<number, any>(); anytoneBase.forEach((b: any) => baseByKey.set(b.index, b));
-      payload.channels = channels.map((c) => { const x = c as any; const k = anyKey(x); return {
-        ...(baseByKey.get(k) ?? {}), index: k,
-        name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
-        rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
-        contactIndex: x.txContact ?? 0xffff,
-        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((baseByKey.get(k) as any)?.scanListIndex ?? 0) : 0xff),
-        rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
-        rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
-        dtmfID: x.dtmfID, twoToneID: x.twoToneID, twoToneDecode: x.twoToneDecode, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
-        dataAckDisable: x.dataAckDisable, ranging: x.ranging, talkerAlias: x.talkerAlias,
-        extendEncType: x.extendEncType, aesKeyIndex: x.aesKeyIndex, arc4KeyIndex: x.arc4KeyIndex, multipleKey: x.multipleKey,
-        randomKey: x.randomKey, smsForbid: x.smsForbid, freqCorrection: x.freqCorrection,
-        txColorCode: x.txColorCode, reverse: x.reverse, slotSuit: x.slotSuit, dmrMode: x.dmrMode, encEnhanced: x.encEnhanced, aprsReportType: x.aprsReportType, anaAprsPtt: x.anaAprsPtt, digAprsPtt: x.digAprsPtt, digAprsReportCh: x.digAprsReportCh, anaAprsMute: x.anaAprsMute, aprsReportFreq: x.aprsReportFreq, r5toneBot: x.r5toneBot, r5toneEot: x.r5toneEot,
-      }; });
+      payload.channels = channels.map((c) => anyEditorToPayload(c, baseByKey.get(anyKey(c as any)), anyKey(c as any)));
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices
     // keys, not list positions: every item keeps its radio slot from the read (new items get a key ≥ 100000 and a free slot
@@ -7670,6 +7717,7 @@ $('write').onclick = async () => {
     const posToCtSlot = (pos: number) => (contacts[pos] ? anyKey(contacts[pos]) : undefined);
     const mapDefined = <T>(arr: T[], f: (x: T) => number | undefined) => arr.map(f).filter((n): n is number => n !== undefined);
     const ctBase = new Map<number, any>(); anyContacts.forEach((b: any) => ctBase.set(b.index, b));
+    if (anyVfoDirty) (payload as any).vfoChannels = anyVfos.map((c, k) => anyEditorToPayload(c, anyVfoBase[k], 4000 + k));   // VFO A/B = slots 4000/4001
     if (contactsDirty) payload.contacts = contacts.map((c: any) => { const k = anyKey(c); return { alert: 0, ...(ctBase.get(k) ?? {}), ...(c.alert !== undefined ? { alert: c.alert } : {}), index: k, type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }; });   // canonical → Anytone byte
     if (zonesDirty) payload.zones = zones.map((z: any) => { const members = mapDefined(z.channels as number[], numToChSlot); const pos = (k: any) => Math.max(0, members.indexOf(k));
       return { index: anyKey(z), name: z.name, members, hidden: !!z.hidden, aPos: pos(z._aKey), bPos: pos(z._bKey) }; });
@@ -7710,7 +7758,7 @@ $('write').onclick = async () => {
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     anyAdoptRefreshed((r as any).refreshed);
-    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false;
+    channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false; anyVfoDirty = false; if ((payload as any).vfoChannels) anyVfoBase = (payload as any).vfoChannels;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anyTwoToneDecDirty = anyFiveToneFnDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
     if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
@@ -7764,7 +7812,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty || anyVfoDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

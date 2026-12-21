@@ -368,9 +368,24 @@ Local Info +0x20–0x5F. Massi's read set vs the OEM's now (mock run on the fake
 D878 = OEM's set except Local Info (OEM reads +0x20 in the read and the rest when its page opens; Massi reads 0x100 up front);
 GD = OEM's set except the disputed AES bank 0x024C8000 (see GD audit) and Local Info +0x30–0x5F (the GD page reads it live).
 D878 decode of the real backup: identical before/after. Struct harness byte-identical, no-op probe 0 bytes, verify ALL PASS.
-**Regions the OEMs read that Massi does not** (possible missing pages — to map): 0x00FC0800 +0x80 and 0x00FC2800 +0x80 (VFO A/B?),
-0x024C1800 +0x500, 0x02501280 +0x30, 0x02501480 +0x180 (GD +0x80), 0x02501800 +0x100, 0x025C0010 +0xF0, 0x02600000 +0x40,
-0x02900000 +0x80. ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
+**Regions the OEMs read that Massi did not — mapped 2026-12-21** (D878 OEM Export-All of a marker-patched image + UI):
+- **0x00FC0800 / 0x00FC0840 (+ext 0x00FC2800) = VFO A / VFO B** = channel slots 4000/4001; the OEM channel list ends with rows
+  "VFO A"/"VFO B" (fixed names, the stored name is ignored) and rewrites both on every write. ✅ BUILT: read in `download()`
+  (`vfoChannels`), grid rows + the normal channel dialog, `payload.vfoChannels` (never in the bitmap). Proof: OEM CSV-import edit
+  of VFO A RX/TX → OEM write = Massi's encoding byte-for-byte (verify anchor); real app on the fake radio (`MASSI_TEST_PORT`):
+  Read → edit VFO A → Write → the fake received exactly that block changed (rest of the 16 KB unit = image).
+- **0x02501800 +0x100 = APRS Receive Filter** 32 × 8 B: [filter flag][call sign 6][SSID] (16 = all). In the OEM CSV only (APRS.CSV
+  "Receive FilterN / Call SignN / SSIDN"); the OEM APRS dialog keeps its button hidden — no UI to copy. Massi preserves the bytes.
+- Not in any CSV / page found yet: 0x024C1800 +0x500 (32 × 0x28 records, 0xFFFF at +0x10), 0x02501280 +0x30 (analog-APRS tail),
+  0x02501480 +0x180 (ext tail, all FF), 0x025C0010 +0xF0, 0x02600000 +0x40 (u32 0…13 index list — 14 = the image's contact count),
+  0x02900000 +0x80 (all FF).
+- **Tool menu (D878 OEM 3.06):** Aprs Information Manager (downloads received APRS packets from the radio — live tool), Import,
+  Export (25-CSV set), Mode (CPS name/freq uniqueness + Blind Mode — CPS-side), eXtended (contact-list columns — CPS-side), Firmware
+  and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,
+  a write capture with GPS ticked changed no byte), Standby BK Picture1/2, Zone Hide Operation ✅, **Channel Talker Alias Operation ✅
+  BUILT** (All Checked/All UNChecked → every channel's Send Talker Alias, +0x3B b4), export Data Conversion File, Satellite Data
+  Update (GD menu = same minus Satellite Data Update). Still missing in Massi: Import/Export CSV set, Boot Image, Standby BK
+  Pictures, Aprs Information Manager, export Data Conversion File, Satellite Data Update. ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
 pattern) — the OEM writes without reading.
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

@@ -20,13 +20,14 @@ import {
 } from '../codeplug/anytone.js';
 import type { AnytoneCodeplug } from './anytone.js';
 import {
-  CH_BITMAP_ADDR, ZSL_BITMAP_ADDR, ZONE_BIT_OFF, SCANL_BIT_OFF, RADIOID_BIT_OFF, GLIST_BITMAP, CONTACT_BITMAP_ADDR, NCONTACTS,
+  ANY_VFO_SLOT, CH_BITMAP_ADDR, ZSL_BITMAP_ADDR, ZONE_BIT_OFF, SCANL_BIT_OFF, RADIOID_BIT_OFF, GLIST_BITMAP, CONTACT_BITMAP_ADDR, NCONTACTS,
   CONTACT_INDEX_BASE, CONTACT_IDTABLE_878, contactMapKey, EXT_SETTINGS_BASE, MASTERID_BASE, GPSROAM_BASE, encodeAnytoneMasterId, encodeAnytoneGpsRoam, type AnytoneMasterId, type AnytoneGpsRoam, ZONE_A_OFF, ZONE_B_OFF, OEM_NEW_CHANNEL, OEM_NEW_CHANNEL_EXT,
 } from '../codeplug/anytone.js';
 
 export interface AnytoneWritePayload {
   masterId?: AnytoneMasterId; gpsRoam?: AnytoneGpsRoam[];
   channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
+  vfoChannels?: AnytoneChannel[];   // VFO A/B (slots 4000/4001): encoded over their own records, never in the channel bitmap
   zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
   settings?: Record<string, number | boolean | string>;
   dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; talkAlias?: AnytoneTalkAlias; roamCh?: AnytoneRoamCh[];
@@ -181,6 +182,12 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   const chExt = (payload.channels ?? []).filter((c) => lp.rawChExt.has(c.index) || norm.newCh.has(c.index))
     .map((c) => ({ rec: encodeAnytoneChannelExt(norm.newCh.has(c.index) ? OEM_NEW_CHANNEL_EXT : lp.rawChExt.get(c.index)!, c), addr: channelAddr(c.index) + CHANNEL_EXT_OFFSET, index: c.index }))
     .filter((e) => changed(e.rec, lp.rawChExt.get(e.index)));
+  for (const c of payload.vfoChannels ?? []) {   // VFO A / VFO B (OEM rows "VFO A"/"VFO B")
+    if (c.index !== ANY_VFO_SLOT && c.index !== ANY_VFO_SLOT + 1) continue;
+    const base = lp.rawCh.get(c.index); if (!base) continue;
+    const rec = encodeAnytoneChannel(base, c); if (changed(rec, base)) chan.push({ rec, addr: channelAddr(c.index), index: c.index });
+    const eb = lp.rawChExt.get(c.index); if (eb) { const er = encodeAnytoneChannelExt(eb, c); if (changed(er, eb)) chExt.push({ rec: er, addr: channelAddr(c.index) + CHANNEL_EXT_OFFSET, index: c.index }); }
+  }
   const rids = (payload.radioIds ?? []).map((r) => ({ rec: encodeAnytoneRadioId(lp.rawRid.get(r.index) ?? Buffer.alloc(32, 0x00), r), addr: radioIdAddr(r.index), index: r.index }))
     .filter((e) => changed(e.rec, lp.rawRid.get(e.index)));
   const znames = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneName(lp.rawZname.get(z.index) ?? Buffer.alloc(32, 0x00), z.name), addr: zoneNameAddr(z.index), index: z.index }))
@@ -348,7 +355,8 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (masterIdRec) { lp.rawMasterId = masterIdRec; lp.masterId = payload.masterId!; }
     if (gpsRoamRec) { lp.rawGpsRoam = gpsRoamRec; lp.gpsRoam = payload.gpsRoam!.map((g) => ({ ...g })); }
     applyTo(CH_BITMAP_ADDR, lp.rawChBm); applyTo(ZSL_BITMAP_ADDR, lp.rawZsl); applyTo(GLIST_BITMAP, lp.rawGlBm); applyTo(CONTACT_BITMAP_ADDR, lp.rawCtBm);
-    if (payload.channels) lp.channels = payload.channels.map((c) => ({ ...c }));   // includes channels re-pointed by a contact compaction
+    if (payload.channels) lp.channels = payload.channels.map((c) => ({ ...c }));
+    if (payload.vfoChannels) lp.vfoChannels = payload.vfoChannels.map((c) => ({ ...c }));   // includes channels re-pointed by a contact compaction
     if (payload.zones) lp.zones = payload.zones.map((z) => ({ ...z }));
     if (payload.radioIds) lp.radioIds = payload.radioIds.map((r) => ({ ...r }));
     if (payload.scanLists) lp.scanLists = payload.scanLists.map((x) => ({ ...x }));

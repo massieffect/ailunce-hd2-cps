@@ -14,7 +14,7 @@ import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
+import { channelAddr, parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -240,6 +240,12 @@ console.log('\nAnytone codec round-trip:');
     const h = (a: number) => db.get(a)?.toString('hex');
     check('Anytone Digital Contact List = OEM bytes (index, limits, entries)', db.size === 15 && h(0x04000000) === '096200003b000000ce8a460200000000' && h(0x04000010) === '86ca0e1353000000ffffffffffffffff'
       && h(0x04840000) === '03000000710050050000000000000000' && h(0x05500000) === '000123456700416c6963652054657374' && h(0x05500050) === '000000000987654302426f62004d6573');
+  }
+  { // VFO A record (channel slot 4000 @0x00FC0800): OEM CSV-import edit RX/TX 440→446 MHz, OEM write capture = these bytes
+    const vfoA = Buffer.from('44000000440000000900000000000000cf09000001000000000000ffff0000000100004368616e6e656c2056464f204100000000020000000000000000000000', 'hex');
+    const c = parseAnytoneChannel(vfoA, 4001, 4000);
+    check('Anytone VFO A (slot 4000) edit = OEM bytes; no-op identical', encodeAnytoneChannel(vfoA, { ...c, rxMHz: 446, txMHz: 446 }).toString('hex') === '44600000446000000900000000000000cf09000001000000000000ffff0000000100004368616e6e656c2056464f204100000000020000000000000000000000'
+      && encodeAnytoneChannel(vfoA, c).equals(vfoA) && channelAddr(4000) === 0xfc0800 && channelAddr(4001) === 0xfc0840);
   }
   { // GD-AT10G Digital Contact List — GD CPS v1.27 CSV-import + write capture (3 entries) reproduced block-for-block
     const db = encodeUserDb([

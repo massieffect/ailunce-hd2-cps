@@ -364,6 +364,17 @@ Fixed so far:
   structural op (zone/scan members, priority/designated, emergency revert, zone header, scan/RX/emergency/encrypt/radio-ID refs
   in channels, roam-zone members, one-key SMS).
 - CSV Contacts write to the REAL radio: done (owner OK) — OEM read Massi's 2 contacts exactly; restored byte-identical.
+- **Structural write to the REAL radio: done (owner OK, 2026-12-21).** Massi read the DM-32, then through its OEM list pages:
+  deleted a zone + a scan list + channel 2 (all references renumbered), added a zone / DMR ID / quick text / RX group /
+  emergency / roam channel, dialog-edited scan "Net" + emergency 1, added the new roam channel to roam zone 1, changed Current
+  Zone A, and wrote 13 pages. The OEM CPS then read the radio: **every one of the 13 written blocks equals Massi's build and
+  all 76 blocks in the OEM file equal (pre-test radio + Massi's edits)**. Restored → re-read byte-identical (201 pages).
+  Tools: `~/massi-config/tools/dm32_struct_live.cjs` (live run), `dm32_struct_cap_{live,off}.cjs` (payload capture, write
+  intercepted). Note: compare OEM `.data` files to radio pages by block id (byte 0xFFF), not by address — the file page order
+  differs from the radio's. The 2026-12-20 "clean" OEM file is NOT a perfect copy of the radio (scan block byte 0x17 differs) —
+  use a fresh `dm32_backup.mts` as the baseline for any HW comparison.
+- **DTMF Special Call "Other Side Code"** (calibration block 0x02 @0xFE8): shown READ-ONLY; Massi never writes block 0x02
+  (owner question asked 2026-12-21; kept read-only until the owner explicitly allows rewriting that page).
 - **Second screen-by-screen pass (2026-12-20) — every OEM page compared side by side (OEM dumpdlg + screenshots vs Massi):**
   - **Channel data bug fixed:** Encryption = 0x1F b6 and Private Confirm = 0x1D b7 (Massi had them swapped — 4 EN-BUS channels
     showed encryption OFF). Found by the channel CSV comparison, proved by OEM checkbox diffs.

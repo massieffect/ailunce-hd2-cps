@@ -20,7 +20,7 @@ AUDIT": Massi write → OEM reads clean with exactly the edits → restore byte-
 `~/massi-config/tools/dm32_fakeradio.py` (pty on Wine COM1 replaying the radio's handshake); point COM1 back at
 /dev/cu.usbserial-210 afterwards. **Structural list writes (Add/Delete/Insert/Up/Down) = `writeDM32List`** — items carry `_src`
 (original slot); any change to a DM-32 list writer must keep `~/massi-config/tools/dm32_struct_harness.mts` at "ALL structural ops
-byte-identical to the OEM" (31 OEM before/after file pairs in /tmp/od — regenerate with tools/dm32_oem_opdiff.sh if gone). OEM
+byte-identical to the OEM" (31 OEM before/after file pairs in /tmp/od — regenerate with tools/dm32_oem_opdiff.sh if gone). **HW-proven 2026-12-21:** a Massi structural write (deletes + adds across 9 lists, 13 pages) was read by the OEM with every block = Massi's build; restored byte-identical. Compare OEM `.data` to radio pages by block id (byte 0xFFF), never by address. OEM
 field offsets come from `tools/dm32_oem_fdiff.sh` (dialog) / `dm32_oem_mdiff.sh` (main window) = set a control, File▸Save, diff;
 ⚠ the OEM saves to the file it has OPEN (dm32_oem_save.sh reads the title) and a fresh OEM process collapses the tree (Digital/Analog
 rows move). Never trust one OEM experiment's numbers after an earlier structural op in the same OEM session (channel renumbering

@@ -23,6 +23,7 @@ import {
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
+import type { AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
@@ -1533,6 +1534,25 @@ ipcMain.handle('radio:readAnytone', async () => {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
+});
+// Digital Contact List (DMR-ID database) — format = the OEM's own writes (anytone_userdb.ts); write = one write-only ascending session.
+ipcMain.handle('radio:readAnytoneUserDb', async () => {
+  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: AnytoneSession | null = null;
+  try { s = await AnytoneSession.open(toCu(hit.path)); const users = await s.readUserDb((l, d, t) => win?.webContents.send('read:progress', { phase: `reading ${l}`, done: d, total: t }));
+    try { await s.end(); } catch { /* ignore */ } await s.close(); s = null; return { ok: true, users }; }
+  catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
+});
+ipcMain.handle('radio:writeAnytoneUserDb', async (_e, users: AnytoneUser[]) => {
+  const lp = lastAnytone; if (!lp) return { ok: false, error: 'read the radio first' };
+  if ((lp.model ?? '').includes('878S')) return { ok: false, error: 'GD-AT10G writes are disabled until the erase-safe write is hardware-tested on a GD.' };
+  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: AnytoneSession | null = null;
+  try { s = await AnytoneSession.open(toCu(hit.path)); const n = await s.writeUserDb(users, (l, d, t) => win?.webContents.send('read:progress', { phase: `writing ${l}`, done: d, total: t }));
+    await s.close(); s = null; return { ok: true, blocks: n, count: users.length }; }
+  catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
 });
 ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) => {
   const lp = lastAnytone;

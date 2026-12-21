@@ -219,6 +219,8 @@ declare global {
       saveDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; path?: string; changed?: number }>;
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
+      readAnytoneUserDb(): Promise<{ ok: boolean; error?: string; users?: any[] }>;
+      writeAnytoneUserDb(users: any[]): Promise<{ ok: boolean; error?: string; blocks?: number; count?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
       writeAnytone(payload: { channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; aprs?: Record<string, unknown>; roamCh?: Array<Record<string, unknown>> }): Promise<{ ok: boolean; error?: string; wrote?: number; warnings?: string[] }>;
@@ -10397,6 +10399,80 @@ async function loadAnytoneSchemaOnly(gd: boolean): Promise<void> {
 let anyMasterId: any = { id: 0, used: false, name: '' }, anyMasterIdDirty = false;
 let anyGpsRoam: any[] = Array.from({ length: 32 }, () => ({ on: false, zone: 0xff, latDeg: 0, latMin: 0, latMark: 0, south: false, lonDeg: 0, lonMin: 0, lonMark: 0, west: false, radius: 0 })), anyGpsRoamDirty = false;
 let anyLocalInfo: any = { producedDate: '', description: '' };
+// ---- Digital Contact List (DMR-ID user database) + Friends List — format = the OEM's own writes (src/codeplug/anytone_userdb.ts) ----
+let anyUserDb: any[] = []; let anyUserDbLoaded = false; let anyUserDbDirty = false; let anyUdbQuery = ''; let anyFrSearch: any[] = [];
+const UDB_CT: [number, string][] = [[0, 'Private Call'], [1, 'Group Call'], [2, 'All Call']];
+const UDB_ALERT: [number, string][] = [[0, 'None'], [1, 'Ring'], [2, 'Online Alert']];
+async function anyUdbRead(): Promise<void> {
+  setStatus('idle', 'reading the Digital Contact List…'); const r = await window.radio.readAnytoneUserDb();
+  if (!r.ok) { setStatus('bad', 'Digital Contact List: ' + (r.error ?? '')); return; }
+  anyUserDb = (r.users ?? []).map((u: any) => ({ ...u })); anyUserDbLoaded = true; anyUserDbDirty = false;
+  setStatus('ok', `read ${anyUserDb.length.toLocaleString()} digital contacts`); rerenderCurrentUdb();
+}
+async function anyUdbWrite(): Promise<void> {
+  if (!anyUserDbLoaded && !anyUserDb.length) { setStatus('bad', 'read or import the Digital Contact List first'); return; }
+  if (!confirm(`Write the Digital Contact List (${anyUserDb.length.toLocaleString()} contacts, ${anyUserDb.filter((u) => u.friend).length} friends) to the radio?\n\nThis replaces the radio's whole Digital Contact List.`)) return;
+  setStatus('idle', 'writing the Digital Contact List…'); const r = await window.radio.writeAnytoneUserDb(anyUserDb);
+  if (!r.ok) { setStatus('bad', 'Digital Contact List write: ' + (r.error ?? '')); return; }
+  anyUserDbDirty = false; setStatus('ok', `wrote ${anyUserDb.length.toLocaleString()} digital contacts ✓`);
+}
+function rerenderCurrentUdb(): void { const host = document.getElementById('anyNewHost') ?? document.querySelector('.anyudb-host')?.parentElement; const v = document.querySelector('.anyudb-host') as HTMLElement | null; if (v) renderAnyUserDb(v.parentElement as HTMLElement, v.dataset.friends === '1'); void host; }
+function anyUdbFromCsv(text: string): any[] {
+  const rows = parseCsv(text); if (!rows.length) return []; const h = rows[0].map((x) => x.trim().toLowerCase());
+  const col = (...names: string[]) => h.findIndex((x) => names.includes(x));
+  const ci = { id: col('radio id', 'tg/dmr id', 'dmr id', 'radio_id'), cs: col('callsign', 'call sign'), name: col('name', 'first_name'), city: col('city'), state: col('state', 'state/prov'), country: col('country'), rem: col('remarks', 'remark'), ct: col('call type'), al: col('call alert') };
+  const g = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+  return rows.slice(1).filter((r) => Number(g(r, ci.id)) > 0).map((r) => { const ct = g(r, ci.ct).toLowerCase(); const al = g(r, ci.al).toLowerCase();
+    return { id: Number(g(r, ci.id)), callsign: g(r, ci.cs), name: g(r, ci.name), city: g(r, ci.city), state: g(r, ci.state), country: g(r, ci.country), remarks: g(r, ci.rem),
+      callType: ct.startsWith('group') ? 1 : ct.startsWith('all') ? 2 : 0, alert: al.startsWith('ring') ? 1 : al.startsWith('online') ? 2 : 0, friend: false }; });
+}
+function renderAnyUserDb(host: HTMLElement, friends: boolean): void {
+  const btns = `<div class="frow" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><button id="udb-read">⬇ Read From Radio</button><button id="udb-write"${anyUserDb.length ? '' : ' disabled'}>⬆ Write To Radio</button>
+    ${friends ? '' : '<button id="udb-import">Import CSV…</button><button id="udb-export"' + (anyUserDb.length ? '' : ' disabled') + '>Export CSV</button><input id="udb-file" type="file" accept=".csv,text/csv" hidden>'}
+    <span class="muted" style="font-size:12px">${anyUserDb.length.toLocaleString()} contacts${anyUserDbDirty ? ' · edited (not written)' : ''}</span></div>`;
+  if (friends) {
+    const fr = anyUserDb.map((u, i) => [u, i] as [any, number]).filter(([u]) => u.friend);
+    host.innerHTML = `<div class="anyudb-host" data-friends="1"><h2 style="margin-top:0">Friends List</h2>${btns}
+      <div style="display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:16px;align-items:start">
+        <fieldset class="v1-oem-grp"><legend>Available contacts</legend><div class="form4" style="grid-template-columns:auto auto">
+          <label>DMR ID</label><input id="fr-id" style="width:140px"><label>Name</label><input id="fr-name" style="width:140px"><label>Call Sign</label><input id="fr-cs" style="width:140px"></div>
+          <button id="fr-search" style="margin:6px 0"${anyUserDb.length ? '' : ' disabled'}>Search</button>
+          <div style="max-height:260px;overflow:auto">${anyFrSearch.slice(0, 50).map((i) => { const u = anyUserDb[i]; return `<div class="frow" style="gap:6px"><input type="checkbox" data-frpick="${i}"> No.:${i + 1} · ${u.id} · ${esc(u.name)} · ${esc(u.callsign)}</div>`; }).join('') || '<span class="muted" style="font-size:12px">Search the Digital Contact List.</span>'}</div>
+          <button id="fr-add" style="margin-top:6px"${anyFrSearch.length ? '' : ' disabled'}>Add</button></fieldset>
+        <fieldset class="v1-oem-grp"><legend>Friend Members</legend><table class="grid"><thead><tr><th></th><th>No.</th><th>Name</th><th>TG/DMR ID</th><th>Callsign</th></tr></thead><tbody>
+          ${fr.map(([u, i]) => `<tr><td><input type="checkbox" data-frdel="${i}"></td><td>${i + 1}</td><td>${esc(u.name)}</td><td>${u.id}</td><td>${esc(u.callsign)}</td></tr>`).join('') || '<tr><td colspan="5" class="placeholder">No friends.</td></tr>'}</tbody></table>
+          <button id="fr-del" style="margin-top:6px"${fr.length ? '' : ' disabled'}>Del</button></fieldset></div>
+      <p class="muted" style="font-size:12px">If a friend is on the list, the radio beeps when the friend is online in the same Talk Group. Friends are stored in the Digital Contact List — Write To Radio writes it.</p></div>`;
+    (host.querySelector('#fr-search') as HTMLButtonElement | null)?.addEventListener('click', () => {
+      const id = (host.querySelector('#fr-id') as HTMLInputElement).value.trim(), nm = (host.querySelector('#fr-name') as HTMLInputElement).value.trim().toLowerCase(), cs = (host.querySelector('#fr-cs') as HTMLInputElement).value.trim().toLowerCase();
+      anyFrSearch = anyUserDb.map((u, i) => [u, i] as [any, number]).filter(([u]) => (!id || String(u.id).includes(id)) && (!nm || u.name.toLowerCase().includes(nm)) && (!cs || u.callsign.toLowerCase().includes(cs)) && (id || nm || cs) && !u.friend).map(([, i]) => i);
+      renderAnyUserDb(host, true); });
+    host.querySelector('#fr-add')?.addEventListener('click', () => { host.querySelectorAll<HTMLInputElement>('[data-frpick]:checked').forEach((c) => { anyUserDb[Number(c.dataset.frpick)].friend = true; anyUserDbDirty = true; }); anyFrSearch = []; renderAnyUserDb(host, true); });
+    host.querySelector('#fr-del')?.addEventListener('click', () => { host.querySelectorAll<HTMLInputElement>('[data-frdel]:checked').forEach((c) => { anyUserDb[Number(c.dataset.frdel)].friend = false; anyUserDbDirty = true; }); renderAnyUserDb(host, true); });
+  } else {
+    const q = anyUdbQuery.toLowerCase();
+    const hits = anyUserDb.map((u, i) => [u, i] as [any, number]).filter(([u]) => !q || String(u.id).includes(q) || u.name.toLowerCase().includes(q) || u.callsign.toLowerCase().includes(q) || u.city.toLowerCase().includes(q));
+    const shown = hits.slice(0, 500);
+    const sel = (i: number, f: string, o: [number, string][], v: number) => `<select class="cell-in" data-ui="${i}" data-uf="${f}">${o.map(([c, l]) => `<option value="${c}"${c === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const inp = (i: number, f: string, v: string, n: number, w = 110) => `<input class="cell-in" data-ui="${i}" data-uf="${f}" value="${esc(v ?? '')}" maxlength="${n}" style="width:${w}px">`;
+    host.innerHTML = `<div class="anyudb-host" data-friends="0"><h2 style="margin-top:0">Digital Contact List</h2>${btns}
+      <div class="frow" style="gap:8px;margin-bottom:6px"><input id="udb-q" type="search" placeholder="Search ID / name / callsign / city" value="${esc(anyUdbQuery)}" style="width:280px">
+      <span class="muted" style="font-size:12px">${hits.length > shown.length ? `showing the first ${shown.length} of ${hits.length.toLocaleString()} — search to narrow` : `${hits.length.toLocaleString()} shown`}</span></div>
+      <div class="gridwrap" style="max-height:calc(100vh - 300px)"><table class="grid"><thead><tr><th>No.</th><th>TG/DMR ID</th><th>Call Alert</th><th>Name</th><th>City</th><th>Call Type</th><th>Callsign</th><th>State/Prov</th><th>Country</th><th>Remarks</th></tr></thead><tbody>
+      ${shown.map(([u, i]) => `<tr><td>${i + 1}</td><td><input class="cell-in" type="number" min="1" max="16777215" data-ui="${i}" data-uf="id" value="${u.id}" style="width:100px"></td><td>${sel(i, 'alert', UDB_ALERT, u.alert)}</td><td>${inp(i, 'name', u.name, 16, 140)}</td><td>${inp(i, 'city', u.city, 15)}</td><td>${sel(i, 'callType', UDB_CT, u.callType)}</td><td>${inp(i, 'callsign', u.callsign, 8, 90)}</td><td>${inp(i, 'state', u.state, 16)}</td><td>${inp(i, 'country', u.country, 16)}</td><td>${inp(i, 'remarks', u.remarks, 16)}</td></tr>`).join('')
+        || '<tr><td colspan="10" class="placeholder">Read the Digital Contact List from the radio, or import a CSV (OEM or radioid.net format).</td></tr>'}</tbody></table></div></div>`;
+    const qi = host.querySelector('#udb-q') as HTMLInputElement | null; if (qi) qi.oninput = () => { anyUdbQuery = qi.value; renderAnyUserDb(host, false); const n = host.querySelector('#udb-q') as HTMLInputElement; n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-ui]').forEach((el) => el.addEventListener('change', () => { const u = anyUserDb[Number(el.dataset.ui)]; const f = el.dataset.uf!; u[f] = (f === 'id' || f === 'alert' || f === 'callType') ? Number(el.value) : el.value; anyUserDbDirty = true; }));
+    host.querySelector('#udb-import')?.addEventListener('click', () => (host.querySelector('#udb-file') as HTMLInputElement).click());
+    host.querySelector('#udb-file')?.addEventListener('change', async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const list = anyUdbFromCsv(await f.text());
+      if (!list.length) { setStatus('bad', 'no contacts found in that CSV'); return; } anyUserDb = list.slice(0, 500000); anyUserDbDirty = true; setStatus('ok', `imported ${anyUserDb.length.toLocaleString()} digital contacts — ⬆ Write To Radio to send them`); renderAnyUserDb(host, false); });
+    host.querySelector('#udb-export')?.addEventListener('click', () => {
+      const lines = ['"No.","Radio ID","Callsign","Name","City","State","Country","Remarks","Call Type","Call Alert"'].concat(anyUserDb.map((u, i) => [String(i + 1), String(u.id), u.callsign, u.name, u.city, u.state, u.country, u.remarks, UDB_CT.find(([c]) => c === u.callType)?.[1] ?? 'Private Call', UDB_ALERT.find(([c]) => c === u.alert)?.[1] ?? 'None'].map((x) => '"' + String(x).replace(/"/g, '""') + '"').join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' })); a.download = 'DigitalContactList.CSV'; a.click(); URL.revokeObjectURL(a.href); });
+  }
+  host.querySelector('#udb-read')?.addEventListener('click', () => { void anyUdbRead(); });
+  host.querySelector('#udb-write')?.addEventListener('click', () => { void anyUdbWrite(); });
+}
 function renderAnyNewPage(view: string): void {
   const host = document.getElementById('view-' + view); if (!host) return;
   const ro = (v: string) => `<input value="${esc(v)}" readonly style="width:240px">`;
@@ -10425,11 +10501,8 @@ function renderAnyNewPage(view: string): void {
       <label>Maintained Description</label><textarea readonly rows="4" style="width:240px">${esc(anyLocalInfo.description ?? '')}</textarea></div></fieldset>
       <fieldset><legend>Dealer Information</legend><div class="form4" style="grid-template-columns:max-content 1fr"><label>Dealer Code</label>${ro('')}<label>Stock Date</label>${ro('')}<label>Sell Date</label>${ro('')}<label>Seller</label>${ro('')}</div></fieldset>
       <p class="muted" style="font-size:12px">Embedded Message information about the radio. As in the OEM CPS, it can't be changed here.</p>`;
-  } else if (view === 'anyDigContacts') {
-    host.innerHTML = `<h2 style="margin-top:0">Digital Contact List</h2><div class="gridwrap"><table class="grid"><thead><tr><th>No.</th><th>TG/DMR ID</th><th>Call Alert</th><th>Name</th><th>City</th><th>Call Type</th><th>Callsign</th><th>State/Prov</th><th>Country</th><th>Remarks</th></tr></thead><tbody></tbody></table></div>
-      <p class="muted" style="font-size:12px">Reading and writing the radio's Digital Contact List (the DMR-ID user database) isn't supported in Massi yet — use the OEM CPS for it for now.</p>`;
-  } else if (view === 'anyFriends') {
-    host.innerHTML = `<h2 style="margin-top:0">Friends List</h2><p class="muted" style="font-size:12px">Friends are picked from the Digital Contact List, which Massi can't read or write yet — use the OEM CPS for the Friends List for now.</p>`;
+  } else if (view === 'anyDigContacts' || view === 'anyFriends') {
+    renderAnyUserDb(host, view === 'anyFriends');
   }
 }
 

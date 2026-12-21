@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Friend List (Digital Contact List DB = the remaining big item).
+—
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -282,6 +282,16 @@ and **Busy Lock** for analog (Off / Different CDT / Channel Free — Massi showe
 labels throughout (Receive/Transmit Frequency, Transmit Power, Talk Around(Simplex), Slot, R5toneBot/R5ToneEot — Massi called those
 "Custom CTCSS"). Massi replay of the OEM import = OEM capture on every edited byte (12,800 bytes compared; the only diffs are unused
 bits I injected that the OEM zeroes); no-op 0; 3 verify anchors. Layout reference = Tool ▸ Default Channel Information (same form).
+**✅ Digital Contact List + Friends List (2026-12-21) — NEW, format = the OEM's own writes.** Captured via OEM CSV Import → Program ▸
+Write with "Digital Contact List" ticked on the fake radio (3- and 17,000-entry DBs): index @0x04000000 (banks of 16,000 × 8 B at a
+0x40000 stride; [BCD<<1|group][virtual entry offset], sorted, 0xFF-padded block), limits @0x04840000 ([count][physical end]), entries
+@0x05500000 (banks of 100,000 B at a 0x40000 stride, virtual offsets — entries straddle banks; [call type][BCD id][alert | friend
+bit4] + NUL-terminated name/city/callsign/state/country/remarks; full banks written whole, last bank zero-filled to end+0x40).
+`src/codeplug/anytone_userdb.ts` reproduces BOTH captures block-for-block (15 and 47,279 blocks, 0 diffs) and parses them back.
+**Friends** = the entry's bit4 (OEM capture: adding a friend flipped exactly that bit). UI: Digital Contact List page (Read From
+Radio / Write To Radio / Import CSV — OEM or radioid.net headers / Export CSV in OEM format, search, inline edit, first 500 shown) and
+Friends List page (search by DMR ID / Name / Call Sign, Add / Del). Write = the OEM's blocks ascending in ONE write-only session.
+⚠ NOT yet written to a real radio (needs the owner's OK + a backup of the DB region first); GD-AT10G refused like other GD writes.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

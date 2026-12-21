@@ -11,6 +11,7 @@
 // Addresses are RADIO addresses (left column of anytone_ht-map.h). A channel is 64B = one R read,
 // or four 16B W writes. Reads are driven by validity bitmaps so only used entries are fetched.
 
+import { encodeUserDb, parseUserDb, udbIndexAddr, udbEntryAddr, UDB_LIMITS, UDB_MAX, UDB_ENTRIES, UDB_ENTRY_BANK, UDB_INDEX_BANK, UDB_STRIDE, type AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { SerialPort } from 'serialport';
 import {
   channelAddr, CHANNEL_EXT_OFFSET, CHANNEL_EXT_TXCC, CHANNEL_EXT_R5BOT, CHANNEL_EXT_R5EOT, setBits, parseAnytoneChannel, parseAnytoneContact, parseAnytoneRadioId,
@@ -557,6 +558,29 @@ export class AnytoneSession {
 
   /** D878 flash erase unit: channel banks were proven to erase 16 KB at a time (2026-12-21 HW test #2) — use 16 KB everywhere. */
   static readonly ERASE_UNIT = 0x4000;
+  /** Digital Contact List (DMR-ID database): read limits, index and entry banks (read-only session). */
+  async readUserDb(progress?: (label: string, done: number, total: number) => void): Promise<AnytoneUser[]> {
+    await this.ident();
+    const lim = await this.readRegion(UDB_LIMITS, 16); const count = lim.readUInt32LE(0);
+    if (lim.every((b) => b === 0xff) || count === 0 || count > UDB_MAX) return [];
+    const endPhys = lim.readUInt32LE(4); const bankOf = (a: number) => Math.floor((a - UDB_ENTRIES) / UDB_STRIDE);
+    const total = bankOf(endPhys) * UDB_ENTRY_BANK + ((endPhys - UDB_ENTRIES) % UDB_STRIDE);
+    const cache = new Map<number, Buffer>();   // 64-byte block cache
+    const CH = 0x400; let done = 0; const work = Math.ceil(count * 8 / CH) + Math.ceil(total / CH);
+    const fetch = async (addr: number, len: number) => { for (let a = addr - (addr % CH); a < addr + len; a += CH) if (!cache.has(a)) { cache.set(a, await this.readRegion(a, CH)); progress?.('Digital Contact List', ++done, work); } };
+    await fetch(UDB_LIMITS, 16);
+    for (let n = 0; n < count; n += UDB_INDEX_BANK) await fetch(udbIndexAddr(n), Math.min(UDB_INDEX_BANK, count - n) * 8);
+    for (let v = 0; v < total; v += UDB_ENTRY_BANK) await fetch(udbEntryAddr(v), Math.min(UDB_ENTRY_BANK, total - v) + 0x80);
+    const read = (addr: number, n: number) => { const out = Buffer.alloc(n); for (let i = 0; i < n; i++) { const a = addr + i, b = cache.get(a - (a % CH)); out[i] = b ? b[a % CH] : 0xff; } return out; };
+    return parseUserDb(read);
+  }
+  /** Write a Digital Contact List exactly as the OEM does: every block of encodeUserDb, ascending, ONE write-only session (no reads). */
+  async writeUserDb(users: AnytoneUser[], progress?: (label: string, done: number, total: number) => void): Promise<number> {
+    const blocks = encodeUserDb(users); const addrs = Array.from(blocks.keys()).sort((a, b) => a - b);
+    await this.ident(); let n = 0;
+    for (const a of addrs) { await this.rawWriteBlock(a, blocks.get(a)!); if (++n % 64 === 0) progress?.('Digital Contact List', n, addrs.length); }
+    await this.end(); return addrs.length;
+  }
   static unitsOf(patch: Map<number, number>): number[] { const U = AnytoneSession.ERASE_UNIT; return Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % U)))).sort((x, y) => x - y); }
   /** Read whole erase units (do this in its OWN session — HW test #2 lost data when reads preceded writes in one session). */
   async readUnits(units: number[], progress?: (label: string, done: number, total: number) => void): Promise<Map<number, Buffer>> {

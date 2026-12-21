@@ -51,6 +51,61 @@ Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his r
 
 ---
 
+## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
+Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile
+`SERIALCOMM\\Device\USBSER000` + a fake `Enum\USB\VID_28E9` Ports device so Set COM lists COM1; local test copy
+`D878UVII_wine.exe` pushes 115200 instead of 921600 at the two serial-open sites — Wine-mac rejects 921600; original exe
+untouched). Read the real radio OK (fw ident `D878UV2 V101`). **Fake radio** `~/massi-config/tools/at878_fakeradio.py`
+(pty on COM1, serves `cap/at878_backup_full_20261221.json`, captures every OEM write) → OEM read 4531 blocks clean and wrote
+6924×16 B. OEM's own read→write is NOT identity: AES keys (0x024C4000-7FFF) get re-shifted by a nibble (the OEM's lossy key
+parser) and unused 0x02501100+ is zero-filled — Massi preserving radio bytes is correct there. General +0x4E: radio 1, OEM
+writes 0 (field unmapped in Massi).
+**OEM Optional Setting (17 tabs) vs Massi — fields MISSING in Massi:** STE ▸ Ste Time; Power Save ▸ Auto Shutdown Type;
+Other ▸ Encryption Type, TOT Predict, TxPow Agc; Digital Func ▸ Manual Dial Group/Private TG Hold Time, Voice header
+repetitions; Alert Tone ▸ Ana Idle Channel Tone; Alert Tone1 ▸ Call End Tone + Call All Tone (5-tone melodies); Display ▸ B
+Channel Name Color, Zone Name Colour A/B, Display Channel Type, Display Time Slot, Display Color Code, Date Display Format,
+Volume Bar; GPS/Ranging ▸ Gps Mode, Satellite Location, Sate TX Power, Sate ANA Sql, Sate Aos Limit (+ GPS Roaming);
+Auto repeater ▸ Auto Repeater2 (UHF/VHF) + its 4 frequency limits; Volume/Audio ▸ Ana Mic Gain.
+**Display/value mismatches to verify in the Massi UI:** Power Save (1:1), VOX Delay (s), Digi Mic Gain (+1), Brightness (+1),
+Talk Permit (label), Menu Exit Time (s), Tone/Key Sound (label), Priority Zone A/B (raw 0 shows "MURS Digital" in the OEM).
+**Massi fields the OEM 3.06 does not show** (check before keeping): Bluetooth group, Man Down, Send GPS Message, GPS Units,
+GPS Ranging Interval. Next: map each missing field by OEM-edit → fake-radio write → diff; then list pages + HW write proof.
+**Offsets CONFIRMED (2026-12-21)** — ext element @0x02501400 (qdmr `ExtendedSettingsElement`), every one decoded from his radio
+= the OEM display: AR2 idx UHF/VHF 0x22/0x23 (0xFF=Off), AR2 VHF min/max 0x24/0x28 + UHF min/max 0x2c/0x30 (u32 LE, 10 Hz),
+Gps Mode 0x35 (GPS/BDS/GPS+BDS), Ste Time 0x36 (×10 ms), Manual Dial Grp/Priv hold 0x37/0x38, B Channel Name Color 0x39
+(NAME_COLOR), Encryption Type 0x3a, TOT Predict 0x3b, TxPow Agc 0x3c, Zone Name Colour A/B 0x3d/0x3e, Auto Shutdown Type 0x3f,
+Display bits 0x40 (b0 Channel Type, b1 Time Slot, b2 Color Code), Ana Idle Channel Tone 0x41, Date Format 0x42, Ana Mic Gain 0x43
+(shown +1), GPS Roaming 0x44, Call End Tone 0x46 (5×u16 Hz) + 0x50 (5×u16 period), Call All Tone 0x5a + 0x64.
+OEM-write-proven via the fake radio: **Voice header repetitions = ext 0x6e** (4→6), **Sate TX Power = ext 0x70** (Low 0 → High 2),
+Sate Aos Limit written at ext 0x72 (but the OEM 3.06 reads it back as 0 — OEM bug). Still UNMAPPED: Sate ANA Sql (likely
+ext 0x71), Satellite Location, Volume Bar. OEM melody tables display Period = raw×10 (Massi shows raw). OEM AES round trip
+re-shifts every key by a nibble on EVERY read→write pass (OEM bug; Massi must keep preserving radio bytes).
+**OEM tree (1:1 target):** Common Setting{Channel, Zone, Scan List, Roaming Channel, Roaming Zone, FM, Auto Repeater Offset
+Frequency, Device information, Optional Setting (17 tabs: Work Mode, Vox/BT, STE, FM, Power Save, Key Function, Other, Digital
+Func, Alert Tone1, Power-on, Alert Tone, Display, GPS/Ranging, VFO Scan, Auto repeater, Record, Volume/Audio), Alarm Setting,
+Local Information, Hot Key, APRS, GPS Roaming} · Digital{Master Id, Radio ID List, Contact/Talk Group, Prefabricated SMS,
+Receive Group Call List, Encryption Code, AES Encryption Code, ARC4 Encryption Code, Digital Contact List (paged 20000),
+Friends List, Talk Alias Settings} · Analog{Analog Address Book, 5Tone Setting, 2Tone Setting, DTMF Setting}.
+Massi's D878 tree is the old shared tree (Basic Settings/Channels/Digital/Analog/APRS) — MISSING Master Id, Friends List, GPS
+Roaming, Local Information, Device information, Analog Address Book, Digital Contact List DB; has a Status Message page the
+OEM 3.06 tree does not show. Rebuild to the OEM tree like the DM-32.
+**🐛 DATA BUGS found 2026-12-21 (Massi, not OEM):**
+1. **Structural writes never touch the presence bitmaps.** Massi READS channel (0x024C1500), zone (0x024C1300), radio-ID
+   (0x024C1320), scan-list (0x024C1340), group-list (0x025C0B10) and contact (0x02640000, SET=invalid) bitmaps but `radio:
+   writeAnytone` writes NONE of them: a Massi-added channel/zone/ID/list/contact is written as a record whose bit stays clear
+   (invisible on the radio) and a deleted one is simply omitted from the payload (stays valid on the radio). Field edits of
+   existing records are fine. Fix like the DM-32: derive each bitmap from the final list and write it; capture the OEM's own
+   add/delete semantics (renumbering? reference remap?) with the fake radio first.
+2. **Radio ID List shows all 250 slots** (2 real + 248 blank shown as DMR ID 166666665 = FF FF FF FF) because the radio-ID
+   bitmap (ZSL region +0x20) is ignored; the OEM lists only the 2 present IDs. Status line says "250 IDs".
+3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
+   Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
+**OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
+Emergency Information (Analog Alarm / Digital Alarm / Work Alone), Embedded Message (Local Information), Hot Key Set (Analog
+Quick Call / State Information / Hot Key tabs), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, DTMF (Special Call,
+Remote Kill/Stun, M1-M16), FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+**Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
+
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)
 Covers every channel field, the 143-field Optional-Settings schema, Scan Information (fixed this
 session), zones, contacts, radio-IDs, group lists, DTMF/2-Tone/5-Tone, APRS, Talk-Alias, roaming,

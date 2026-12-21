@@ -1539,6 +1539,10 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
+  // ⛔ DISABLED 2026-12-21: a Massi write blanked parts of a real D878UV2 — the radio erases an 8 KB flash block when a write
+  // re-enters it (or reads happen between writes); the OEM always rewrites whole regions in one ascending run. Writes stay off
+  // until upload() copies the OEM region pattern and that is HW-proven (PARITY_GAPS "D878 ERASE-BLOCK INCIDENT").
+  if (!process.env.MASSI_ANYTONE_WRITE_UNSAFE) return { ok: false, error: 'Anytone / Radioddity writes are temporarily disabled for safety: a write pattern bug can blank parts of the radio. A fix is in progress — use the OEM CPS to write for now.' };
   const plan = planAnytoneWrite(lp, payload);
   const { aesBlocked, extSectorSkipped, wrote } = plan;
   let s: AnytoneSession | null = null;

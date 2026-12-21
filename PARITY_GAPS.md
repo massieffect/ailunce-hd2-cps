@@ -51,6 +51,17 @@ Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his r
 
 ---
 
+## ⛔ D878 ERASE-BLOCK INCIDENT (2026-12-21) — Anytone/GD writes DISABLED in code
+Approved HW write test (delete ch3 + contact "Group", add a channel, 5 Optional Setting changes) wrote the right BYTES but the D878UV2
+blanked (0xFF) channel bank 0 records+ext, bank 1 ext, general settings + APRS + ext element (0x02500000-0x02501FFF), most contact
+records, part of the contact index list / ID map. Cause: the radio erases an ~8 KB flash block when a write RE-ENTERS that block
+(settings written first, ext element later in the same block; the new channel's record written after bank 1; `writeBytesAt` reads
+before every contact write). The OEM never hits it: it rewrites each region completely as ONE uninterrupted ascending run.
+Restored byte-identical (71,876 bytes compared, 0 diffs) by replaying the OEM's captured write order for the damaged regions with the
+backup bytes (`~/massi-config/tools/at878_oemreplay_restore.mts`). ⚠ The released v1.0.15 Anytone write path has the same weakness
+(e.g. settings then Talk Alias/APRS in one session) — the old "GD-only sector hazard / 878UV2 per-page" note was WRONG. Fix in progress:
+upload must copy the OEM region pattern (full baseline read of each region, whole-region ascending rewrite, no reads mid-write).
+
 ## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
 Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile
 `SERIALCOMM\\Device\USBSER000` + a fake `Enum\USB\VID_28E9` Ports device so Set COM lists COM1; local test copy

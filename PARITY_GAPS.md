@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Master Id, Friend List, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Master Id, Friend List, 2Tone (decode list), FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -226,6 +226,18 @@ row (not on the OEM dialog) removed; its bit is preserved. **✅ Local Informati
 Producted Date +0x40, **Area Code +0x50** (added); **+0x20 = Program Password** (0xFF none; a non-FF value makes the OEM prompt
 for a password on Read — Massi never writes this region). Manufacture Code / Serial Number / Maintained / Dealer fields are not
 in what the OEM reads (it shows ÿ; dealer software only) — Massi shows them empty, read-only, like the OEM.
+**✅ 5Tone — 1:1 (2026-12-21):** OEM probes + OEM write captures. Settings: Massi had **Auto Reset ×10 (wrong — plain seconds)** and
+read +0x2F as "First Delay [s]" (it is **First Tone Lenght ×10 ms**); added **Disp AnyID** +0x31 (on only when == 1; his radio has
+0x0D), **5TONE Dec Units** = 7-bit mask +0x37, Stop Code list Off/B/C/D/F (raw tone digit). **Information Code Function 1–16**
+(NEW) @0x024C0D00 × 0x20: function (Squelch Off/Call All/Emergency Alarm/Remotely Kill/Remotely Stun/Remotely Wake Up/Msg Group),
+response, ID length + nibbles, **name @+0x10** (qdmr's 0x0F loses the first letter in the OEM). Encode list: added **Time Of Encode
+Tone[ms] @+0x03**; it is **100 FIXED rows** (a row with an Encode ID is present — bitmap bit set, record written, new rows start
+from the OEM default record: tone 70 ms, name 7 spaces; clearing the ID only clears its bit). Massi could not add/remove rows
+before (bitmap never written). Massi's replay of the OEM UI edit (row 2 ID 6789, row 1 cleared) = the OEM capture exactly, 0
+other bytes. Encoders write only changed fields. Page = OEM layout with the list last. 5 verify anchors. **2Tone settings:**
+Auto Reset was ×10 too (plain seconds, OEM probe 25 → 25 s); durations ×0.1 s (OEM list from 0.5), gap ×100 ms; OEM labels.
+⚠ Still open: 2Tone + Analog Address Book (DTMF) lists have the same "can't add rows" gap (bitmap/bytemap never written) and
+the 2Tone Decode tab isn't compared yet.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

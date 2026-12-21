@@ -676,13 +676,13 @@ export interface AnytoneTwoToneSettings { firstToneMs: number; secondToneMs: num
 export function twoToneSettingsUninit(rec: Buffer): boolean { return rec.length >= TWOTONESET_LEN && rec.subarray(0, TWOTONESET_LEN).every((b) => b === 0xff); }
 export function parseAnytoneTwoToneSettings(rec: Buffer): AnytoneTwoToneSettings {
   if (twoToneSettingsUninit(rec)) return { firstToneMs: 500, secondToneMs: 500, longToneMs: 1000, gapMs: 0, autoResetSec: 10, sidetone: false };
-  return { firstToneMs: rec[0x09] * 100, secondToneMs: rec[0x0a] * 100, longToneMs: rec[0x0b] * 100, gapMs: rec[0x0c] * 100, autoResetSec: rec[0x0d] * 10, sidetone: !!rec[0x0e] };
+  return { firstToneMs: rec[0x09] * 100, secondToneMs: rec[0x0a] * 100, longToneMs: rec[0x0b] * 100, gapMs: rec[0x0c] * 100, autoResetSec: rec[0x0d], sidetone: rec[0x0e] === 1 };   // OEM probe 2026-12-21: auto reset = plain seconds (raw 25 → 25 s), gap ×100 ms
 }
 export function encodeAnytoneTwoToneSettings(orig: Buffer, s: AnytoneTwoToneSettings): Buffer {
   const rec = twoToneSettingsUninit(orig) ? Buffer.alloc(TWOTONESET_LEN, 0x00) : Buffer.from(orig.subarray(0, TWOTONESET_LEN));
   rec[0x09] = Math.round((s.firstToneMs || 0) / 100) & 0xff; rec[0x0a] = Math.round((s.secondToneMs || 0) / 100) & 0xff;
   rec[0x0b] = Math.round((s.longToneMs || 0) / 100) & 0xff; rec[0x0c] = Math.round((s.gapMs || 0) / 100) & 0xff;
-  rec[0x0d] = Math.round((s.autoResetSec || 0) / 10) & 0xff; rec[0x0e] = s.sidetone ? 1 : 0;
+  rec[0x0d] = Math.round(s.autoResetSec || 0) & 0xff; if (s.sidetone) rec[0x0e] = 1; else if (rec[0x0e] === 1) rec[0x0e] = 0;
   return rec;
 }
 
@@ -705,16 +705,18 @@ function encode5ToneId(rec: Buffer, idOff: number, lenOff: number, maxDigits: nu
 }
 export interface AnytoneFiveToneSettings {
   decodingResponse: number; decodingStandard: number; decodingToneMs: number; decodeId: string;
-  postDecodeMs: number; pttId: number; autoResetSec: number; firstDelaySec: number; sidetone: boolean;
+  postDecodeMs: number; pttId: number; autoResetSec: number; firstToneMs: number; sidetone: boolean; dispAnyId: boolean; decUnits: number;
   stopCode: number; stopTimeMs: number; decodeTimeMs: number; delayAfterStopMs: number; preTimeMs: number;
   botStandard: number; botToneMs: number; botId: string; eotStandard: number; eotToneMs: number; eotId: string;
 }
 export function fiveToneSettingsUninit(rec: Buffer): boolean { return rec.length >= FIVETONESET_LEN && rec.subarray(0, FIVETONESET_LEN).every((b) => b === 0xff); }
 export function parseAnytoneFiveToneSettings(rec: Buffer): AnytoneFiveToneSettings {
-  if (fiveToneSettingsUninit(rec)) return { decodingResponse: 0, decodingStandard: 0, decodingToneMs: 70, decodeId: '', postDecodeMs: 200, pttId: 0, autoResetSec: 10, firstDelaySec: 0, sidetone: false, stopCode: 0, stopTimeMs: 0, decodeTimeMs: 20, delayAfterStopMs: 0, preTimeMs: 200, botStandard: 0, botToneMs: 70, botId: '', eotStandard: 0, eotToneMs: 70, eotId: '' };
+  if (fiveToneSettingsUninit(rec)) return { decodingResponse: 0, decodingStandard: 0, decodingToneMs: 70, decodeId: '', postDecodeMs: 200, pttId: 0, autoResetSec: 10, firstToneMs: 0, sidetone: false, dispAnyId: false, decUnits: 0, stopCode: 0, stopTimeMs: 0, decodeTimeMs: 20, delayAfterStopMs: 0, preTimeMs: 200, botStandard: 0, botToneMs: 70, botId: '', eotStandard: 0, eotToneMs: 70, eotId: '' };
   return {
     decodingResponse: rec[0x21], decodingStandard: rec[0x22], decodingToneMs: rec[0x24], decodeId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.decode),
-    postDecodeMs: rec[0x2c] * 10, pttId: rec[0x2d], autoResetSec: rec[0x2e] * 10, firstDelaySec: rec[0x2f] * 10, sidetone: !!rec[0x30],
+    // OEM probes 2026-12-21: auto reset = plain s; +0x2F = "First Tone Lenght" ×10 ms; Side Tone / Disp AnyID (+0x31) on only when == 1
+    // (his radio holds 0x0D at +0x31 = off); "5TONE Dec Units" = 7-bit mask @+0x37.
+    postDecodeMs: rec[0x2c] * 10, pttId: rec[0x2d], autoResetSec: rec[0x2e], firstToneMs: rec[0x2f] * 10, sidetone: rec[0x30] === 1, dispAnyId: rec[0x31] === 1, decUnits: rec[0x37] & 0x7f,
     stopCode: rec[0x32], stopTimeMs: rec[0x33] * 10, decodeTimeMs: rec[0x34] * 10, delayAfterStopMs: rec[0x35] * 10, preTimeMs: rec[0x36] * 10,
     botStandard: rec[0x41], botToneMs: rec[0x43], botId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.bot),
     eotStandard: rec[0x61], eotToneMs: rec[0x63], eotId: parse5ToneId(rec, ...FIVETONE_ID_RANGES.eot),
@@ -722,15 +724,39 @@ export function parseAnytoneFiveToneSettings(rec: Buffer): AnytoneFiveToneSettin
 }
 export function encodeAnytoneFiveToneSettings(orig: Buffer, s: AnytoneFiveToneSettings): Buffer {
   const rec = fiveToneSettingsUninit(orig) ? Buffer.alloc(FIVETONESET_LEN, 0x00) : Buffer.from(orig.subarray(0, FIVETONESET_LEN));
-  rec[0x21] = s.decodingResponse & 0xff; rec[0x22] = s.decodingStandard & 0xff; rec[0x24] = (s.decodingToneMs || 0) & 0xff;
-  encode5ToneId(rec, ...FIVETONE_ID_RANGES.decode, s.decodeId);
-  rec[0x2c] = Math.round((s.postDecodeMs || 0) / 10) & 0xff; rec[0x2d] = s.pttId & 0xff; rec[0x2e] = Math.round((s.autoResetSec || 0) / 10) & 0xff;
-  rec[0x2f] = Math.round((s.firstDelaySec || 0) / 10) & 0xff; rec[0x30] = s.sidetone ? 1 : 0; rec[0x32] = s.stopCode & 0xff;
-  rec[0x33] = Math.round((s.stopTimeMs || 0) / 10) & 0xff; rec[0x34] = Math.round((s.decodeTimeMs || 0) / 10) & 0xff;
-  rec[0x35] = Math.round((s.delayAfterStopMs || 0) / 10) & 0xff; rec[0x36] = Math.round((s.preTimeMs || 0) / 10) & 0xff;
-  rec[0x41] = s.botStandard & 0xff; rec[0x43] = (s.botToneMs || 0) & 0xff; encode5ToneId(rec, ...FIVETONE_ID_RANGES.bot, s.botId);
-  rec[0x61] = s.eotStandard & 0xff; rec[0x63] = (s.eotToneMs || 0) & 0xff; encode5ToneId(rec, ...FIVETONE_ID_RANGES.eot, s.eotId);
+  const p = parseAnytoneFiveToneSettings(rec); const ch = (k: keyof AnytoneFiveToneSettings) => s[k] !== undefined && s[k] !== p[k];   // write only changed fields (like the OEM)
+  if (ch('decodingResponse')) rec[0x21] = s.decodingResponse & 0xff; if (ch('decodingStandard')) rec[0x22] = s.decodingStandard & 0xff;
+  if (ch('decodingToneMs')) rec[0x24] = (s.decodingToneMs || 0) & 0xff; if (ch('decodeId')) encode5ToneId(rec, ...FIVETONE_ID_RANGES.decode, s.decodeId);
+  if (ch('postDecodeMs')) rec[0x2c] = Math.round((s.postDecodeMs || 0) / 10) & 0xff; if (ch('pttId')) rec[0x2d] = s.pttId & 0xff;
+  if (ch('autoResetSec')) rec[0x2e] = Math.round(s.autoResetSec || 0) & 0xff; if (ch('firstToneMs')) rec[0x2f] = Math.round((s.firstToneMs || 0) / 10) & 0xff;
+  const flag = (o: number, on: boolean) => { if (on) rec[o] = 1; else if (rec[o] === 1) rec[o] = 0; };
+  if (ch('sidetone')) flag(0x30, !!s.sidetone); if (ch('dispAnyId')) flag(0x31, !!s.dispAnyId); if (ch('decUnits')) rec[0x37] = (rec[0x37] & 0x80) | (s.decUnits & 0x7f);
+  if (ch('stopCode')) rec[0x32] = s.stopCode & 0xff; if (ch('stopTimeMs')) rec[0x33] = Math.round((s.stopTimeMs || 0) / 10) & 0xff;
+  if (ch('decodeTimeMs')) rec[0x34] = Math.round((s.decodeTimeMs || 0) / 10) & 0xff; if (ch('delayAfterStopMs')) rec[0x35] = Math.round((s.delayAfterStopMs || 0) / 10) & 0xff;
+  if (ch('preTimeMs')) rec[0x36] = Math.round((s.preTimeMs || 0) / 10) & 0xff;
+  if (ch('botStandard')) rec[0x41] = s.botStandard & 0xff; if (ch('botToneMs')) rec[0x43] = (s.botToneMs || 0) & 0xff; if (ch('botId')) encode5ToneId(rec, ...FIVETONE_ID_RANGES.bot, s.botId);
+  if (ch('eotStandard')) rec[0x61] = s.eotStandard & 0xff; if (ch('eotToneMs')) rec[0x63] = (s.eotToneMs || 0) & 0xff; if (ch('eotId')) encode5ToneId(rec, ...FIVETONE_ID_RANGES.eot, s.eotId);
   return rec;
+}
+/** OEM 5Tone ▸ "Infomation Code Function" 1–16 @0x024C0D00, 0x20 each: function @0 (Squelch Off, Call All, Emergency Alarm,
+ *  Remotely Kill, Remotely Stun, Remotely Wake Up, Msg Group), response @1, ID length @2, ID nibbles @3, name @0x10 (OEM probe —
+ *  qdmr's 0x0F is off by one: a name at 0x0F loses its first letter). */
+export const FIVETONEFN_BASE = 0x024c0d00, FIVETONEFN_STRIDE = 0x20, FIVETONEFN_COUNT = 16;
+export interface AnytoneFiveToneFn { function: number; response: number; id: string; name: string }
+export function parseAnytoneFiveToneFns(r: Buffer): AnytoneFiveToneFn[] {
+  return Array.from({ length: FIVETONEFN_COUNT }, (_, i) => { const o = i * FIVETONEFN_STRIDE; const len = Math.min(r[o + 2], 24); let id = '';
+    for (let k = 0; k < len; k++) { const b = r[o + 3 + (k >> 1)]; id += ((k % 2 === 0 ? b >> 4 : b) & 0xf).toString(16).toUpperCase(); }
+    let name = ''; for (let k = 0; k < 16; k++) { const c = r[o + 0x10 + k]; if (!c || c === 0xff) break; name += String.fromCharCode(c); }
+    return { function: r[o], response: r[o + 1], id, name }; });
+}
+export function encodeAnytoneFiveToneFns(orig: Buffer, fns: AnytoneFiveToneFn[]): Buffer {
+  const r = Buffer.from(orig.subarray(0, FIVETONEFN_COUNT * FIVETONEFN_STRIDE)); const p = parseAnytoneFiveToneFns(r);
+  fns.slice(0, FIVETONEFN_COUNT).forEach((f, i) => { const o = i * FIVETONEFN_STRIDE, q = p[i];
+    if (f.function !== q.function) r[o] = f.function & 0xff; if (f.response !== q.response) r[o + 1] = f.response & 0xff;
+    if ((f.id || '').toUpperCase() !== q.id) { const id = (f.id || '').toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 24); r.fill(0, o + 3, o + 0x10); r[o + 2] = id.length;
+      for (let k = 0; k < id.length; k++) { const v = parseInt(id[k], 16); r[o + 3 + (k >> 1)] |= k % 2 === 0 ? v << 4 : v; } }
+    if (f.name !== q.name) { r.fill(0, o + 0x10, o + 0x20); Buffer.from((f.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 15), 'latin1').copy(r, o + 0x10); } });
+  return r;
 }
 
 export interface AnytoneTwoTone { index: number; name: string; toneA: number; toneB: number; }
@@ -742,17 +768,22 @@ export function encodeAnytoneTwoTone(orig: Buffer, t: AnytoneTwoTone): Buffer {
   rec.writeUInt16LE(Math.round((t.toneA || 0) * 10) & 0xffff, 0); rec.writeUInt16LE(Math.round((t.toneB || 0) * 10) & 0xffff, 2);
   writeAscii(rec, 0x08, 7, t.name || ''); return rec;
 }
-export interface AnytoneFiveTone { index: number; name: string; standard: number; id: string; }
+/** OEM default record for a 5-tone row that gains an Encode ID (OEM write capture): std 0, tone 70 ms, name = 7 spaces. */
+export function fiveToneNewRecord(): Buffer { const r = Buffer.alloc(FIVETONE_STRIDE, 0); r[0x03] = 0x46; r.fill(0x20, 0x18, 0x1f); return r; }
+export interface AnytoneFiveTone { index: number; name: string; standard: number; id: string; toneMs?: number; }   // toneMs = "Time Of Encode Tone[ms]" @+0x03 (OEM probe)
 export function parseAnytoneFiveTone(rec: Buffer, index: number): AnytoneFiveTone {
   const len = rec[0x02]; let id = '';
   for (let i = 0; i < len && i < 40; i++) { const b = rec[0x04 + (i >> 1)]; id += ((i % 2 === 0 ? (b >> 4) : b) & 0xf).toString(16); }
-  return { index, standard: rec[0x01], id, name: asciiAt(rec, 0x18, 7) };
+  return { index, standard: rec[0x01], id, name: asciiAt(rec, 0x18, 7), toneMs: rec[0x03] };
 }
 export function encodeAnytoneFiveTone(orig: Buffer, f: AnytoneFiveTone): Buffer {
-  const rec = Buffer.from(orig.subarray(0, FIVETONE_STRIDE)); rec.fill(0, 0x04, 0x04 + 20);
-  const id = (f.id || '').toLowerCase(); const len = Math.min(id.length, 40); rec[0x02] = len; rec[0x01] = f.standard & 0xff;
-  for (let i = 0; i < len; i++) { const v = parseInt(id[i], 16) || 0; if (i % 2 === 0) rec[0x04 + (i >> 1)] |= v << 4; else rec[0x04 + (i >> 1)] |= v; }
-  writeAscii(rec, 0x18, 7, f.name || ''); return rec;
+  const rec = Buffer.from(orig.subarray(0, FIVETONE_STRIDE)); const p = parseAnytoneFiveTone(rec, f.index);   // only changed fields (like the OEM)
+  if ((f.id || '').toLowerCase() !== p.id.toLowerCase()) { rec.fill(0, 0x04, 0x04 + 20); const id = (f.id || '').toLowerCase(); const len = Math.min(id.length, 40); rec[0x02] = len;
+    for (let i = 0; i < len; i++) { const v = parseInt(id[i], 16) || 0; if (i % 2 === 0) rec[0x04 + (i >> 1)] |= v << 4; else rec[0x04 + (i >> 1)] |= v; } }
+  if (f.standard !== p.standard) rec[0x01] = f.standard & 0xff;
+  if (f.toneMs !== undefined && f.toneMs !== p.toneMs) rec[0x03] = f.toneMs & 0xff;
+  if ((f.name ?? '') !== p.name) { rec.fill(0x20, 0x18, 0x1f); Buffer.from((f.name || '').replace(/[^\x20-\x7e]/g, '').slice(0, 7), 'latin1').copy(rec, 0x18); }   // OEM pads names with spaces
+  return rec;
 }
 
 // ================= ENCRYPTION (Digital) — qdmr d878uv_codeplug =================

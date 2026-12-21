@@ -7,13 +7,13 @@ import {
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
   encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneTalkAlias, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
-  DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE,
+  DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneTalkAlias, type AnytoneRoamCh,
   encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
-  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeAnytoneQuickCalls, type AnytoneQuickCall, encodeSmsText, encodeSmsSlots, parseSmsText, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT, encodeAnytoneAlarm, encodeAnytoneAlarmExt, type AnytoneAlarm,
+  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeAnytoneQuickCalls, type AnytoneQuickCall, encodeAnytoneFiveToneFns, type AnytoneFiveToneFn, encodeSmsText, encodeSmsSlots, parseSmsText, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT, encodeAnytoneAlarm, encodeAnytoneAlarmExt, type AnytoneAlarm,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -40,6 +40,7 @@ export interface AnytoneWritePayload {
   offsetFreqs?: number[];
   hotKeys?: AnytoneHotKey[];
   quickCalls?: AnytoneQuickCall[];
+  fiveToneFns?: AnytoneFiveToneFn[];
   sms?: string[];
   statusMsgs?: string[];
   alarm?: AnytoneAlarm;
@@ -195,8 +196,17 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     .filter((e) => changed(e.rec, lp.rawDtmf.get(e.index)));
   const ttW = (payload.twoTone ?? []).map((t) => ({ rec: encodeAnytoneTwoTone(lp.rawTwoTone.get(t.index) ?? Buffer.alloc(TWOTONE_STRIDE, 0x00), t), addr: TWOTONE_BASE + t.index * TWOTONE_STRIDE, index: t.index }))
     .filter((e) => changed(e.rec, lp.rawTwoTone.get(e.index)));
-  const ftW = (payload.fiveTone ?? []).map((f) => ({ rec: encodeAnytoneFiveTone(lp.rawFiveTone.get(f.index) ?? Buffer.alloc(FIVETONE_STRIDE, 0x00), f), addr: FIVETONE_BASE + f.index * FIVETONE_STRIDE, index: f.index }))
+  // 5Tone encode list = 100 FIXED rows like the OEM (OEM write capture 2026-12-21): a row is present iff it has an Encode ID —
+  // its bitmap bit is set and its record written (new rows start from the OEM default record); an emptied row only clears its bit.
+  const ftPresent = (payload.fiveTone ?? []).filter((f) => !!(f.id || '').trim());
+  const ftW = ftPresent.map((f) => ({ rec: encodeAnytoneFiveTone(lp.rawFiveTone.get(f.index) ?? fiveToneNewRecord(), f), addr: FIVETONE_BASE + f.index * FIVETONE_STRIDE, index: f.index }))
     .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
+  let ftBmNew: Buffer | undefined;
+  if (payload.fiveTone) {
+    const bm = Buffer.from(lp.rawFiveToneBm.subarray(0, 16)); for (let i = 0; i < FIVETONE_COUNT; i++) bm[i >> 3] &= ~(1 << (i & 7));
+    for (const f of ftPresent) if (f.index >= 0 && f.index < FIVETONE_COUNT) bm[f.index >> 3] |= 1 << (f.index & 7);
+    if (!bm.equals(lp.rawFiveToneBm.subarray(0, 16))) { norm.extra.push({ addr: FIVETONE_BITMAP, data: bm }); ftBmNew = bm; }
+  }
   const isGd = (lp.model ?? '').includes('878S');   // GD-AT10G idents "D878S" (hoisted; also used for AES below)
   // ⚠️ GD flash-sector hazard (HW-proven 2026-11-30): on the GD-AT10G, committing a targeted write to any block
   // in the 0x02501000–0x02501fff sector (APRS 0x02501000, analog-APRS 0x02501200, Talk Alias / ext 0x02501400)
@@ -268,6 +278,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   const fiveToneSetRegion = payload.fiveToneSettings ? ((r) => changed(r, lp.rawFiveToneSet) ? r : undefined)(encodeAnytoneFiveToneSettings(lp.rawFiveToneSet, payload.fiveToneSettings)) : undefined;
   const offsetFreqRegion = payload.offsetFreqs ? ((r) => changed(r, lp.rawOffsetFreq) ? r : undefined)(encodeAnytoneOffsetFreqs(payload.offsetFreqs)) : undefined;
   const quickCallRegion = payload.quickCalls ? ((r) => changed(r, lp.rawQuickCall) ? r : undefined)(encodeAnytoneQuickCalls(lp.rawQuickCall, payload.quickCalls)) : undefined;
+  const fiveToneFnRegion = payload.fiveToneFns ? ((r) => changed(r, lp.rawFiveToneFns) ? r : undefined)(encodeAnytoneFiveToneFns(lp.rawFiveToneFns, payload.fiveToneFns)) : undefined;
   const hotKeyRegion = payload.hotKeys ? ((r) => changed(r, lp.rawHotKey) ? r : undefined)(encodeAnytoneHotKeys(payload.hotKeys, lp.rawHotKey)) : undefined;
   // Prefab SMS = 100 fixed slots like the OEM (payload.sms[slot], '' = empty): text written only for new/changed slots (a
   // deleted slot keeps its text, as the OEM does), bytemap per slot, index chain over present slots (encodeSmsSlots).
@@ -301,7 +312,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     const vfo = mhzToFmBcd(payload.fm.vfo ?? 0);
     fmVfo = changed(vfo, lp.rawFmVfo) ? vfo : undefined;
   }
-  const edits = { channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, quickCallRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, talkAliasRegion, zoneHidden, settingsRegion, extra: norm.extra };
+  const edits = { channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, quickCallRegion, fiveToneFnRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, talkAliasRegion, zoneHidden, settingsRegion, extra: norm.extra };
   const refresh = (): void => {
     // structural baselines: apply every bitmap/table write to the cached raw buffers, then adopt the final lists
     const applyTo = (base: number, buf: Buffer) => { for (const w of norm.extra) if (w.addr >= base && w.addr + 16 <= base + buf.length) w.data.copy(buf, w.addr - base); };
@@ -332,6 +343,8 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     for (const e of dtmfW) lp.rawDtmf.set(e.index, e.rec);
     for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
     for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
+    if (ftBmNew) { lp.rawFiveToneBm = ftBmNew; for (let i = 0; i < FIVETONE_COUNT; i++) if (!((ftBmNew[i >> 3] >> (i & 7)) & 1)) lp.rawFiveTone.delete(i); }
+    if (payload.fiveTone) lp.fiveTone = payload.fiveTone.filter((f) => !!(f.id || '').trim()).map((f) => ({ ...f }));
     if (aprsRegion) lp.rawAprs = aprsRegion;
     if (talkAliasRegion) lp.rawTalkAlias = talkAliasRegion;
     if (zoneHidden) lp.rawZoneHidden = zoneHidden;
@@ -350,6 +363,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (fiveToneSetRegion) lp.rawFiveToneSet = fiveToneSetRegion;
     if (offsetFreqRegion) lp.rawOffsetFreq = offsetFreqRegion;
     if (hotKeyRegion) lp.rawHotKey = hotKeyRegion;
+    if (fiveToneFnRegion) { lp.rawFiveToneFns = fiveToneFnRegion; lp.fiveToneFns = payload.fiveToneFns!.map((f) => ({ ...f })); }
     if (quickCallRegion) { lp.rawQuickCall = quickCallRegion; lp.quickCalls = payload.quickCalls!.map((q) => ({ ...q })); }
     if (payload.sms) {
       for (let n = 0; n < SMS_COUNT; n++) { const t = payload.sms[n] ?? ''; if (!t) lp.rawSms.delete(n); else if (!lp.rawSms.has(n) || parseSmsText(lp.rawSms.get(n)!) !== t) lp.rawSms.set(n, encodeSmsText(t)); }
@@ -361,6 +375,6 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (alarmRegion) lp.rawAlarm = alarmRegion;
     if (alarmExtRegion) lp.rawAlarmExt = alarmExtRegion;
   };
-  const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (quickCallRegion ? 1 : 0) + (smsText || smsBytemap || smsIndex ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
+  const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (quickCallRegion ? 1 : 0) + (fiveToneFnRegion ? 1 : 0) + (smsText || smsBytemap || smsIndex ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
   return { edits, refresh, wrote: wrote + norm.extra.length + (norm.contactWrites?.length ?? 0), aesBlocked, extSectorSkipped, isGd, slots: { channels: payload.channels?.map((c) => c.index), zones: payload.zones?.map((z) => z.index), radioIds: payload.radioIds?.map((r) => r.index), scanLists: payload.scanLists?.map((x) => x.index), groupLists: payload.groupLists?.map((x) => x.index) } };
 }

@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -202,6 +202,18 @@ console.log('\nAnytone codec round-trip:');
     a.fixes[5] = { ...a.fixes[5], latDeg: 12, latMin: 30, lonDeg: 98, lonMin: 15 }; const e = encodeAnytoneAprs(reg, a);
     const ch: number[] = []; for (let i = 0; i < reg.length; i++) if (e[i] !== reg[i]) ch.push(i);
     check('Anytone APRS Fix6 edit = OEM capture bytes (+D1 +D8 +ED +F4)', ch.join(',') === [0xd1, 0xd8, 0xed, 0xf4].join(',') && e[0xd1] === 12 && e[0xd8] === 30 && e[0xed] === 98 && e[0xf4] === 15);
+  }
+  { // 2Tone / 5Tone — OEM probes + OEM write capture 2026-12-21
+    const t2 = Buffer.alloc(0x10, 0); t2.set([3, 7, 12, 4, 25, 1], 9);
+    const d2 = parseAnytoneTwoToneSettings(t2);
+    check('Anytone 2Tone: auto reset = plain s (25), gap ×100 ms, durations ×100 ms', d2.autoResetSec === 25 && d2.gapMs === 400 && d2.secondToneMs === 700 && d2.sidetone);
+    const r5 = Buffer.alloc(0x80, 0); r5[0x2e] = 7; r5[0x2f] = 9; r5[0x31] = 0x0d; r5[0x37] = 5; const d5 = parseAnytoneFiveToneSettings(r5);
+    check('Anytone 5Tone: auto reset 7 s, First Tone Lenght 90 ms, Disp AnyID 0x0D = off, Dec Units mask 5', d5.autoResetSec === 7 && d5.firstToneMs === 90 && !d5.dispAnyId && d5.decUnits === 5);
+    check('Anytone 5Tone settings no-op byte-identical', encodeAnytoneFiveToneSettings(r5, d5).equals(r5));
+    const fr = Buffer.alloc(0x200, 0); const fns = parseAnytoneFiveToneFns(fr); fns[0] = { function: 3, response: 1, id: '1234', name: 'ZZTOP' };
+    check('Anytone 5Tone function: name @+0x10 (OEM probe; qdmr 0x0F is off by one)', encodeAnytoneFiveToneFns(fr, fns).subarray(0, 0x20).toString('hex') === '030104123400000000000000000000005a5a544f500000000000000000000000');
+    const e = encodeAnytoneFiveTone(fiveToneNewRecord(), { index: 1, standard: 0, id: '6789', toneMs: 70, name: '' });
+    check('Anytone 5Tone new row = OEM capture (tone 70 ms, name 7 spaces)', e.toString('hex') === '0000044667890000000000000000000000000000000000002020202020202000');
   }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);

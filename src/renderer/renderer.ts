@@ -998,56 +998,86 @@ let any2toneSet: any = {}; let any2toneSetDirty = false;
 function renderAny2toneSet(): void {
   const el = document.getElementById('any2toneSetBody'); if (!el) return;
   const s = any2toneSet ?? {} as any;
-  const num = (f: string, v: any, step: number, max: number) => `<input type="number" min="0" max="${max}" step="${step}" data-ts="${f}" value="${v ?? 0}" style="width:90px">`;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-ts="${f}"${v ? ' checked' : ''}></span>`;
+  // OEM 2Tone ▸ Encode settings (OEM probe 2026-12-21): durations raw ×0.1 s (OEM list starts at 0.5 s), gap ×100 ms, auto reset s.
+  const dsel = (f: string, v: number, lo: number, hi: number, lab: (n: number) => string, mul: number) => { const raw = Math.round((v || 0) / mul);
+    const o = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i); if (!o.includes(raw)) o.unshift(raw);
+    return `<select data-ts="${f}" data-mul="${mul}">${o.map((n) => `<option value="${n}"${n === raw ? ' selected' : ''}>${lab(n)}</option>`).join('')}</select>`; };
+  const sec = (n: number) => (n / 10).toFixed(1);
   el.innerHTML = [
-    fieldRow('1st Tone Duration [ms]', num('firstToneMs', s.firstToneMs, 100, 25500)),
-    fieldRow('2nd Tone Duration [ms]', num('secondToneMs', s.secondToneMs, 100, 25500)),
-    fieldRow('Long Tone Duration [ms]', num('longToneMs', s.longToneMs, 100, 25500)),
-    fieldRow('Gap Time [ms]', num('gapMs', s.gapMs, 100, 25500)),
-    fieldRow('Auto Reset Time [s]', num('autoResetSec', s.autoResetSec, 10, 2550)),
+    fieldRow('1st Tone Duration[s]', dsel('firstToneMs', s.firstToneMs, 5, 255, sec, 100)),
+    fieldRow('2nd Tone Duration[s]', dsel('secondToneMs', s.secondToneMs, 5, 255, sec, 100)),
+    fieldRow('Long Tone Duration[s]', dsel('longToneMs', s.longToneMs, 5, 255, sec, 100)),
+    fieldRow('Gap Time[ms]', dsel('gapMs', s.gapMs, 0, 255, (n) => String(n * 100), 100)),
+    fieldRow('Auto Reset Time[s]', dsel('autoResetSec', s.autoResetSec, 0, 255, String, 1)),
     fieldRow('Side Tone', chk('sidetone', s.sidetone)),
   ].join('');
-  el.oninput = el.onchange = (e) => { const t = e.target as HTMLInputElement; const f = t.dataset.ts; if (!f) return; s[f] = t.type === 'checkbox' ? t.checked : (Number(t.value) || 0); any2toneSetDirty = true; };
+  el.oninput = el.onchange = (e) => { const t = e.target as HTMLInputElement; const f = t.dataset.ts; if (!f) return; s[f] = t.type === 'checkbox' ? t.checked : (Number(t.value) || 0) * Number(t.dataset.mul ?? 1); any2toneSetDirty = true; };
 }
 // ---- 5-Tone Setting ----
 let any5toneSet: any = {}; let any5toneSetDirty = false;
 const FT_STD: [number, string][] = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'].map((n, i) => [i, n]);
-const FT_RESP: [number, string][] = [[0, 'None'], [1, 'Tone'], [2, 'Tone + Respond']];
+const FT_RESP: [number, string][] = [[0, 'None'], [1, 'Beep Tone'], [2, 'Beep Tone & Respond']];   // OEM 60057–60059
+let anyFiveToneFns: any[] = []; let anyFiveToneFnDirty = false; let anyFtFn = 0;
+const FT_FUNC: [number, string][] = ['Squelch Off', 'Call All', 'Emergency Alarm', 'Remotely Kill', 'Remotely Stun', 'Remotely Wake Up', 'Msg Group'].map((n, i) => [i, n]);
+const FT_STOP: [number, string][] = [[0, 'Off'], [11, 'B'], [12, 'C'], [13, 'D'], [15, 'F']];
+// OEM 5Tone dialog, one page (labels = english.ini 60043–60319; units/bytes proven by OEM probes 2026-12-21). The 100-row
+// encode list is FIXED like the OEM: a row with an Encode ID is present; clearing the ID removes it.
 function renderAny5toneSet(): void {
   const el = document.getElementById('any5toneSetBody'); if (!el) return;
   const s = any5toneSet ?? {} as any;
-  const sel = (f: string, opts: [number, string][], v: any) => `<select data-fs="${f}">${opts.map(([val, lab]) => `<option value="${val}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
-  const num = (f: string, v: any, step: number, max: number) => `<input type="number" min="0" max="${max}" step="${step}" data-fs="${f}" value="${v ?? 0}" style="width:90px">`;
-  const txt = (f: string, v: any, ml: number) => `<input type="text" data-fs="${f}" value="${esc(v ?? '')}" maxlength="${ml}" spellcheck="false" style="font-family:monospace;width:150px" placeholder="hex 0-9 A-F">`;
-  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-fs="${f}"${v ? ' checked' : ''}></span>`;
-  el.innerHTML = [
-    fieldRow('Decode Standard', sel('decodingStandard', FT_STD, s.decodingStandard)),
-    fieldRow('Decoding Response', sel('decodingResponse', FT_RESP, s.decodingResponse)),
-    fieldRow('Self ID (decode)', txt('decodeId', s.decodeId, 14)),
-    fieldRow('Decode Tone Duration [ms]', num('decodingToneMs', s.decodingToneMs, 1, 255)),
-    fieldRow('Decode Time [ms]', num('decodeTimeMs', s.decodeTimeMs, 10, 2550)),
-    fieldRow('Pre Time [ms]', num('preTimeMs', s.preTimeMs, 10, 2550)),
-    fieldRow('Time-Lapse After Encode [ms]', num('postDecodeMs', s.postDecodeMs, 10, 2550)),
-    fieldRow('First Delay [s]', num('firstDelaySec', s.firstDelaySec, 10, 2550)),
-    fieldRow('Auto Reset Time [s]', num('autoResetSec', s.autoResetSec, 10, 2550)),
-    fieldRow('PTT ID Pause [s]', num('pttId', s.pttId, 1, 75)),
-    fieldRow('Stop Code', num('stopCode', s.stopCode, 1, 15)),
-    fieldRow('Stop Time [ms]', num('stopTimeMs', s.stopTimeMs, 10, 2550)),
-    fieldRow('First Tone Length After Stop [ms]', num('delayAfterStopMs', s.delayAfterStopMs, 10, 2550)),
-    fieldRow('Side Tone', chk('sidetone', s.sidetone)),
-    fieldRow('BOT Standard', sel('botStandard', FT_STD, s.botStandard)),
-    fieldRow('BOT Tone Duration [ms]', num('botToneMs', s.botToneMs, 1, 255)),
-    fieldRow('BOT ID (hex)', txt('botId', s.botId, 24)),
-    fieldRow('EOT Standard', sel('eotStandard', FT_STD, s.eotStandard)),
-    fieldRow('EOT Tone Duration [ms]', num('eotToneMs', s.eotToneMs, 1, 255)),
-    fieldRow('EOT ID (hex)', txt('eotId', s.eotId, 24)),
-  ].join('');
+  el.classList.remove('form4'); el.style.maxWidth = 'none';
+  const opt = (o: [number, string][], v: number) => (o.some(([c]) => c === v) ? o : [...o, [v, String(v)] as [number, string]]).map(([c, l]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const sel = (f: string, o: [number, string][], v: any, attr = 'data-fs') => `<select ${attr}="${f}">${opt(o, Number(v ?? 0))}</select>`;
+  const ms10 = (f: string, v: any) => sel(f, Array.from({ length: 256 }, (_, n) => [n * 10, String(n * 10)] as [number, string]), v);
+  const rng = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => [lo + i, String(lo + i)] as [number, string]);
+  const txt = (f: string, v: any, ml: number, w = 150) => `<input type="text" data-fs="${f}" value="${esc(v ?? '')}" maxlength="${ml}" spellcheck="false" style="font-family:monospace;width:${w}px">`;
+  const chk = (f: string, v: boolean, lab: string) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-fs="${f}"${v ? ' checked' : ''}>${lab}</label>`;
+  const std = FIVETONE_STD_NAMES.map((n, i) => [i, n] as [number, string]);
+  while (anyFiveToneFns.length < 16) anyFiveToneFns.push({ function: 0, response: 0, id: '', name: '' });
+  const fn = anyFiveToneFns[anyFtFn];
+  const units = Number(s.decUnits ?? 0);
+  const rows = Array.from({ length: 100 }, (_, i) => (anyFiveTone as any[]).find((f) => f.index === i) ?? { index: i, standard: 0, id: '', toneMs: 70, name: '' });
+  el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,minmax(340px,460px));gap:12px 20px;align-items:start">
+    <fieldset class="v1-oem-grp"><legend>Decode</legend><div class="form4" style="grid-template-columns:auto auto">
+      ${fieldRow('Self ID', txt('decodeId', s.decodeId, 14))}${fieldRow('Decode Standard', sel('decodingStandard', std, s.decodingStandard))}
+      ${fieldRow('Decoding Response', sel('decodingResponse', FT_RESP, s.decodingResponse))}${fieldRow('Time Of Decode Tone[ms]', sel('decodingToneMs', rng(0, 255), s.decodingToneMs))}
+      ${fieldRow('Decode Time[ms]', ms10('decodeTimeMs', s.decodeTimeMs))}
+      ${fieldRow('5TONE Dec Units', `<span style="display:flex;gap:4px">${Array.from({ length: 7 }, (_, b) => `<input type="checkbox" data-ftunit="${b}"${(units >> b) & 1 ? ' checked' : ''}>`).join('')}</span>`)}
+      <span></span>${chk('dispAnyId', !!s.dispAnyId, 'Disp AnyID')}</div></fieldset>
+    <fieldset class="v1-oem-grp"><legend>Infomation Code Function${anyFtFn + 1}</legend><div class="form4" style="grid-template-columns:auto auto">
+      ${fieldRow('Infomation ID NO.', `<select data-ftfnno>${opt(rng(1, 16), anyFtFn + 1)}</select>`)}
+      ${fieldRow('Function Option', sel('function', FT_FUNC, fn.function, 'data-ftfn'))}${fieldRow('Decoding Response', sel('response', FT_RESP, fn.response, 'data-ftfn'))}
+      ${fieldRow('Infomation ID', `<input data-ftfn="id" value="${esc(fn.id ?? '')}" maxlength="24" spellcheck="false" style="font-family:monospace;width:150px">`)}
+      ${fieldRow('Function Name', `<input data-ftfn="name" value="${esc(fn.name ?? '')}" maxlength="15" spellcheck="false" style="width:150px">`)}</div></fieldset>
+    <fieldset class="v1-oem-grp" style="grid-column:1/-1"><legend>Encode</legend><div class="form4" style="grid-template-columns:auto auto auto auto">
+      ${fieldRow('Pretime[ms]', ms10('preTimeMs', s.preTimeMs))}${fieldRow('First Tone Lenght[ms]', ms10('firstToneMs', s.firstToneMs))}
+      ${fieldRow('Auto Reset Time[s]', sel('autoResetSec', rng(0, 255), s.autoResetSec))}${fieldRow('Stop Code', sel('stopCode', FT_STOP, s.stopCode))}
+      ${fieldRow('Time-Lapse After Encode[ms]', ms10('postDecodeMs', s.postDecodeMs))}${fieldRow('Stop Time Lenght[ms]', ms10('stopTimeMs', s.stopTimeMs))}
+      ${fieldRow('PTT ID Pause Time[s]', sel('pttId', rng(0, 255), s.pttId))}${fieldRow('First Tone Lenght After Stop[ms]', ms10('delayAfterStopMs', s.delayAfterStopMs))}
+      <span></span>${chk('sidetone', !!s.sidetone, 'Side Tone')}</div></fieldset>
+    <fieldset class="v1-oem-grp"><legend>PTT ID Starting(BOT)</legend><div class="form4" style="grid-template-columns:auto auto">
+      ${fieldRow('Encode ID', txt('botId', s.botId, 24))}${fieldRow('Standard', sel('botStandard', std, s.botStandard))}${fieldRow('Time Of Encode Tone[ms]', sel('botToneMs', rng(0, 255), s.botToneMs))}</div></fieldset>
+    <fieldset class="v1-oem-grp"><legend>PTT ID Ending(EOT)</legend><div class="form4" style="grid-template-columns:auto auto">
+      ${fieldRow('Encode ID', txt('eotId', s.eotId, 24))}${fieldRow('Standard', sel('eotStandard', std, s.eotStandard))}${fieldRow('Time Of Encode Tone[ms]', sel('eotToneMs', rng(0, 255), s.eotToneMs))}</div></fieldset>
+  </div>
+  <div class="gridwrap" style="margin-top:12px;max-height:420px"><table class="grid"><thead><tr><th style="width:50px">NO.</th><th>Encode ID</th><th>Encode/Decode Standard</th><th>Time Of Encode Tone[ms]</th><th>Name</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${r.index + 1}</td><td><input class="cell-in" data-ftr="${r.index}" data-ftk="id" value="${esc(r.id ?? '')}" maxlength="40" spellcheck="false" style="font-family:monospace;width:220px"></td>
+      <td><select class="cell-in" data-ftr="${r.index}" data-ftk="standard">${opt(std, r.standard ?? 0)}</select></td>
+      <td><select class="cell-in" data-ftr="${r.index}" data-ftk="toneMs">${opt(rng(0, 255), r.toneMs ?? 70)}</select></td>
+      <td><input class="cell-in" data-ftr="${r.index}" data-ftk="name" value="${esc((r.name ?? '').trimEnd())}" maxlength="7" style="width:90px"></td></tr>`).join('')}
+  </tbody></table></div>`;
   el.oninput = el.onchange = (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement; const f = (t as any).dataset.fs; if (!f) return;
+    const t = e.target as HTMLInputElement | HTMLSelectElement; const d = (t as any).dataset;
+    if ('ftfnno' in d) { if (e.type === 'change') { anyFtFn = Number(t.value) - 1; renderAny5toneSet(); } return; }
+    if (d.ftfn) { anyFiveToneFns[anyFtFn][d.ftfn] = t.tagName === 'SELECT' ? Number(t.value) : (d.ftfn === 'id' ? t.value.toUpperCase().replace(/[^0-9A-F]/g, '') : t.value); anyFiveToneFnDirty = true; return; }
+    if (d.ftunit != null) { const b = Number(d.ftunit); s.decUnits = ((Number(s.decUnits) || 0) & ~(1 << b)) | ((t as HTMLInputElement).checked ? 1 << b : 0); any5toneSetDirty = true; return; }
+    if (d.ftr != null) { const i = Number(d.ftr); let row = (anyFiveTone as any[]).find((f) => f.index === i); if (!row) { row = { index: i, standard: 0, id: '', toneMs: 70, name: '' }; (anyFiveTone as any[]).push(row); }
+      row[d.ftk] = t.tagName === 'SELECT' ? Number(t.value) : (d.ftk === 'id' ? (t.value = t.value.toUpperCase().replace(/[^0-9A-F]/g, '')) : t.value); anyFiveToneDirty = true; return; }
+    const f = d.fs; if (!f) return;
     if ((t as HTMLInputElement).type === 'checkbox') s[f] = (t as HTMLInputElement).checked;
     else if ((t as HTMLInputElement).type === 'text') s[f] = (t as HTMLInputElement).value.toUpperCase().replace(/[^0-9A-F]/g, '');
-    else s[f] = Number((t as HTMLInputElement).value) || 0;
+    else s[f] = Number(t.value) || 0;
     any5toneSetDirty = true;
   };
 }
@@ -1921,7 +1951,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -1952,7 +1982,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -2685,7 +2715,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
     anyDtmf = (r.dtmf ?? []) as Array<Record<string, unknown>>;
     anyTwoTone = (r.twoTone ?? []) as Array<Record<string, unknown>>;
-    anyFiveTone = (r.fiveTone ?? []) as Array<Record<string, unknown>>;
+    anyFiveTone = (r.fiveTone ?? []) as Array<Record<string, unknown>>; anyFiveToneFns = ((r.fiveToneFns ?? []) as any[]).map((f) => ({ ...f })); anyFiveToneFnDirty = false; renderAny5toneSet();
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyTalkAliasDirty = anyRoamChDirty = anyRoamZoneDirty = false;
     renderAnytoneAnalog();
     anyRoamCh = (r.roamCh ?? []) as any[]; anyRoamZone = (r.roamZone ?? []) as any[]; anyRoamChDirty = false; renderAnytoneRoaming();
@@ -7539,11 +7569,11 @@ $('write').onclick = async () => {
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty
-        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
+        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anyFiveToneFnDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; fiveToneFns?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -7579,7 +7609,8 @@ $('write').onclick = async () => {
       priSelect: s.priSelect, priCh1: s.priCh1, priCh2: s.priCh2, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert }));
     if (anyDtmfDirty) payload.dtmf = anyDtmf;
     if (anyTwoToneDirty) payload.twoTone = anyTwoTone;
-    if (anyFiveToneDirty) payload.fiveTone = anyFiveTone;
+    if (anyFiveToneDirty) payload.fiveTone = Array.from({ length: 100 }, (_, i) => (anyFiveTone as any[]).find((f) => f.index === i) ?? { index: i, standard: 0, id: '', toneMs: 70, name: '' });   // 100 fixed rows (OEM)
+    if (anyFiveToneFnDirty) payload.fiveToneFns = anyFiveToneFns;
     if (anyAprsDirty) payload.aprs = anyAprs;
     if (anyTalkAliasDirty && anyTalkAlias) payload.talkAlias = anyTalkAlias;
     if (anyRoamChDirty) payload.roamCh = anyRoamCh;
@@ -7609,7 +7640,7 @@ $('write').onclick = async () => {
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     anyAdoptRefreshed((r as any).refreshed);
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false;
-    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anyFiveToneFnDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
     if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
     else setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
@@ -7662,7 +7693,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

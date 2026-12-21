@@ -1527,7 +1527,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       settings: parseAnytoneSettings(cp.settings, cp.rawExt), settingsSchema: buildAnytoneOemSchema(cp.model.includes('878S')),
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,
       fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
-      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, quickCalls: cp.quickCalls, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm, masterId: cp.masterId, gpsRoam: cp.gpsRoam, localInfo: cp.localInfo,
+      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, quickCalls: cp.quickCalls, fiveToneFns: cp.fiveToneFns, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm, masterId: cp.masterId, gpsRoam: cp.gpsRoam, localInfo: cp.localInfo,
     };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }

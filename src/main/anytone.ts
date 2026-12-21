@@ -30,7 +30,7 @@ import {
   TWOTONESET_BASE, TWOTONESET_LEN, parseAnytoneTwoToneSettings, type AnytoneTwoToneSettings,
   FIVETONESET_BASE, FIVETONESET_LEN, parseAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
   TWOTONE_BASE, TWOTONE_STRIDE, TWOTONE_COUNT, TWOTONE_BITMAP,
-  FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_COUNT, FIVETONE_BITMAP,
+  FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_COUNT, FIVETONE_BITMAP, FIVETONEFN_BASE, FIVETONEFN_STRIDE, FIVETONEFN_COUNT, parseAnytoneFiveToneFns, type AnytoneFiveToneFn,
   parseAnytoneRoamCh, parseAnytoneRoamZone, type AnytoneRoamCh, type AnytoneRoamZone,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMCH_COUNT, ROAMCH_BITMAP,
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
@@ -86,7 +86,10 @@ export interface AnytoneCodeplug {
   twoTone: AnytoneTwoTone[];
   rawTwoTone: Map<number, Buffer>;
   fiveTone: AnytoneFiveTone[];
+  fiveToneFns: AnytoneFiveToneFn[];  // 5Tone ▸ Information Code Function 1–16
+  rawFiveToneFns: Buffer;
   rawFiveTone: Map<number, Buffer>;
+  rawFiveToneBm: Buffer;          // 16 B presence bitmap @FIVETONE_BITMAP
   roamCh: AnytoneRoamCh[];
   rawRoamCh: Map<number, Buffer>;
   roamZone: AnytoneRoamZone[];
@@ -350,6 +353,7 @@ export class AnytoneSession {
     const fiveTone: AnytoneFiveTone[] = []; const rawFiveTone = new Map<number, Buffer>();
     const ftMap = await this.readRegion(FIVETONE_BITMAP, 16);
     for (let i = 0; i < FIVETONE_COUNT; i++) { if (!((ftMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(FIVETONE_BASE + i * FIVETONE_STRIDE, FIVETONE_STRIDE); rawFiveTone.set(i, rec); fiveTone.push(parseAnytoneFiveTone(rec, i)); }
+    const rawFiveToneFns = await this.readRegion(FIVETONEFN_BASE, FIVETONEFN_COUNT * FIVETONEFN_STRIDE); const fiveToneFns = parseAnytoneFiveToneFns(rawFiveToneFns);
     const rawTwoToneSet = await this.readRegion(TWOTONESET_BASE, TWOTONESET_LEN);    // 2Tone Setting dialog (0x10)
     const twoToneSettings = parseAnytoneTwoToneSettings(rawTwoToneSet);
     const rawFiveToneSet = await this.readRegion(FIVETONESET_BASE, FIVETONESET_LEN); // 5Tone Setting dialog (0x80)
@@ -431,7 +435,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**
@@ -466,7 +470,8 @@ export class AnytoneSession {
       fmVfo?: Buffer;                                     // 4B FM VFO freq (written at FM_VFO)
       offsetFreqRegion?: Buffer;                          // whole 0x3f0 offset-frequency table (at OFFSETFREQ_BASE)
       hotKeyRegion?: Buffer;                              // whole 0x360 hot-key region (at HOTKEY_BASE)
-      quickCallRegion?: Buffer;                           // 0x10 Analog Quick Call (at QUICKCALL_BASE)
+      quickCallRegion?: Buffer;
+      fiveToneFnRegion?: Buffer;                          // 16 × 0x20 at FIVETONEFN_BASE                           // 0x10 Analog Quick Call (at QUICKCALL_BASE)
       smsText?: Array<{ rec: Buffer; addr: number }>;     // per-message 0x100 text blocks (scattered bank addrs)
       smsBytemap?: Buffer;                                // 0x90 presence bytemap (at SMS_BYTEMAP)
       smsIndex?: Buffer;                                  // 100 × 16 index chain (at SMS_INDEX_BASE)
@@ -528,6 +533,7 @@ export class AnytoneSession {
     if (edits.offsetFreqRegion) { await this.writeAligned(OFFSETFREQ_BASE, edits.offsetFreqRegion); progress?.('Offset freqs', 1, 1); }
     if (edits.hotKeyRegion) { await this.writeAligned(HOTKEY_BASE, edits.hotKeyRegion); progress?.('Hot keys', 1, 1); }
     if (edits.quickCallRegion) await this.writeAligned(QUICKCALL_BASE, edits.quickCallRegion);
+    if (edits.fiveToneFnRegion) await this.writeAligned(FIVETONEFN_BASE, edits.fiveToneFnRegion);
     const smsT = edits.smsText ?? [];
     for (let k = 0; k < smsT.length; k++) { await this.writeAligned(smsT[k].addr, smsT[k].rec); progress?.('SMS text', k + 1, smsT.length); }
     if (edits.smsBytemap) { await this.writeAligned(SMS_BYTEMAP, edits.smsBytemap); progress?.('SMS bytemap', 1, 1); }

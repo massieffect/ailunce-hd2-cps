@@ -778,18 +778,18 @@ document.getElementById('anyEnc-bulk-btn')?.addEventListener('click', () => {
   bulkAddEncKeys(ta.value, anyEncView); ta.value = '';
 });
 // ---- FM broadcast presets ----
-let anyFmChannels: number[] = []; let anyFmVfo = 0; let anyFmDirty = false;
+let anyFmChannels: number[] = []; let anyFmScan: boolean[] = []; let anyFmVfo = 0; let anyFmDirty = false;   // VFO: not on the OEM page — kept, never shown
+// OEM FM page: No. · Frequency[MHz] · Scan (Add/Del), fixed rows; written dense (rows with a frequency) + Scan bitmap @0x02480220.
 function renderAnytoneFm(): void {
   const el = document.getElementById('anyFmRows'); if (!el) return;
-  const vfo = document.getElementById('anyFmVfo') as HTMLInputElement | null;
-  if (vfo) { vfo.value = anyFmVfo ? anyFmVfo.toFixed(1) : ''; vfo.oninput = () => { anyFmVfo = parseFloat(vfo.value) || 0; anyFmDirty = true; }; }
-  el.innerHTML = anyFmChannels.length ? anyFmChannels.map((f, i) => `<tr><td>${i + 1}</td>
-    <td><input class="cell-in" data-fi="${i}" type="number" step="0.1" min="64" max="108" value="${f ? f.toFixed(1) : ''}" style="width:110px"></td>
-    <td><button class="mini" data-fdel="${i}" title="Delete">✕</button></td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No FM presets — click “Add station”.</td></tr>';
-  el.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.dataset.fi == null) return; anyFmChannels[+t.dataset.fi] = parseFloat(t.value) || 0; anyFmDirty = true; };
-  el.querySelectorAll<HTMLElement>('[data-fdel]').forEach((b) => b.onclick = () => { anyFmChannels.splice(+b.dataset.fdel!, 1); anyFmDirty = true; renderAnytoneFm(); });
+  const n = 128; while (anyFmChannels.length < n) anyFmChannels.push(0); while (anyFmScan.length < n) anyFmScan.push(true);
+  el.innerHTML = anyFmChannels.slice(0, n).map((f, i) => `<tr><td>${i + 1}</td>
+    <td><input class="cell-in" data-fi="${i}" type="number" step="0.01" min="64" max="108" value="${f ? f.toFixed(2) : ''}" style="width:110px"></td>
+    <td>${f ? `<select class="cell-in" data-fs="${i}"><option value="1"${anyFmScan[i] ? ' selected' : ''}>Add</option><option value="0"${anyFmScan[i] ? '' : ' selected'}>Del</option></select>` : ''}</td></tr>`).join('');
+  el.oninput = el.onchange = (e) => { const t = e.target as HTMLInputElement;
+    if (t.dataset.fi != null) { const was = anyFmChannels[+t.dataset.fi]; anyFmChannels[+t.dataset.fi] = parseFloat(t.value) || 0; anyFmDirty = true; if (e.type === 'change' && !was !== !anyFmChannels[+t.dataset.fi]) renderAnytoneFm(); }
+    else if (t.dataset.fs != null) { anyFmScan[+t.dataset.fs] = t.value === '1'; anyFmDirty = true; } };
 }
-document.getElementById('anyFm-add')?.addEventListener('click', () => { anyFmChannels.push(100.0); anyFmDirty = true; renderAnytoneFm(); });
 // ---- Auto Repeater Offset Frequencies ----
 let anyOffsetFreqs: number[] = []; let anyOffsetDirty = false;
 function renderAnyOffset(): void {
@@ -2751,7 +2751,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     renderAnytoneAnalog();
     anyRoamCh = (r.roamCh ?? []) as any[]; anyRoamZone = (r.roamZone ?? []) as any[]; anyRoamChDirty = false; renderAnytoneRoaming();
     anyEncKeys = ((r.encKeys ?? []) as any[]).map((k) => ({ type: k.type, id: k.id, key: k.key })); anyBasicCodes = ((r.basicEncCodes ?? []) as string[]).slice(); encDirty = anyBasicEncDirty = false; renderAnytoneEnc();
-    anyFmChannels = ((r.fmChannels ?? []) as any[]).map((c: any) => c.freqMHz); anyFmVfo = (r.fmVfoMHz as number) ?? 0; anyFmDirty = false; renderAnytoneFm();
+    anyFmChannels = ((r.fmChannels ?? []) as any[]).map((c: any) => c.freqMHz); anyFmScan = ((r.fmChannels ?? []) as any[]).map((c: any) => c.scan !== false); anyFmVfo = (r.fmVfoMHz as number) ?? 0; anyFmDirty = false; renderAnytoneFm();
     anyDtmfSet = r.dtmfSettings ? { ...(r.dtmfSettings as any) } : {}; anyDtmfSetDirty = false; renderAnytoneDtmfSet();
     any2toneSet = r.twoToneSettings ? { ...(r.twoToneSettings as any) } : {}; any2toneSetDirty = false; renderAny2toneSet();
     any5toneSet = r.fiveToneSettings ? { ...(r.fiveToneSettings as any) } : {}; any5toneSetDirty = false; renderAny5toneSet();
@@ -7604,7 +7604,7 @@ $('write').onclick = async () => {
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; fiveToneFns?: any[]; twoToneDec?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number; scan?: boolean[] }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; fiveToneFns?: any[]; twoToneDec?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -7655,7 +7655,7 @@ $('write').onclick = async () => {
       payload.encKeys = live.map((k) => ({ type: k.type, id: k.id, key: k.key }));
     }
     if (anyBasicEncDirty) payload.basicEncCodes = anyBasicCodes.slice(0, 32);
-    if (anyFmDirty) payload.fm = { channels: anyFmChannels.filter((f) => f > 0), vfo: anyFmVfo };
+    if (anyFmDirty) { const keep = anyFmChannels.map((f, i) => [f, i] as [number, number]).filter(([f]) => f > 0); payload.fm = { channels: keep.map(([f]) => f), vfo: anyFmVfo, scan: keep.map(([, i]) => anyFmScan[i] !== false) }; }
     if (anyDtmfSetDirty && anyDtmfSet) payload.dtmfSettings = anyDtmfSet;
     if (any2toneSetDirty && any2toneSet) payload.twoToneSettings = any2toneSet;
     if (any5toneSetDirty && any5toneSet) payload.fiveToneSettings = any5toneSet;
@@ -10303,7 +10303,7 @@ function anyOptOptions(f: any): [number, string][] {
   let o: [number, string][] = (f.options ?? []) as [number, string][];
   if (f.kind === 'anyzone') o = (zones as any[]).map((z, i) => [z._k ?? i, String(z.name || `Zone ${i + 1}`)] as [number, string]);
   else if (f.kind === 'anyzone1') o = (zones as any[]).map((z, i) => [(z._k ?? i) - 1, String(z.name || `Zone ${i + 1}`)] as [number, string]).filter(([c]) => c >= 0);   // OEM Priority Zone: stored slot − 1
-  else if (f.kind === 'anyfmch') o = anyFmChannels.map((_, i) => [i, String(i + 1)] as [number, string]);   // only existing FM channels (OEM)
+  else if (f.kind === 'anyfmch') o = anyFmChannels.filter((x) => x > 0).map((_, i) => [i, String(i + 1)] as [number, string]);   // only existing FM channels (OEM)
   else if (f.kind === 'anyzonech') { const zk = Number(v1Settings[f.zoneKey] ?? 0); const z = (zones as any[]).find((x, i) => (x._k ?? i) === zk);
     o = ((z?.channels ?? []) as number[]).map((n, i) => [i, String(channels[n - 1]?.name ?? n)] as [number, string]); }
   else if (f.kind === 'anyoffset') o = [[255, 'Off'], ...anyOffsetFreqs.map((mhz, i) => [i, `${mhz.toFixed(5)}`] as [number, string])];

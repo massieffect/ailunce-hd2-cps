@@ -914,6 +914,8 @@ export function encodeAnytoneRoamZone(orig: Buffer, z: { members: number[]; name
 // 4-byte BCD frequency per slot (freq MHz = 8-digit BCD / 10000, e.g. 01 08 00 00 = 108.0000 MHz);
 // 128 slots, presence bitmap @0x02480210 (SET = valid). The VFO's FM frequency sits at 0x02480200.
 export const FM_BASE = 0x02480000, FM_STRIDE = 4, FM_COUNT = 128, FM_BITMAP = 0x02480210, FM_VFO = 0x02480200;
+/** OEM FM "Scan" column (Add/Del) = bitmap @0x02480220, SET = Add (OEM probe 2026-12-21). */
+export const FM_SCAN_BITMAP = 0x02480220;
 export function fmBcdToMHz(buf: Buffer, off: number): number { return bcd8be(buf, off) / 10000; }
 export function mhzToFmBcd(mhz: number): Buffer {
   const s = Math.max(0, Math.round((mhz || 0) * 10000)).toString().padStart(8, '0').slice(-8);
@@ -921,7 +923,7 @@ export function mhzToFmBcd(mhz: number): Buffer {
   for (let i = 0; i < 4; i++) out[i] = (parseInt(s[i * 2], 10) << 4) | parseInt(s[i * 2 + 1], 10);
   return out;
 }
-export interface AnytoneFmChannel { index: number; freqMHz: number; }
+export interface AnytoneFmChannel { index: number; freqMHz: number; scan?: boolean; }
 /** Build the 16-byte FM presence bitmap (SET = valid) for the given 0-based slot indices. */
 export function encodeFmBitmap(slots: number[]): Buffer {
   const bm = Buffer.alloc(16, 0x00);

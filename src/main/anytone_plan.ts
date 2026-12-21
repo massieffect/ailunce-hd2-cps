@@ -10,7 +10,7 @@ import {
   DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord, TWOTONE_BITMAP, TWOTONE_COUNT, twoTonePresent, TWOTONEDEC_BASE, TWOTONEDEC_STRIDE, TWOTONEDEC_COUNT, TWOTONEDEC_BITMAP, encodeAnytoneTwoToneDec, type AnytoneTwoToneDec,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneTalkAlias, type AnytoneRoamCh,
   encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
-  mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
+  mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE, FM_SCAN_BITMAP,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
   encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeAnytoneQuickCalls, type AnytoneQuickCall, encodeAnytoneFiveToneFns, type AnytoneFiveToneFn, encodeSmsText, encodeSmsSlots, parseSmsText, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT, encodeAnytoneAlarm, encodeAnytoneAlarmExt, type AnytoneAlarm,
@@ -33,7 +33,7 @@ export interface AnytoneWritePayload {
   roamZone?: Array<{ index: number; name: string; members: number[] }>;
   encKeys?: Array<{ type: 'ARC4' | 'AES'; id: number; key: string }>;
   basicEncCodes?: string[];
-  fm?: { channels: number[]; vfo: number };
+  fm?: { channels: number[]; vfo: number; scan?: boolean[] };
   dtmfSettings?: AnytoneDtmfSettings;
   twoToneSettings?: AnytoneTwoToneSettings;
   fiveToneSettings?: AnytoneFiveToneSettings;
@@ -320,14 +320,21 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   }
   const alarmRegion = payload.alarm ? ((r) => changed(r, lp.rawAlarm) ? r : undefined)(encodeAnytoneAlarm(lp.rawAlarm, payload.alarm)) : undefined;
   const alarmExtRegion = payload.alarm ? ((r) => changed(r, lp.rawAlarmExt) ? r : undefined)(encodeAnytoneAlarmExt(lp.rawAlarmExt, payload.alarm)) : undefined;
-  // FM broadcast: dense rebuild — slot i = channel i's freq (BCD), remaining slots zeroed; bitmap = first N bits.
-  let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined;
+  // FM broadcast: dense — slot i = row i's freq (BCD); bitmap = first N bits; Scan bitmap per slot.
+  let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined, fmScanNew: Buffer | undefined;
   if (payload.fm) {
     const chs = payload.fm.channels ?? [];
-    const region = Buffer.alloc(FM_COUNT * FM_STRIDE, 0x00);
-    chs.forEach((mhz, i) => { if (i < FM_COUNT) mhzToFmBcd(mhz).copy(region, i * FM_STRIDE); });
+    // overlay: only slots whose frequency changed are rewritten (his radio holds 0xFF past the first block — keep it; the bitmap
+    // decides presence), instead of zero-filling the whole 0x200 region
+    const region = Buffer.from(lp.rawFmRegion.subarray(0, FM_COUNT * FM_STRIDE));
+    chs.forEach((mhz, i) => { if (i < FM_COUNT) { const b = mhzToFmBcd(mhz); if (!b.equals(region.subarray(i * FM_STRIDE, i * FM_STRIDE + FM_STRIDE))) b.copy(region, i * FM_STRIDE); } });
     fmRegion = changed(region, lp.rawFmRegion) ? region : undefined;
-    fmBitmap = encodeFmBitmap(chs.map((_, i) => i));              // first N slots valid
+    const fbm = encodeFmBitmap(chs.map((_, i) => i));              // first N slots valid
+    fmBitmap = changed(fbm, lp.rawFmBm) ? fbm : undefined;
+    if (payload.fm.scan) {                                         // OEM Scan column (Add = bit set) @FM_SCAN_BITMAP
+      const sb = Buffer.from(lp.rawFmScan.subarray(0, 16)); for (let i = 0; i < FM_COUNT; i++) { const on = i < chs.length && !!payload.fm.scan[i]; sb[i >> 3] = (sb[i >> 3] & ~(1 << (i & 7))) | (on ? 1 << (i & 7) : 0); }
+      if (!sb.equals(lp.rawFmScan.subarray(0, 16))) { norm.extra.push({ addr: FM_SCAN_BITMAP, data: sb }); fmScanNew = sb; }
+    }
     const vfo = mhzToFmBcd(payload.fm.vfo ?? 0);
     fmVfo = changed(vfo, lp.rawFmVfo) ? vfo : undefined;
   }
@@ -383,6 +390,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (basicEncRegion) lp.rawBasicEnc = basicEncRegion;
     if (encEdited) { lp.encKeys = encIn.map((k) => ({ slot: k.id, id: k.id, key: k.key, type: k.type })); }  // refresh baseline key set (slot=id)
     if (fmRegion) lp.rawFmRegion = fmRegion;
+    if (fmBitmap) lp.rawFmBm = fmBitmap; if (fmScanNew) lp.rawFmScan = fmScanNew;
     if (fmVfo) lp.rawFmVfo = fmVfo;
     if (dtmfSetRegion) lp.rawDtmfSet = dtmfSetRegion;
     if (twoToneSetRegion) lp.rawTwoToneSet = twoToneSetRegion;

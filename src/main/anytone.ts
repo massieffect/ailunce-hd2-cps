@@ -35,7 +35,7 @@ import {
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMCH_COUNT, ROAMCH_BITMAP,
   ROAMZONE_BASE, ROAMZONE_STRIDE, ROAMZONE_COUNT, ROAMZONE_BITMAP,
   parseAnytoneArc4, parseAnytoneAes, encBitmapUninit, type AnytoneEncKey, BASICENC_BASE, BASICENC_LEN, parseBasicEncCodes,
-  FM_BASE, FM_BITMAP, FM_VFO, FM_COUNT, FM_STRIDE, fmBcdToMHz, type AnytoneFmChannel,
+  FM_BASE, FM_BITMAP, FM_VFO, FM_COUNT, FM_STRIDE, FM_SCAN_BITMAP, fmBcdToMHz, type AnytoneFmChannel,
   OFFSETFREQ_BASE, OFFSETFREQ_LEN, parseAnytoneOffsetFreqs,
   HOTKEY_BASE, HOTKEY_LEN, parseAnytoneHotKeys, type AnytoneHotKey, QUICKCALL_BASE, QUICKCALL_LEN, parseAnytoneQuickCalls, type AnytoneQuickCall,
   SMS_BYTEMAP, SMS_BYTEMAP_LEN, SMS_INDEX_BASE, SMS_COUNT, SMS_MSG_STRIDE, smsMsgAddr, smsPresent, parseSmsText, type AnytoneSms,
@@ -107,6 +107,8 @@ export interface AnytoneCodeplug {
   fmChannels: AnytoneFmChannel[]; // FM broadcast presets
   fmVfoMHz: number;
   rawFmRegion: Buffer;            // 0x200 FM channel region baseline
+  rawFmBm: Buffer;                // 16 B FM presence bitmap baseline
+  rawFmScan: Buffer;              // 16 B FM Scan-Add bitmap baseline
   rawFmVfo: Buffer;               // 4B FM VFO freq baseline
   offsetFreqs: number[];         // auto-repeater offset frequencies (MHz)
   rawOffsetFreq: Buffer;         // 0x3f0 offset-frequency table baseline
@@ -397,10 +399,10 @@ export class AnytoneSession {
 
     // --- FM broadcast channels (Common > FM): 4B BCD freq per slot, bitmap SET=valid, + VFO freq ---
     const rawFmRegion = await this.readRegion(FM_BASE, FM_COUNT * FM_STRIDE);  // 0x200
-    const fmBitmap = await this.readRegion(FM_BITMAP, 0x10);
+    const fmBitmap = await this.readRegion(FM_BITMAP, 0x10); const rawFmScan = await this.readRegion(FM_SCAN_BITMAP, 0x10);
     const rawFmVfo = await this.readRegion(FM_VFO, FM_STRIDE);
     const fmChannels: AnytoneFmChannel[] = [];
-    if (!fmBitmap.every((b) => b === 0xff)) for (let i = 0; i < FM_COUNT; i++) { if (!((fmBitmap[i >> 3] >> (i & 7)) & 1)) continue; fmChannels.push({ index: i, freqMHz: fmBcdToMHz(rawFmRegion, i * FM_STRIDE) }); }
+    if (!fmBitmap.every((b) => b === 0xff)) for (let i = 0; i < FM_COUNT; i++) { if (!((fmBitmap[i >> 3] >> (i & 7)) & 1)) continue; fmChannels.push({ index: i, freqMHz: fmBcdToMHz(rawFmRegion, i * FM_STRIDE), scan: ((rawFmScan[i >> 3] >> (i & 7)) & 1) === 1 }); }
     const fmVfoMHz = fmBcdToMHz(rawFmVfo, 0);
     // --- Auto Repeater Offset Frequency list (Common > Auto Repeater Offset Frequency) ---
     const rawOffsetFreq = await this.readRegion(OFFSETFREQ_BASE, OFFSETFREQ_LEN);
@@ -442,7 +444,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**

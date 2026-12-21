@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Master Id, Friend List, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Master Id, Friend List, GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -243,6 +243,10 @@ row with a tone or name is present (bit set, record written from zeros); emptied
 (Massi had Name first, titled "DTMF List"). The OEM COMPACTS on write (capture: an entry typed in row 2 of an empty book was
 written to slot 0, bytemap[0]=00) — Massi now writes entries with a Number to slots 0..N-1 + the inverted bytemap (it could not
 add/remove entries before); replay = OEM capture; record nibbles @0 / count @7 / name @8; verify anchor.
+**✅ FM — 1:1 (2026-12-21):** OEM page = No. · Frequency[MHz] (2 decimals) · **Scan (Add/Del)** — the Scan column was missing;
+it is a bitmap @0x02480220, SET = Add (OEM probe: 0x02 → row 1 Del, row 2 Add). Massi's extra "VFO frequency" input (not on the OEM
+page) is hidden (value preserved). Writes are now an overlay (his radio holds 0xFF past the first block; the old dense rebuild
+zero-filled the whole region) and the presence bitmap is only written when it changes. No-op 0.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

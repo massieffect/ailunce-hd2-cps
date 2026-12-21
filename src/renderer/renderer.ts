@@ -995,8 +995,37 @@ function renderAnytoneDtmfSet(): void {
 }
 // ---- 2-Tone Setting ----
 let any2toneSet: any = {}; let any2toneSetDirty = false;
+let anyTwoToneDec: any[] = []; let anyTwoToneDecDirty = false; let any2Tab: 'enc' | 'dec' = 'enc';
 function renderAny2toneSet(): void {
-  const el = document.getElementById('any2toneSetBody'); if (!el) return;
+  const host = document.getElementById('any2toneSetBody'); if (!host) return;
+  // OEM 2Tone dialog: Encode tab = settings + 24-row encode list (side by side); Decode tab = 16-row decode list. Rows are fixed:
+  // a row with a tone or a name is present (OEM write capture 2026-12-21).
+  host.classList.remove('form4'); host.style.maxWidth = 'none';
+  const tabs = `<div style="display:flex;gap:2px;margin-bottom:8px"><button class="${any2Tab === 'enc' ? 'primary' : ''}" data-2tab="enc" style="padding:3px 14px">Encode</button><button class="${any2Tab === 'dec' ? 'primary' : ''}" data-2tab="dec" style="padding:3px 14px">Decode</button></div>`;
+  const tone = (v: number) => (v > 0 ? Number(v).toFixed(1) : '');
+  const RESP: [number, string][] = [[0, 'None'], [1, 'Beep Tone'], [2, 'Beep Tone & Respond']];
+  if (any2Tab === 'dec') {
+    const rows = Array.from({ length: 16 }, (_, i) => anyTwoToneDec.find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, response: 0, name: '' });
+    host.innerHTML = tabs + `<table class="grid" style="width:auto"><thead><tr><th>NO.</th><th>1st Tone Frequency[Hz]</th><th>2nd Tone Frequency[Hz]</th><th>Decoding Response</th><th>Name</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.index + 1}</td>
+      <td><input class="cell-in" type="number" step="0.1" min="0" data-2d="${r.index}" data-2k="toneA" value="${tone(r.toneA)}" style="width:110px"></td><td><input class="cell-in" type="number" step="0.1" min="0" data-2d="${r.index}" data-2k="toneB" value="${tone(r.toneB)}" style="width:110px"></td>
+      <td><select class="cell-in" data-2d="${r.index}" data-2k="response">${RESP.map(([c, l]) => `<option value="${c}"${c === r.response ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input class="cell-in" data-2d="${r.index}" data-2k="name" value="${esc(r.name ?? '')}" maxlength="7" style="width:100px"></td></tr>`).join('')}</tbody></table>`;
+    host.querySelectorAll<HTMLButtonElement>('[data-2tab]').forEach((b) => b.onclick = () => { any2Tab = b.dataset['2tab'] as any; renderAny2toneSet(); });
+    host.oninput = host.onchange = (e) => { const t = e.target as HTMLInputElement; const d = t.dataset; if (d['2d'] == null) return; const i = Number(d['2d']);
+      let row = anyTwoToneDec.find((x) => x.index === i); if (!row) { row = { index: i, toneA: 0, toneB: 0, response: 0, name: '' }; anyTwoToneDec.push(row); }
+      row[d['2k']!] = d['2k'] === 'name' ? t.value : (Number(t.value) || 0); anyTwoToneDecDirty = true; };
+    return;
+  }
+  const encRows = Array.from({ length: 24 }, (_, i) => (anyTwoTone as any[]).find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, name: '' });
+  host.innerHTML = tabs + `<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap"><div id="any2toneSetInner" class="form4" style="grid-template-columns:auto auto"></div>
+    <table class="grid" style="width:auto"><thead><tr><th>NO.</th><th>1st Tone Frequency[Hz]</th><th>2nd Tone Frequency[Hz]</th><th>Name</th></tr></thead><tbody>${encRows.map((r) => `<tr><td>${r.index + 1}</td>
+      <td><input class="cell-in" type="number" step="0.1" min="0" data-2e="${r.index}" data-2k="toneA" value="${tone(r.toneA)}" style="width:110px"></td><td><input class="cell-in" type="number" step="0.1" min="0" data-2e="${r.index}" data-2k="toneB" value="${tone(r.toneB)}" style="width:110px"></td>
+      <td><input class="cell-in" data-2e="${r.index}" data-2k="name" value="${esc(r.name ?? '')}" maxlength="7" style="width:100px"></td></tr>`).join('')}</tbody></table></div>`;
+  host.querySelectorAll<HTMLButtonElement>('[data-2tab]').forEach((b) => b.onclick = () => { any2Tab = b.dataset['2tab'] as any; renderAny2toneSet(); });
+  host.querySelectorAll<HTMLInputElement>('[data-2e]').forEach((inp) => inp.oninput = (e) => { e.stopPropagation(); const i = Number(inp.dataset['2e']);
+    let row = (anyTwoTone as any[]).find((x) => x.index === i); if (!row) { row = { index: i, toneA: 0, toneB: 0, name: '' }; (anyTwoTone as any[]).push(row); }
+    row[inp.dataset['2k']!] = inp.dataset['2k'] === 'name' ? inp.value : (Number(inp.value) || 0); anyTwoToneDirty = true; });
+  const el = document.getElementById('any2toneSetInner')!;
   const s = any2toneSet ?? {} as any;
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-ts="${f}"${v ? ' checked' : ''}></span>`;
   // OEM 2Tone ▸ Encode settings (OEM probe 2026-12-21): durations raw ×0.1 s (OEM list starts at 0.5 s), gap ×100 ms, auto reset s.
@@ -1951,7 +1980,7 @@ let prevRadioModel = currentRadioModel();
 $('radioModel').addEventListener('change', () => {
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded — they can’t be written to a different radio.')) {
     $<HTMLSelectElement>('radioModel').value = prevRadioModel; // revert; keep the current radio
     return;
@@ -1982,7 +2011,7 @@ document.querySelectorAll<HTMLElement>('.radio-card.ready').forEach((card) => ca
   if (m === currentRadioModel()) { hideRadioSelect(); return; }   // same radio — just enter
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty ||
     rxGroupsDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || encDirty || anyBasicEncDirty || fmDirty ||
-    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    quickTextDirty || oneTouchDirty || vfoScanDirty || dtmfSettingDirty || fmSettingDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   if (anyDirty && !confirm('Switch radios?\n\nUnsaved edits to the current radio will be discarded.')) return;
   try { localStorage.setItem('massi.radioModel', m); sessionStorage.setItem('massi.skipSelect', '1'); } catch { /* ignore */ }
   location.reload();                                              // clean page set for the chosen radio
@@ -2714,7 +2743,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     anyGroupLists = (r.groupLists ?? []) as Array<Record<string, unknown>>;
     anyScanLists = (r.scanLists ?? []) as Array<Record<string, unknown>>;
     anyDtmf = (r.dtmf ?? []) as Array<Record<string, unknown>>;
-    anyTwoTone = (r.twoTone ?? []) as Array<Record<string, unknown>>;
+    anyTwoTone = (r.twoTone ?? []) as Array<Record<string, unknown>>; anyTwoToneDec = ((r.twoToneDec ?? []) as any[]).map((t) => ({ ...t })); anyTwoToneDecDirty = false; renderAny2toneSet();
     anyFiveTone = (r.fiveTone ?? []) as Array<Record<string, unknown>>; anyFiveToneFns = ((r.fiveToneFns ?? []) as any[]).map((f) => ({ ...f })); anyFiveToneFnDirty = false; renderAny5toneSet();
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyTalkAliasDirty = anyRoamChDirty = anyRoamZoneDirty = false;
     renderAnytoneAnalog();
@@ -7569,11 +7598,11 @@ $('write').onclick = async () => {
   // Anytone: write edited records back over the dmrconfig protocol (raw-baseline; only dirty types sent).
   if (anytoneMode) {
     if (!channelsDirty && !contactsDirty && !zonesDirty && !radioIdsDirty && !rxGroupsDirty && !scansDirty && !settingsDirty && !anyMasterIdDirty && !anyGpsRoamDirty
-        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anyFiveToneFnDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
+        && !anyDtmfDirty && !anyTwoToneDirty && !anyFiveToneDirty && !anyAprsDirty && !anyRoamChDirty && !anyRoamZoneDirty && !encDirty && !anyBasicEncDirty && !anyFmDirty && !anyDtmfSetDirty && !any2toneSetDirty && !any5toneSetDirty && !anyOffsetDirty && !anyHotKeyDirty && !anyQuickCallDirty && !anyTwoToneDecDirty && !anyFiveToneFnDirty && !anySmsDirty && !anyStatusDirty && !anyAlarmDirty) { setStatus('idle', 'no edits to write'); return; }
     const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
     if (!confirm(`Write your edits to the ${rn}?\n\nThis overwrites the matching records on the radio. Make sure you have a backup codeplug saved from the CPS.`)) return;
     btn.disabled = true; setStatus('idle', `writing to ${rn}…`); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; fiveToneFns?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
+    const payload: { channels?: any[]; contacts?: any[]; radioIds?: any[]; zones?: any[]; groupLists?: any[]; scanLists?: any[]; settings?: Record<string, number | boolean | string>; dtmf?: any[]; twoTone?: any[]; fiveTone?: any[]; aprs?: any; talkAlias?: any; roamCh?: any[]; roamZone?: any[]; encKeys?: any[]; basicEncCodes?: string[]; fm?: { channels: number[]; vfo: number }; dtmfSettings?: any; twoToneSettings?: any; fiveToneSettings?: any; offsetFreqs?: number[]; hotKeys?: any[]; quickCalls?: any[]; fiveToneFns?: any[]; twoToneDec?: any[]; sms?: string[]; statusMsgs?: string[]; alarm?: any } = {};
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
@@ -7608,7 +7637,8 @@ $('write').onclick = async () => {
     if (scansDirty) payload.scanLists = scans.map((s: any) => ({ index: anyKey(s), name: s.name, members: mapDefined(s.channels as number[], numToChSlot),
       priSelect: s.priSelect, priCh1: s.priCh1, priCh2: s.priCh2, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert }));
     if (anyDtmfDirty) payload.dtmf = anyDtmf;
-    if (anyTwoToneDirty) payload.twoTone = anyTwoTone;
+    if (anyTwoToneDirty) payload.twoTone = Array.from({ length: 24 }, (_, i) => (anyTwoTone as any[]).find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, name: '' });   // 24 fixed rows (OEM)
+    if (anyTwoToneDecDirty) payload.twoToneDec = Array.from({ length: 16 }, (_, i) => anyTwoToneDec.find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, response: 0, name: '' });
     if (anyFiveToneDirty) payload.fiveTone = Array.from({ length: 100 }, (_, i) => (anyFiveTone as any[]).find((f) => f.index === i) ?? { index: i, standard: 0, id: '', toneMs: 70, name: '' });   // 100 fixed rows (OEM)
     if (anyFiveToneFnDirty) payload.fiveToneFns = anyFiveToneFns;
     if (anyAprsDirty) payload.aprs = anyAprs;
@@ -7640,7 +7670,7 @@ $('write').onclick = async () => {
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
     anyAdoptRefreshed((r as any).refreshed);
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false; anyMasterIdDirty = anyGpsRoamDirty = false;
-    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anyFiveToneFnDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
+    anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anyQuickCallDirty = anyTwoToneDecDirty = anyFiveToneFnDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
     if (warns.length) { setStatus('bad', `wrote ${r.wrote ?? 0} record(s) — ⚠ ${warns.join(' ')}`); alert('⚠ Write completed with a warning:\n\n' + warns.join('\n\n')); }
     else setStatus('ok', `wrote ${r.wrote ?? 0} record(s) to the ${rn} ✓`);
@@ -7693,7 +7723,7 @@ $('write').onclick = async () => {
   }
   const anyDirty = settingsDirty || channelsDirty || zonesDirty || radioIdsDirty || contactsDirty || rxGroupsDirty ||
     quickTextDirty || scansDirty || dmrBasicDirty || alarmsDirty || dtmfDirty || dtmfSettingDirty || vfoScanDirty ||
-    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
+    fmSettingDirty || fmDirty || oneTouchDirty || encDirty || anyBasicEncDirty || anyDtmfDirty || anyTwoToneDirty || anyFiveToneDirty || anyAprsDirty || anyTalkAliasDirty || anyRoamChDirty || anyRoamZoneDirty || anyFmDirty || anyDtmfSetDirty || any2toneSetDirty || any5toneSetDirty || anyOffsetDirty || anyHotKeyDirty || anyQuickCallDirty || anyTwoToneDecDirty || anyFiveToneFnDirty || anySmsDirty || anyStatusDirty || anyAlarmDirty;
   let reflash = false;
   if (!anyDirty) {
     if (!codeplugLoaded) { setStatus('ok', 'nothing to write — Read or Open a codeplug first'); return; }

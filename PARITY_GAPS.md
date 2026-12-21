@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Master Id, Friend List, 2Tone (decode list), FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Master Id, Friend List, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -236,8 +236,11 @@ from the OEM default record: tone 70 ms, name 7 spaces; clearing the ID only cle
 before (bitmap never written). Massi's replay of the OEM UI edit (row 2 ID 6789, row 1 cleared) = the OEM capture exactly, 0
 other bytes. Encoders write only changed fields. Page = OEM layout with the list last. 5 verify anchors. **2Tone settings:**
 Auto Reset was ×10 too (plain seconds, OEM probe 25 → 25 s); durations ×0.1 s (OEM list from 0.5), gap ×100 ms; OEM labels.
-⚠ Still open: 2Tone + Analog Address Book (DTMF) lists have the same "can't add rows" gap (bitmap/bytemap never written) and
-the 2Tone Decode tab isn't compared yet.
+**✅ 2Tone lists (2026-12-21):** OEM dialog = Encode tab (settings + 24-row encode list) + **Decode tab (NEW: 16 rows @0x024C2400,
+bitmap 0x024C2600 — tone1/tone2 ×10 Hz, response None/Beep Tone/Beep Tone & Respond @+4, name @+5)**. Both lists are fixed rows: a
+row with a tone or name is present (bit set, record written from zeros); emptied → bit cleared. Massi replay of an OEM UI edit
+(encode row 1 + decode row 1) = OEM capture bytes; no-op 0. ⚠ Still open: Analog Address Book (DTMF list) has the same
+"can't add rows" gap.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

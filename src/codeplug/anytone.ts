@@ -764,9 +764,25 @@ export function parseAnytoneTwoTone(rec: Buffer, index: number): AnytoneTwoTone 
   return { index, toneA: rec.readUInt16LE(0) / 10, toneB: rec.readUInt16LE(2) / 10, name: asciiAt(rec, 0x08, 7) };
 }
 export function encodeAnytoneTwoTone(orig: Buffer, t: AnytoneTwoTone): Buffer {
-  const rec = Buffer.from(orig.subarray(0, TWOTONE_STRIDE));
-  rec.writeUInt16LE(Math.round((t.toneA || 0) * 10) & 0xffff, 0); rec.writeUInt16LE(Math.round((t.toneB || 0) * 10) & 0xffff, 2);
-  writeAscii(rec, 0x08, 7, t.name || ''); return rec;
+  const rec = Buffer.from(orig.subarray(0, TWOTONE_STRIDE)); const p = parseAnytoneTwoTone(rec, t.index);   // only changed fields (OEM capture: tones ×10 u16, name @+8)
+  if (Math.round((t.toneA || 0) * 10) !== Math.round(p.toneA * 10)) rec.writeUInt16LE(Math.round((t.toneA || 0) * 10) & 0xffff, 0);
+  if (Math.round((t.toneB || 0) * 10) !== Math.round(p.toneB * 10)) rec.writeUInt16LE(Math.round((t.toneB || 0) * 10) & 0xffff, 2);
+  if ((t.name ?? '') !== p.name) writeAscii(rec, 0x08, 7, t.name || ''); return rec;
+}
+export const twoTonePresent = (t: { toneA?: number; toneB?: number; name?: string }) => (t.toneA ?? 0) > 0 || (t.toneB ?? 0) > 0 || !!(t.name ?? '').trim();
+/** OEM 2Tone ▸ Decode tab: 16 × 0x20 @0x024C2400, bitmap @0x024C2600 (OEM write capture): tone1/tone2 u16 ×10 Hz, response @+4
+ *  (None / Beep Tone / Beep Tone & Respond), name @+5. A row with a tone or a name is present. */
+export const TWOTONEDEC_BASE = 0x024c2400, TWOTONEDEC_STRIDE = 0x20, TWOTONEDEC_COUNT = 16, TWOTONEDEC_BITMAP = 0x024c2600;
+export interface AnytoneTwoToneDec { index: number; toneA: number; toneB: number; response: number; name: string }
+export function parseAnytoneTwoToneDec(rec: Buffer, index: number): AnytoneTwoToneDec {
+  return { index, toneA: rec.readUInt16LE(0) / 10, toneB: rec.readUInt16LE(2) / 10, response: rec[4], name: asciiAt(rec, 0x05, 7) };
+}
+export function encodeAnytoneTwoToneDec(orig: Buffer, t: AnytoneTwoToneDec): Buffer {
+  const rec = Buffer.from(orig.subarray(0, TWOTONEDEC_STRIDE)); const p = parseAnytoneTwoToneDec(rec, t.index);
+  if (Math.round((t.toneA || 0) * 10) !== Math.round(p.toneA * 10)) rec.writeUInt16LE(Math.round((t.toneA || 0) * 10) & 0xffff, 0);
+  if (Math.round((t.toneB || 0) * 10) !== Math.round(p.toneB * 10)) rec.writeUInt16LE(Math.round((t.toneB || 0) * 10) & 0xffff, 2);
+  if (t.response !== p.response) rec[4] = t.response & 0xff;
+  if ((t.name ?? '') !== p.name) writeAscii(rec, 0x05, 7, t.name || ''); return rec;
 }
 /** OEM default record for a 5-tone row that gains an Encode ID (OEM write capture): std 0, tone 70 ms, name = 7 spaces. */
 export function fiveToneNewRecord(): Buffer { const r = Buffer.alloc(FIVETONE_STRIDE, 0); r[0x03] = 0x46; r.fill(0x20, 0x18, 0x1f); return r; }

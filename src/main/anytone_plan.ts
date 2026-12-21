@@ -7,7 +7,7 @@ import {
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
   encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneTalkAlias, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
-  DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord,
+  DTMF_BASE, DTMF_STRIDE, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord, TWOTONE_BITMAP, TWOTONE_COUNT, twoTonePresent, TWOTONEDEC_BASE, TWOTONEDEC_STRIDE, TWOTONEDEC_COUNT, TWOTONEDEC_BITMAP, encodeAnytoneTwoToneDec, type AnytoneTwoToneDec,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneTalkAlias, type AnytoneRoamCh,
   encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
@@ -41,6 +41,7 @@ export interface AnytoneWritePayload {
   hotKeys?: AnytoneHotKey[];
   quickCalls?: AnytoneQuickCall[];
   fiveToneFns?: AnytoneFiveToneFn[];
+  twoToneDec?: AnytoneTwoToneDec[];
   sms?: string[];
   statusMsgs?: string[];
   alarm?: AnytoneAlarm;
@@ -194,8 +195,20 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     .filter((e) => changed(e.rec, lp.rawCt.get(e.index)));
   const dtmfW = (payload.dtmf ?? []).map((d) => ({ rec: encodeAnytoneDtmf(lp.rawDtmf.get(d.index) ?? Buffer.alloc(DTMF_STRIDE, 0x00), d), addr: DTMF_BASE + d.index * DTMF_STRIDE, index: d.index }))
     .filter((e) => changed(e.rec, lp.rawDtmf.get(e.index)));
-  const ttW = (payload.twoTone ?? []).map((t) => ({ rec: encodeAnytoneTwoTone(lp.rawTwoTone.get(t.index) ?? Buffer.alloc(TWOTONE_STRIDE, 0x00), t), addr: TWOTONE_BASE + t.index * TWOTONE_STRIDE, index: t.index }))
+  // 2Tone encode (24) + decode (16) lists = FIXED rows like the OEM: a row with a tone or name is present (bit set, record written
+  // from zeros if new); an emptied row only clears its bit (OEM write capture 2026-12-21).
+  const bmFor = (base: Buffer, count: number, present: number[]) => { const bm = Buffer.from(base.subarray(0, 16)); for (let i = 0; i < count; i++) bm[i >> 3] &= ~(1 << (i & 7)); for (const i of present) if (i >= 0 && i < count) bm[i >> 3] |= 1 << (i & 7); return bm.equals(base.subarray(0, 16)) ? undefined : bm; };
+  const ttPresent = (payload.twoTone ?? []).filter((t) => twoTonePresent(t));
+  const ttW = ttPresent.map((t) => ({ rec: encodeAnytoneTwoTone(lp.rawTwoTone.get(t.index) ?? Buffer.alloc(TWOTONE_STRIDE, 0x00), t), addr: TWOTONE_BASE + t.index * TWOTONE_STRIDE, index: t.index }))
     .filter((e) => changed(e.rec, lp.rawTwoTone.get(e.index)));
+  const ttBmNew = payload.twoTone ? bmFor(lp.rawTwoToneBm, TWOTONE_COUNT, ttPresent.map((t) => t.index)) : undefined;
+  if (ttBmNew) norm.extra.push({ addr: TWOTONE_BITMAP, data: ttBmNew });
+  const tdPresent = (payload.twoToneDec ?? []).filter((t) => twoTonePresent(t));
+  const tdW = tdPresent.map((t) => ({ rec: encodeAnytoneTwoToneDec(lp.rawTwoToneDec.get(t.index) ?? Buffer.alloc(TWOTONEDEC_STRIDE, 0x00), t), index: t.index }))
+    .filter((e) => changed(e.rec, lp.rawTwoToneDec.get(e.index)));
+  for (const e of tdW) for (let o = 0; o < TWOTONEDEC_STRIDE; o += 16) norm.extra.push({ addr: TWOTONEDEC_BASE + e.index * TWOTONEDEC_STRIDE + o, data: Buffer.from(e.rec.subarray(o, o + 16)) });
+  const tdBmNew = payload.twoToneDec ? bmFor(lp.rawTwoToneDecBm, TWOTONEDEC_COUNT, tdPresent.map((t) => t.index)) : undefined;
+  if (tdBmNew) norm.extra.push({ addr: TWOTONEDEC_BITMAP, data: tdBmNew });
   // 5Tone encode list = 100 FIXED rows like the OEM (OEM write capture 2026-12-21): a row is present iff it has an Encode ID —
   // its bitmap bit is set and its record written (new rows start from the OEM default record); an emptied row only clears its bit.
   const ftPresent = (payload.fiveTone ?? []).filter((f) => !!(f.id || '').trim());
@@ -343,6 +356,11 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     for (const e of dtmfW) lp.rawDtmf.set(e.index, e.rec);
     for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
     for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
+    if (ttBmNew) { lp.rawTwoToneBm = ttBmNew; for (let i = 0; i < TWOTONE_COUNT; i++) if (!((ttBmNew[i >> 3] >> (i & 7)) & 1)) lp.rawTwoTone.delete(i); }
+    if (payload.twoTone) lp.twoTone = payload.twoTone.filter((t) => twoTonePresent(t)).map((t) => ({ ...t }));
+    for (const e of tdW) lp.rawTwoToneDec.set(e.index, e.rec);
+    if (tdBmNew) { lp.rawTwoToneDecBm = tdBmNew; for (let i = 0; i < TWOTONEDEC_COUNT; i++) if (!((tdBmNew[i >> 3] >> (i & 7)) & 1)) lp.rawTwoToneDec.delete(i); }
+    if (payload.twoToneDec) lp.twoToneDec = payload.twoToneDec.filter((t) => twoTonePresent(t)).map((t) => ({ ...t }));
     if (ftBmNew) { lp.rawFiveToneBm = ftBmNew; for (let i = 0; i < FIVETONE_COUNT; i++) if (!((ftBmNew[i >> 3] >> (i & 7)) & 1)) lp.rawFiveTone.delete(i); }
     if (payload.fiveTone) lp.fiveTone = payload.fiveTone.filter((f) => !!(f.id || '').trim()).map((f) => ({ ...f }));
     if (aprsRegion) lp.rawAprs = aprsRegion;

@@ -128,11 +128,13 @@ export const ANYTONE_OEM_TABS: Array<{ tab: string; fields: OemField[] }> = [
     { key: 'zoneANameColor', label: 'Zone Name Colour A', options: NAME_COLORS , col: 2 }, { key: 'zoneBNameColor', label: 'Zone Name Colour B', options: NAME_COLORS , col: 2 },
     { key: 'dispChannelType', label: 'Display Channel Type', options: offOn , col: 2 }, { key: 'dispTimeSlot', label: 'Display Time Slot', options: offOn , col: 2 },
     { key: 'dispColorCode', label: 'Display Color Code', options: offOn , col: 2 },
-    { key: 'dateFormat', label: 'Date Display Format', options: [[0, 'yyyy/m/d'], [1, 'd/m/yyyy']] , col: 2 }] },
+    { key: 'dateFormat', label: 'Date Display Format', options: [[0, 'yyyy/m/d'], [1, 'd/m/yyyy']] , col: 2 },
+    { key: 'volChangePrompt', label: 'Volume Bar', options: offOn, col: 2 }] },   // OEM write capture: Volume Bar = General +0x47 (qdmr calls it "volume change prompt")
   { tab: 'GPS/Ranging', fields: [
     { key: 'getGpsPosition', label: 'Get GPS Positioning', options: offOn }, { key: 'gpsTimeZone', label: 'Time Zone', options: TZ.map((t, i) => [i, t] as Opt) },
     { key: 'gpsMode', label: 'Gps Mode', options: [[0, 'GPS'], [1, 'BDS'], [2, 'GPS+BDS'], [3, 'GLONASS'], [4, 'GPS+GLON'], [5, 'BDS+GLON'], [6, 'ALL']] },
     { key: 'gpsRoaming', label: 'GPS Roaming', options: offOn, disabled: true },
+    { key: 'aprsFixBeacon', label: 'Satellite Location', options: [[0, 'GPS'], ...range(1, 8, (n) => `FIX-${n}`)] },   // ext +0x6F (OEM capture FIX-4 → 4) — same byte as APRS ▸ Fixed Location Beacon
     { key: 'sateTxPower', label: 'Sate TX Power', options: [[0, 'Low'], [1, 'Mid'], [2, 'High']] },
     { key: 'sateAnaSql', label: 'Sate ANA Sql', options: range(0, 5) }, { key: 'sateAosLimit', label: 'Sate Aos Limit', options: range(0, 90) }] },   // Aos: the OEM writes ext 0x72 but reads it back as 0 (OEM bug)
   { tab: 'VFO Scan', fields: [

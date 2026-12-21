@@ -1055,7 +1055,7 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Common', key: 'menuExitTime', label: 'Menu Exit Time', off: 0x0037, kind: 'byte', min: 0, max: 60, editable: true, unit: 's' },
   { group: 'Audio & Tones', key: 'startupTone', label: 'Startup Tone', off: 0x0039, kind: 'bool', editable: true },
   { group: 'Common', key: 'maxVolume', label: 'Volume', off: 0x003b, kind: 'byte', min: 0, max: 8, editable: true },
-  { group: 'Audio & Tones', key: 'volChangePrompt', label: 'Volume Change Prompt', off: 0x0047, kind: 'bool', editable: true },
+  { group: 'Audio & Tones', key: 'volChangePrompt', label: 'Volume Bar', off: 0x0047, kind: 'bool', editable: true },
   { group: 'Common', key: 'showClock', label: 'Show Clock', off: 0x0051, kind: 'bool', editable: true },
   { group: 'Common', key: 'maxHpVolume', label: 'Max Headphone Volume', off: 0x0052, kind: 'byte', min: 0, max: 8, editable: true },
   { group: 'Display', key: 'showChNumber', label: 'Display Channel Number', off: 0x00b8, kind: 'bool', editable: true },
@@ -1213,7 +1213,7 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'DTMF Encode', key: 'dtmfM14', label: 'M14', off: 0x5d0, kind: 'dtmfdigits', len: 16, editable: true },
   { group: 'DTMF Encode', key: 'dtmfM15', label: 'M15', off: 0x5e0, kind: 'dtmfdigits', len: 16, editable: true },
   { group: 'DTMF Encode', key: 'dtmfM16', label: 'M16', off: 0x5f0, kind: 'dtmfdigits', len: 16, editable: true },
-  { group: 'APRS', screen: 'aprs', region: 'ext', key: 'aprsFixBeacon', label: 'Fixed Location Beacon', off: 0x6f, kind: 'byte', min: 0, max: 8, editable: true },   // OEM writes it here (UI-edit capture) but its read-back always shows "1" (OEM quirk)
+  { group: 'APRS', screen: 'aprs', region: 'ext', key: 'aprsFixBeacon', label: 'Satellite Location', off: 0x6f, kind: 'byte', min: 0, max: 8, editable: true },   // GPS 0 / FIX-1..8 (OEM Optional Setting ▸ GPS/Ranging capture); APRS ▸ Fixed Location Beacon writes the same byte (its read-back always shows "1")
   // ---- D878 extended element @0x02501400 (region 'ext'; NOT written on the GD-AT10G — sector hazard). Offsets = qdmr
   //      ExtendedSettingsElement, each decoded from his radio = the OEM 3.06 display (2026-12-21); 0x6e/0x70/0x72 from OEM writes.
   { group: 'Auto Repeater', region: 'ext', key: 'ar2OffsetIdxUHF', label: 'Auto Repeater2(UHF)', off: 0x22, kind: 'byte', min: 0, max: 255, editable: true },

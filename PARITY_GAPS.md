@@ -254,6 +254,11 @@ on any radio but the V3 (it would have sent RDTP frames to an Anytone).
 from settings +0x100/+0x300 and written by the existing structural planner — the UI was missing), Order By ID/Name on the member
 list. **Bug fixed:** the per-zone cap stayed at the HD2's 16 for Anytone, so Massi couldn't add a 17th channel to a zone (his GMRS
 General zone already has 22); now 250 (OEM).
+**✅ Volume Bar + Satellite Location mapped (OEM UI-edit write capture 2026-12-21):** **Volume Bar** (Display tab) = General
+**+0x47** — the byte Massi had labelled "Volume Change Prompt" (qdmr's name); **Satellite Location** (GPS/Ranging: GPS / FIX-1…8)
+= ext **+0x6F** — the SAME byte APRS ▸ Fixed Location Beacon writes (the OEM shows it in both dialogs). Both added to Optional
+Setting; Massi encode = OEM capture. General +0x4E: the OEM rewrites 1→0 on EVERY write with no control attached (seen in 3
+captures) — Massi preserves the radio's byte. Remaining Optional Setting gap: none (TX preamble stays Massi-only, see above).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

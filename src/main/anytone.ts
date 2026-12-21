@@ -123,7 +123,7 @@ export interface AnytoneCodeplug {
   rawExt: Buffer;
   masterId: AnytoneMasterId; rawMasterId: Buffer;
   gpsRoam: AnytoneGpsRoam[]; rawGpsRoam: Buffer;
-  localInfo: { producedDate: string; description: string };                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
+  localInfo: { producedDate: string; areaCode: string; description: string };                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
 }
 
 export class AnytoneSession {

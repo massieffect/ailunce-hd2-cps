@@ -663,15 +663,15 @@ function renderAnytoneAprs(): void {
 // Talk Alias Settings (Digital > Talk Alias Settings) — qdmr D878 ExtendedSettingsElement @0x02501400.
 const talkAliasDefaults = () => ({ send: false, display: 0, encoding: 0 });
 let anyTalkAlias: any = talkAliasDefaults(); let anyTalkAliasDirty = false;   // controls visible before a read (rule)
-const TALKALIAS_DISPLAY = ['Off', 'User DB', 'Air'];     // TalkerAliasSource (display priority)
-const TALKALIAS_FORMAT = ['ISO8', 'ISO7', 'Unicode'];    // TalkerAliasEncoding (data format)
+const TALKALIAS_DISPLAY = ['Off', 'Contact Alias', 'Air Alias'];   // OEM english.ini 30752–30754 (ext +0x1E, OEM probe 2 = Air Alias)
+const TALKALIAS_FORMAT = ['ISO 8', 'ISO 7', 'Unicode'];   // OEM 30755–30757 (ext +0x1F, OEM probe 1 = ISO 7)
 function renderAnytoneTalkAlias(): void {
   const el = document.getElementById('anyTalkAliasBox'); if (!el) return;
   const t = anyTalkAlias ?? talkAliasDefaults();
   const row = (k: string, ctrl: string) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${ctrl}</div>`;
   const dd = (f: string, opts: string[], v: number) => `<select class="cell-in" data-ta="${f}">${opts.map((o, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
   el.innerHTML = [
-    row('Send Talker Alias', `<label><input type="checkbox" class="cell-in" data-ta="send" ${t.send ? 'checked' : ''}> on</label>`),
+    // OEM 3.06 dialog = these two fields only; the Send bit (ext +0x00 b0) is preserved untouched, as the OEM does
     row('Alias Display Priority', dd('display', TALKALIAS_DISPLAY, t.display)),
     row('Alias Data Format', dd('encoding', TALKALIAS_FORMAT, t.encoding)),
   ].join('');
@@ -10317,7 +10317,7 @@ function renderAnyNewPage(view: string): void {
       anyGpsRoam[+i][f] = (f === 'on' || f === 'south' || f === 'west') ? v === 1 : v; anyGpsRoamDirty = true; }));
   } else if (view === 'anyLocalInfo') {
     host.innerHTML = `<h2 style="margin-top:0">Local Information</h2><fieldset><legend>Embedded Message</legend><div class="form4" style="grid-template-columns:max-content 1fr">
-      <label>Manufacture Code</label>${ro('')}<label>Area Code</label>${ro('')}<label>Radio Type</label>${ro('D878UVII')}
+      <label>Manufacture Code</label>${ro('')}<label>Area Code</label>${ro(anyLocalInfo.areaCode ?? '')}<label>Radio Type</label>${ro('D878UVII')}
       <label>Frequency</label><textarea readonly rows="3" style="width:240px">UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)</textarea>
       <label>Serial Number</label>${ro('')}<label>Producted Date</label>${ro(anyLocalInfo.producedDate ?? '')}<label>Maintained Date</label>${ro('')}
       <label>Maintained Description</label><textarea readonly rows="4" style="width:240px">${esc(anyLocalInfo.description ?? '')}</textarea></div></fieldset>

@@ -861,10 +861,11 @@ function renderAnyAlarm(): void {
     fieldRow('Call Type', sel('callType', AL_CALLTYPE, s.callType)),
     chk('digRxAlarm', !!s.digRxAlarm, 'Receive Alarm'),
   ].join('');
+  const gdAl = currentRadioModel() === 'gdat10g';   // GD CPS v1.27 labels this frame Response Time / Warning Time / Response
   if (wa) wa.innerHTML = [
-    fieldRow('voice switch broadcast', sel('digVoiceMin', range(1, 255, 'm'), s.digVoiceMin)),
-    fieldRow('area switch broadcast', sel('digAreaMin', range(1, 255, 's'), s.digAreaMin)),   // OEM shows seconds (raw+1)
-    fieldRow('mic switch broadcast', sel('digVox', AL_MIC, s.digVox ? 1 : 0)),
+    fieldRow(gdAl ? 'Response Time' : 'voice switch broadcast', sel('digVoiceMin', range(1, 255, 'm'), s.digVoiceMin)),
+    fieldRow(gdAl ? 'Warning Time' : 'area switch broadcast', sel('digAreaMin', range(1, 255, 's'), s.digAreaMin)),   // OEM shows seconds (raw+1)
+    fieldRow(gdAl ? 'Response' : 'mic switch broadcast', sel('digVox', AL_MIC, s.digVox ? 1 : 0)),
   ].join('');
   // Man Down / Man Down Delay live in General settings (0x24 / 0x4F) but sit on this OEM dialog.
   if (md) md.innerHTML = `<label style="grid-column:1/-1;display:flex;gap:6px;align-items:center"><input type="checkbox" data-gs="manDown"${v1Settings.manDown ? ' checked' : ''}>Man Down</label>`
@@ -2835,8 +2836,8 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     const ver = String(r.firmware || '').replace(/^V(\d)(\d\d)$/, 'V$1.$2') || '—';
     { const h = document.querySelector('#view-info h2'); if (h) h.textContent = 'Device Information'; }
     $('infoBox').innerHTML = `${fwBanner}${fileBanner}<div class="form4" style="grid-template-columns:max-content auto;max-width:420px">
-       <label>Model</label><input readonly value="${esc(isGdModel ? String(r.model) : 'D878UVII')}" style="width:220px">
-       <label>Band</label><textarea readonly rows="3" style="width:220px">UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)</textarea>
+       <label>Model</label><input readonly value="${esc(isGdModel ? 'AT10_G-UHF' : 'D878UVII')}" style="width:220px">
+       <label>Band</label><textarea readonly rows="3" style="width:220px">${isGdModel ? 'UHF(400 - 480 MHz)' : 'UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)'}</textarea>
        <label>Version</label><input readonly value="${esc(ver)}" style="width:220px"></div>
        <p class="muted" style="font-size:12px">${srcNote}</p>`;
     renderGrid(); renderContacts(); renderZones(); renderRadioIds(); renderRxGroups(); renderScans(); renderV1Settings();
@@ -10518,10 +10519,12 @@ function renderAnyNewPage(view: string): void {
     host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-gr]').forEach((el) => el.addEventListener('change', () => { const [i, f] = el.dataset.gr!.split(':'); const v = Number(el.value) || 0;
       anyGpsRoam[+i][f] = (f === 'on' || f === 'south' || f === 'west') ? v === 1 : v; anyGpsRoamDirty = true; }));
   } else if (view === 'anyLocalInfo') {
+    const gdLi = currentRadioModel() === 'gdat10g';   // GD CPS v1.27 "Embedded Message": Area Code first, Radio Type AT10_G-UHF, one band, Serial @+0x30
     host.innerHTML = `<h2 style="margin-top:0">Local Information</h2><fieldset><legend>Embedded Message</legend><div class="form4" style="grid-template-columns:max-content 1fr">
-      <label>Manufacture Code</label>${ro('')}<label>Area Code</label>${ro(anyLocalInfo.areaCode ?? '')}<label>Radio Type</label>${ro('D878UVII')}
-      <label>Frequency</label><textarea readonly rows="3" style="width:240px">UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)</textarea>
-      <label>Serial Number</label>${ro('')}<label>Producted Date</label>${ro(anyLocalInfo.producedDate ?? '')}<label>Maintained Date</label>${ro('')}
+      ${gdLi ? `<label>Area Code</label>${ro(anyLocalInfo.areaCode ?? '')}<label>Manufacture Code</label>${ro('')}<label>Radio Type</label>${ro('AT10_G-UHF')}`
+        : `<label>Manufacture Code</label>${ro('')}<label>Area Code</label>${ro(anyLocalInfo.areaCode ?? '')}<label>Radio Type</label>${ro('D878UVII')}`}
+      <label>Frequency</label><textarea readonly rows="3" style="width:240px">${gdLi ? 'UHF(400 - 480 MHz)' : 'UHF(400 - 480 MHz)\nVHF(136 - 174 MHz)'}</textarea>
+      <label>Serial Number</label>${ro(gdLi ? (anyLocalInfo.serial ?? '') : '')}<label>Producted Date</label>${ro(anyLocalInfo.producedDate ?? '')}<label>Maintained Date</label>${ro('')}
       <label>Maintained Description</label><textarea readonly rows="4" style="width:240px">${esc(anyLocalInfo.description ?? '')}</textarea></div></fieldset>
       <fieldset><legend>Dealer Information</legend><div class="form4" style="grid-template-columns:max-content 1fr"><label>Dealer Code</label>${ro('')}<label>Stock Date</label>${ro('')}<label>Sell Date</label>${ro('')}<label>Seller</label>${ro('')}</div></fieldset>
       <p class="muted" style="font-size:12px">Embedded Message information about the radio. As in the OEM CPS, it can't be changed here.</p>`;

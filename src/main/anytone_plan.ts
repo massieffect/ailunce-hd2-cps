@@ -249,7 +249,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   }
   // Master Id / GPS Roaming (whole-unit rewrite keeps every neighbour — radio IDs share the Master Id unit)
   const diff16 = (base: number, oldB: Buffer, newB: Buffer) => { for (let o = 0; o < newB.length; o += 16) if (!newB.subarray(o, o + 16).equals(oldB.subarray(o, o + 16))) norm.extra.push({ addr: base + o, data: Buffer.from(newB.subarray(o, o + 16)) }); };
-  const masterIdRec = payload.masterId && lp.rawMasterId ? encodeAnytoneMasterId(lp.rawMasterId, payload.masterId) : undefined;
+  const masterIdRec = payload.masterId && lp.rawMasterId && !isGd ? encodeAnytoneMasterId(lp.rawMasterId, payload.masterId) : undefined;
   if (masterIdRec) diff16(MASTERID_BASE, lp.rawMasterId, masterIdRec);
   const gpsRoamRec = payload.gpsRoam && lp.rawGpsRoam ? encodeAnytoneGpsRoam(lp.rawGpsRoam, payload.gpsRoam) : undefined;
   if (gpsRoamRec) diff16(GPSROAM_BASE, lp.rawGpsRoam, gpsRoamRec);

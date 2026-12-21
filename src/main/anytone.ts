@@ -137,7 +137,7 @@ export interface AnytoneCodeplug {
   rawExt: Buffer;
   masterId: AnytoneMasterId; rawMasterId: Buffer;
   gpsRoam: AnytoneGpsRoam[]; rawGpsRoam: Buffer;
-  localInfo: { producedDate: string; areaCode: string; description: string };                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
+  localInfo: { producedDate: string; areaCode: string; description: string; serial: string };                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
 }
 
 export class AnytoneSession {
@@ -221,20 +221,36 @@ export class AnytoneSession {
    *  limits element into flash the OEM never touches; that read preceded a hard hang on 2026-12-21). */
   async readBlock16(addr: number): Promise<Buffer> {
     const msg = Buffer.alloc(6); msg[0] = 0x52; msg.writeUInt32BE(addr >>> 0, 1); msg[5] = 0x10;
-    this.flush(); this.port.write(msg); await this.drain();
-    const r = await this.readN(24, 2000);
-    if (r[0] !== 0x57) throw new Error(`bad read reply @0x${addr.toString(16)}`);
-    let sum = 0; for (let i = 1; i <= 21; i++) sum = (sum + r[i]) & 0xff;
-    if (r[22] !== sum || r[23] !== 0x06) throw new Error(`read checksum @0x${addr.toString(16)}`);
-    return Buffer.from(r.subarray(6, 22));
-  }
-  /** Read `len` bytes across consecutive 64B blocks starting at `addr`. */
-  async readRegion(addr: number, len: number): Promise<Buffer> {
-    const out = Buffer.alloc(len);
-    for (let o = 0; o < len; o += 0x40) {
-      const blk = await this.readBlock(addr + o);
-      blk.copy(out, o, 0, Math.min(0x40, len - o));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        this.flush(); this.port.write(msg); await this.drain();
+        const r = await this.readN(24, 2000);
+        if (r[0] !== 0x57) throw new Error(`bad read reply @0x${addr.toString(16)}`);
+        let sum = 0; for (let i = 1; i <= 21; i++) sum = (sum + r[i]) & 0xff;
+        if (r[22] !== sum || r[23] !== 0x06) throw new Error(`read checksum @0x${addr.toString(16)}`);
+        return Buffer.from(r.subarray(6, 22));
+      } catch (e) { if (attempt === 2) throw e; await sleep(100); }
     }
+    throw new Error('unreachable');
+  }
+  /** Read `len` bytes at `addr` the way both OEM CPSes read everything (fake-radio traces 2026-12-21: D878 3.06 = 4540 requests,
+   *  GD 1.27 = 4242, ALL 16 bytes, 16-aligned): aligned 16-byte requests covering exactly [addr, addr+len) — no 64-byte
+   *  over-read into neighbouring flash. */
+  async readRegion(addr: number, len: number): Promise<Buffer> {
+    const out = Buffer.alloc(len); const start = addr - (addr % 16), end = addr + len;
+    for (let a = start; a < end; a += 16) {
+      const blk = await this.readBlock16(a);
+      const from = Math.max(a, addr), to = Math.min(a + 16, end);
+      blk.copy(out, from - addr, from - a, to - a);
+    }
+    return out;
+  }
+
+  /** readRegion over [addr, addr+len) but skipping the 16-byte units in `holes` (offsets) — those stay 0xFF. Used where the OEM
+   *  reads around a unit it never touches (fake-radio traces 2026-12-21). */
+  async readRegionHoles(addr: number, len: number, holes: number[]): Promise<Buffer> {
+    const out = Buffer.alloc(len, 0xff); let o = 0;
+    while (o < len) { if (holes.includes(o)) { o += 16; continue; } let e = o; while (e < len && !holes.includes(e)) e += 16; (await this.readRegion(addr + o, Math.min(e, len) - o)).copy(out, o); o = e; }
     return out;
   }
 
@@ -284,9 +300,9 @@ export class AnytoneSession {
     const rawChExt = new Map<number, Buffer>();
     for (let k = 0; k < validCh.length; k++) {
       const idx = validCh[k];
-      const rec = await this.readBlock(channelAddr(idx));
+      const rec = await this.readRegion(channelAddr(idx), 0x40);
       rawCh.set(idx, rec);
-      const ext = await this.readBlock(channelAddr(idx) + CHANNEL_EXT_OFFSET);  // extension: TX color code, 5-tone bot/eot
+      const ext = await this.readRegion(channelAddr(idx) + CHANNEL_EXT_OFFSET, 0x40);  // extension: TX color code, 5-tone bot/eot
       rawChExt.set(idx, ext);
       const ch = parseAnytoneChannel(rec, channels.length + 1, idx);
       ch.txColorCode = ext[CHANNEL_EXT_TXCC];
@@ -315,14 +331,13 @@ export class AnytoneSession {
       progress?.('Zones', k + 1, validZ.length);
     }
 
-    // --- radio IDs (fixed 250 × 32B; keep non-zero) ---
+    // --- radio IDs (250 × 32B): like both OEMs, read only the slots the radio-ID bitmap marks present ---
     const radioIds: AnytoneRadioId[] = [];
     const rawRid = new Map<number, Buffer>();
     for (let i = 0; i < NRADIOID; i++) {
+      if (!((zslMap[RADIOID_BIT_OFF + (i >> 3)] >> (i & 7)) & 1)) continue;
       const rec = await this.readRegion(radioIdAddr(i), 32);
-      rawRid.set(i, rec);
-      const r = parseAnytoneRadioId(rec, i);
-      if ((zslMap[RADIOID_BIT_OFF + (i >> 3)] >> (i & 7)) & 1) radioIds.push(r);   // radio-ID bitmap (OEM lists only present IDs)
+      rawRid.set(i, rec); radioIds.push(parseAnytoneRadioId(rec, i));
       if (i % 25 === 0) progress?.('Radio IDs', i + 1, NRADIOID);
     }
 
@@ -333,7 +348,7 @@ export class AnytoneSession {
     const rawGl = new Map<number, Buffer>();
     for (let i = 0; i < NGLIST; i++) {
       if (glBmValid) { if (!((rawGlBm[i >> 3] >> (i & 7)) & 1)) continue; }   // talk-group list bitmap (SET = present)
-      else { const head = await this.readBlock(grouplistAddr(i)); if (head.readUInt32LE(0) === 0xffffffff) { progress?.('Talkgroup lists', i + 1, NGLIST); continue; } }
+      else { const head = await this.readRegion(grouplistAddr(i), 0x40); if (head.readUInt32LE(0) === 0xffffffff) { progress?.('Talkgroup lists', i + 1, NGLIST); continue; } }
       const rec = await this.readRegion(grouplistAddr(i), 320);
       rawGl.set(i, rec);
       groupLists.push(parseAnytoneGroupList(rec, i));
@@ -356,7 +371,7 @@ export class AnytoneSession {
     // --- contacts (bitmap: SET = INVALID) ---
     const contacts: AnytoneContact[] = [];
     const rawCt = new Map<number, Buffer>();
-    const cBitmap = await this.readRegion(CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN);
+    const cBitmap = await this.readRegionHoles(CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN, [0x4f0]);   // OEM reads 0x000–0x4EF only
     const validCt: number[] = [];
     let contactsTotal = 0;
     for (let i = 0; i < NCONTACTS; i++) if (!((cBitmap[i >> 3] >> (i & 7)) & 1)) { contactsTotal++; if (validCt.length < contactLimit) validCt.push(i); }
@@ -402,8 +417,9 @@ export class AnytoneSession {
     const encKeys: AnytoneEncKey[] = [];
     const rawArc4 = new Map<number, Buffer>();
     const rawAes = new Map<number, Buffer>();
-    const arc4Map = await this.readRegion(ARC4_BITMAP, 0x20);
-    if (!encBitmapUninit(arc4Map)) for (let i = 0; i < ARC4_COUNT; i++) { if (!((arc4Map[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(ARC4_BASE + i * ARC4_STRIDE, ARC4_STRIDE); rawArc4.set(i, rec); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
+    // like the D878 OEM: read every ARC4 record (it never reads the bitmap, it writes it); presence = id byte (0 = empty)
+    const arc4All = model.includes('878S') ? Buffer.alloc(0) : await this.readRegion(ARC4_BASE, ARC4_COUNT * ARC4_STRIDE);   // GD CPS has no ARC4 page and never reads it
+    for (let i = 0; i < (arc4All.length ? ARC4_COUNT : 0); i++) { const rec = Buffer.from(arc4All.subarray(i * ARC4_STRIDE, (i + 1) * ARC4_STRIDE)); if (rec[0] === 0x00 || rec.every((b) => b === 0xff)) continue; rawArc4.set(i, rec); const k = parseAnytoneArc4(rec, i); if (k) encKeys.push(k); }
     if (model.includes('878S')) {   // GD-AT10G idents "D878S" (bytes 1-9)
       // GD-AT10G: AES bank at 0x024c8000, NO bitmap — presence = id byte (i+1). Keys are contiguous from slot 0;
       // read until a run of empty slots (cap at 64 — the vendor CPS exposes 32).
@@ -411,16 +427,20 @@ export class AnytoneSession {
       for (let i = 0; i < 64 && gaps < 4; i++) { const rec = await this.readRegion(GD_AES_BASE + i * AES_STRIDE, AES_STRIDE);
         if (rec[0] === 0x00 || rec[0] === 0xff) { gaps++; continue; } gaps = 0; rawAes.set(i, rec); const k = parseAnytoneAes(rec, i, true); if (k) encKeys.push(k); }
     } else {
-      const aesMap = await this.readRegion(AES_BITMAP, 0x20);
-      if (!encBitmapUninit(aesMap)) for (let i = 0; i < AES_COUNT; i++) { if (!((aesMap[i >> 3] >> (i & 7)) & 1)) continue; const rec = await this.readRegion(AES_BASE + i * AES_STRIDE, AES_STRIDE); rawAes.set(i, rec); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
+      // like the D878 OEM: read the whole AES bank (256 records incl. the last) — it never reads the bitmap (it writes all-present)
+      const aesAll = await this.readRegion(AES_BASE, 0x4000);
+      for (let i = 0; i < AES_COUNT; i++) { const rec = Buffer.from(aesAll.subarray(i * AES_STRIDE, (i + 1) * AES_STRIDE)); if (rec.every((b) => b === 0xff)) continue; rawAes.set(i, rec); const k = parseAnytoneAes(rec, i); if (k) encKeys.push(k); }
     }
     const rawBasicEnc = await this.readRegion(BASICENC_BASE, BASICENC_LEN);
     const basicEncCodes = parseBasicEncCodes(rawBasicEnc);
 
     // --- FM broadcast channels (Common > FM): 4B BCD freq per slot, bitmap SET=valid, + VFO freq ---
-    const rawFmRegion = await this.readRegion(FM_BASE, FM_COUNT * FM_STRIDE);  // 0x200
-    const fmBitmap = await this.readRegion(FM_BITMAP, 0x10); const rawFmScan = await this.readRegion(FM_SCAN_BITMAP, 0x10);
+    // like the OEM: VFO + bitmap + scan bitmap first, then only the 16-byte units holding present channels
     const rawFmVfo = await this.readRegion(FM_VFO, FM_STRIDE);
+    const fmBitmap = await this.readRegion(FM_BITMAP, 0x10); const rawFmScan = await this.readRegion(FM_SCAN_BITMAP, 0x10);
+    const rawFmRegion = Buffer.alloc(FM_COUNT * FM_STRIDE, 0xff);
+    if (!fmBitmap.every((b) => b === 0xff)) { const units = new Set<number>(); for (let i = 0; i < FM_COUNT; i++) if ((fmBitmap[i >> 3] >> (i & 7)) & 1) units.add((i * FM_STRIDE) & ~15);
+      for (const u of units) (await this.readRegion(FM_BASE + u, 16)).copy(rawFmRegion, u); }
     const fmChannels: AnytoneFmChannel[] = [];
     if (!fmBitmap.every((b) => b === 0xff)) for (let i = 0; i < FM_COUNT; i++) { if (!((fmBitmap[i >> 3] >> (i & 7)) & 1)) continue; fmChannels.push({ index: i, freqMHz: fmBcdToMHz(rawFmRegion, i * FM_STRIDE), scan: ((rawFmScan[i >> 3] >> (i & 7)) & 1) === 1 }); }
     const fmVfoMHz = fmBcdToMHz(rawFmVfo, 0);
@@ -431,7 +451,7 @@ export class AnytoneSession {
     const hotKeys = parseAnytoneHotKeys(rawHotKey);
     const rawQuickCall = await this.readRegion(QUICKCALL_BASE, QUICKCALL_LEN); const quickCalls = parseAnytoneQuickCalls(rawQuickCall);
     // --- Prefabricated SMS: inverted bytemap (0x00=present), text in scattered banks ---
-    const smsBytemap = await this.readRegion(SMS_BYTEMAP, SMS_BYTEMAP_LEN);
+    const smsBytemap = await this.readRegionHoles(SMS_BYTEMAP, SMS_BYTEMAP_LEN, [0x70]);   // OEM skips +0x70 (it writes it as zeros)
     const sms: AnytoneSms[] = [];
     const rawSms = new Map<number, Buffer>();
     for (let n = 0; n < SMS_COUNT; n++) {
@@ -451,17 +471,22 @@ export class AnytoneSession {
     const alarm = parseAnytoneAlarm(rawAlarm, rawAlarmExt);
 
     // --- APRS settings (single 0x100 element) ---
-    const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
+    const isGdModel = model.includes('878S');
+    // GD CPS reads APRS +0x000–0x0FF and +0x200.. but never +0x100–0x1FF (Fix2–8 / text — no APRS page on the GD)
+    const rawAprs = isGdModel ? await this.readRegionHoles(APRS_BASE, APRS_LEN, Array.from({ length: 16 }, (_, k) => 0x100 + k * 16)) : await this.readRegion(APRS_BASE, APRS_LEN);
     const aprs = parseAnytoneAprs(rawAprs);
     const rawExt = await this.readRegion(EXT_SETTINGS_BASE, EXT_SETTINGS_LEN);
-    const rawMasterId = await this.readRegion(MASTERID_BASE, MASTERID_LEN);
+    const rawMasterId = isGdModel ? Buffer.alloc(MASTERID_LEN, 0xff) : await this.readRegion(MASTERID_BASE, MASTERID_LEN);   // GD CPS has no Master Id and never reads it
     const rawGpsRoam = await this.readRegion(GPSROAM_BASE, GPSROAM_COUNT * GPSROAM_STRIDE);
-    const localInfo = parseAnytoneLocalInfo(await this.readRegion(LOCALINFO_BASE, LOCALINFO_LEN));
+    // GD CPS reads Local Info +0x20–0x5F only (when its page opens); the D878 range stays as audited.
+    const localInfo = parseAnytoneLocalInfo(model.includes('878S')
+      ? Buffer.concat([Buffer.alloc(0x20, 0xff), await this.readRegion(LOCALINFO_BASE + 0x20, 0x40), Buffer.alloc(LOCALINFO_LEN - 0x60, 0xff)])
+      : await this.readRegion(LOCALINFO_BASE, LOCALINFO_LEN));
     const rawTalkAlias = Buffer.from(rawExt.subarray(0, TALKALIAS_LEN));
     const talkAlias = parseAnytoneTalkAlias(rawTalkAlias);
 
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
-    const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
+    const settings = await this.readRegionHoles(SETTINGS_ADDR, SETTINGS_LEN, [0xf0, 0x630]);   // both OEMs skip +0xF0 and +0x630 (no field there)
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
     return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };

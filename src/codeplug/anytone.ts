@@ -1346,7 +1346,8 @@ export function encodeAnytoneGpsRoam(orig: Buffer, list: AnytoneGpsRoam[]): Buff
 export const LOCALINFO_BASE = 0x02fa0000, LOCALINFO_LEN = 0x100;
 /** OEM "Embedded Message" (read-only). +0x20 = Program Password (0xFF = none — the OEM prompts for it on Read; NEVER write),
  *  +0x40 Producted Date, +0x50 Area Code (OEM marker probe 2026-12-21), +0xB0 Maintained Description. */
-export function parseAnytoneLocalInfo(r: Buffer): { producedDate: string; areaCode: string; description: string } {
+export function parseAnytoneLocalInfo(r: Buffer): { producedDate: string; areaCode: string; description: string; serial: string } {
   const txt = (o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = r[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
-  return { producedDate: txt(0x40, 16), areaCode: txt(0x50, 16), description: txt(0xb0, 0x50) };
+  // +0x30 Serial Number (16 ASCII) — shown by the GD CPS v1.27 (fake-radio display, 2026-12-21)
+  return { producedDate: txt(0x40, 16), areaCode: txt(0x50, 16), description: txt(0xb0, 0x50), serial: txt(0x30, 16) };
 }

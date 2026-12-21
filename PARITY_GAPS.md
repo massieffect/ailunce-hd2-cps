@@ -333,11 +333,39 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   Tail-fill rule corrected for both radios: zero-fill to (start of the last entry + 0x63) rounded up to 16 (the old "end + 0x40"
   missed the GD 3-entry capture; D878 3/17,000-entry captures still exact). `readUserDb`/`writeUserDb` pick the layout from the
   ident (Massi used to read the D878 limits address on a GD — an address the GD CPS never touches). DB write stays refused on the GD.
-- **Still to audit on the GD:** Device Information, Alarm Setting, Local Information, Hot Key (3 tabs), Talk Alias, Friends List,
+- **Device Information (DONE):** GD CPS = Model "AT10_G-UHF", Band "UHF(400 - 480 MHz)", Version V1.00 — Massi now shows the same
+  on a GD. (The band comes from the GD CPS's own Model ▸ Model Information choice — AT10_G-UHF/VHF/LHF/MHF + Band 1…; not read from
+  the radio. Massi shows the GD CPS default UHF; a VHF GD would need that selector — open.)
+- **Alarm Setting (DONE):** same layout as the D878 page; the GD labels the Work Alone frame **Response Time / Warning Time /
+  Response** (D878 CPS: voice/area/mic switch broadcast) — Massi uses the GD labels on a GD.
+- **Local Information (DONE):** GD "Embedded Message" order = Area Code, Manufacture Code, Radio Type (AT10_G-UHF), Frequency (UHF
+  only), Serial Number (**+0x30**, 16 ASCII — new `serial` field), Producted Date, Maintained Date/Description, Dealer frame.
+- **Hot Key:** same 3 tabs / columns as the D878 (Analog Quick Call · State Information · Hot Key); Menu option list not probed.
+- **⚠️ AES bank conflict (OWNER/HW):** the GD CPS v1.27 reads AND writes AES keys at **0x024C4000–0x024C7FFF** (the D878 bank;
+  1024 sixteen-byte writes in its no-op write) and never touches 0x024C8000 — but Massi's GD AES path (2026-11-29, "HW-proven" by a
+  Massi write + Massi read-back) uses **0x024C8000**. Not changed. Next time the GD is connected: OEM-read it (approved) and see
+  where its keys really live / which bank the radio uses on air.
+- **Still to audit on the GD:** Talk Alias, Friends List,
   AES / Encryption Code pages, Analog pages, channel editor columns/dialog, Zone/Scan/Roaming dialogs, and the Tool menu (GD: Aprs
   Information Manager, Import, Export, Mode, eXtended, Firmware and Icon Update, Boot Image, Default Channel Information, Options,
   Standby BK Picture1/2, Zone Hide Operation, Channel Talker Alias Operation, export Data Conversion File).
 - **GD writes stay DISABLED** until the two-session erase-safe write passes on a real GD (owner approval + GD connected).
+
+## Anytone D878 + GD-AT10G — READ SET = the OEM's (2026-12-21)
+Both OEM CPSes read ONLY 16-byte, 16-aligned requests (fake-radio traces: D878 3.06 = 4540, GD 1.27 = 4242). Massi read everything
+in 64-byte requests (1319) and touched ~600 units neither OEM reads. Fixed (`readRegion` = aligned 16-byte requests; channels /
+group-list heads too): radio IDs = only bitmap-present slots; FM = VFO + bitmap + scan bitmap, then only units of present
+channels; AES (D878) = whole bank 0x024C4000–0x024C7FFF and ARC4 = all 255 records, presence from the id byte — the OEM never
+reads either bitmap (it writes them: AES all-present `ff…7f`, ARC4 zeros when no keys); General skips +0xF0 / +0x630; contact
+bitmap 0x000–0x4EF; SMS bytemap skips +0x70 (OEM writes it as zeros). GD only: no ARC4 / Master Id read, APRS +0x100–0x1FF skipped,
+Local Info +0x20–0x5F. Massi's read set vs the OEM's now (mock run on the fake radio, `cmpreads.sh` in the session scratchpad):
+D878 = OEM's set except Local Info (OEM reads +0x20 in the read and the rest when its page opens; Massi reads 0x100 up front);
+GD = OEM's set except the disputed AES bank 0x024C8000 (see GD audit) and Local Info +0x30–0x5F (the GD page reads it live).
+D878 decode of the real backup: identical before/after. Struct harness byte-identical, no-op probe 0 bytes, verify ALL PASS.
+**Regions the OEMs read that Massi does not** (possible missing pages — to map): 0x00FC0800 +0x80 and 0x00FC2800 +0x80 (VFO A/B?),
+0x024C1800 +0x500, 0x02501280 +0x30, 0x02501480 +0x180 (GD +0x80), 0x02501800 +0x100, 0x025C0010 +0xF0, 0x02600000 +0x40,
+0x02900000 +0x80. ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
+pattern) — the OEM writes without reading.
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)
 Covers every channel field, the 143-field Optional-Settings schema, Scan Information (fixed this

@@ -83,3 +83,85 @@ export function exportAnytoneLists(cp: Cp): Record<string, string> {
   out['ARC4EncryptionCode.CSV'] = file([q(['id', 'aeskey'])]);
   return out;
 }
+
+// ---------------------------------------------------------------- Channel.CSV (56 columns, channels then VFO A/B as 4001/4002)
+const ONOFF = (b: unknown) => (b ? 'On' : 'Off');
+const tone = (t: any) => (!t || t.type === 'off' ? 'Off' : t.type === 'ctcss' ? (Math.round(t.hz * 10) / 10).toFixed(1)
+  : `D${String(t.code).padStart(3, '0')}${t.type === 'dcsI' ? 'I' : 'N'}`);
+const CH_HEAD = ['No.', 'Channel Name', 'Receive Frequency', 'Transmit Frequency', 'Channel Type', 'Transmit Power', 'Band Width', 'CTCSS/DCS Decode',
+  'CTCSS/DCS Encode', 'Contact', 'Contact Call Type', 'Contact TG/DMR ID', 'Radio ID', 'Busy Lock/TX Permit', 'Squelch Mode', 'Optional Signal', 'DTMF ID',
+  '2Tone ID', '5Tone ID', 'PTT ID', 'RX Color Code', 'Slot', 'Scan List', 'Receive Group List', 'PTT Prohibit', 'Reverse', 'Simplex TDMA', 'Slot Suit',
+  'AES Digital Encryption', 'Digital Encryption', 'Call Confirmation', 'Talk Around(Simplex)', 'Work Alone', 'Custom CTCSS', '2TONE Decode', 'Ranging',
+  'Through Mode', 'APRS RX', 'Analog APRS PTT Mode', 'Digital APRS PTT Mode', 'APRS Report Type', 'Digital APRS Report Channel', 'Correct Frequency[Hz]',
+  'SMS Confirmation', 'Exclude channel from roaming', 'DMR MODE', 'DataACK Disable', 'R5toneBot', 'R5ToneEot', 'Auto Scan', 'Ana Aprs Mute',
+  'Send Talker Alias', 'AnaAprsTxPath', 'ARC4', 'ex_emg_kind', 'TxCC'];
+const CH_TYPES = ['A-Analog', 'D-Digital', 'A+D TX A', 'D+A TX D'];
+const CH_PWR = ['Low', 'Mid', 'High', 'Turbo'];
+const CH_ADMIT = ['Always', 'ChannelFree', 'Different Color Code', 'Same Color Code'];
+const CH_BUSY = ['Off', 'Different CDT', 'Channel Free'];
+const CH_SQL = ['Carrier', 'CTCSS/DCS'];
+const CH_OPT = ['Off', 'DTMF', '2Tone', '5Tone'];
+const CH_PTTID = ['Off', 'Start', 'End', 'Start&End'];
+const CH_APRS_TYPE = ['Off', 'Analog', 'Digital'];
+const CH_ANA_PTT = ['Off', 'Start Of Transmission', 'End Of Transmission'];
+
+export function exportAnytoneChannels(cp: Cp, rawCh?: Map<number, Buffer>): string {
+  const ctBy = new Map<number, any>(); for (const c of cp.contacts ?? []) ctBy.set(c.index, c);
+  const ridBy = new Map<number, any>(); for (const r of cp.radioIds ?? []) ridBy.set(r.index, r);
+  const slBy = new Map<number, any>(); for (const s of cp.scanLists ?? []) slBy.set(s.index, s);
+  const glBy = new Map<number, any>(); for (const g of cp.groupLists ?? []) glBy.set(g.index, g);
+  const row = (c: any, no: string | number, name: string) => {
+    const ct = ctBy.get(c.contactIndex);
+    const raw = rawCh?.get(c.index);
+    const custom = raw ? raw.readUInt16LE(0x10) / 10 : 251.1;
+    return q([no, name, f5(c.rxMHz), f5(c.txMHz), CH_TYPES[c.mode] ?? String(c.mode), CH_PWR[c.power] ?? String(c.power), c.wide ? '25K' : '12.5K',
+      tone(c.rxTone), tone(c.txTone), ct?.name ?? '', CALLTYPE[ct?.type ?? 1] ?? 'Group Call', ct?.id ?? '', ridBy.get(c.radioId)?.name ?? '',
+      (c.mode === 0 || c.mode === 2 ? CH_BUSY : CH_ADMIT)[c.admit] ?? String(c.admit), CH_SQL[c.squelchMode] ?? String(c.squelchMode), CH_OPT[c.optSignal] ?? '',
+      c.dtmfID + 1, c.twoToneID + 1, c.fiveToneID + 1, CH_PTTID[c.pttID] ?? '', c.colorCode, c.slot2 ? 2 : 1,
+      c.scanListIndex === 0xff ? 'None' : slBy.get(c.scanListIndex)?.name ?? 'None', c.rxGroupIndex === 0xff ? 'None' : glBy.get(c.rxGroupIndex)?.name ?? 'None',
+      ONOFF(c.rxOnly), ONOFF(c.reverse), ONOFF(raw ? raw[0x21] & 0x04 : 0), ONOFF(c.slotSuit),   // Simplex TDMA = +0x21 b2 (OEM CSV probe)
+      c.encEnhanced ? 'Enhanced Encryption' : 'Normal Encryption', c.aesKeyIndex ? String(c.aesKeyIndex) : 'Off', ONOFF(c.callConfirm), ONOFF(c.talkaround),
+      ONOFF(c.workAlone), (Math.round(custom * 10) / 10).toFixed(1), c.twoToneDecode + 1, ONOFF(c.ranging), ONOFF(c.dmrMode !== 1),
+      ONOFF(c.rxAPRS), CH_ANA_PTT[c.anaAprsPtt ?? 0] ?? 'Off', ONOFF(c.digAprsPtt), CH_APRS_TYPE[c.aprsReportType ?? 0] ?? 'Off', (c.digAprsReportCh ?? 0) + 1,
+      c.freqCorrection ?? 0, ONOFF(c.smsConfirm), c.excludeRoaming ? 1 : 0, c.dmrMode ?? 0, c.dataAckDisable ? 1 : 0, c.r5toneBot ?? 0, c.r5toneEot ?? 0,
+      c.autoScan ? 1 : 0, c.anaAprsMute ? 1 : 0, c.talkerAlias ? 1 : 0, 0, c.arc4KeyIndex ?? 0, c.extendEncType ? 1 : 0, c.txColorCode ?? c.colorCode]);   // ex_emg_kind = +0x3B b5
+  };
+  const lines = [q(CH_HEAD), ...(cp.channels ?? []).map((c: any, i: number) => row(c, i + 1, c.name)),
+    ...(cp.vfoChannels ?? []).map((c: any, k: number) => row(c, 4001 + k, `Channel VFO ${k ? 'B' : 'A'}`))];
+  return file(lines);
+}
+
+// ---------------------------------------------------------------- AlertTone.CSV: 5 melodies × 5 (freq Hz, time = raw × 10 ms); row ends with ','
+// order = Call Permit (General +0x72) · Idle Channel (+0x86) · Call Reset (+0x9A) · Call End (ext +0x46) · Call All (ext +0x5A)
+export function exportAnytoneAlertTone(settings: Buffer, rawExt: Buffer): string {
+  const head: string[] = []; for (let g = 1; g <= 5; g++) for (let k = 1; k <= 5; k++) head.push(`Freq${g}${k}`, `Time${g}${k}`);
+  const vals: number[] = [];
+  for (const [b, o] of [[settings, 0x72], [settings, 0x86], [settings, 0x9a], [rawExt, 0x46], [rawExt, 0x5a]] as Array<[Buffer, number]>)
+    for (let i = 0; i < 5; i++) vals.push(b.readUInt16LE(o + 2 * i), b.readUInt16LE(o + 0x0a + 2 * i) * 10);
+  return file([q(head) + ',', q(vals) + ',']);
+}
+
+// ---------------------------------------------------------------- DigitalContactList.CSV (the DMR-ID database; same columns the OEM imports)
+export function exportAnytoneUserDb(users: Array<{ id: number; callsign: string; name: string; city: string; state: string; country: string; remarks: string; callType: number; alert: number }>): string {
+  return file([q(['No.', 'Radio ID', 'Callsign', 'Name', 'City', 'State', 'Country', 'Remarks', 'Call Type', 'Call Alert']),
+    ...users.map((u, i) => q([i + 1, u.id, u.callsign, u.name, u.city, u.state, u.country, u.remarks, CALLTYPE[u.callType] ?? 'Private Call', ALERT[u.alert] ?? 'None']))]);
+}
+
+// ---------------------------------------------------------------- HotKey_HotKey.CSV: 18 keys; rows carry 10 values under a 9-name header (OEM)
+// values: Key · Mode (0 Call, else Menu) · Menu (OEM list; out-of-range → '') · Call Type (Analog/Digital) · Call Object (contact name / Off) ·
+// object's call type ('' if none) · 'Group Call' (constant in every OEM row seen) · object's TG/DMR ID ('' if none) · Digi Call Type · Content.
+// Pinned by an OEM export of a probe codeplug covering every mode/menu/call type/Digi Call Type 0–6/255 and analog Quick Call objects.
+const HK_MENU_CSV = ['Off', 'SMS', 'New SMS', 'Hot Text', 'Received SMS', 'Send SMS', 'Contact List', 'Manual Dial', 'Call Log', 'Dialed Call', 'Received Call', 'Missed Call', 'Zone', 'Radio Set', 'Channel Set'];
+const HK_DIGI_CSV: Record<number, string> = { 0: 'Group Call', 1: 'Person Call', 2: 'All Call', 3: 'Hot Text', 4: 'Call Tip', 5: 'State Information' };
+export function exportAnytoneHotKeys(cp: Cp): string {
+  const ctBy = new Map<number, any>(); for (const c of cp.contacts ?? []) ctBy.set(c.index, c);
+  return file([q(['Key', 'Mode', 'Menu', 'Call Type', 'Call Object', 'Call Object Call Type', 'Call Object TG/DMR ID', 'Digi Call Type', 'Content']),
+    ...(cp.hotKeys ?? []).map((h: any, i: number) => {
+      const dig = h.callType === 1, ana = h.callType === 0;
+      const ct = dig && h.callObject >= 0 ? ctBy.get(h.callObject) : undefined;
+      const obj = ct ? ct.name : ana && h.callObject >= 0 ? `QuickCall ${h.callObject + 1}` : 'Off';   // analog object = Analog Quick Call N
+      const digi = dig ? HK_DIGI_CSV[h.digiCallType] ?? 'Off' : 'Off';
+      const content = dig && (h.digiCallType === 3 || h.digiCallType === 5) && h.content !== 255 ? h.content + 1 : 0;   // Hot Text / State Information index
+      return q([i + 1, h.mode === 0 ? 'Call' : 'Menu', HK_MENU_CSV[h.menu] ?? '', dig ? 'Digital' : ana ? 'Analog' : 'Off', obj, ct ? CALLTYPE[ct.type] ?? '' : '',
+        'Group Call', ct ? ct.id : '', digi, content]); })]);
+}

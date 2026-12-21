@@ -263,6 +263,13 @@ captures) — Massi preserves the radio's byte. Remaining Optional Setting gap: 
 **✅ GPS Roaming grid:** columns match; the OEM, like Massi, shows raw 255 for an uninitialized (0xFF) entry — cosmetic only: the OEM
 leaves N/S and E/W blank and shows radius 33488895 for all-0xFF bytes where Massi shows N/E and 4294967295 (his live radio's 32
 entries are all 0xFF).
+**✅ HW write test #4 (2026-12-21, owner-approved) — rebuilt pages proven on the real D878UV2:** the Massi app (real UI) edited DTMF
+(Side Tone, M1), Hot Key (Fun Key+9 → Channel Set), Prefab SMS row 8, APRS (Manual TX 6, Fix2 lat 12°) and 5Tone (Auto Reset 7, row 1
+ID 12345) and wrote with the two-session erase-safe flow. A read-only session found all 5 touched 16 KB units = backup + exactly the
+planned edits (0 other bytes). The OEM CPS then read the radio clean and showed every edit (SMS page not viewed — screen in use;
+its bytes passed). Restored with `~/massi-config/tools/at878_unit_restore.mts` (whole units, write-only session) → verified
+byte-identical. ⚠ Lesson: opening a session while the radio is still re-enumerating after END (< ~30 s) left it stuck in PC mode
+until a power cycle — the restore tool now waits 35 s before verifying.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

@@ -457,6 +457,9 @@ export function encodeAnytoneScanList(orig: Buffer, s: AnytoneScanList): Buffer 
 // 2-Tone 321.7/928.1 Hz; 5-Tone ZVEI1 "123456789abcde". Encodings cross-checked vs qdmr anytone_codeplug.cc.
 const DTMF_TAB = '0123456789ABCD*#'; // nibble -> digit
 export const DTMF_BASE = 0x02940000, DTMF_STRIDE = 0x18, DTMF_COUNT = 128, DTMF_BYTEMAP = 0x02900100;
+/** Analog Address Book LIST ORDER @0x02900000: u8 record slot per list position, 0xFF = end. The OEM reads entries through it and
+ *  writes it with every address-book change (OEM write capture w_ab1: one entry → 00 FF…); without it the OEM shows FFFF / blank. */
+export const DTMF_INDEX = 0x02900000;
 // DTMF Settings (Analog > DTMF Setting dialog) — single 0x50 element @0x024C1080 (qdmr DTMFSettingsElement).
 // Field byte offsets from qdmr; enum/interval encodings + defaults filled from qdmr .cc (see dtmfSettings codec below).
 export const DTMFSET_BASE = 0x024c1080, DTMFSET_LEN = 0x50;

@@ -7,7 +7,7 @@ import {
   channelAddr, radioIdAddr, zoneNameAddr, zoneListAddr, grouplistAddr, scanlistAddr,
   CONTACT_BASE, CONTACT_STRIDE,
   encodeAnytoneDtmf, encodeAnytoneTwoTone, encodeAnytoneFiveTone, encodeAnytoneAprs, encodeAnytoneTalkAlias, encodeAnytoneRoamCh, encodeAnytoneRoamZone,
-  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord, TWOTONE_BITMAP, TWOTONE_COUNT, twoTonePresent, TWOTONEDEC_BASE, TWOTONEDEC_STRIDE, TWOTONEDEC_COUNT, TWOTONEDEC_BITMAP, encodeAnytoneTwoToneDec, type AnytoneTwoToneDec,
+  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, DTMF_INDEX, TWOTONE_BASE, TWOTONE_STRIDE, FIVETONE_BASE, FIVETONE_STRIDE, FIVETONE_BITMAP, FIVETONE_COUNT, fiveToneNewRecord, TWOTONE_BITMAP, TWOTONE_COUNT, twoTonePresent, TWOTONEDEC_BASE, TWOTONEDEC_STRIDE, TWOTONEDEC_COUNT, TWOTONEDEC_BITMAP, encodeAnytoneTwoToneDec, type AnytoneTwoToneDec,
   ROAMCH_BASE, ROAMCH_STRIDE, ROAMZONE_BASE, ROAMZONE_STRIDE, type AnytoneAprs, type AnytoneTalkAlias, type AnytoneRoamCh,
   encodeAnytoneArc4, encodeAnytoneAes, encodeEncBitmap, encodeBasicEncCodes, ARC4_BASE, ARC4_STRIDE, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_BITMAP, GD_AES_BASE,
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE, FM_SCAN_BITMAP,
@@ -206,8 +206,14 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   const dtmfW = dtList.map((d) => ({ rec: encodeAnytoneDtmf(lp.rawDtmf.get(d.index) ?? Buffer.alloc(DTMF_STRIDE, 0x00), d), addr: DTMF_BASE + d.index * DTMF_STRIDE, index: d.index }))
     .filter((e) => changed(e.rec, lp.rawDtmf.get(e.index)));
   let dtBmNew: Buffer | undefined;
+  let lpDtmfIdxNew: Buffer | undefined;
   if (payload.dtmf) { const bm = Buffer.from(lp.rawDtmfBm.subarray(0, DTMF_COUNT)); for (let i = 0; i < DTMF_COUNT; i++) bm[i] = i < dtList.length ? 0x00 : 0xff;
-    if (!bm.equals(lp.rawDtmfBm.subarray(0, DTMF_COUNT))) { dtBmNew = bm; for (let o = 0; o < DTMF_COUNT; o += 16) if (!bm.subarray(o, o + 16).equals(lp.rawDtmfBm.subarray(o, o + 16))) norm.extra.push({ addr: DTMF_BYTEMAP + o, data: Buffer.from(bm.subarray(o, o + 16)) }); } }
+    if (!bm.equals(lp.rawDtmfBm.subarray(0, DTMF_COUNT))) { dtBmNew = bm; for (let o = 0; o < DTMF_COUNT; o += 16) if (!bm.subarray(o, o + 16).equals(lp.rawDtmfBm.subarray(o, o + 16))) norm.extra.push({ addr: DTMF_BYTEMAP + o, data: Buffer.from(bm.subarray(o, o + 16)) }); }
+    // list-order index @0x02900000 = 0,1,…,n-1 then 0xFF (Massi compacts) — the OEM writes it with every address-book change
+    const idx = Buffer.alloc(DTMF_COUNT, 0xff); for (let i = 0; i < dtList.length; i++) idx[i] = i;
+    const oldIdx = lp.rawDtmfIdx ?? Buffer.alloc(DTMF_COUNT, 0xff);
+    for (let o = 0; o < DTMF_COUNT; o += 16) if (!idx.subarray(o, o + 16).equals(oldIdx.subarray(o, o + 16))) norm.extra.push({ addr: DTMF_INDEX + o, data: Buffer.from(idx.subarray(o, o + 16)) });
+    lpDtmfIdxNew = idx; }
   // 2Tone encode (24) + decode (16) lists = FIXED rows like the OEM: a row with a tone or name is present (bit set, record written
   // from zeros if new); an emptied row only clears its bit (OEM write capture 2026-12-21).
   const bmFor = (base: Buffer, count: number, present: number[]) => { const bm = Buffer.from(base.subarray(0, 16)); for (let i = 0; i < count; i++) bm[i >> 3] &= ~(1 << (i & 7)); for (const i of present) if (i >= 0 && i < count) bm[i >> 3] |= 1 << (i & 7); return bm.equals(base.subarray(0, 16)) ? undefined : bm; };
@@ -356,7 +362,8 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (gpsRoamRec) { lp.rawGpsRoam = gpsRoamRec; lp.gpsRoam = payload.gpsRoam!.map((g) => ({ ...g })); }
     applyTo(CH_BITMAP_ADDR, lp.rawChBm); applyTo(ZSL_BITMAP_ADDR, lp.rawZsl); applyTo(GLIST_BITMAP, lp.rawGlBm); applyTo(CONTACT_BITMAP_ADDR, lp.rawCtBm);
     if (payload.channels) lp.channels = payload.channels.map((c) => ({ ...c }));
-    if (payload.vfoChannels) lp.vfoChannels = payload.vfoChannels.map((c) => ({ ...c }));   // includes channels re-pointed by a contact compaction
+    if (payload.vfoChannels) lp.vfoChannels = payload.vfoChannels.map((c) => ({ ...c }));
+    if (lpDtmfIdxNew) lp.rawDtmfIdx = lpDtmfIdxNew;   // includes channels re-pointed by a contact compaction
     if (payload.zones) lp.zones = payload.zones.map((z) => ({ ...z }));
     if (payload.radioIds) lp.radioIds = payload.radioIds.map((r) => ({ ...r }));
     if (payload.scanLists) lp.scanLists = payload.scanLists.map((x) => ({ ...x }));

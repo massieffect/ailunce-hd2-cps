@@ -30,7 +30,7 @@ import {
   SETTINGS_ADDR, SETTINGS_LEN,
   parseAnytoneDtmf, parseAnytoneTwoTone, parseAnytoneFiveTone,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
-  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, DTMFSET_BASE, DTMFSET_LEN, parseAnytoneDtmfSettings, type AnytoneDtmfSettings,
+  DTMF_BASE, DTMF_STRIDE, DTMF_COUNT, DTMF_BYTEMAP, DTMF_INDEX, DTMFSET_BASE, DTMFSET_LEN, parseAnytoneDtmfSettings, type AnytoneDtmfSettings,
   TWOTONESET_BASE, TWOTONESET_LEN, parseAnytoneTwoToneSettings, type AnytoneTwoToneSettings,
   FIVETONESET_BASE, FIVETONESET_LEN, parseAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
   TWOTONE_BASE, TWOTONE_STRIDE, TWOTONE_COUNT, TWOTONE_BITMAP, TWOTONEDEC_BASE, TWOTONEDEC_STRIDE, TWOTONEDEC_COUNT, TWOTONEDEC_BITMAP, parseAnytoneTwoToneDec, type AnytoneTwoToneDec,
@@ -83,6 +83,7 @@ export interface AnytoneCodeplug {
   dtmf: AnytoneDtmf[];
   rawDtmf: Map<number, Buffer>;
   rawDtmfBm: Buffer;              // 128-byte presence bytemap @DTMF_BYTEMAP (0x00 = present)
+  rawDtmfIdx: Buffer;             // 128-byte list-order index @DTMF_INDEX (slot per position, 0xFF = end)
   dtmfSettings: AnytoneDtmfSettings;
   rawDtmfSet: Buffer;              // 0x50 DTMF Setting element baseline
   twoToneSettings: AnytoneTwoToneSettings;
@@ -394,8 +395,11 @@ export class AnytoneSession {
 
     // --- analog signaling: DTMF (bytemap: 0xff = empty) / 2-Tone, 5-Tone (bit = valid) ---
     const dtmf: AnytoneDtmf[] = []; const rawDtmf = new Map<number, Buffer>();
+    const rawDtmfIdx = await this.readRegion(DTMF_INDEX, DTMF_COUNT);   // list order (OEM reads + writes it)
     const dtmfMap = await this.readRegion(DTMF_BYTEMAP, DTMF_COUNT);
     for (let i = 0; i < DTMF_COUNT; i++) { if (dtmfMap[i] === 0xff) continue; const rec = await this.readRegion(DTMF_BASE + i * DTMF_STRIDE, DTMF_STRIDE); rawDtmf.set(i, rec); dtmf.push(parseAnytoneDtmf(rec, i)); }
+    { const order: number[] = []; for (let p = 0; p < DTMF_COUNT && rawDtmfIdx[p] !== 0xff; p++) order.push(rawDtmfIdx[p]);   // list order = the index, like the OEM
+      if (order.length === dtmf.length && order.every((sl) => rawDtmf.has(sl))) dtmf.sort((x, y) => order.indexOf(x.index) - order.indexOf(y.index)); }
     const rawDtmfSet = await this.readRegion(DTMFSET_BASE, DTMFSET_LEN);   // DTMF Setting dialog (single 0x50 element)
     const dtmfSettings = parseAnytoneDtmfSettings(rawDtmfSet);
     const twoTone: AnytoneTwoTone[] = []; const rawTwoTone = new Map<number, Buffer>();
@@ -498,7 +502,7 @@ export class AnytoneSession {
     const settings = await this.readRegionHoles(SETTINGS_ADDR, SETTINGS_LEN, [0xf0, 0x630]);   // both OEMs skip +0xF0 and +0x630 (no field there)
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, vfoChannels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, vfoChannels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, rawDtmfIdx, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**

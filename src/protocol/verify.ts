@@ -14,6 +14,7 @@ import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
+import { exportAnytoneLists } from '../codeplug/anytone_csv.js';
 import { channelAddr, parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
@@ -246,6 +247,19 @@ console.log('\nAnytone codec round-trip:');
     const c = parseAnytoneChannel(vfoA, 4001, 4000);
     check('Anytone VFO A (slot 4000) edit = OEM bytes; no-op identical', encodeAnytoneChannel(vfoA, { ...c, rxMHz: 446, txMHz: 446 }).toString('hex') === '44600000446000000900000000000000cf09000001000000000000ffff0000000100004368616e6e656c2056464f204100000000020000000000000000000000'
       && encodeAnytoneChannel(vfoA, c).equals(vfoA) && channelAddr(4000) === 0xfc0800 && channelAddr(4001) === 0xfc0840);
+  }
+  { // OEM Tool ▸ Export CSV formats (byte-compared with OEM 3.06 Export All of real + populated codeplugs, 2026-12-21)
+    const cp = { channels: [{ index: 0, name: 'C1', rxMHz: 151.82, txMHz: 151.82 }, { index: 1, name: 'C2', rxMHz: 446, txMHz: 441 }],
+      zones: [{ index: 0, name: 'Z', members: [0, 1], aPos: 1, bPos: 0, hidden: false }], contacts: [{ index: 0, id: 3104, name: 'TG', type: 1, alert: 0 }],
+      dtmf: [{ index: 0, number: '12*#', name: 'AB' }], offsetFreqs: [0.6, 5], statusMsgs: ['', 'S2'], twoTone: [{ index: 2, toneA: 300, toneB: 0, name: 'T' }],
+      scanLists: [{ index: 0, name: 'S', members: [0], priCh1: 0, priCh2: 2, priSelect: 3, revert: 6, lookBackA: 20, lookBackB: 30, dropout: 31, dwell: 7 }], roamZone: [] };
+    const x = exportAnytoneLists(cp);
+    check('Anytone CSV export = OEM formats (quoting, CRLF, Zone A/B + "Zone Hide " header, * → E, KHz/MHz, slot numbers, scan labels)',
+      x['Zone.CSV'].endsWith('"1","Z","C1|C2","151.82000|446.00000","151.82000|441.00000","C2","446.00000","441.00000","C1","151.82000","151.82000","0"\r\n') && x['Zone.CSV'].includes('"Zone Hide "\r\n')
+      && x['TalkGroups.CSV'].endsWith('"1","3104","TG","Group Call","None"\r\n') && x['AnalogAddressBook.CSV'].endsWith('"1","12EF","AB"\r\n')
+      && x['AutoRepeaterOffsetFrequencys.CSV'].endsWith('"1","600.00 KHz"\r\n"2","5.00000 MHz"\r\n') && x['HotKey_State.CSV'].endsWith('"2","S2"\r\n')
+      && x['2ToneEncode.CSV'].endsWith('"3","300.0","0.0","T"\r\n') && x['RoamingZone.CSV'] === '"No.","Name","Roaming Channel Member",\r\n'
+      && x['ScanList.CSV'].endsWith('"1","S","C1","151.82000","151.82000","Off","Priority Channel Select1 + Priority Channel Select2","Current Channel","","","C2","446.00000","441.00000","Priority Channel Select1 + TalkBack","2.0","3.0","3.1","0.7"\r\n'));
   }
   { // GD-AT10G Digital Contact List — GD CPS v1.27 CSV-import + write capture (3 entries) reproduced block-for-block
     const db = encodeUserDb([

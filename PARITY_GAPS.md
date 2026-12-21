@@ -379,6 +379,17 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
 - Not in any CSV / page found yet: 0x024C1800 +0x500 (32 × 0x28 records, 0xFFFF at +0x10), 0x02501280 +0x30 (analog-APRS tail),
   0x02501480 +0x180 (ext tail, all FF), 0x025C0010 +0xF0, 0x02600000 +0x40 (u32 0…13 index list — 14 = the image's contact count),
   0x02900000 +0x80 (all FF).
+- **🐛 FIXED — Analog Address Book list index @0x02900000** (u8 slot per list position, 0xFF = end): the OEM reads entries THROUGH
+  it and writes it with every address-book change; Massi never wrote it, so after a Massi address-book write the OEM showed the
+  entries as "FFFFFFFFFFFFFF" / blank names (found by OEM Export of a Massi-built codeplug). Massi now reads it (list order) and
+  writes 0…n-1 + 0xFF; the OEM export of the rebuilt codeplug shows the entries. (HW test #4 had no address-book edit.)
+- **0x02600000 = contact index list** — Massi already rebuilds it on writes (struct harness checks it vs the OEM); not needed on read.
+- **Tool ▸ Export CSV — IN PROGRESS** (`src/codeplug/anytone_csv.ts`): 21 of 25 files byte-identical to the OEM's Export All of the
+  real codeplug AND of a Massi-built populated codeplug (scan lists with every Revert/Priority Select, RX group, offsets, address
+  book, 2Tone/5Tone, status, DTMF M1/M2). Only deviation: DTMFEncode — the OEM 3.06 export prints Mk with M1's digits cut to Mk's
+  length (OEM bug; Massi writes the real digits). AES/ARC4 export header-only like the OEM (keys read from a radio are masked
+  "xxxxxxxx" by the OEM). Still to do: Channel.CSV (56 cols), APRS.CSV (231), OptionalSetting.CSV (175), AlertTone.CSV,
+  DigitalContactList.CSV; then the menu item + Tool ▸ Import.
 - **Tool menu (D878 OEM 3.06):** Aprs Information Manager (downloads received APRS packets from the radio — live tool), Import,
   Export (25-CSV set), Mode (CPS name/freq uniqueness + Blind Mode — CPS-side), eXtended (contact-list columns — CPS-side), Firmware
   and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,

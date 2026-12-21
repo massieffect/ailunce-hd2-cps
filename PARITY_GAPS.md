@@ -291,7 +291,10 @@ bit4] + NUL-terminated name/city/callsign/state/country/remarks; full banks writ
 **Friends** = the entry's bit4 (OEM capture: adding a friend flipped exactly that bit). UI: Digital Contact List page (Read From
 Radio / Write To Radio / Import CSV — OEM or radioid.net headers / Export CSV in OEM format, search, inline edit, first 500 shown) and
 Friends List page (search by DMR ID / Name / Call Sign, Add / Del). Write = the OEM's blocks ascending in ONE write-only session.
-⚠ NOT yet written to a real radio (needs the owner's OK + a backup of the DB region first); GD-AT10G refused like other GD writes.
+✅ **HW-proven 2026-12-21 (owner-approved) on the real D878UV2:** backed up the 16-byte limits block (OEM-style read), wrote 3 contacts (the
+OEM's 15 blocks, one write-only session), Massi read them back exactly, then the **OEM CPS read the radio with Digital Contact List ticked
+and listed all 3 exactly**; cleared by restoring the limits block (read back = backup). 35 s gaps between sessions; no hang. Tools:
+`~/massi-config/tools/at878_udbtest.mts` / `at878_udbclear.mts`. GD-AT10G refused like other GD writes.
 **⚠ D878 HANG (2026-12-21, battery pull needed) → fixed reads + session gate.** After a Massi session that read the DB limits block
 with a 64-byte request at 0x04840000 (48 bytes past the 16-byte element, flash the OEM never touches), the radio stopped answering and
 would not power on until the battery was removed. An earlier hang (power-cycle) followed a session opened while the radio was still

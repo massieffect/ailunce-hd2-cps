@@ -616,10 +616,10 @@ export function parseAnytoneDtmf(rec: Buffer, index: number): AnytoneDtmf {
   return { index, name: asciiAt(rec, 0x08, 15), number };
 }
 export function encodeAnytoneDtmf(orig: Buffer, d: AnytoneDtmf): Buffer {
-  const rec = Buffer.from(orig.subarray(0, DTMF_STRIDE)); rec.fill(0, 0, 7);
-  const num = (d.number || '').toUpperCase(); const n = Math.min(num.length, 14); rec[0x07] = n;
-  for (let i = 0; i < n; i++) { const v = Math.max(0, DTMF_TAB.indexOf(num[i])); if (i % 2 === 0) rec[i >> 1] |= v << 4; else rec[i >> 1] |= v; }
-  writeAscii(rec, 0x08, 15, d.name || ''); return rec;
+  const rec = Buffer.from(orig.subarray(0, DTMF_STRIDE)); const p = parseAnytoneDtmf(rec, d.index);   // only changed fields (OEM capture: nibbles @0, count @7, name @8)
+  const num = (d.number || '').toUpperCase();
+  if (num !== p.number) { rec.fill(0, 0, 7); const n = Math.min(num.length, 14); rec[0x07] = n; for (let i = 0; i < n; i++) { const v = Math.max(0, DTMF_TAB.indexOf(num[i])); if (i % 2 === 0) rec[i >> 1] |= v << 4; else rec[i >> 1] |= v; } }
+  if ((d.name ?? '') !== p.name) writeAscii(rec, 0x08, 15, d.name || ''); return rec;
 }
 
 // ---- DTMF Settings (Analog > DTMF Setting dialog) — qdmr DTMFSettingsElement @0x024C1080, size 0x50.

@@ -239,8 +239,10 @@ Auto Reset was ×10 too (plain seconds, OEM probe 25 → 25 s); durations ×0.1 
 **✅ 2Tone lists (2026-12-21):** OEM dialog = Encode tab (settings + 24-row encode list) + **Decode tab (NEW: 16 rows @0x024C2400,
 bitmap 0x024C2600 — tone1/tone2 ×10 Hz, response None/Beep Tone/Beep Tone & Respond @+4, name @+5)**. Both lists are fixed rows: a
 row with a tone or name is present (bit set, record written from zeros); emptied → bit cleared. Massi replay of an OEM UI edit
-(encode row 1 + decode row 1) = OEM capture bytes; no-op 0. ⚠ Still open: Analog Address Book (DTMF list) has the same
-"can't add rows" gap.
+(encode row 1 + decode row 1) = OEM capture bytes; no-op 0. **✅ Analog Address Book:** OEM columns No. · Number · Name
+(Massi had Name first, titled "DTMF List"). The OEM COMPACTS on write (capture: an entry typed in row 2 of an empty book was
+written to slot 0, bytemap[0]=00) — Massi now writes entries with a Number to slots 0..N-1 + the inverted bytemap (it could not
+add/remove entries before); replay = OEM capture; record nibbles @0 / count @7 / name @8; verify anchor.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

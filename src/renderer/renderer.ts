@@ -1142,8 +1142,10 @@ const FIVETONE_STD_NAMES = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI
 const tin = (v: any, i: number, f: string, extra = '') => `<input class="cell-in" data-i="${i}" data-f="${f}" value="${esc(String(v ?? ''))}" ${extra}>`;
 function renderAnytoneAnalog(): void {
   const dt = document.getElementById('anyDtmfRows');
-  if (dt) { dt.innerHTML = anyDtmf.length ? anyDtmf.map((d: any, i) => `<tr><td>${i + 1}</td><td>${tin(d.name, i, 'name', 'maxlength="15"')}</td><td>${tin(d.number, i, 'number', 'maxlength="14"')}</td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No DTMF entries — read the radio</td></tr>';
-    dt.oninput = (e) => { const t = e.target as HTMLInputElement; if (!t.dataset.i) return; (anyDtmf[+t.dataset.i] as any)[t.dataset.f!] = t.value; anyDtmfDirty = true; }; }
+  if (dt) {   // OEM Analog Address Book: No. · Number · Name, fixed rows; the OEM compacts entries on write (planner does too)
+    while (anyDtmf.length < 128) anyDtmf.push({ index: anyDtmf.length, number: '', name: '' } as any);
+    dt.innerHTML = anyDtmf.slice(0, 128).map((d: any, i) => `<tr><td>${i + 1}</td><td>${tin(d.number, i, 'number', 'maxlength="14"')}</td><td>${tin(d.name, i, 'name', 'maxlength="15"')}</td></tr>`).join('');
+    dt.oninput = (e) => { const t = e.target as HTMLInputElement; if (!t.dataset.i) return; if (t.dataset.f === 'number') t.value = t.value.toUpperCase().replace(/[^0-9A-D*#]/g, ''); (anyDtmf[+t.dataset.i] as any)[t.dataset.f!] = t.value; anyDtmfDirty = true; }; }
   const tt = document.getElementById('any2toneRows');
   if (tt) { tt.innerHTML = anyTwoTone.length ? anyTwoTone.map((t: any, i) => `<tr><td>${i + 1}</td><td>${tin(t.name, i, 'name', 'maxlength="7"')}</td><td>${tin((t.toneA ?? 0).toFixed(1), i, 'toneA', 'type="number" step="0.1"')}</td><td>${tin((t.toneB ?? 0).toFixed(1), i, 'toneB', 'type="number" step="0.1"')}</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">No 2-Tone entries — read the radio</td></tr>';
     tt.oninput = (e) => { const t = e.target as HTMLInputElement; if (!t.dataset.i) return; const row = anyTwoTone[+t.dataset.i] as any; row[t.dataset.f!] = t.dataset.f === 'name' ? t.value : parseFloat(t.value) || 0; anyTwoToneDirty = true; }; }
@@ -7636,7 +7638,7 @@ $('write').onclick = async () => {
     if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any) => ({ index: anyKey(g), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
     if (scansDirty) payload.scanLists = scans.map((s: any) => ({ index: anyKey(s), name: s.name, members: mapDefined(s.channels as number[], numToChSlot),
       priSelect: s.priSelect, priCh1: s.priCh1, priCh2: s.priCh2, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert }));
-    if (anyDtmfDirty) payload.dtmf = anyDtmf;
+    if (anyDtmfDirty) payload.dtmf = (anyDtmf as any[]).filter((d) => !!(d.number || '').trim());   // compacted like the OEM
     if (anyTwoToneDirty) payload.twoTone = Array.from({ length: 24 }, (_, i) => (anyTwoTone as any[]).find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, name: '' });   // 24 fixed rows (OEM)
     if (anyTwoToneDecDirty) payload.twoToneDec = Array.from({ length: 16 }, (_, i) => anyTwoToneDec.find((t) => t.index === i) ?? { index: i, toneA: 0, toneB: 0, response: 0, name: '' });
     if (anyFiveToneDirty) payload.fiveTone = Array.from({ length: 100 }, (_, i) => (anyFiveTone as any[]).find((f) => f.index === i) ?? { index: i, standard: 0, id: '', toneMs: 70, name: '' });   // 100 fixed rows (OEM)

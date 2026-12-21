@@ -77,6 +77,7 @@ export interface AnytoneCodeplug {
   settings: Buffer;                    // raw general-settings region, preserved losslessly
   dtmf: AnytoneDtmf[];
   rawDtmf: Map<number, Buffer>;
+  rawDtmfBm: Buffer;              // 128-byte presence bytemap @DTMF_BYTEMAP (0x00 = present)
   dtmfSettings: AnytoneDtmfSettings;
   rawDtmfSet: Buffer;              // 0x50 DTMF Setting element baseline
   twoToneSettings: AnytoneTwoToneSettings;
@@ -441,7 +442,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**

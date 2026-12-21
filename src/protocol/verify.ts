@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -220,6 +220,7 @@ console.log('\nAnytone codec round-trip:');
     const d = encodeAnytoneTwoToneDec(Buffer.alloc(32, 0), { index: 0, toneA: 600.5, toneB: 900, response: 1, name: 'DEC1' });
     check('Anytone 2Tone encode/decode new rows = OEM capture bytes', e.toString('hex') === '10279d3a00000000454e433100000000' && d.toString('hex') === '7517282301444543310000000000000000000000000000000000000000000000');
   }
+  check('Anytone Analog Address Book record = OEM capture (nibbles @0, count @7, name @8)', encodeAnytoneDtmf(Buffer.alloc(0x18, 0), { index: 0, number: '12345', name: 'AB1' } as any).toString('hex') === '123450000000000541423100000000000000000000000000');
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);
     const d = parseAnytoneDtmfSettings(r);

@@ -43,7 +43,7 @@ import {
   ALARM_BASE, ALARM_LEN, ALARMEXT_BASE, ALARMEXT_LEN, parseAnytoneAlarm, type AnytoneAlarm,
   ARC4_BASE, ARC4_STRIDE, ARC4_COUNT, ARC4_BITMAP, AES_BASE, AES_STRIDE, AES_COUNT, AES_BITMAP, GD_AES_BASE,
   parseAnytoneAprs, type AnytoneAprs, APRS_BASE, APRS_LEN,
-  parseAnytoneTalkAlias, encodeAnytoneTalkAlias, type AnytoneTalkAlias, TALKALIAS_BASE, TALKALIAS_LEN,
+  parseAnytoneTalkAlias, encodeAnytoneTalkAlias, type AnytoneTalkAlias, TALKALIAS_BASE, TALKALIAS_LEN, EXT_SETTINGS_BASE, EXT_SETTINGS_LEN,
 } from '../codeplug/anytone.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -114,6 +114,7 @@ export interface AnytoneCodeplug {
   rawAprs: Buffer;
   talkAlias: AnytoneTalkAlias;
   rawTalkAlias: Buffer;
+  rawExt: Buffer;                      // D878 extended settings element 0x02501400 (0x80) — Optional Setting fields beyond qdmr's general block
 }
 
 export class AnytoneSession {
@@ -400,14 +401,15 @@ export class AnytoneSession {
     // --- APRS settings (single 0x100 element) ---
     const rawAprs = await this.readRegion(APRS_BASE, APRS_LEN);
     const aprs = parseAnytoneAprs(rawAprs);
-    const rawTalkAlias = await this.readRegion(TALKALIAS_BASE, TALKALIAS_LEN);
+    const rawExt = await this.readRegion(EXT_SETTINGS_BASE, EXT_SETTINGS_LEN);
+    const rawTalkAlias = Buffer.from(rawExt.subarray(0, TALKALIAS_LEN));
     const talkAlias = parseAnytoneTalkAlias(rawTalkAlias);
 
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt };
   }
 
   /**

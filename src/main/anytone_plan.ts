@@ -21,7 +21,7 @@ import {
 import type { AnytoneCodeplug } from './anytone.js';
 import {
   CH_BITMAP_ADDR, ZSL_BITMAP_ADDR, ZONE_BIT_OFF, SCANL_BIT_OFF, RADIOID_BIT_OFF, GLIST_BITMAP, CONTACT_BITMAP_ADDR, NCONTACTS,
-  CONTACT_INDEX_BASE, CONTACT_IDTABLE_878, contactMapKey, ZONE_A_OFF, ZONE_B_OFF, OEM_NEW_CHANNEL, OEM_NEW_CHANNEL_EXT,
+  CONTACT_INDEX_BASE, CONTACT_IDTABLE_878, contactMapKey, EXT_SETTINGS_BASE, ZONE_A_OFF, ZONE_B_OFF, OEM_NEW_CHANNEL, OEM_NEW_CHANNEL_EXT,
 } from '../codeplug/anytone.js';
 
 export interface AnytoneWritePayload {
@@ -209,6 +209,11 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (!r.equals(lp.settings)) settingsRegion = r;
   }
   const aprsRegion = (payload.aprs && !isGd) ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  // Optional Setting fields in the D878 extended element (0x02501420+; Talk Alias owns +0x00..0x1f). Never on the GD (sector hazard).
+  if (payload.settings && lp.rawExt && !isGd) {
+    const ext = encodeAnytoneSettings(lp.rawExt, payload.settings, 'ext');
+    for (let o = 0x20; o < ext.length; o += 16) if (!ext.subarray(o, o + 16).equals(lp.rawExt.subarray(o, o + 16))) norm.extra.push({ addr: EXT_SETTINGS_BASE + o, data: Buffer.from(ext.subarray(o, o + 16)) });
+  }
   const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
   const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
@@ -296,6 +301,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   const refresh = (): void => {
     // structural baselines: apply every bitmap/table write to the cached raw buffers, then adopt the final lists
     const applyTo = (base: number, buf: Buffer) => { for (const w of norm.extra) if (w.addr >= base && w.addr + 16 <= base + buf.length) w.data.copy(buf, w.addr - base); };
+    if (lp.rawExt) applyTo(EXT_SETTINGS_BASE, lp.rawExt);
     applyTo(CH_BITMAP_ADDR, lp.rawChBm); applyTo(ZSL_BITMAP_ADDR, lp.rawZsl); applyTo(GLIST_BITMAP, lp.rawGlBm); applyTo(CONTACT_BITMAP_ADDR, lp.rawCtBm);
     if (payload.channels) lp.channels = payload.channels.map((c) => ({ ...c }));   // includes channels re-pointed by a contact compaction
     if (payload.zones) lp.zones = payload.zones.map((z) => ({ ...z }));

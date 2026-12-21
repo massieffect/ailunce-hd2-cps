@@ -234,6 +234,7 @@ declare global {
       dm32CsvRead(): Promise<{ ok: boolean; error?: string; contacts?: DM32CsvContact[]; max?: number }>;
       dm32CsvWrite(list: DM32CsvContact[]): Promise<{ ok: boolean; error?: string; pages?: number; max?: number }>;
       dm32Schema(): Promise<{ ok: boolean; settingsSchema?: any[]; recScreens?: any[] }>;
+      anytoneSchema(gd: boolean): Promise<{ ok: boolean; settingsSchema?: any[] }>;
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -1252,6 +1253,7 @@ function renderV1BasicInfo(): void {
 }
 function renderV1Settings() {
   if (v1Mode) { renderV1SettingOem(); return; }
+  if ((anytoneMode || ANYTONE_MODELS.has(currentRadioModel())) && v1SettingsSchema.some((f) => f.screen === 'anyopt')) { renderAnyOptional(); return; }
   const host = document.getElementById('view-settings');
   if (!host) return;
   // Group fields into CPS-style categories (fieldsets), like the HD2 V3 settings page.
@@ -1757,6 +1759,7 @@ function applyRadioModel() {
   for (const id of ['ct-load', 'rg-load', 'ab-read', 'ab-write']) { const b = document.getElementById(id); if (b) b.hidden = v1; }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
   if (dm) void loadDM32SchemaOnly();
+  if (any) void loadAnytoneSchemaOnly(model === 'gdat10g');
   if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) { it.textContent = trbo ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
   if (v1) renderV1BasicInfo();
@@ -10097,6 +10100,67 @@ function anyAdoptRefreshed(r: any): void {
   if (r.scanLists) (r.scanLists as any[]).forEach((b, i) => { if (scans[i]) (scans[i] as any)._k = b.index; });
   if (r.hotKeys) { anyHotKeys = (r.hotKeys as any[]).map((k) => ({ ...k })); renderAnyHotKey(); }
   void chByOld;
+}
+
+
+// ── Anytone D878 "Optional Setting" = 1:1 the OEM CPS 3.06 dialog: 17 tabs in OEM order (Work Mode … Volume/Audio), the OEM's
+// labels and option lists (schema from main: buildAnytoneOemSchema). 5-tone tables show Frequency[Hz] / Period[10ms] like the
+// OEM (period shown = raw × 10). Zone / zone-channel / offset / roaming-zone dropdowns list the codeplug's own items.
+let anyOptTab = 'Work Mode';
+const ANY_OPT_TABS = ['Work Mode', 'Vox/BT', 'STE', 'FM', 'Power Save', 'Key Function', 'Other', 'Digital Func', 'Alert Tone1', 'Power-on', 'Alert Tone', 'Display', 'GPS/Ranging', 'VFO Scan', 'Auto repeater', 'Record', 'Volume/Audio'];
+function anyOptOptions(f: any): [number, string][] {
+  const v = Number(typeof v1Settings[f.key] === 'boolean' ? (v1Settings[f.key] ? 1 : 0) : v1Settings[f.key] ?? 0);
+  let o: [number, string][] = (f.options ?? []) as [number, string][];
+  if (f.kind === 'anyzone') o = (zones as any[]).map((z, i) => [z._k ?? i, String(z.name || `Zone ${i + 1}`)] as [number, string]);
+  else if (f.kind === 'anyzone1') o = (zones as any[]).map((z, i) => [(z._k ?? i) - 1, String(z.name || `Zone ${i + 1}`)] as [number, string]).filter(([c]) => c >= 0);   // OEM Priority Zone: stored slot − 1
+  else if (f.kind === 'anyfmch') o = anyFmChannels.map((_, i) => [i, String(i + 1)] as [number, string]);   // only existing FM channels (OEM)
+  else if (f.kind === 'anyzonech') { const zk = Number(v1Settings[f.zoneKey] ?? 0); const z = (zones as any[]).find((x, i) => (x._k ?? i) === zk);
+    o = ((z?.channels ?? []) as number[]).map((n, i) => [i, String(channels[n - 1]?.name ?? n)] as [number, string]); }
+  else if (f.kind === 'anyoffset') o = [[255, 'Off'], ...anyOffsetFreqs.map((mhz, i) => [i, `${mhz.toFixed(5)}`] as [number, string])];
+  else if (f.kind === 'anyroamzone') o = (anyRoamZone as any[]).map((z, i) => [z.index ?? i, String(z.name || `Roam Zone ${i + 1}`)] as [number, string]);
+  if (!o.some(([c]) => c === v)) o = [...o, [v, String(v)]];   // never hide a stored value the list doesn't name
+  return o;
+}
+function anyTone5(f: any): string {
+  const steps = String(v1Settings[f.key] ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => x.split(':').map((n) => parseInt(n, 10) || 0));
+  const rows = ['First Tone', 'Second Tone', 'Third Tone', 'Fourth Tone', 'Fifth Tone'].map((nm, i) => { const [fr, du] = steps[i] ?? [0, 0];
+    return `<tr><td>${nm}</td><td><input type="number" min="0" max="65535" data-tone="${f.key}:${i}:f" value="${fr}" style="width:80px"></td><td><input type="number" min="0" max="655350" step="10" data-tone="${f.key}:${i}:d" value="${du * 10}" style="width:80px"></td></tr>`; }).join('');
+  return `<fieldset><legend>${esc(f.frame ?? f.label)}</legend><table class="grid" style="width:auto"><thead><tr><th></th><th>Frequency[Hz]</th><th>Period[10ms]</th></tr></thead><tbody>${rows}</tbody></table></fieldset>`;
+}
+function renderAnyOptional(): void {
+  const host = document.getElementById('view-settings'); if (!host) return;
+  const fields = (v1SettingsSchema as any[]).filter((f) => f.screen === 'anyopt' && f.group === anyOptTab);
+  const ctl = (f: any): string => {
+    if (f.kind === 'tone5') return '';
+    if (f.kind === 'ascii') return `<input data-skey="${f.key}" maxlength="${f.len ?? 16}" value="${esc(String(v1Settings[f.key] ?? ''))}" style="width:180px">`;
+    if (f.kind === 'freqle') return `<input data-skey="${f.key}" type="number" step="0.00001" value="${Number(v1Settings[f.key] ?? 0).toFixed(5)}" style="width:120px">`;
+    const cur = Number(typeof v1Settings[f.key] === 'boolean' ? (v1Settings[f.key] ? 1 : 0) : v1Settings[f.key] ?? 0);
+    return `<select data-skey="${f.key}"${f.disabled ? ' disabled' : ''}>${anyOptOptions(f).map(([c, n]) => `<option value="${c}"${c === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  };
+  const plain = fields.filter((f) => f.kind !== 'tone5'); const tones = fields.filter((f) => f.kind === 'tone5');
+  host.innerHTML = `<h2 style="margin-top:0">Optional Setting <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
+    <div class="anyopt-tabs" style="display:flex;flex-wrap:wrap;gap:2px;margin-bottom:8px">${ANY_OPT_TABS.filter((t) => (v1SettingsSchema as any[]).some((f) => f.screen === 'anyopt' && f.group === t)).map((t) => `<button class="${t === anyOptTab ? 'primary' : ''}" data-anytab="${esc(t)}" style="padding:3px 10px">${esc(t)}</button>`).join('')}</div>
+    <fieldset><legend>${esc(anyOptTab)}</legend>${((): string => {   // the OEM lays some tabs out as two independent columns (col 2 = right)
+      const L = plain.filter((f) => f.col !== 2), R = plain.filter((f) => f.col === 2);
+      const stack = (fs: any[]) => `<div class="form4" style="grid-template-columns:max-content 1fr">${fs.map((f) => `<label>${esc(f.label)}</label>${ctl(f)}`).join('')}</div>`;
+      return R.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start">${stack(L)}${stack(R)}</div>` : `<div class="form4">${plain.map((f) => `<label>${esc(f.label)}</label>${ctl(f)}`).join('')}</div>`; })()}</fieldset>
+    ${tones.map(anyTone5).join('')}`;
+  host.querySelectorAll<HTMLButtonElement>('[data-anytab]').forEach((b) => b.onclick = () => { anyOptTab = b.dataset.anytab!; renderAnyOptional(); });
+  wireSettingInputs(host);
+  host.querySelectorAll<HTMLSelectElement>('select[data-skey]').forEach((el) => el.addEventListener('change', () => { if ((v1SettingsSchema as any[]).some((f) => f.zoneKey === el.dataset.skey)) renderAnyOptional(); }));
+  host.querySelectorAll<HTMLInputElement>('[data-tone]').forEach((el) => el.addEventListener('change', () => {
+    const [key] = el.dataset.tone!.split(':');
+    const steps = [0, 1, 2, 3, 4].map((i) => { const fr = (host.querySelector(`[data-tone="${key}:${i}:f"]`) as HTMLInputElement).value; const du = Math.round(Number((host.querySelector(`[data-tone="${key}:${i}:d"]`) as HTMLInputElement).value) / 10);
+      return `${parseInt(fr, 10) || 0}:${du || 0}`; });
+    v1Settings[key] = steps.join(', '); settingsDirty = true;
+  }));
+}
+
+
+// RULE (settings up front): selecting the D878 / GD-AT10G shows the OEM Optional Setting tabs before any Read (controls empty).
+async function loadAnytoneSchemaOnly(gd: boolean): Promise<void> {
+  try { const r = await window.radio.anytoneSchema(gd); if (!r?.ok || channels.length) return;
+    v1SettingsSchema = r.settingsSchema as V1SettingField[]; v1Settings = {}; settingsRadioLabel = RADIO_NAMES[currentRadioModel()] ?? 'Anytone'; renderV1Settings(); } catch { /* main too old */ }
 }
 
 // ---- boot ----

@@ -347,6 +347,8 @@ export interface AnytoneZone { index: number; name: string; members: number[]; h
 // OEM Zone page "A Channel / B Channel": general-settings region +0x100 (A) / +0x300 (B), one u16 per zone (256 entries each),
 // value = POSITION within that zone's member list (OEM-verified 2026-12-21: zone 2 A=1→MURS4-2D, B=0→MURS4-1D).
 export const ZONE_A_OFF = 0x100, ZONE_B_OFF = 0x300;
+/** D878 extended settings element (qdmr ExtendedSettingsElement) — Talk Alias lives in its first 0x20 bytes. */
+export const EXT_SETTINGS_BASE = 0x02501400, EXT_SETTINGS_LEN = 0x80;
 /** The OEM CPS 3.06 default for a NEW channel (fake-radio capture 2026-12-21: "Channel 1", 440.000 MHz, D-Digital, High, 12.5K,
  *  contact 0, radio ID 0, CC 1, slot 1, custom CTCSS 251.1) and its extension record (TX CC 1). Massi-created channels are
  *  encoded over these — never over whatever a freed slot still holds. */
@@ -1103,28 +1105,62 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'Alert Tones', key: 'callToneMelody', label: 'Call Tone', off: 0x0072, kind: 'melody', editable: true, note: 'freq:dur pairs, e.g. 910:6, 0:2, 910:3 (Hz:ms, up to 5 steps, 0 Hz = rest)' },
   { group: 'Alert Tones', key: 'idleToneMelody', label: 'Idle Tone', off: 0x0086, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
   { group: 'Alert Tones', key: 'resetToneMelody', label: 'Call Reset Tone', off: 0x009a, kind: 'melody', editable: true, note: 'freq:dur pairs (Hz:ms, up to 5 steps)' },
+  // ---- D878 extended element @0x02501400 (region 'ext'; NOT written on the GD-AT10G — sector hazard). Offsets = qdmr
+  //      ExtendedSettingsElement, each decoded from his radio = the OEM 3.06 display (2026-12-21); 0x6e/0x70/0x72 from OEM writes.
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2OffsetIdxUHF', label: 'Auto Repeater2(UHF)', off: 0x22, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2OffsetIdxVHF', label: 'Auto Repeater2(VHF)', off: 0x23, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2MinVHF', label: 'Min Freq Of Auto Repeater2(VHF)', off: 0x24, kind: 'freqle', min: 100, max: 300, editable: true },
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2MaxVHF', label: 'Max Freq Of Auto Repeater2(VHF)', off: 0x28, kind: 'freqle', min: 100, max: 300, editable: true },
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2MinUHF', label: 'Min Freq Of Auto Repeater2(UHF)', off: 0x2c, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'Auto Repeater', region: 'ext', key: 'ar2MaxUHF', label: 'Max Freq Of Auto Repeater2(UHF)', off: 0x30, kind: 'freqle', min: 300, max: 600, editable: true },
+  { group: 'GPS', region: 'ext', key: 'gpsMode', label: 'Gps Mode', off: 0x35, kind: 'byte', min: 0, max: 6, editable: true },
+  { group: 'STE', region: 'ext', key: 'steTime', label: 'Ste Time', off: 0x36, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'DMR', region: 'ext', key: 'manGrpHang', label: 'Manual Dial - Group TG Hold Time', off: 0x37, kind: 'byte', min: 0, max: 60, editable: true },
+  { group: 'DMR', region: 'ext', key: 'manPrivHang', label: 'Manual Dial - Private TG Hold Time', off: 0x38, kind: 'byte', min: 0, max: 60, editable: true },
+  { group: 'Display', region: 'ext', key: 'chBNameColor', label: 'B Channel Name Color', off: 0x39, kind: 'byte', options: NAME_COLOR, editable: true },
+  { group: 'Common', region: 'ext', key: 'encryptionType', label: 'Encryption Type', off: 0x3a, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Common', region: 'ext', key: 'totPredict', label: 'TOT Predict', off: 0x3b, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Common', region: 'ext', key: 'txPowAgc', label: 'TxPow Agc', off: 0x3c, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Display', region: 'ext', key: 'zoneANameColor', label: 'Zone Name Colour A', off: 0x3d, kind: 'byte', options: NAME_COLOR, editable: true },
+  { group: 'Display', region: 'ext', key: 'zoneBNameColor', label: 'Zone Name Colour B', off: 0x3e, kind: 'byte', options: NAME_COLOR, editable: true },
+  { group: 'Common', region: 'ext', key: 'autoShutdownType', label: 'Auto Shutdown Type', off: 0x3f, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Display', region: 'ext', key: 'dispChannelType', label: 'Display Channel Type', off: 0x40, kind: 'bits', bit: 0, editable: true },
+  { group: 'Display', region: 'ext', key: 'dispTimeSlot', label: 'Display Time Slot', off: 0x40, kind: 'bits', bit: 1, editable: true },
+  { group: 'Display', region: 'ext', key: 'dispColorCode', label: 'Display Color Code', off: 0x40, kind: 'bits', bit: 2, editable: true },
+  { group: 'Audio & Tones', region: 'ext', key: 'anaIdleTone', label: 'Ana Idle Channel Tone', off: 0x41, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Display', region: 'ext', key: 'dateFormat', label: 'Date Display Format', off: 0x42, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Audio & Tones', region: 'ext', key: 'anaMicGain', label: 'Ana Mic Gain', off: 0x43, kind: 'byte', min: 0, max: 5, editable: true },
+  { group: 'GPS', region: 'ext', key: 'gpsRoaming', label: 'GPS Roaming', off: 0x44, kind: 'byte', min: 0, max: 1, editable: true },
+  { group: 'Alert Tones', region: 'ext', key: 'callEndToneMelody', label: 'Call End Tone', off: 0x46, kind: 'melody', editable: true },
+  { group: 'Alert Tones', region: 'ext', key: 'allCallToneMelody', label: 'Call All Tone', off: 0x5a, kind: 'melody', editable: true },
+  { group: 'DMR', region: 'ext', key: 'voiceHeaderRep', label: 'Voice header repetitions', off: 0x6e, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'GPS', region: 'ext', key: 'sateTxPower', label: 'Sate TX Power', off: 0x70, kind: 'byte', min: 0, max: 3, editable: true },
+  { group: 'GPS', region: 'ext', key: 'sateAnaSql', label: 'Sate ANA Sql', off: 0x71, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'GPS', region: 'ext', key: 'sateAosLimit', label: 'Sate Aos Limit', off: 0x72, kind: 'byte', min: 0, max: 255, editable: true },
 ] as const;
 type AnyVal = number | boolean | string;
-export function parseAnytoneSettings(region: Buffer): Record<string, AnyVal> {
+export function parseAnytoneSettings(general: Buffer, ext?: Buffer): Record<string, AnyVal> {
   const out: Record<string, AnyVal> = {};
   for (const f of ANYTONE_SETTINGS_SCHEMA) {
-    if (f.off >= region.length) continue;
+    const region = (f as any).region === 'ext' ? ext : general;   // ext = D878 extended element @0x02501400 (EXT_SETTINGS_BASE)
+    if (!region || f.off >= region.length) continue;
     if (f.kind === 'bool') out[f.key] = region[f.off] !== 0;
     else if (f.kind === 'bits') out[f.key] = (region[f.off] >> (f as any).bit) & 1;
     else if (f.kind === 'ascii') out[f.key] = asciiAt(region, f.off, (f as any).len);
     else if ((f.kind as string) === 'freqle') out[(f as any).key] = region.readUInt32LE((f as any).off) / 1e5;   // uint32 LE, 10 Hz units -> MHz
     else if ((f.kind as string) === 'melody') {   // 5 steps: freq@off+2i, dur@off+0x0a+2i (uint16 LE); dur 0 ends
       const o = (f as any).off; const pairs: string[] = [];
-      for (let i = 0; i < 5; i++) { const du = region.readUInt16LE(o + 0x0a + 2 * i); if (du === 0) break; pairs.push(`${region.readUInt16LE(o + 2 * i)}:${du}`); }
+      for (let i = 0; i < 5; i++) pairs.push(`${region.readUInt16LE(o + 2 * i)}:${region.readUInt16LE(o + 0x0a + 2 * i)}`);   // all 5 (a 0-period step mid-table must not drop the rest)
       out[(f as any).key] = pairs.join(', ');
     }
     else out[f.key] = region[f.off];
   }
   return out;
 }
-export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVal>): Buffer {
+export function encodeAnytoneSettings(region: Buffer, vals: Record<string, AnyVal>, which: 'general' | 'ext' = 'general'): Buffer {
   const out = Buffer.from(region);
   for (const f of ANYTONE_SETTINGS_SCHEMA) {
+    if (((f as any).region === 'ext') !== (which === 'ext')) continue;
     if (!(f.key in vals) || f.off >= out.length) continue;
     const v = vals[f.key];
     if (f.kind === 'bool') out[f.off] = v ? (out[f.off] || 1) : 0;   // "on" keeps the radio's existing non-zero code (e.g. repCheckNotify=2), so a no-op write doesn't squash it to 1

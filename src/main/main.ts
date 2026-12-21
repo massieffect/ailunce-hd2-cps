@@ -23,6 +23,7 @@ import {
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
+import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -1295,7 +1296,8 @@ ipcMain.handle('radio:readDM32', async () => {
 
 // A blank/default DM-32 codeplug so selecting the radio shows every screen (like the CPS at launch),
 // even before opening a file or reading the radio.
-ipcMain.handle('codeplug:dm32Schema', async () => ({ ok: true, settingsSchema: DM32_SETTINGS_SCHEMA, recScreens: DM32_REC_SCREENS }));   // static: settings screens render up front
+ipcMain.handle('codeplug:dm32Schema', async () => ({ ok: true, settingsSchema: DM32_SETTINGS_SCHEMA, recScreens: DM32_REC_SCREENS }));
+ipcMain.handle('codeplug:anytoneSchema', async (_e, gd: boolean) => ({ ok: true, settingsSchema: buildAnytoneOemSchema(!!gd) }));   // static: Optional Setting renders up front   // static: settings screens render up front
 ipcMain.handle('codeplug:dm32Blank', async () => {
   // A fresh default codeplug = the bundled CPS "New" template (Sys 1, Encrypt 1, etc.), fully populated
   // and save-able. Opens every launch like the CPS, with no file to pick.
@@ -1522,7 +1524,7 @@ ipcMain.handle('radio:readAnytone', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, fwTested, fwNote, channelCount: cp.channels.length,
       channels: cp.channels, contacts: cp.contacts, radioIds: cp.radioIds,
       zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
-      settings: parseAnytoneSettings(cp.settings), settingsSchema: ANYTONE_SETTINGS_SCHEMA,
+      settings: parseAnytoneSettings(cp.settings, cp.rawExt), settingsSchema: buildAnytoneOemSchema(cp.model.includes('878S')),
       dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,
       fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
       twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm,

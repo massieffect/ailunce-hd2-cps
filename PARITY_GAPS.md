@@ -101,6 +101,17 @@ a default channel → **all structural regions byte-identical to the OEM's own w
 contact names keep stored spaces (" Kingman GMRS" was shifted on re-encode); hot-key encoder keeps the radio's bytes for unchanged
 entries (menu entries' 0xFF byte); unchanged zone lists are no longer rewritten; the channel Contact dropdown offers contact 0
 (was filtered out) and radio-ID / RX-group dropdowns use slots, not list positions; new channels use the OEM new-channel record.
+**✅ Optional Setting = the OEM 17-tab page (2026-12-21):** `src/codeplug/anytone_oem.ts` (`ANYTONE_OEM_TABS`, OEM order/labels/
+option lists, two-column tabs as in the OEM) + `buildAnytoneOemSchema` (main serves it on read and up front via
+`codeplug:anytoneSchema`), renderer `renderAnyOptional` (tabs, 5-tone tables with Period shown ×10 like the OEM, zone / zone-channel /
+offset / roam-zone / FM-channel lists from the codeplug). 30 new fields in the ext element (schema `region: 'ext'`, written at
+0x02501420+, never on the GD). **Every option list validated by the OEM itself**: Massi encodes probe values with its real planner
+→ fake radio → OEM 3.06 reads and displays them (6 rounds, `~/massi-config/tools/at878_probe_round.sh` + `at878_settings_probe.mts`):
+labels, ranges and the full key-function code table (valid 0-5,7,8,10,11,13-16,18-34,36,38,39,41,42,44,45,47-56; 6/9/12/17/35/37/40/43/46/≥57
+show Off), Priority Zone stored = zone slot − 1, TOT Off..240s, VOX Delay 0.5-3.0s, Ste Time 10-1000MS, Voice header 4-8, Record Delay
+0.0-5.0s, Mute timing 1-255minute, Sate ANA Sql 0-5, Ana Mic Gain 1-5 (no Auto on 3.06), FM Work Channel = existing FM channels.
+Settings no-op writes 0 bytes. Still open: Volume Bar + Satellite Location (unmapped); TX preamble duration — the OEM control is stuck at
+300ms and never reflects +0x1B (Massi keeps editing qdmr's +0x1B); Sate Aos Limit — the OEM writes ext 0x72 but reads it back as 0 (OEM bug).
 **🐛 DATA BUGS found 2026-12-21 (Massi, not OEM):**
 1. **Structural writes never touch the presence bitmaps.** Massi READS channel (0x024C1500), zone (0x024C1300), radio-ID
    (0x024C1320), scan-list (0x024C1340), group-list (0x025C0B10) and contact (0x02640000, SET=invalid) bitmaps but `radio:

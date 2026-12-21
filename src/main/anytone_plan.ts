@@ -205,7 +205,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   // (reads are real flash, but isolated writes trigger a cross-page erase). General-region writes (0x02500000)
   // are self-contained and safe. So on the GD we write ONLY the general region in this sector and skip the
   // ext-sector regions. (On the Anytone 878UV2 the erase granularity is per-page, so these stay enabled there.)
-  let settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
+  let settingsRegion = payload.settings ? ((r) => changed(r, lp.settings) ? r : undefined)(encodeAnytoneSettings(lp.settings, payload.settings)) : undefined;
   if (norm.settingsPatch.length) {                       // zone A/B channel table lives in the general-settings region
     const r = Buffer.from(settingsRegion ?? lp.settings); for (const [o, v] of norm.settingsPatch) r.writeUInt16LE(v & 0xffff, o);
     if (!r.equals(lp.settings)) settingsRegion = r;
@@ -222,7 +222,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   if (masterIdRec) diff16(MASTERID_BASE, lp.rawMasterId, masterIdRec);
   const gpsRoamRec = payload.gpsRoam && lp.rawGpsRoam ? encodeAnytoneGpsRoam(lp.rawGpsRoam, payload.gpsRoam) : undefined;
   if (gpsRoamRec) diff16(GPSROAM_BASE, lp.rawGpsRoam, gpsRoamRec);
-  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
+  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? ((r) => changed(r, lp.rawTalkAlias) ? r : undefined)(encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias)) : undefined;
   const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
   // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
   const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;

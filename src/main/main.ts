@@ -1542,7 +1542,9 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
   // ⛔ DISABLED 2026-12-21: a Massi write blanked parts of a real D878UV2 — the radio erases an 8 KB flash block when a write
   // re-enters it (or reads happen between writes); the OEM always rewrites whole regions in one ascending run. Writes stay off
   // until upload() copies the OEM region pattern and that is HW-proven (PARITY_GAPS "D878 ERASE-BLOCK INCIDENT").
-  if (!process.env.MASSI_ANYTONE_WRITE_UNSAFE) return { ok: false, error: 'Anytone / Radioddity writes are temporarily disabled for safety: a write pattern bug can blank parts of the radio. A fix is in progress — use the OEM CPS to write for now.' };
+  // ✅ D878UV2: the two-session whole-16 KB-unit write is HW-proven (test #3, 2026-12-21: OEM read clean, nothing blanked, restored).
+  // GD-AT10G ("878S"): not yet proven with this pattern — stays disabled.
+  if ((lp.model ?? '').includes('878S') && !process.env.MASSI_ANYTONE_WRITE_UNSAFE) return { ok: false, error: 'Radioddity GD-AT10G writes are temporarily disabled for safety until the new erase-safe write is hardware-tested on a GD. Use the OEM CPS to write for now.' };
   const plan = planAnytoneWrite(lp, payload);
   const { aesBlocked, extSectorSkipped, wrote } = plan;
   let s: AnytoneSession | null = null;

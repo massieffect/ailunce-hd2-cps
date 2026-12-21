@@ -51,7 +51,7 @@ Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his r
 
 ---
 
-## ⛔ D878 ERASE-BLOCK INCIDENT (2026-12-21) — Anytone/GD writes DISABLED in code
+## ⛔→✅ D878 ERASE-BLOCK INCIDENT (2026-12-21) — fixed + HW-proven on the D878UV2; GD-AT10G writes still DISABLED
 Approved HW write test (delete ch3 + contact "Group", add a channel, 5 Optional Setting changes) wrote the right BYTES but the D878UV2
 blanked (0xFF) channel bank 0 records+ext, bank 1 ext, general settings + APRS + ext element (0x02500000-0x02501FFF), most contact
 records, part of the contact index list / ID map. Cause: the radio erases an ~8 KB flash block when a write RE-ENTERS that block
@@ -74,6 +74,12 @@ difference from the proven OEM-order restore was READS earlier in the same sessi
 eleven 8 KB blocks compared, 0 diffs). **Change:** erase unit = 16 KB; reads happen in their OWN session, then (after the radio restarts)
 a fresh write-only session rewrites each unit completely, ascending, once (`recordEdits` → `readUnits` → `writeUnits`). Harness
 (`FLOW=two`, 16 KB erase model): OEM-identical, 0 bytes lost. Writes stay disabled until HW test #3.
+**✅ HW test #3 PASSED (owner OK, 2026-12-21):** the same edits (delete ch3 + contact "Group", add "MASSI TEST" 446.000, 5 Optional
+Setting changes) through the real Massi UI with the two-session write: re-read = 439 bytes changed, all intended, nothing blanked; the
+**OEM CPS read the radio clean** — row 3 = MASSI TEST, channels that used "Group" now show AZ Statewide (OEM rule), contacts compacted
+to 13, Brightness 3 / Zone Name Colour A Green / Frequency Step 25K / PF1 Short Monitor / Voice header 6, everything else unchanged.
+Restored byte-identical (71,876 bytes + eighteen 8 KB blocks, 0 diffs). **D878UV2 writes re-enabled; GD-AT10G stays disabled** until
+the same test passes on a GD.
 
 ## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
 Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile

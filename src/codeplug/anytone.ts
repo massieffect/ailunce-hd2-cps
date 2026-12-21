@@ -166,7 +166,7 @@ function decodeTxTone(rec: Buffer): Tone {
 function chName(rec: Buffer): string {
   let s = '';
   for (let i = 0; i < 16; i++) { const c = rec[35 + i]; if (c === 0x00) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
-  return s.trim();
+  return s;   // keep leading/trailing spaces exactly as stored (the OEM shows them; trimming shifted " Kingman GMRS" on re-encode)
 }
 
 export function parseAnytoneChannel(rec: Buffer, num: number, index: number): AnytoneChannel {
@@ -230,7 +230,10 @@ export function encodeAnytoneChannel(orig: Buffer, c: AnytoneChannel): Buffer {
   // frequency + DMR-mode (repeater offset direction, editable).
   const repMode = (c.repeaterMode ?? ((rec[8] >> 6) & 3)) & 3;
   mhzToBcdFreq(c.rxMHz).copy(rec, 0);
-  let txField = c.txMHz;                                     // simplex (repMode 0): absolute TX frequency
+  let txField = c.txMHz;                                     // simplex (repMode 0): absolute TX frequency…
+  // …except a simplex TX==RX channel whose field is 0 keeps 0: the OEM's new-channel default stores offset 0 and the OEM
+  // preserves either form (his radio holds absolute TX on older channels, 0 on OEM-created ones)
+  if (repMode === 0 && Math.abs(c.txMHz - c.rxMHz) < 1e-6 && rec.readUInt32BE(4) === 0) txField = 0;
   if (repMode === 1) txField = Math.abs(c.txMHz - c.rxMHz);  // +offset
   else if (repMode === 2) txField = Math.abs(c.rxMHz - c.txMHz);  // -offset
   mhzToBcdFreq(txField).copy(rec, 4);
@@ -287,7 +290,7 @@ export function encodeAnytoneChannelExt(orig: Buffer, c: AnytoneChannel): Buffer
 function asciiAt(buf: Buffer, off: number, len: number): string {
   let s = '';
   for (let i = 0; i < len; i++) { const c = buf[off + i]; if (c === 0x00 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) s += String.fromCharCode(c); }
-  return s.trim();
+  return s;   // stored spaces kept (round-trip byte-exact)
 }
 function writeAscii(buf: Buffer, off: number, len: number, s: string): void {
   buf.fill(0x00, off, off + len);
@@ -340,7 +343,26 @@ export function encodeZoneHidden(orig: Buffer, zones: Array<{ index: number; hid
   for (const z of zones) { const byte = z.index >> 3, bit = 1 << (z.index & 7); if (z.hidden) bm[byte] |= bit; else bm[byte] &= ~bit; }
   return bm;
 }
-export interface AnytoneZone { index: number; name: string; members: number[]; hidden?: boolean; }  // members = 0-based channel indices
+export interface AnytoneZone { index: number; name: string; members: number[]; hidden?: boolean; aPos?: number; bPos?: number; }  // members = 0-based channel indices; aPos/bPos = OEM Zone "A/B Channel" (position within members)
+// OEM Zone page "A Channel / B Channel": general-settings region +0x100 (A) / +0x300 (B), one u16 per zone (256 entries each),
+// value = POSITION within that zone's member list (OEM-verified 2026-12-21: zone 2 A=1→MURS4-2D, B=0→MURS4-1D).
+export const ZONE_A_OFF = 0x100, ZONE_B_OFF = 0x300;
+/** The OEM CPS 3.06 default for a NEW channel (fake-radio capture 2026-12-21: "Channel 1", 440.000 MHz, D-Digital, High, 12.5K,
+ *  contact 0, radio ID 0, CC 1, slot 1, custom CTCSS 251.1) and its extension record (TX CC 1). Massi-created channels are
+ *  encoded over these — never over whatever a freed slot still holds. */
+export const OEM_NEW_CHANNEL = Buffer.from('44000000000000000900000011001100cf09000000000000000000ffff0000000100004368616e6e656c20310000000000000000020000000000000000000000', 'hex');
+export const OEM_NEW_CHANNEL_EXT = Buffer.from('00000001' + '00'.repeat(60), 'hex');
+// Structural bitmaps / tables the OEM maintains on every add/delete (fake-radio OEM write captures 2026-12-21):
+export const RADIOID_BIT_OFF = 0x20;                             // radio-ID bitmap = ZSL region +0x20 (0x024C1320), SET = present
+export const GLIST_BITMAP = 0x025c0b10, GLIST_BITMAP_LEN = 0x20; // talk-group (RX group call) list bitmap, SET = present
+export const CONTACT_INDEX_BASE = 0x02600000;                    // u32 contact slot per present contact (dense), 0xFFFFFFFF after
+export const CONTACT_IDTABLE_878 = 0x04800000;                   // D878UV2 contact ID map: 8B entries [enc u32 LE][slot u32 LE], sorted by enc
+/** OEM contact-map key: packed-BCD DMR ID shifted left 1, bit0 = group call (Anytone type 1 Group / 2 All). */
+export function contactMapKey(id: number, type: number): number {
+  let bcd = 0, mul = 1, v = Math.max(0, Math.floor(id));
+  for (let k = 0; k < 8; k++) { bcd += (v % 10) * mul; v = Math.floor(v / 10); mul *= 16; }
+  return (bcd * 2 + (type === 1 || type === 2 ? 1 : 0)) >>> 0;
+}
 export function parseAnytoneZoneList(listRec: Buffer): number[] {
   const out: number[] = [];
   for (let i = 0; i < 256; i++) { const v = listRec.readUInt16LE(i * 2); if (v === 0xffff) break; out.push(v); }
@@ -544,10 +566,14 @@ export function parseAnytoneHotKeys(region: Buffer): AnytoneHotKey[] {
   }
   return out;
 }
-export function encodeAnytoneHotKeys(keys: AnytoneHotKey[]): Buffer {
+export function encodeAnytoneHotKeys(keys: AnytoneHotKey[], orig?: Buffer): Buffer {
   const region = Buffer.alloc(HOTKEY_LEN, 0xff);   // default = every entry "none" (factory 0xFF)
+  const prev = orig && orig.length >= HOTKEY_LEN ? parseAnytoneHotKeys(orig) : undefined;
   keys.slice(0, HOTKEY_COUNT).forEach((k, i) => {
     const o = i * HOTKEY_STRIDE;
+    // raw-baseline: an entry whose decoded value is unchanged keeps the radio's exact bytes (the OEM stores e.g. 0xFF in the
+    // digital-call-type byte of a menu entry, which the qdmr clear() form below would rewrite as 0)
+    if (prev && orig && JSON.stringify(prev[i]) === JSON.stringify(k)) { orig.copy(region, o, o, o + HOTKEY_STRIDE); return; }
     if (k.type === 'none') return;                 // leave 0xFF
     region.fill(0x00, o, o + HOTKEY_STRIDE);       // qdmr clear() form for a set entry
     region.writeUInt32LE(0xffffffff, o + 4); region[o + 8] = 0xff;

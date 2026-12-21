@@ -2270,7 +2270,7 @@ function saveDefaultChannel(c: Channel) {
 // A fresh channel pre-filled from the saved template (name/num left for the caller to set).
 function newChannelFromTemplate(): Channel {
   const t = loadDefaultChannel();
-  return { ...t, num: 0, name: '', raw: '' };
+  const c: any = { ...t, num: 0, name: '', raw: '' }; delete c._k; return c;   // never inherit another channel's radio slot
 }
 
 // Fill the DM-32's extra CPS screens. The ones with a parsed block show their entries (read-only
@@ -2579,7 +2579,8 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
       modeCode: c.mode === 1 ? 1 : c.mode, mode: '', bwCode: c.wide ? 1 : 0, bandwidth: '', pwCode: c.power, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex === 0xffff ? 0 : c.contactIndex,
+      _k: c.index,   // radio slot = stable key (structural writes: planAnytoneWrite)
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot: c.slot2 ? 1 : 0, txContact: c.contactIndex,   // raw contact key (0xFFFF = none)
       encrypt: false, encryptType: 0, scanAdd: c.scanListIndex !== 0xff, scanListIndex: c.scanListIndex, autoScan: c.autoScan,
       // OEM channel-edit fields (flow through the write mapping below)
       radioId: c.radioId, repeaterMode: c.repeaterMode, admit: c.admit, rxGroupIndex: c.rxGroupIndex, rxOnly: c.rxOnly,
@@ -2596,11 +2597,11 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     const slotsToNums = (slots: number[]) => slots.map((s) => chSlotToNum.get(s)).filter((n): n is number => n !== undefined);
     // display mappings (edits flow back onto the any* arrays by position on Write)
     // Anytone byte 0=Private/1=Group/2=All → canonical callType (0=Group/1=Private/2=All).
-    contacts = anyContacts.map((c: any, i: number) => ({ num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id })) as unknown as typeof contacts;
-    zones = anyZones.map((z: any, i: number) => ({ num: i + 1, name: z.name, channels: slotsToNums((z.members as number[]) ?? []), hidden: !!z.hidden })) as unknown as typeof zones;
-    radioIds = anyRadioIds.map((r2: any, i: number) => ({ num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
-    rxGroups = anyGroupLists.map((g: any, i: number) => ({ num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
-    scans = anyScanLists.map((s: any, i: number) => ({ num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0,
+    contacts = anyContacts.map((c: any, i: number) => ({ _k: c.index, num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id })) as unknown as typeof contacts;
+    zones = anyZones.map((z: any, i: number) => { const m = (z.members as number[]) ?? []; return { _k: z.index, _aKey: m[z.aPos ?? 0], _bKey: m[z.bPos ?? 0], num: i + 1, name: z.name, channels: slotsToNums(m), hidden: !!z.hidden }; }) as unknown as typeof zones;
+    radioIds = anyRadioIds.map((r2: any, i: number) => ({ _k: r2.index, num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
+    rxGroups = anyGroupLists.map((g: any, i: number) => ({ _k: g.index, num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
+    scans = anyScanLists.map((s: any, i: number) => ({ _k: s.index, num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0,
       priCh1: s.priCh1 ?? 0xffff, priCh2: s.priCh2 ?? 0xffff, priSelect: s.priSelect ?? 0, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert ?? 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
     v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
@@ -3192,7 +3193,7 @@ function renderGrid() {
       <td>${dig ? '<span class="muted">—</span>' : esc(toneLabel(c.txTone))}</td>
       <td class="num col-dmr col-x3">${dig ? c.colorCode : ''}</td>
       <td class="col-dmr col-x3">${dig ? 'TS' + (c.slot + 1) : ''}</td>
-      <td class="col-dmr col-x3">${dig ? esc((c as any).txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : (c as any).txContactValid ? String(c.txContact) : '—') : ''}</td>
+      <td class="col-dmr col-x3">${dig ? esc(anytoneMode ? ((contacts as any[]).find((x) => x._k === c.txContact)?.alias ?? (c.txContact === 0xffff ? '—' : String(c.txContact))) : (c as any).txContactValid && contacts[c.txContact] ? contacts[c.txContact].alias : (c as any).txContactValid ? String(c.txContact) : '—') : ''}</td>
       <td class="col-dmr col-x3">${dig && c.encrypt ? esc(label(ENCTYPES, c.encryptType)) : ''}</td>
       <td class="pencil" title="Edit">✎</td>
     </tr>`;
@@ -6200,7 +6201,9 @@ $('tb-dup').onclick = () => {
     const at = selIdx >= 0 ? selIdx : channels.length; const c = blankChannel(); c.name = 'Channel ' + (at + 1);
     dm32ChannelOp(() => { channels.splice(at, 0, c); }); selIdx = at; renderGrid(); return;
   }
-  if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
+  if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); if (anytoneMode) delete (c as any)._k;   // a copy is a NEW channel (own slot)
+  if (anytoneMode) { const at = selIdx + 1; anyChannelOp(() => { channels.splice(at, 0, c); }); selIdx = at; renderGrid(); return; }
+  channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
 };
 $('tb-del').onclick = () => {
   // OEM: a blank row can be deleted too (the rows below shift up)
@@ -6208,6 +6211,7 @@ $('tb-del').onclick = () => {
   if (v1Blocked()) return;
   if (trboIsMode()) { if (trboSelIdx < 0) { setStatus('idle', 'Select a channel row to delete.'); return; } const c = trboChannels[trboSelIdx]; if (!confirm(`Delete channel ${c.number ?? ''} “${c.name || ''}”? It is removed from the pool and from every zone that uses it.`)) return; trboChannels.splice(trboSelIdx, 1); if (trboSelIdx >= trboChannels.length) trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; return; }
   if (dm32Mode) { if (selIdx < 0) return; const at = selIdx; dm32ChannelOp(() => { channels.splice(at, 1); }); if (selIdx >= channels.length) selIdx = channels.length - 1; renderGrid(); return; }
+  if (anytoneMode) { if (selIdx < 0) return; const at = selIdx; anyChannelOp(() => { channels.splice(at, 1); }); if (selIdx >= channels.length) selIdx = channels.length - 1; renderGrid(); return; }   // OEM: slot cleared, removed from zones/scan lists
   if (selIdx < 0) return; channels.splice(selIdx, 1); if (selIdx >= channels.length) selIdx = channels.length - 1; markCh(); renderGrid();
 };
 $('tb-up').onclick = () => { if (dm32Mode) { if (selIdx <= 0) return; const i = selIdx; dm32ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (v1Mode) { if (selIdx <= 0 || selIdx >= channels.length) return; const i = selIdx; v1ChannelOp(() => { [channels[i - 1], channels[i]] = [channels[i], channels[i - 1]]; }); selIdx = i - 1; renderGrid(); return; } if (trboReorderBlocked() || v1Blocked() || selIdx <= 0) return; [channels[selIdx - 1], channels[selIdx]] = [channels[selIdx], channels[selIdx - 1]]; selIdx--; markCh(); renderGrid(); };
@@ -6877,9 +6881,10 @@ const ANY_PTTID: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End 
 function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): string {
   const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
   const numIn = (f: string, v: any, max = 255) => `<input type="number" min="0" max="${max}" data-f="${f}" value="${v ?? 0}" style="width:80px">`;
-  const ctOpts: [number, string][] = [[0, 'None'], ...(anyContacts as any[]).map((ct: any) => [ct.index, String(ct.name || `Contact`)] as [number, string]).filter(([idx]) => idx !== 0)];
-  const ridOpts: [number, string][] = (anyRadioIds as any[]).length ? (anyRadioIds as any[]).map((r: any, i) => [i, String(r.name || r.alias || `Radio ${i + 1}`)] as [number, string]) : [[0, 'Radio 1']];
-  const rgOpts: [number, string][] = [[0xff, 'None'], ...(anyGroupLists as any[]).map((g: any, i) => [i, String(g.name || `RX Grp ${i + 1}`)] as [number, string])];
+  // contacts by key (slot) — slot 0 is a real contact (the OEM default for a new channel); 'None' only for a stored 0xFFFF
+  const ctOpts: [number, string][] = [...(c.txContact === 0xffff || c.txContact == null ? [[0xffff, 'None'] as [number, string]] : []), ...(contacts as any[]).map((ct: any) => [anyKey(ct), String(ct.alias || 'Contact')] as [number, string])];
+  const ridOpts: [number, string][] = (radioIds as any[]).length ? (radioIds as any[]).map((r: any, i) => [anyKey(r), String(r.alias || r.name || `Radio ${i + 1}`)] as [number, string]) : [[0, 'Radio 1']];
+  const rgOpts: [number, string][] = [[0xff, 'None'], ...(rxGroups as any[]).map((g: any, i) => [anyKey(g), String(g.name || `RX Grp ${i + 1}`)] as [number, string])];
   return `
     <div class="sec">Common</div>
     <div class="form4">
@@ -7415,12 +7420,13 @@ $('write').onclick = async () => {
     if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean | string>;
     if (channelsDirty) {
       // merge grid edits onto the preserved base (keeps index + admit/rxOnly/rxGroup/scanList)
-      payload.channels = channels.map((c, i) => { const x = c as any; return {
-        ...(anytoneBase[i] ?? {}),
+      const baseByKey = new Map<number, any>(); anytoneBase.forEach((b: any) => baseByKey.set(b.index, b));
+      payload.channels = channels.map((c) => { const x = c as any; const k = anyKey(x); return {
+        ...(baseByKey.get(k) ?? {}), index: k,
         name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, mode: c.modeCode, power: c.pwCode, wide: c.bwCode === 1,
         rxTone: c.rxTone, txTone: c.txTone, colorCode: c.colorCode, slot2: c.slot === 1,
-        contactIndex: x.txContact ? x.txContact : 0xffff,
-        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((anytoneBase[i] as any)?.scanListIndex ?? 0) : 0xff),
+        contactIndex: x.txContact ?? 0xffff,
+        radioId: x.radioId, repeaterMode: x.repeaterMode, admit: x.admit, scanListIndex: x.scanListIndex != null ? x.scanListIndex : (x.scanAdd ? ((baseByKey.get(k) as any)?.scanListIndex ?? 0) : 0xff),
         rxGroupIndex: x.rxGroupIndex, rxOnly: x.rxOnly, talkaround: x.talkaround, callConfirm: x.callConfirm, workAlone: x.workAlone,
         rxAPRS: x.rxAPRS, smsConfirm: x.smsConfirm, squelchMode: x.squelchMode, optSignal: x.optSignal, pttID: x.pttID,
         dtmfID: x.dtmfID, twoToneID: x.twoToneID, twoToneDecode: x.twoToneDecode, fiveToneID: x.fiveToneID, autoScan: x.autoScan, excludeRoaming: x.excludeRoaming,
@@ -7431,14 +7437,18 @@ $('write').onclick = async () => {
       }; });
     }
     // convert the editors' 1-based list positions back to Anytone raw record-slot indices
-    const numToChSlot = (num: number) => (anytoneBase[num - 1] as any)?.index;
-    const posToCtSlot = (pos: number) => (anyContacts[pos] as any)?.index;
+    // keys, not list positions: every item keeps its radio slot from the read (new items get a key ≥ 100000 and a free slot
+    // in planAnytoneWrite); references use keys, so a delete/insert can never shift data into another slot
+    const numToChSlot = (num: number) => (channels[num - 1] ? anyKey(channels[num - 1]) : undefined);
+    const posToCtSlot = (pos: number) => (contacts[pos] ? anyKey(contacts[pos]) : undefined);
     const mapDefined = <T>(arr: T[], f: (x: T) => number | undefined) => arr.map(f).filter((n): n is number => n !== undefined);
-    if (contactsDirty) payload.contacts = contacts.map((c: any, i: number) => ({ ...(anyContacts[i] ?? {}), type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }));   // canonical → Anytone byte
-    if (zonesDirty) payload.zones = zones.map((z: any, i: number) => ({ ...(anyZones[i] ?? {}), name: z.name, members: mapDefined(z.channels as number[], numToChSlot), hidden: !!z.hidden }));
-    if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any, i: number) => ({ ...(anyRadioIds[i] ?? {}), name: r2.alias, id: r2.id }));
-    if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any, i: number) => ({ ...(anyGroupLists[i] ?? {}), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
-    if (scansDirty) payload.scanLists = scans.map((s: any, i: number) => ({ ...(anyScanLists[i] ?? {}), name: s.name, members: mapDefined(s.channels as number[], numToChSlot),
+    const ctBase = new Map<number, any>(); anyContacts.forEach((b: any) => ctBase.set(b.index, b));
+    if (contactsDirty) payload.contacts = contacts.map((c: any) => { const k = anyKey(c); return { alert: 0, ...(ctBase.get(k) ?? {}), index: k, type: c.callType === 0 ? 1 : c.callType === 2 ? 2 : 0, name: c.alias, id: c.dmrId }; });   // canonical → Anytone byte
+    if (zonesDirty) payload.zones = zones.map((z: any) => { const members = mapDefined(z.channels as number[], numToChSlot); const pos = (k: any) => Math.max(0, members.indexOf(k));
+      return { index: anyKey(z), name: z.name, members, hidden: !!z.hidden, aPos: pos(z._aKey), bPos: pos(z._bKey) }; });
+    if (radioIdsDirty) payload.radioIds = radioIds.map((r2: any) => ({ index: anyKey(r2), name: r2.alias, id: r2.id }));
+    if (rxGroupsDirty) payload.groupLists = rxGroups.map((g: any) => ({ index: anyKey(g), name: g.name, members: mapDefined(g.members as number[], posToCtSlot) }));
+    if (scansDirty) payload.scanLists = scans.map((s: any) => ({ index: anyKey(s), name: s.name, members: mapDefined(s.channels as number[], numToChSlot),
       priSelect: s.priSelect, priCh1: s.priCh1, priCh2: s.priCh2, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert }));
     if (anyDtmfDirty) payload.dtmf = anyDtmf;
     if (anyTwoToneDirty) payload.twoTone = anyTwoTone;
@@ -7467,6 +7477,7 @@ $('write').onclick = async () => {
     const r = await window.radio.writeAnytone(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
+    anyAdoptRefreshed((r as any).refreshed);
     channelsDirty = contactsDirty = zonesDirty = radioIdsDirty = rxGroupsDirty = scansDirty = settingsDirty = encDirty = anyBasicEncDirty = false;
     anyDtmfDirty = anyTwoToneDirty = anyFiveToneDirty = anyAprsDirty = anyRoamChDirty = anyRoamZoneDirty = anyFmDirty = anyDtmfSetDirty = any2toneSetDirty = any5toneSetDirty = anyOffsetDirty = anyHotKeyDirty = anySmsDirty = anyStatusDirty = anyAlarmDirty = false;
     const warns = (r as { warnings?: string[] }).warnings ?? [];
@@ -8174,6 +8185,7 @@ $('ct-del').onclick = () => {
     return;
   }
   if (dm32Mode) { if (ctSel < 0) return; const at = ctSel; dm32ContactOp(() => { contacts.splice(at, 1); }); return; }   // OEM: slot blanked, links to it cleared
+  if (anytoneMode) { if (ctSel < 0) return; const at = ctSel; anyContactOp(() => { contacts.splice(at, 1); }); ctSel = -1; ($<HTMLButtonElement>('ct-del')).disabled = true; renderContacts(); return; }   // OEM: contacts compact, links re-pointed
   if (ctSel < 0) return; contacts.splice(ctSel, 1); ctSel = -1; ($<HTMLButtonElement>('ct-del')).disabled = true; contactsDirty = true; renderContacts();
 };
 
@@ -10049,6 +10061,42 @@ function renderDM32OneKey() {
     if (k === 'digitalCallType' && v !== 3) r.sms = 0;
     recDirty[g === 'a' ? 'okAnalog' : g === 't' ? 'okTouch' : 'okFun'] = true; renderDM32OneKey();
   }));
+}
+
+
+// ---- Anytone structural keys (2026-12-21): items keep their radio slot as `_k`; new items get a key ≥ 100000 ----
+let anyNextKey = 100000;
+function anyKey(o: any): number { if (o._k == null) o._k = anyNextKey++; return o._k; }
+/** Channel list op that keeps zone / scan-list members pointing at the same channels (by identity), like the OEM. */
+function anyChannelOp(fn: () => void): void {
+  const zr = zones.map((z: any) => (z.channels as number[]).map((n) => channels[n - 1]));
+  const sr = scans.map((s: any) => (s.channels as number[]).map((n) => channels[n - 1]));
+  fn();
+  zones.forEach((z: any, i) => { z.channels = zr[i].map((o) => channels.indexOf(o) + 1).filter((n) => n > 0); });
+  scans.forEach((s: any, i) => { s.channels = sr[i].map((o) => channels.indexOf(o) + 1).filter((n) => n > 0); });
+  channelsDirty = zonesDirty = scansDirty = true; renderZones(); renderScans();
+}
+/** Contact list op that keeps talk-group list members on the same contacts (by identity). */
+function anyContactOp(fn: () => void): void {
+  const gr = rxGroups.map((g: any) => (g.members as number[]).map((p) => contacts[p]));
+  fn();
+  rxGroups.forEach((g: any, i) => { g.members = gr[i].map((o) => contacts.indexOf(o)).filter((p) => p >= 0); });
+  contactsDirty = rxGroupsDirty = true; channelsDirty = true; renderRxGroups();
+}
+/** After a write: adopt the radio's slots for every structural list (new items got slots, contacts were compacted). */
+function anyAdoptRefreshed(r: any): void {
+  if (!r) return;
+  const chByOld = new Map<number, any>(); channels.forEach((c: any) => chByOld.set(c._k, c));
+  anytoneBase = (r.channels ?? anytoneBase) as any; anyContacts = (r.contacts ?? anyContacts) as any; anyZones = (r.zones ?? anyZones) as any;
+  anyRadioIds = (r.radioIds ?? anyRadioIds) as any; anyGroupLists = (r.groupLists ?? anyGroupLists) as any; anyScanLists = (r.scanLists ?? anyScanLists) as any;
+  if (r.channels) (r.channels as any[]).forEach((b, i) => { if (channels[i]) { (channels[i] as any)._k = b.index; (channels[i] as any).txContact = b.contactIndex; (channels[i] as any).radioId = b.radioId; (channels[i] as any).rxGroupIndex = b.rxGroupIndex; (channels[i] as any).scanListIndex = b.scanListIndex; } });
+  if (r.contacts) (r.contacts as any[]).forEach((b, i) => { if (contacts[i]) (contacts[i] as any)._k = b.index; });
+  if (r.zones) (r.zones as any[]).forEach((b, i) => { if (zones[i]) (zones[i] as any)._k = b.index; });
+  if (r.radioIds) (r.radioIds as any[]).forEach((b, i) => { if (radioIds[i]) (radioIds[i] as any)._k = b.index; });
+  if (r.groupLists) (r.groupLists as any[]).forEach((b, i) => { if (rxGroups[i]) (rxGroups[i] as any)._k = b.index; });
+  if (r.scanLists) (r.scanLists as any[]).forEach((b, i) => { if (scans[i]) (scans[i] as any)._k = b.index; });
+  if (r.hotKeys) { anyHotKeys = (r.hotKeys as any[]).map((k) => ({ ...k })); renderAnyHotKey(); }
+  void chByOld;
 }
 
 // ---- boot ----

@@ -89,6 +89,18 @@ Friends List, Talk Alias Settings} · Analog{Analog Address Book, 5Tone Setting,
 Massi's D878 tree is the old shared tree (Basic Settings/Channels/Digital/Analog/APRS) — MISSING Master Id, Friends List, GPS
 Roaming, Local Information, Device information, Analog Address Book, Digital Contact List DB; has a Status Message page the
 OEM 3.06 tree does not show. Rebuild to the OEM tree like the DM-32.
+**✅ FIXED 2026-12-21 (bugs 1+2 below + more):** structural writes now follow the OEM exactly — `src/main/anytone_plan.ts`
+(`planAnytoneWrite` = the pure planner the IPC handler uploads; `normalizeAnytoneStructure` = bitmaps, slot allocation, contact
+compaction + index list 0x02600000 + D878UV2 contact-ID map 0x04800000, reference remaps, zone A/B table). Renderer items carry
+their radio slot as `_k` (new items ≥100000), references use keys, Anytone channel/contact ops keep zone/scan/talk-group members
+by identity, and after a write the renderer adopts the radio's slots (`anyAdoptRefreshed`). Proof (`~/massi-config/tools/
+at878_struct_harness.mts`, simulated radio from the full backup): OEM ops delete channel 3 / zone 3 / radio ID 2 / contact 2 + add
+a default channel → **all structural regions byte-identical to the OEM's own write**; the same deletes done in the REAL Massi UI
+(`massi_d878_structcap.cjs`, write intercepted) → identical too, and all 480 bytes Massi changes equal the OEM's; a no-op writes
+0 bytes. Also fixed: radio IDs + talk-group lists now read by their bitmaps (was 250 IDs / a phantom "Group List 1"); channel +
+contact names keep stored spaces (" Kingman GMRS" was shifted on re-encode); hot-key encoder keeps the radio's bytes for unchanged
+entries (menu entries' 0xFF byte); unchanged zone lists are no longer rewritten; the channel Contact dropdown offers contact 0
+(was filtered out) and radio-ID / RX-group dropdowns use slots, not list positions; new channels use the OEM new-channel record.
 **🐛 DATA BUGS found 2026-12-21 (Massi, not OEM):**
 1. **Structural writes never touch the presence bitmaps.** Massi READS channel (0x024C1500), zone (0x024C1300), radio-ID
    (0x024C1320), scan-list (0x024C1340), group-list (0x025C0B10) and contact (0x02640000, SET=invalid) bitmaps but `radio:

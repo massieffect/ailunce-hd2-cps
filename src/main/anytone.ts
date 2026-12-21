@@ -21,7 +21,7 @@ import {
   CONTACT_BASE, CONTACT_STRIDE, CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN, NCONTACTS,
   ZONE_NAME_BASE, ZONE_NAME_STRIDE, NZONES, zoneNameAddr, zoneListAddr,
   radioIdAddr, NRADIOID, grouplistAddr, NGLIST, scanlistAddr, NSCANL,
-  ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN, ZONE_BIT_OFF, SCANL_BIT_OFF,
+  ZSL_BITMAP_ADDR, ZSL_BITMAP_LEN, ZONE_BIT_OFF, SCANL_BIT_OFF, RADIOID_BIT_OFF, GLIST_BITMAP, GLIST_BITMAP_LEN, ZONE_A_OFF, ZONE_B_OFF,
   ZONE_HIDDEN_BITMAP, ZONE_HIDDEN_LEN, isZoneHidden,
   SETTINGS_ADDR, SETTINGS_LEN,
   parseAnytoneDtmf, parseAnytoneTwoTone, parseAnytoneFiveTone,
@@ -59,8 +59,14 @@ export interface AnytoneCodeplug {
   rawCt: Map<number, Buffer>;
   radioIds: AnytoneRadioId[];
   rawRid: Map<number, Buffer>;
+  rawChBm: Buffer;                     // channel bitmap 0x024C1500 (SET = valid) — rewritten on add/delete
+  rawZsl: Buffer;                      // 0x024C1300 0x80: zone +0x00 / radio-ID +0x20 / scan-list +0x40 bitmaps (SET = valid)
+  rawGlBm: Buffer;                     // talk-group list bitmap 0x025C0B10 (SET = valid)
+  rawCtBm: Buffer;                     // contact bitmap 0x02640000 (SET = INVALID)
+  contactsTotal: number;               // valid contacts on the radio (may exceed what was read; structural contact edits need all)
   zones: AnytoneZone[];
   rawZname: Map<number, Buffer>;
+  rawZlist: Map<number, Buffer>;       // zone member list baseline (512B) — unchanged lists are not rewritten
   rawZoneHidden: Buffer;               // 32B hidden-zone bitmap baseline (Tool > Zone Hide)
   groupLists: AnytoneGroupList[];
   rawGl: Map<number, Buffer>;
@@ -223,7 +229,8 @@ export class AnytoneSession {
     const model = await this.ident();
 
     // --- channels (bitmap: SET = valid) ---
-    const validCh = setBits(await this.readRegion(CH_BITMAP_ADDR, CH_BITMAP_LEN), NCHAN);
+    const rawChBm = await this.readRegion(CH_BITMAP_ADDR, CH_BITMAP_LEN);
+    const validCh = setBits(rawChBm, NCHAN);
     const channels: AnytoneChannel[] = [];
     const rawCh = new Map<number, Buffer>();
     const rawChExt = new Map<number, Buffer>();
@@ -246,15 +253,17 @@ export class AnytoneSession {
     const zoneHiddenBm = await this.readRegion(ZONE_HIDDEN_BITMAP, ZONE_HIDDEN_LEN);  // Tool>Zone Hide (SET bit = hidden)
     const zones: AnytoneZone[] = [];
     const rawZname = new Map<number, Buffer>();
+    const rawZlist = new Map<number, Buffer>();
     const validZ: number[] = [];
     for (let i = 0; i < NZONES; i++) if ((zslMap[ZONE_BIT_OFF + (i >> 3)] >> (i & 7)) & 1) validZ.push(i);
     for (let k = 0; k < validZ.length; k++) {
       const i = validZ[k];
       const nameRec = await this.readRegion(zoneNameAddr(i), ZONE_NAME_STRIDE);
       const listRec = await this.readRegion(zoneListAddr(i), 512);
+      rawZlist.set(i, listRec);
       rawZname.set(i, nameRec);
       let name = ''; for (let j = 0; j < 16; j++) { const c = nameRec[j]; if (c === 0 || c === 0xff) break; if (c >= 0x20 && c < 0x7f) name += String.fromCharCode(c); }
-      zones.push({ index: i, name: name.trim(), members: parseAnytoneZoneList(listRec), hidden: isZoneHidden(zoneHiddenBm, i) });
+      zones.push({ index: i, name, members: parseAnytoneZoneList(listRec), hidden: isZoneHidden(zoneHiddenBm, i) });
       progress?.('Zones', k + 1, validZ.length);
     }
 
@@ -265,16 +274,18 @@ export class AnytoneSession {
       const rec = await this.readRegion(radioIdAddr(i), 32);
       rawRid.set(i, rec);
       const r = parseAnytoneRadioId(rec, i);
-      if (r.id !== 0 || r.name) radioIds.push(r);
+      if ((zslMap[RADIOID_BIT_OFF + (i >> 3)] >> (i & 7)) & 1) radioIds.push(r);   // radio-ID bitmap (OEM lists only present IDs)
       if (i % 25 === 0) progress?.('Radio IDs', i + 1, NRADIOID);
     }
 
-    // --- talkgroup / RX group lists (fixed 250 × 320B; prune empties by member[0]) ---
+    // --- talkgroup / RX group lists (fixed 250 × 320B; presence = bitmap 0x025C0B10; legacy fallback prunes by member[0]) ---
+    const rawGlBm = await this.readRegion(GLIST_BITMAP, GLIST_BITMAP_LEN);
+    const glBmValid = !rawGlBm.every((b) => b === 0xff);
     const groupLists: AnytoneGroupList[] = [];
     const rawGl = new Map<number, Buffer>();
     for (let i = 0; i < NGLIST; i++) {
-      const head = await this.readBlock(grouplistAddr(i));           // members 0..15
-      if (head.readUInt32LE(0) === 0xffffffff) { progress?.('Talkgroup lists', i + 1, NGLIST); continue; }
+      if (glBmValid) { if (!((rawGlBm[i >> 3] >> (i & 7)) & 1)) continue; }   // talk-group list bitmap (SET = present)
+      else { const head = await this.readBlock(grouplistAddr(i)); if (head.readUInt32LE(0) === 0xffffffff) { progress?.('Talkgroup lists', i + 1, NGLIST); continue; } }
       const rec = await this.readRegion(grouplistAddr(i), 320);
       rawGl.set(i, rec);
       groupLists.push(parseAnytoneGroupList(rec, i));
@@ -299,7 +310,8 @@ export class AnytoneSession {
     const rawCt = new Map<number, Buffer>();
     const cBitmap = await this.readRegion(CONTACT_BITMAP_ADDR, CONTACT_BITMAP_LEN);
     const validCt: number[] = [];
-    for (let i = 0; i < NCONTACTS && validCt.length < contactLimit; i++) if (!((cBitmap[i >> 3] >> (i & 7)) & 1)) validCt.push(i);
+    let contactsTotal = 0;
+    for (let i = 0; i < NCONTACTS; i++) if (!((cBitmap[i >> 3] >> (i & 7)) & 1)) { contactsTotal++; if (validCt.length < contactLimit) validCt.push(i); }
     for (let k = 0; k < validCt.length; k++) {
       const idx = validCt[k];
       const rec = (await this.readRegion(CONTACT_BASE + idx * CONTACT_STRIDE, CONTACT_STRIDE));
@@ -393,8 +405,9 @@ export class AnytoneSession {
 
     // --- general settings region: preserved losslessly (only a few fields are publicly mapped) ---
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
+    for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, zones, rawZname, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias };
   }
 
   /**
@@ -440,6 +453,7 @@ export class AnytoneSession {
       talkAliasRegion?: Buffer;                           // Talk Alias settings (written at TALKALIAS_BASE)
       zoneHidden?: Buffer;                                // 32B hidden-zone bitmap (written at ZONE_HIDDEN_BITMAP)
       settingsRegion?: Buffer;                            // whole general-settings region (written at SETTINGS_ADDR)
+      extra?: Array<{ addr: number; data: Buffer }>;       // 16B structural writes (presence bitmaps, contact index list / ID map) — written LAST
     },
     progress?: (label: string, done: number, total: number) => void,
   ): Promise<void> {
@@ -466,6 +480,8 @@ export class AnytoneSession {
     if (edits.aprsRegion) { const r = edits.aprsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(APRS_BASE + o, r.subarray(o, o + 16)); progress?.('APRS', o + 16, r.length); } }
     if (edits.talkAliasRegion) { const r = edits.talkAliasRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(TALKALIAS_BASE + o, r.subarray(o, o + 16)); progress?.('Talk Alias', o + 16, r.length); } }
     if (edits.zoneHidden) { await this.writeAligned(ZONE_HIDDEN_BITMAP, edits.zoneHidden); progress?.('Zone hide', 1, 1); }
+    const extra = edits.extra ?? [];
+    for (let k = 0; k < extra.length; k++) { await this.writeBlock(extra[k].addr, extra[k].data); progress?.('Bitmaps & index', k + 1, extra.length); }
     if (edits.basicEncRegion) { await this.writeAligned(BASICENC_BASE, edits.basicEncRegion); progress?.('Basic encryption codes', 1, 1); }
     if (edits.arc4Bitmap) { await this.writeAligned(edits.arc4Bitmap.addr, edits.arc4Bitmap.bm); progress?.('ARC4 bitmap', 1, 1); }
     if (edits.aesBitmap) { await this.writeAligned(edits.aesBitmap.addr, edits.aesBitmap.bm); progress?.('AES bitmap', 1, 1); }

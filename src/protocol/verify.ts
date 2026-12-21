@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -171,6 +171,14 @@ console.log('\nAnytone codec round-trip:');
   check('bool keeps non-1 "on" code (repCheckNotify 2 stays 2)', sOut[0xe5] === 2);
   check('freqle round-trips 144.5 MHz', sv.autoRepMinVHF === 144.5);
   check('melody parses "910:6"', String(sv.callToneMelody).startsWith('910:6'));
+  // ---- Anytone structural/encoder anchors (D878 running-OEM audit 2026-12-21) ----
+  check('Anytone contact-map key: 3221581 private = BCD<<1 (0x06442B02)', contactMapKey(3221581, 0) === 0x06442b02);
+  check('Anytone contact-map key: TG 2 group = 0x05 (OEM capture)', contactMapKey(2, 1) === 0x05);
+  { const r = Buffer.from(OEM_NEW_CHANNEL); Buffer.from(' Kingman GMRS\0\0\0', 'latin1').copy(r, 35);
+    const c = parseAnytoneChannel(r, 1, 0); check('Anytone channel name keeps a leading space', c.name === ' Kingman GMRS');
+    check('Anytone channel no-op encode byte-identical (leading space, simplex TX field 0)', encodeAnytoneChannel(r, c).equals(r.subarray(0, 64))); }
+  { const hk = Buffer.alloc(0x360, 0xff); hk[0] = 1; hk[1] = 3; hk.fill(0, 2, 3); hk.writeUInt32LE(0xffffffff, 4); hk[8] = 0xff;   // OEM menu entry: +3 = 0xFF
+    check('Anytone hot keys: unchanged OEM menu entry keeps its 0xFF byte', encodeAnytoneHotKeys(parseAnytoneHotKeys(hk), hk).equals(hk)); }
 
   // Channel: custom CTCSS (byte index 51 + freq @0x10) and twoToneDecode @0x12 must survive round-trip.
   const rec = Buffer.alloc(64, 0x00); Buffer.from('VERIFY').copy(rec, 35);

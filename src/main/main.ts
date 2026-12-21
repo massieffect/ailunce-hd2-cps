@@ -22,6 +22,7 @@ import {
   type DM32Channel, type DM32Zone, type DM32ScanList, type DM32RadioId, type DM32Contact, type DM32QuickText, type DM32RxGroup, type DM32Vfo, type DM32RoamChannel,
 } from '../codeplug/dm32.js';
 import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
+import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -1531,191 +1532,26 @@ ipcMain.handle('radio:readAnytone', async () => {
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-ipcMain.handle('radio:writeAnytone', async (_e, payload: {
-  channels?: AnytoneChannel[]; contacts?: AnytoneContact[]; radioIds?: AnytoneRadioId[];
-  zones?: AnytoneZone[]; groupLists?: AnytoneGroupList[]; scanLists?: AnytoneScanList[];
-  settings?: Record<string, number | boolean | string>;
-  dtmf?: AnytoneDtmf[]; twoTone?: AnytoneTwoTone[]; fiveTone?: AnytoneFiveTone[]; aprs?: AnytoneAprs; talkAlias?: AnytoneTalkAlias; roamCh?: AnytoneRoamCh[];
-  roamZone?: Array<{ index: number; name: string; members: number[] }>;
-  encKeys?: Array<{ type: 'ARC4' | 'AES'; id: number; key: string }>;
-  basicEncCodes?: string[];
-  fm?: { channels: number[]; vfo: number };
-  dtmfSettings?: AnytoneDtmfSettings;
-  twoToneSettings?: AnytoneTwoToneSettings;
-  fiveToneSettings?: AnytoneFiveToneSettings;
-  offsetFreqs?: number[];
-  hotKeys?: AnytoneHotKey[];
-  sms?: string[];
-  statusMsgs?: string[];
-  alarm?: AnytoneAlarm;
-}) => {
+ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
-  // Encode each edited record against its raw baseline; write only records that actually changed.
-  const changed = (rec: Buffer, base: Buffer | undefined) => !base || Buffer.compare(rec, base.subarray(0, rec.length)) !== 0;
-  const chan = (payload.channels ?? []).map((c) => ({ rec: encodeAnytoneChannel(lp.rawCh.get(c.index) ?? Buffer.alloc(64, 0xff), c), addr: channelAddr(c.index), index: c.index }))
-    .filter((e) => changed(e.rec, lp.rawCh.get(e.index)));
-  // Per-channel extension (ch+0x2000): separate TX color code. Only write when the extension exists in the baseline.
-  const chExt = (payload.channels ?? []).filter((c) => lp.rawChExt.has(c.index))
-    .map((c) => ({ rec: encodeAnytoneChannelExt(lp.rawChExt.get(c.index)!, c), addr: channelAddr(c.index) + CHANNEL_EXT_OFFSET, index: c.index }))
-    .filter((e) => changed(e.rec, lp.rawChExt.get(e.index)));
-  const rids = (payload.radioIds ?? []).map((r) => ({ rec: encodeAnytoneRadioId(lp.rawRid.get(r.index) ?? Buffer.alloc(32, 0x00), r), addr: radioIdAddr(r.index), index: r.index }))
-    .filter((e) => changed(e.rec, lp.rawRid.get(e.index)));
-  const znames = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneName(lp.rawZname.get(z.index) ?? Buffer.alloc(32, 0x00), z.name), addr: zoneNameAddr(z.index), index: z.index }))
-    .filter((e) => changed(e.rec, lp.rawZname.get(e.index)));
-  const zlists = (payload.zones ?? []).map((z) => ({ rec: encodeAnytoneZoneList(z.members), addr: zoneListAddr(z.index) }));
-  const glists = (payload.groupLists ?? []).map((g) => ({ rec: encodeAnytoneGroupList(lp.rawGl.get(g.index) ?? Buffer.alloc(320, 0xff), g), addr: grouplistAddr(g.index), index: g.index }))
-    .filter((e) => changed(e.rec, lp.rawGl.get(e.index)));
-  const slists = (payload.scanLists ?? []).map((sl) => ({ rec: encodeAnytoneScanList(lp.rawSl.get(sl.index) ?? Buffer.alloc(192, 0xff), sl), addr: scanlistAddr(sl.index), index: sl.index }))
-    .filter((e) => changed(e.rec, lp.rawSl.get(e.index)));
-  const cts = (payload.contacts ?? []).map((c) => ({ rec: encodeAnytoneContact(lp.rawCt.get(c.index) ?? Buffer.alloc(100, 0x00), c), addr: CONTACT_BASE + c.index * CONTACT_STRIDE, index: c.index }))
-    .filter((e) => changed(e.rec, lp.rawCt.get(e.index)));
-  const dtmfW = (payload.dtmf ?? []).map((d) => ({ rec: encodeAnytoneDtmf(lp.rawDtmf.get(d.index) ?? Buffer.alloc(DTMF_STRIDE, 0x00), d), addr: DTMF_BASE + d.index * DTMF_STRIDE, index: d.index }))
-    .filter((e) => changed(e.rec, lp.rawDtmf.get(e.index)));
-  const ttW = (payload.twoTone ?? []).map((t) => ({ rec: encodeAnytoneTwoTone(lp.rawTwoTone.get(t.index) ?? Buffer.alloc(TWOTONE_STRIDE, 0x00), t), addr: TWOTONE_BASE + t.index * TWOTONE_STRIDE, index: t.index }))
-    .filter((e) => changed(e.rec, lp.rawTwoTone.get(e.index)));
-  const ftW = (payload.fiveTone ?? []).map((f) => ({ rec: encodeAnytoneFiveTone(lp.rawFiveTone.get(f.index) ?? Buffer.alloc(FIVETONE_STRIDE, 0x00), f), addr: FIVETONE_BASE + f.index * FIVETONE_STRIDE, index: f.index }))
-    .filter((e) => changed(e.rec, lp.rawFiveTone.get(e.index)));
-  const isGd = (lp.model ?? '').includes('878S');   // GD-AT10G idents "D878S" (hoisted; also used for AES below)
-  // ⚠️ GD flash-sector hazard (HW-proven 2026-11-30): on the GD-AT10G, committing a targeted write to any block
-  // in the 0x02501000–0x02501fff sector (APRS 0x02501000, analog-APRS 0x02501200, Talk Alias / ext 0x02501400)
-  // ERASES the whole sector and, with it, the General settings region at 0x02500000 — a one-block Talk-Alias
-  // write wiped 1311 bytes of general settings to 0xff. The GD has no independent ext-settings element there
-  // (reads are real flash, but isolated writes trigger a cross-page erase). General-region writes (0x02500000)
-  // are self-contained and safe. So on the GD we write ONLY the general region in this sector and skip the
-  // ext-sector regions. (On the Anytone 878UV2 the erase granularity is per-page, so these stay enabled there.)
-  const settingsRegion = payload.settings ? encodeAnytoneSettings(lp.settings, payload.settings) : undefined;
-  const aprsRegion = (payload.aprs && !isGd) ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
-  const talkAliasRegion = (payload.talkAlias && lp.rawTalkAlias && !isGd) ? encodeAnytoneTalkAlias(lp.rawTalkAlias, payload.talkAlias) : undefined;
-  const extSectorSkipped = isGd && (!!payload.aprs || !!payload.talkAlias);   // surfaced to the user in the write summary
-  // Zone-hide bitmap: rebuild over the baseline from every zone's hidden flag; skip the write if unchanged.
-  const zoneHiddenNew = payload.zones ? encodeZoneHidden(lp.rawZoneHidden, payload.zones) : undefined;
-  const zoneHidden = zoneHiddenNew && changed(zoneHiddenNew, lp.rawZoneHidden) ? zoneHiddenNew : undefined;
-  const roamChW = (payload.roamCh ?? []).map((c) => ({ rec: encodeAnytoneRoamCh(lp.rawRoamCh.get(c.index) ?? Buffer.alloc(ROAMCH_STRIDE, 0x00), c), addr: ROAMCH_BASE + c.index * ROAMCH_STRIDE, index: c.index }))
-    .filter((e) => changed(e.rec, lp.rawRoamCh.get(e.index)));
-  const roamZoneW = (payload.roamZone ?? []).map((z) => ({ rec: encodeAnytoneRoamZone(lp.rawRoamZone.get(z.index) ?? Buffer.alloc(ROAMZONE_STRIDE, 0xff), z), addr: ROAMZONE_BASE + z.index * ROAMZONE_STRIDE, index: z.index }))
-    .filter((e) => changed(e.rec, lp.rawRoamZone.get(e.index)));
-  // Encryption keys: slot = key id (ARC4 id 0 → slot 0). Records written over their baseline (new slots
-  // start zero-filled, matching qdmr); both key bitmaps are REBUILT (SET=present) so the factory all-0xFF
-  // normalizes and deleted keys drop out. A type's bitmap is only touched when that type is in play.
-  const encIn = payload.encKeys ?? [];
-  const arc4In = encIn.filter((k) => k.type === 'ARC4');
-  const aesIn = encIn.filter((k) => k.type === 'AES');
-  const arc4W = arc4In.map((k) => ({ rec: encodeAnytoneArc4(lp.rawArc4.get(k.id) ?? Buffer.alloc(ARC4_STRIDE, 0x00), k), addr: ARC4_BASE + k.id * ARC4_STRIDE, index: k.id }))
-    .filter((e) => changed(e.rec, lp.rawArc4.get(e.index)));
-  const encEdited = payload.encKeys !== undefined;
-  // AES key write is model-specific:
-  //  • GD-AT10G ("878S"): HW-proven 2026-11-29 — bank at GD_AES_BASE (0x024c8000), NO bitmap, and writing the
-  //    region PAGE-ERASES the whole 0x1000 page, so we must rewrite EVERY present key in one session whenever
-  //    the key set changes (else the others are wiped). Keys are raw hex, same [id+1][key][len@0x22] record.
-  //  • Other models (Anytone 878UV2 etc.): AES write not yet HW-verified — stay disabled and warn, so a write
-  //    can't silently fail or corrupt (on the Anytone 0x024c4000 is the real bank, but it's unproven here).
-  type AesEdit = { rec: Buffer; addr: number; index: number };
-  const aesRec = (k: { id: number; key: string }, base: number): AesEdit =>
-    ({ rec: encodeAnytoneAes(lp.rawAes.get(k.id) ?? Buffer.alloc(AES_STRIDE, 0x00), k, isGd), addr: base + k.id * AES_STRIDE, index: k.id });  // GD left-aligns the key
-  // Did the AES key set change vs the baseline on the radio?
-  const aesChanged = encEdited && (aesIn.length !== lp.rawAes.size
-    || aesIn.some((k) => changed(aesRec(k, 0).rec, lp.rawAes.get(k.id))));
-  let aesW: AesEdit[] = [];
-  let aesBlocked = false;
-  const aesBitmap = undefined;                                    // GD has no bitmap; non-GD write is disabled
-  if (isGd) {
-    if (aesChanged) aesW = aesIn.map((k) => aesRec(k, GD_AES_BASE));  // page-safe: ALL present keys together
-  } else {
-    aesBlocked = encEdited && aesIn.some((k) => changed(aesRec(k, AES_BASE).rec, lp.rawAes.get(k.id)));
-    void AES_BITMAP;
-  }
-  const basicEncRegion = payload.basicEncCodes ? ((r) => changed(r, lp.rawBasicEnc) ? r : undefined)(encodeBasicEncCodes(payload.basicEncCodes)) : undefined;
-  const arc4Bitmap = encEdited && (arc4In.length > 0 || lp.rawArc4.size > 0) ? { addr: ARC4_BITMAP, bm: encodeEncBitmap(arc4In.map((k) => k.id), 0x20) } : undefined;
-  const dtmfSetRegion = payload.dtmfSettings ? ((r) => changed(r, lp.rawDtmfSet) ? r : undefined)(encodeAnytoneDtmfSettings(lp.rawDtmfSet, payload.dtmfSettings)) : undefined;
-  const twoToneSetRegion = payload.twoToneSettings ? ((r) => changed(r, lp.rawTwoToneSet) ? r : undefined)(encodeAnytoneTwoToneSettings(lp.rawTwoToneSet, payload.twoToneSettings)) : undefined;
-  const fiveToneSetRegion = payload.fiveToneSettings ? ((r) => changed(r, lp.rawFiveToneSet) ? r : undefined)(encodeAnytoneFiveToneSettings(lp.rawFiveToneSet, payload.fiveToneSettings)) : undefined;
-  const offsetFreqRegion = payload.offsetFreqs ? ((r) => changed(r, lp.rawOffsetFreq) ? r : undefined)(encodeAnytoneOffsetFreqs(payload.offsetFreqs)) : undefined;
-  const hotKeyRegion = payload.hotKeys ? ((r) => changed(r, lp.rawHotKey) ? r : undefined)(encodeAnytoneHotKeys(payload.hotKeys)) : undefined;
-  // Prefab SMS: dense rebuild. Write changed text blocks for slots 0..N-1, clear text of slots that were present
-  // but are now beyond the new count, plus the inverted bytemap and the display-order index list.
-  let smsText: Array<{ rec: Buffer; addr: number }> | undefined, smsBytemap: Buffer | undefined, smsIndex: Buffer | undefined;
-  if (payload.sms) {
-    const list = payload.sms.slice(0, SMS_COUNT);
-    const prevMax = Math.max(0, ...Array.from(lp.rawSms.keys()).map((k) => k + 1));
-    const edits: Array<{ rec: Buffer; addr: number }> = [];
-    // The radio does NOT preserve un-rewritten bank text once the bytemap changes (HW-verified), so write
-    // EVERY present slot's text (like qdmr), and clear any slot that was present but is now removed.
-    for (let n = 0; n < Math.max(list.length, prevMax); n++) {
-      if (n < list.length) edits.push({ rec: encodeSmsText(list[n]), addr: smsMsgAddr(n) });
-      else if (lp.rawSms.has(n)) edits.push({ rec: Buffer.alloc(SMS_MSG_STRIDE, 0x00), addr: smsMsgAddr(n) });
-    }
-    smsText = edits.length ? edits : undefined;
-    smsBytemap = encodeSmsBytemap(list.length);
-    smsIndex = encodeSmsIndex(list.length);
-  }
-  let statusMsgRegion: Buffer | undefined, statusMsgBitmap: Buffer | undefined;
-  if (payload.statusMsgs) {
-    const sl = payload.statusMsgs.slice(0, STATUSMSG_COUNT);
-    const reg = encodeStatusMsgRegion(sl); const bm = encodeStatusMsgBitmap(sl.length);
-    statusMsgRegion = changed(reg, lp.rawStatusMsg) ? reg : undefined;
-    statusMsgBitmap = changed(bm, lp.rawStatusMsgBm.subarray(0, bm.length)) ? bm : undefined;
-  }
-  const alarmRegion = payload.alarm ? ((r) => changed(r, lp.rawAlarm) ? r : undefined)(encodeAnytoneAlarm(lp.rawAlarm, payload.alarm)) : undefined;
-  const alarmExtRegion = payload.alarm ? ((r) => changed(r, lp.rawAlarmExt) ? r : undefined)(encodeAnytoneAlarmExt(lp.rawAlarmExt, payload.alarm)) : undefined;
-  // FM broadcast: dense rebuild — slot i = channel i's freq (BCD), remaining slots zeroed; bitmap = first N bits.
-  let fmRegion: Buffer | undefined, fmBitmap: Buffer | undefined, fmVfo: Buffer | undefined;
-  if (payload.fm) {
-    const chs = payload.fm.channels ?? [];
-    const region = Buffer.alloc(FM_COUNT * FM_STRIDE, 0x00);
-    chs.forEach((mhz, i) => { if (i < FM_COUNT) mhzToFmBcd(mhz).copy(region, i * FM_STRIDE); });
-    fmRegion = changed(region, lp.rawFmRegion) ? region : undefined;
-    fmBitmap = encodeFmBitmap(chs.map((_, i) => i));              // first N slots valid
-    const vfo = mhzToFmBcd(payload.fm.vfo ?? 0);
-    fmVfo = changed(vfo, lp.rawFmVfo) ? vfo : undefined;
-  }
+  const plan = planAnytoneWrite(lp, payload);
+  const { aesBlocked, extSectorSkipped, wrote } = plan;
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload({ channels: chan, chExt, radioIds: rids, zoneNames: znames, zoneLists: zlists, groupLists: glists, scanLists: slists, contacts: cts, dtmf: dtmfW, twoTone: ttW, fiveTone: ftW, roamCh: roamChW, roamZone: roamZoneW, arc4: arc4W, aes: aesW, basicEncRegion, arc4Bitmap, aesBitmap, dtmfSetRegion, twoToneSetRegion, fiveToneSetRegion, offsetFreqRegion, hotKeyRegion, smsText, smsBytemap, smsIndex, statusMsgRegion, statusMsgBitmap, alarmRegion, alarmExtRegion, fmRegion, fmBitmap, fmVfo, aprsRegion, talkAliasRegion, zoneHidden, settingsRegion },
+    await s.upload(plan.edits,
       (label, done, total) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total }));
     await s.close(); s = null;
-    if (settingsRegion) lp.settings = settingsRegion;
-    // refresh baselines so a second write diffs against what's now on the radio
-    for (const e of chan) lp.rawCh.set(e.index, e.rec);
-    for (const e of rids) lp.rawRid.set(e.index, e.rec);
-    for (const e of znames) lp.rawZname.set(e.index, e.rec);
-    for (const e of glists) lp.rawGl.set(e.index, e.rec);
-    for (const e of slists) lp.rawSl.set(e.index, e.rec);
-    for (const e of cts) lp.rawCt.set(e.index, e.rec);
-    for (const e of dtmfW) lp.rawDtmf.set(e.index, e.rec);
-    for (const e of ttW) lp.rawTwoTone.set(e.index, e.rec);
-    for (const e of ftW) lp.rawFiveTone.set(e.index, e.rec);
-    if (aprsRegion) lp.rawAprs = aprsRegion;
-    if (talkAliasRegion) lp.rawTalkAlias = talkAliasRegion;
-    if (zoneHidden) lp.rawZoneHidden = zoneHidden;
-    for (const e of chExt) lp.rawChExt.set(e.index, e.rec);
-    for (const e of roamChW) lp.rawRoamCh.set(e.index, e.rec);
-    for (const e of roamZoneW) lp.rawRoamZone.set(e.index, e.rec);
-    for (const e of arc4W) lp.rawArc4.set(e.index, e.rec);
-    if (isGd && aesW.length) { lp.rawAes.clear(); for (const e of aesW) lp.rawAes.set(e.index, e.rec); }  // GD page-safe: baseline = exactly what we wrote
-    else for (const e of aesW) lp.rawAes.set(e.index, e.rec);
-    if (basicEncRegion) lp.rawBasicEnc = basicEncRegion;
-    if (encEdited) { lp.encKeys = encIn.map((k) => ({ slot: k.id, id: k.id, key: k.key, type: k.type })); }  // refresh baseline key set (slot=id)
-    if (fmRegion) lp.rawFmRegion = fmRegion;
-    if (fmVfo) lp.rawFmVfo = fmVfo;
-    if (dtmfSetRegion) lp.rawDtmfSet = dtmfSetRegion;
-    if (twoToneSetRegion) lp.rawTwoToneSet = twoToneSetRegion;
-    if (fiveToneSetRegion) lp.rawFiveToneSet = fiveToneSetRegion;
-    if (offsetFreqRegion) lp.rawOffsetFreq = offsetFreqRegion;
-    if (hotKeyRegion) lp.rawHotKey = hotKeyRegion;
-    if (payload.sms) { lp.rawSms.clear(); payload.sms.slice(0, SMS_COUNT).forEach((t, i) => lp.rawSms.set(i, encodeSmsText(t))); }
-    if (statusMsgRegion) lp.rawStatusMsg = statusMsgRegion;
-    if (statusMsgBitmap) lp.rawStatusMsgBm = statusMsgBitmap;
-    if (alarmRegion) lp.rawAlarm = alarmRegion;
-    if (alarmExtRegion) lp.rawAlarmExt = alarmExtRegion;
-    const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
+    plan.refresh();
     const warnings: string[] = [];
     if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);
     if (extSectorSkipped) warnings.push(`APRS / Talk Alias settings were NOT written on this Radioddity GD-AT10G. On the GD those live in a flash sector that shares an erase block with the main settings, so writing them in isolation would wipe your General Settings. They're kept in the codeplug; all other settings wrote normally.`);
-    return { ok: true, wrote, warnings };
+    // structural lists after the write (slots allocated, contacts compacted) — the renderer re-keys its editors from these
+    const refreshed = { channels: lp.channels, contacts: lp.contacts, radioIds: lp.radioIds, zones: lp.zones, groupLists: lp.groupLists, scanLists: lp.scanLists, hotKeys: lp.hotKeys };
+    return { ok: true, wrote, warnings, refreshed };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };

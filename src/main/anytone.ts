@@ -468,7 +468,14 @@ export class AnytoneSession {
     progress?: (label: string, done: number, total: number) => void,
   ): Promise<void> {
     await this.ident();
-    this.recorder = new Map<number, number>();   // phase 1: record every byte the edits change (no radio I/O)
+    const patch = await this.recordEdits(edits, progress);
+    await this.flushBlocks(patch, progress);
+    await this.end();
+  }
+
+  /** Phase 1 of a write: RECORD every byte the edits change (addr → byte). No radio I/O. */
+  async recordEdits(edits: Parameters<AnytoneSession['upload']>[0], progress?: (label: string, done: number, total: number) => void): Promise<Map<number, number>> {
+    this.recorder = new Map<number, number>();
     try {
     if (edits.settingsRegion) { const r = edits.settingsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(SETTINGS_ADDR + o, r.subarray(o, o + 16)); progress?.('Settings', o + 16, r.length); } }
     const aligned: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
@@ -514,7 +521,24 @@ export class AnytoneSession {
     if (edits.alarmRegion) { await this.writeAligned(ALARM_BASE, edits.alarmRegion); progress?.('Alarm', 1, 1); }
     if (edits.alarmExtRegion) { await this.writeAligned(ALARMEXT_BASE, edits.alarmExtRegion); progress?.('Alarm ext', 1, 1); }
     } finally { var patch = this.recorder; this.recorder = null; }
-    await this.flushBlocks(patch!, progress);
+    return patch!;
+  }
+
+  /** D878 flash erase unit: channel banks were proven to erase 16 KB at a time (2026-12-21 HW test #2) — use 16 KB everywhere. */
+  static readonly ERASE_UNIT = 0x4000;
+  static unitsOf(patch: Map<number, number>): number[] { const U = AnytoneSession.ERASE_UNIT; return Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % U)))).sort((x, y) => x - y); }
+  /** Read whole erase units (do this in its OWN session — HW test #2 lost data when reads preceded writes in one session). */
+  async readUnits(units: number[], progress?: (label: string, done: number, total: number) => void): Promise<Map<number, Buffer>> {
+    const img = new Map<number, Buffer>(); await this.ident();
+    for (let k = 0; k < units.length; k++) { img.set(units[k], await this.readRegion(units[k], AnytoneSession.ERASE_UNIT)); progress?.('Reading flash blocks', k + 1, units.length); }
+    return img;
+  }
+  /** Write patched erase units: a fresh session, NO reads, each unit completely, ascending, once (the OEM's proven pattern). */
+  async writeUnits(img: Map<number, Buffer>, patch: Map<number, number>, progress?: (label: string, done: number, total: number) => void, alreadyIdent = false): Promise<void> {
+    const U = AnytoneSession.ERASE_UNIT; if (!alreadyIdent) await this.ident();
+    for (const [a, v] of patch) { const b = img.get(a - (a % U)); if (!b) throw new Error('unit not read: 0x' + (a - (a % U)).toString(16)); b[a % U] = v; }
+    const units = Array.from(img.keys()).sort((x, y) => x - y); const total = units.length * (U / 16); let done = 0;
+    for (const base of units) { const b = img.get(base)!; for (let o = 0; o < U; o += 16) { await this.rawWriteBlock(base + o, b.subarray(o, o + 16)); if (++done % 64 === 0) progress?.('Writing flash blocks', done, total); } }
     await this.end();
   }
 
@@ -525,7 +549,7 @@ export class AnytoneSession {
    * edits, then write all 512 16-byte chunks of each block in address order.
    */
   private async flushBlocks(patch: Map<number, number>, progress?: (label: string, done: number, total: number) => void): Promise<void> {
-    const BLK = 0x2000;
+    const BLK = AnytoneSession.ERASE_UNIT;
     const blocks = Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % BLK)))).sort((x, y) => x - y);
     const img = new Map<number, Buffer>();
     for (let k = 0; k < blocks.length; k++) { img.set(blocks[k], await this.readRegion(blocks[k], BLK)); progress?.('Reading flash blocks', k + 1, blocks.length); }

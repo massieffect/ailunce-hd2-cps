@@ -1547,9 +1547,23 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
   const { aesBlocked, extSectorSkipped, wrote } = plan;
   let s: AnytoneSession | null = null;
   try {
+    // Erase-safe write (D878 incidents 2026-12-21): session 1 READS every touched 16 KB erase unit, then the radio restarts;
+    // session 2 WRITES each unit completely, ascending, once, with no reads — the OEM's proven pattern.
+    const prog = (label: string, done: number, total: number) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total });
     s = await AnytoneSession.open(toCu(hit.path));
-    await s.upload(plan.edits,
-      (label, done, total) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total }));
+    const patch = await s.recordEdits(plan.edits, prog);
+    const units = AnytoneSession.unitsOf(patch);
+    const img = await s.readUnits(units, prog);
+    try { await s.end(); } catch { /* ignore */ }
+    await s.close(); s = null;
+    let opened = false;
+    for (let t = 0; t < 30 && !opened; t++) {   // the radio re-enumerates after END: wait for it, then a fresh write-only session
+      await new Promise((r) => setTimeout(r, 2000));
+      const again = findRadioPort(await SerialPort.list()); if (!again) continue;
+      try { s = await AnytoneSession.open(toCu(again.path)); await s.ident(); opened = true; } catch { try { await s?.close(); } catch { /* ignore */ } s = null; }
+    }
+    if (!s) throw new Error('radio did not come back after the read pass — nothing was written');
+    await s.writeUnits(img, patch, prog, true);
     await s.close(); s = null;
     plan.refresh();
     const warnings: string[] = [];

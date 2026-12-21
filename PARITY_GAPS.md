@@ -67,6 +67,13 @@ ascending, once (`rawWriteBlock`; no reads once writing starts). Harness `at878_
 model (entering/re-entering a block or writing after a read blanks it): the OLD pattern loses 11,556 bytes from channel bank 0 (the
 incident's signature); the new pattern loses 0, its structural regions stay byte-identical to the OEM, and a settings + ext + structural
 write gives the same final image with the erase model on or off. No-op writes nothing.
+**HW test #2 (owner OK, 2026-12-21):** with whole-8 KB rewrites, settings / ext / contacts / index list / ID map / zone lists all wrote
+correctly — but channel EXTENSION blocks were blanked: writing bank 1's records (0x840000) blanked 0x842000 (so channel banks erase in
+16 KB units), and bank 0's extensions were lost even though they were rewritten right after the records in OEM order — the one
+difference from the proven OEM-order restore was READS earlier in the same session. Radio restored byte-identical (71,876 bytes and all
+eleven 8 KB blocks compared, 0 diffs). **Change:** erase unit = 16 KB; reads happen in their OWN session, then (after the radio restarts)
+a fresh write-only session rewrites each unit completely, ascending, once (`recordEdits` → `readUnits` → `writeUnits`). Harness
+(`FLOW=two`, 16 KB erase model): OEM-identical, 0 bytes lost. Writes stay disabled until HW test #3.
 
 ## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
 Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile

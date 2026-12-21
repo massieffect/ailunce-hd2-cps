@@ -121,6 +121,8 @@ export class AnytoneSession {
   private port: SerialPort;
   private buf: Buffer = Buffer.alloc(0);
   firmware = ''; // firmware string from ident bytes 9-15, e.g. "V101"
+  /** While set, write primitives only RECORD bytes (addr→byte) — upload() then rewrites whole 8 KB flash blocks (see flushBlocks). */
+  private recorder: Map<number, number> | null = null;
   model = '';    // model string from ident bytes 1-9, e.g. "878UV2" / "878S"
 
   private constructor(port: SerialPort) {
@@ -200,6 +202,11 @@ export class AnytoneSession {
   /** Write one 16-byte block at a radio address. */
   async writeBlock(addr: number, data: Buffer): Promise<void> {
     if (data.length !== 16) throw new Error(`writeBlock needs 16B, got ${data.length}`);
+    if (this.recorder) { for (let i = 0; i < 16; i++) this.recorder.set(addr + i, data[i]); return; }
+    return this.rawWriteBlock(addr, data);
+  }
+  /** The serial write of one 16-byte block (no recording). Only flushBlocks and explicit restore tools should call it. */
+  async rawWriteBlock(addr: number, data: Buffer): Promise<void> {
     const msg = Buffer.alloc(22);
     msg[0] = 0x57 /* 'W' */; msg.writeUInt32BE(addr >>> 0, 1); msg[5] = 0x10; data.copy(msg, 6);
     let sum = 0; for (let i = 1; i <= 21; i++) sum = (sum + msg[i]) & 0xff;
@@ -218,6 +225,7 @@ export class AnytoneSession {
   }
   /** Write bytes at an arbitrary address: read-modify-write the overlapping 16B-aligned blocks (for 100B contacts). */
   private async writeBytesAt(addr: number, bytes: Buffer): Promise<void> {
+    if (this.recorder) { for (let i = 0; i < bytes.length; i++) this.recorder.set(addr + i, bytes[i]); return; }   // no read between writes (it re-arms the radio's block erase)
     const start = addr - (addr % 16);
     const end = Math.ceil((addr + bytes.length) / 16) * 16;
     const region = await this.readRegion(start, end - start);  // current bytes (preserves neighbor fragments)
@@ -460,6 +468,8 @@ export class AnytoneSession {
     progress?: (label: string, done: number, total: number) => void,
   ): Promise<void> {
     await this.ident();
+    this.recorder = new Map<number, number>();   // phase 1: record every byte the edits change (no radio I/O)
+    try {
     if (edits.settingsRegion) { const r = edits.settingsRegion; for (let o = 0; o < r.length; o += 16) { await this.writeBlock(SETTINGS_ADDR + o, r.subarray(o, o + 16)); progress?.('Settings', o + 16, r.length); } }
     const aligned: Array<[string, Array<{ rec: Buffer; addr: number }>]> = [
       ['Channels', edits.channels ?? []], ['Channel ext', edits.chExt ?? []], ['Radio IDs', edits.radioIds ?? []],
@@ -503,6 +513,24 @@ export class AnytoneSession {
     if (edits.statusMsgBitmap) { await this.writeAligned(STATUSMSG_BITMAP, edits.statusMsgBitmap); progress?.('Status msg bitmap', 1, 1); }
     if (edits.alarmRegion) { await this.writeAligned(ALARM_BASE, edits.alarmRegion); progress?.('Alarm', 1, 1); }
     if (edits.alarmExtRegion) { await this.writeAligned(ALARMEXT_BASE, edits.alarmExtRegion); progress?.('Alarm ext', 1, 1); }
+    } finally { var patch = this.recorder; this.recorder = null; }
+    await this.flushBlocks(patch!, progress);
     await this.end();
+  }
+
+  /**
+   * Write recorded bytes the only way this radio's flash tolerates (D878 incident 2026-12-21): it erases an 8 KB block when a write
+   * enters / re-enters it, so a partial or interleaved write blanks the rest of the block. Like the OEM, each touched block is
+   * rewritten completely, ascending, exactly once: READ every touched block first (no reads once writing starts), apply the
+   * edits, then write all 512 16-byte chunks of each block in address order.
+   */
+  private async flushBlocks(patch: Map<number, number>, progress?: (label: string, done: number, total: number) => void): Promise<void> {
+    const BLK = 0x2000;
+    const blocks = Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % BLK)))).sort((x, y) => x - y);
+    const img = new Map<number, Buffer>();
+    for (let k = 0; k < blocks.length; k++) { img.set(blocks[k], await this.readRegion(blocks[k], BLK)); progress?.('Reading flash blocks', k + 1, blocks.length); }
+    for (const [a, v] of patch) img.get(a - (a % BLK))![a % BLK] = v;
+    const total = blocks.length * (BLK / 16); let done = 0;
+    for (const base of blocks) { const b = img.get(base)!; for (let o = 0; o < BLK; o += 16) { await this.rawWriteBlock(base + o, b.subarray(o, o + 16)); if (++done % 64 === 0) progress?.('Writing flash blocks', done, total); } }
   }
 }

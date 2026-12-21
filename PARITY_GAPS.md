@@ -61,6 +61,12 @@ Restored byte-identical (71,876 bytes compared, 0 diffs) by replaying the OEM's 
 backup bytes (`~/massi-config/tools/at878_oemreplay_restore.mts`). ⚠ The released v1.0.15 Anytone write path has the same weakness
 (e.g. settings then Talk Alias/APRS in one session) — the old "GD-only sector hazard / 878UV2 per-page" note was WRONG. Fix in progress:
 upload must copy the OEM region pattern (full baseline read of each region, whole-region ascending rewrite, no reads mid-write).
+**Fix implemented (writes still disabled pending HW proof):** `AnytoneSession.upload()` now RECORDS every changed byte, then
+`flushBlocks()` reads each touched 8 KB block in full (all reads first), applies the edits, and rewrites each block completely,
+ascending, once (`rawWriteBlock`; no reads once writing starts). Harness `at878_struct_harness.mts` now simulates the D878 erase
+model (entering/re-entering a block or writing after a read blanks it): the OLD pattern loses 11,556 bytes from channel bank 0 (the
+incident's signature); the new pattern loses 0, its structural regions stay byte-identical to the OEM, and a settings + ext + structural
+write gives the same final image with the erase model on or off. No-op writes nothing.
 
 ## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
 Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile

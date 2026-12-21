@@ -1553,11 +1553,13 @@
       </section>
       <section id="view-anyAlarm" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Alarm Setting</h2>
-          <span class="muted" style="font-size:12px">Emergency alarm — analog & digital</span></div>
-        <div class="sec">Analog Alarm</div>
-        <div id="anyAlarmAnalog" class="form4" style="max-width:720px"></div>
-        <div class="sec">Digital Alarm</div>
-        <div id="anyAlarmDigital" class="form4" style="max-width:720px"></div>
+          <span class="muted" style="font-size:12px">Emergency Information</span></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(340px,480px));gap:16px 24px;align-items:start">
+          <fieldset class="v1-oem-grp"><legend>Analog Alarm</legend><div id="anyAlarmAnalog" class="form4" style="grid-template-columns:auto auto"></div></fieldset>
+          <fieldset class="v1-oem-grp"><legend>Digital Alarm</legend><div id="anyAlarmDigital" class="form4" style="grid-template-columns:auto auto"></div></fieldset>
+          <fieldset class="v1-oem-grp"><legend>Work Alone</legend><div id="anyAlarmWork" class="form4" style="grid-template-columns:auto auto"></div></fieldset>
+          <div id="anyAlarmManDown" class="form4" style="grid-template-columns:auto auto;padding-top:8px"></div>
+        </div>
       </section>
       <section id="view-anyStatus" hidden>
         <div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Status Message</h2>

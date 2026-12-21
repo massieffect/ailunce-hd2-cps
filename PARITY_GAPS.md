@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Emergency Information (Analog Alarm / Digital Alarm / Work Alone), Embedded Message (Local Information), Hot Key Set (Analog
+Embedded Message (Local Information), Hot Key Set (Analog
 Quick Call / State Information / Hot Key tabs), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
@@ -184,6 +184,14 @@ byte, 0xFF-terminated (`dtmfM1..16`). **Special Call has NO storage**: Calling T
 Page laid out as the OEM dialog (left column order + DTMF Encode frame). Probe: every field Massi encoded displayed identically in
 the OEM; no-op = 0 bytes; 4 `npm run verify` anchors. Cosmetic: OEM timing fields are dropdowns, Massi uses number inputs (same
 bytes). Open: the OEM write also cleared **General 0x4E** 1→0 (unmapped in Massi) — identify the control.
+**✅ Alarm Setting (OEM "Emergency Information") — 1:1 (2026-12-21):** byte map (qdmr's, 0x024c1400 + ext 0x024c1440) PROVEN by 3
+OEM-display rounds of Massi-encoded images — every field shows exactly. Page rebuilt as the OEM dialog: Analog Alarm / Digital
+Alarm / Work Alone groups + Man Down & Man Down Delay (General 0x24/0x4F), OEM labels, OEM option lists (english.ini 2630–2636,
+30230–30235): Analog Emergency Alarm = Alarm / Transpond+Backgound / Transpond+Alarm / Both; Digital = Alarm / Transpond+Backgound /
+Transpond+NoLocalAlarm / Transpond+LocalAlarm; ENI Type = None/DTMF/5Tone; Send Select 0 Assigned / 1 Selected Channel; Cycle
+0 = Continuous; Call Type Private/Group/All; voice switch = raw+1 minutes, **area switch = raw+1 SECONDS** (qdmr said minutes);
+mic switch = Key / Voice Transmit; Emergency Channel = channel by slot; Emergency ID = entry number. OEM greying: Emergency ID +
+TX/RX off when ENI = None, Alarm Time only for "Alarm", Emergency Channel off for Selected Channel. No-op = 0 bytes.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

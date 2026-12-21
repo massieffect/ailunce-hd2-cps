@@ -765,49 +765,68 @@ function renderAnyStatus(): void {
 document.getElementById('anyStatus-add')?.addEventListener('click', () => { anyStatus.push(''); anyStatusDirty = true; renderAnyStatus(); });
 // ---- Alarm Setting ----
 let anyAlarm: any = {}; let anyAlarmDirty = false;
-const AL_ANACTION: [number, string][] = [[0, 'None'], [1, 'Background'], [2, 'TX Alarm'], [3, 'Both']];
-const AL_ENC: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '5-Tone']];
-const AL_DIGACTION: [number, string][] = [[0, 'None'], [1, 'Background'], [2, 'Non-Local'], [3, 'Local']];
+// OEM "Emergency Information" dialog (Alarm Setting). Labels/option lists = english.ini 2600–2636 / 30230–30250 / 330220–2;
+// every index below was proven by OEM display of Massi-encoded fake-radio images (3 rounds, 2026-12-21).
+const AL_ANACTION: [number, string][] = [[0, 'Alarm'], [1, 'Transpond+Backgound'], [2, 'Transpond+Alarm'], [3, 'Both']];
+const AL_ENC: [number, string][] = [[0, 'None'], [1, 'DTMF'], [2, '5Tone']];
+const AL_DIGACTION: [number, string][] = [[0, 'Alarm'], [1, 'Transpond+Backgound'], [2, 'Transpond+NoLocalAlarm'], [3, 'Transpond+LocalAlarm']];
 const AL_CALLTYPE: [number, string][] = [[0, 'Private Call'], [1, 'Group Call'], [2, 'All Call']];
+const AL_SENDSEL: [number, string][] = [[0, 'Assigned Channel'], [1, 'Selected Channel']];
+const AL_MIC: [number, string][] = [[0, 'Key'], [1, 'Voice Transmit']];
 function renderAnyAlarm(): void {
-  const an = document.getElementById('anyAlarmAnalog'), dg = document.getElementById('anyAlarmDigital'); if (!an || !dg) return;
-  if (!anyAlarm) { an.innerHTML = '<div class="placeholder">Read the radio to load alarm settings.</div>'; dg.innerHTML = ''; return; }
-  const s = anyAlarm;
-  const sel = (f: string, o: [number, string][], v: any) => `<select data-af="${f}">${o.map(([val, lab]) => `<option value="${val}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
-  const num = (f: string, v: any, max = 255, min = 0) => `<input type="number" min="${min}" max="${max}" data-af="${f}" value="${v ?? 0}" style="width:80px">`;
-  const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-af="${f}"${v ? ' checked' : ''}></span>`;
+  const an = document.getElementById('anyAlarmAnalog'), dg = document.getElementById('anyAlarmDigital'), wa = document.getElementById('anyAlarmWork'), md = document.getElementById('anyAlarmManDown');
+  if (!an || !dg) return;
+  const s = Object.assign({ anAction: 0, anEncType: 0, anEmergencyIndex: 0, anDurationSec: 0, anTxSec: 0, anRxSec: 0, anChannelSelected: false, anChannelIndex: 0, anRepetitions: 0,
+    digAction: 0, digDurationSec: 0, digTxSec: 0, digRxSec: 0, digChannelSelected: false, digChannelIndex: 0, digRepetitions: 0, digVoiceMin: 1, digAreaMin: 1, digVox: false, digRxAlarm: false, callType: 0, destination: 0 }, anyAlarm ?? {});
+  anyAlarm = s;   // settings screen renders up front (rule) with OEM defaults; filled on Read
+  const opts = (o: [number, string][], v: any) => (o.some(([c]) => c === Number(v)) ? o : [...o, [Number(v), String(v)] as [number, string]]);
+  const sel = (f: string, o: [number, string][], v: any, dis = false) => `<select data-af="${f}"${dis ? ' disabled' : ''}>${opts(o, v).map(([val, lab]) => `<option value="${val}" ${val === Number(v) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+  const range = (a: number, b: number, unit = '') => Array.from({ length: b - a + 1 }, (_, i) => [a + i, `${a + i}${unit}`] as [number, string]);
+  const cyc: [number, string][] = [[0, 'Continuous'], ...range(1, 255)];
+  const chOpts = (channels as any[]).filter((c) => c._k != null && c._k < 100000).map((c) => [c._k, String(c.name ?? c._k + 1)] as [number, string]);
+  const idOpts: [number, string][] = range(0, Number(s.anEncType) === 2 ? 99 : 15).map(([i]) => [i, String(i + 1)]);
+  const chk = (f: string, v: boolean, lab: string) => `<label style="grid-column:1/-1;display:flex;gap:6px;align-items:center"><input type="checkbox" data-af="${f}"${v ? ' checked' : ''}>${lab}</label>`;
+  const eniOff = Number(s.anEncType) === 0;
   an.innerHTML = [
-    fieldRow('Action', sel('anAction', AL_ANACTION, s.anAction)),
-    fieldRow('Encode Type', sel('anEncType', AL_ENC, s.anEncType)),
-    fieldRow('Emergency ID Index', num('anEmergencyIndex', s.anEmergencyIndex)),
-    fieldRow('Alarm Duration [s]', num('anDurationSec', s.anDurationSec)),
-    fieldRow('TX Duration [s]', num('anTxSec', s.anTxSec)),
-    fieldRow('RX Duration [s]', num('anRxSec', s.anRxSec)),
-    fieldRow('Use Selected Channel', chk('anChannelSelected', s.anChannelSelected)),
-    fieldRow('Channel Index', num('anChannelIndex', s.anChannelIndex, 65535)),
-    fieldRow('Repeat (0 = continuous)', num('anRepetitions', s.anRepetitions)),
+    fieldRow('Emergency Alarm', sel('anAction', AL_ANACTION, s.anAction)),
+    fieldRow('ENI Type Select', sel('anEncType', AL_ENC, s.anEncType)),
+    fieldRow('Emergency ID', sel('anEmergencyIndex', idOpts, s.anEmergencyIndex, eniOff)),
+    fieldRow('Alarm Time[s]', sel('anDurationSec', range(0, 255), s.anDurationSec, Number(s.anAction) !== 0)),
+    fieldRow('Duration of TX[s]', sel('anTxSec', range(0, 255), s.anTxSec, eniOff)),
+    fieldRow('Duration of RX[s]', sel('anRxSec', range(0, 255), s.anRxSec, eniOff)),
+    fieldRow('Emergency ENI Send Select', sel('anChannelSelected', AL_SENDSEL, s.anChannelSelected ? 1 : 0)),
+    fieldRow('Emergency Channel', sel('anChannelIndex', chOpts, s.anChannelIndex, !!s.anChannelSelected)),
+    fieldRow('Emergency Cycle', sel('anRepetitions', cyc, s.anRepetitions)),
   ].join('');
   dg.innerHTML = [
-    fieldRow('Action', sel('digAction', AL_DIGACTION, s.digAction)),
-    fieldRow('Alarm Duration [s]', num('digDurationSec', s.digDurationSec)),
-    fieldRow('TX Duration [s]', num('digTxSec', s.digTxSec)),
-    fieldRow('RX Duration [s]', num('digRxSec', s.digRxSec)),
-    fieldRow('Use Selected Channel', chk('digChannelSelected', s.digChannelSelected)),
-    fieldRow('Channel Index', num('digChannelIndex', s.digChannelIndex, 65535)),
-    fieldRow('Repeat (0 = continuous)', num('digRepetitions', s.digRepetitions)),
-    fieldRow('Voice Broadcast [min]', num('digVoiceMin', s.digVoiceMin, 255, 1)),
-    fieldRow('Area Broadcast [min]', num('digAreaMin', s.digAreaMin, 255, 1)),
-    fieldRow('VOX', chk('digVox', s.digVox)),
-    fieldRow('RX Alarm', chk('digRxAlarm', s.digRxAlarm)),
+    fieldRow('Emergency Alarm', sel('digAction', AL_DIGACTION, s.digAction)),
+    fieldRow('Alarm Time[s]', sel('digDurationSec', range(0, 255), s.digDurationSec)),
+    fieldRow('Duration of TX[s]', sel('digTxSec', range(0, 255), s.digTxSec)),
+    fieldRow('Duration of RX[s]', sel('digRxSec', range(0, 255), s.digRxSec)),
+    fieldRow('Emergency ENI Send Select', sel('digChannelSelected', AL_SENDSEL, s.digChannelSelected ? 1 : 0)),
+    fieldRow('Emergency Channel', sel('digChannelIndex', chOpts, s.digChannelIndex, !!s.digChannelSelected)),
+    fieldRow('Emergency Cycle', sel('digRepetitions', cyc, s.digRepetitions)),
+    fieldRow('TG/DMR ID', `<input type="number" min="0" max="16777215" data-af="destination" value="${Number(s.destination) || 0}" style="width:120px">`),
     fieldRow('Call Type', sel('callType', AL_CALLTYPE, s.callType)),
-    fieldRow('Destination (DMR ID)', num('destination', s.destination, 16777215)),
+    chk('digRxAlarm', !!s.digRxAlarm, 'Receive Alarm'),
   ].join('');
-  const wire = (host: HTMLElement) => { host.oninput = host.onchange = (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement; const f = (t as any).dataset.af; if (!f) return;
-    s[f] = (t as HTMLInputElement).type === 'checkbox' ? (t as HTMLInputElement).checked : (Number((t as HTMLInputElement).value) || 0);
-    anyAlarmDirty = true;
+  if (wa) wa.innerHTML = [
+    fieldRow('voice switch broadcast', sel('digVoiceMin', range(1, 255, 'm'), s.digVoiceMin)),
+    fieldRow('area switch broadcast', sel('digAreaMin', range(1, 255, 's'), s.digAreaMin)),   // OEM shows seconds (raw+1)
+    fieldRow('mic switch broadcast', sel('digVox', AL_MIC, s.digVox ? 1 : 0)),
+  ].join('');
+  // Man Down / Man Down Delay live in General settings (0x24 / 0x4F) but sit on this OEM dialog.
+  if (md) md.innerHTML = `<label style="grid-column:1/-1;display:flex;gap:6px;align-items:center"><input type="checkbox" data-gs="manDown"${v1Settings.manDown ? ' checked' : ''}>Man Down</label>`
+    + fieldRow('Man Down Delay[s]', `<select data-gs="manDownDelay">${opts(range(0, 255), v1Settings.manDownDelay ?? 0).map(([val, lab]) => `<option value="${val}" ${val === Number(v1Settings.manDownDelay ?? 0) ? 'selected' : ''}>${lab}</option>`).join('')}</select>`);
+  const BOOLS = new Set(['anChannelSelected', 'digChannelSelected', 'digVox', 'digRxAlarm']);
+  const wire = (host: HTMLElement | null) => { if (host) host.oninput = host.onchange = (e) => {
+    const t = e.target as HTMLInputElement | HTMLSelectElement;
+    const g = (t as any).dataset.gs; if (g) { v1Settings[g] = (t as HTMLInputElement).type === 'checkbox' ? (t as HTMLInputElement).checked : Number(t.value); settingsDirty = true; return; }
+    const f = (t as any).dataset.af; if (!f) return;
+    s[f] = (t as HTMLInputElement).type === 'checkbox' ? (t as HTMLInputElement).checked : BOOLS.has(f) ? Number(t.value) === 1 : (Number(t.value) || 0);
+    anyAlarmDirty = true; if (e.type === 'change' && ['anAction', 'anEncType', 'anChannelSelected', 'digChannelSelected'].includes(f)) renderAnyAlarm();   // OEM greying
   }; };
-  wire(an); wire(dg);
+  wire(an); wire(dg); wire(wa); wire(md);
 }
 // ---- Hot Key / One-Touch ----
 let anyHotKeys: any[] = []; let anyHotKeyDirty = false;
@@ -2644,7 +2663,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     scans = anyScanLists.map((s: any, i: number) => ({ _k: s.index, num: i + 1, name: s.name, channels: slotsToNums((s.members as number[]) ?? []), scanMode: 0, scanCond: 0, txMode: 0, hangTime: 0, txChannel: 0,
       priCh1: s.priCh1 ?? 0xffff, priCh2: s.priCh2 ?? 0xffff, priSelect: s.priSelect ?? 0, lookBackA: s.lookBackA, lookBackB: s.lookBackB, dropout: s.dropout, dwell: s.dwell, revert: s.revert ?? 0, talkback: false })) as unknown as typeof scans;
     selIdx = channels.length ? 0 : -1;
-    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) }; renderAnytoneDtmfSet(); renderAnyAlarm();   // DTMF Transmitting Time/M1–M16 + Man Down live in General settings
     renderV1Settings(); renderDM32ScreenFields('anyKeyFuncHost', 'anyKeyFunc', 'Key Function');
     settingsRadioLabel = rn; settingsRadioHint = 'Edit a value, then click ⬆ Write. (Settings field map is from qdmr — verify on your radio after the first write.)';
     const fileOpen = source === 'file';
@@ -3001,7 +3020,7 @@ $('read').onclick = async () => {
     })) as unknown as Channel[];
     selIdx = channels.length ? 0 : -1;
     channelsDirty = false; settingsDirty = false; bffMode = true;
-    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) }; renderAnytoneDtmfSet();   // Transmitting Time + M1–M16 live in General settings
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
     settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;

@@ -2786,6 +2786,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     // display mappings (edits flow back onto the any* arrays by position on Write)
     // Anytone byte 0=Private/1=Group/2=All → canonical callType (0=Group/1=Private/2=All).
     contacts = anyContacts.map((c: any, i: number) => ({ _k: c.index, num: i + 1, alias: c.name, callType: c.type === 1 ? 0 : c.type === 2 ? 2 : 1, dmrId: c.id, alert: c.alert ?? 0 })) as unknown as typeof contacts;
+    zoneMaxCh = 250; { const st = document.getElementById('zoneStatus'); if (st) st.textContent = 'up to 250 channels per zone'; }   // D878 OEM zone capacity (was left at the HD2's 16)
     zones = anyZones.map((z: any, i: number) => { const m = (z.members as number[]) ?? []; return { _k: z.index, _aKey: m[z.aPos ?? 0], _bKey: m[z.bPos ?? 0], num: i + 1, name: z.name, channels: slotsToNums(m), hidden: !!z.hidden }; }) as unknown as typeof zones;
     radioIds = anyRadioIds.map((r2: any, i: number) => ({ _k: r2.index, num: i + 1, alias: r2.name, id: r2.id })) as unknown as typeof radioIds;
     rxGroups = anyGroupLists.map((g: any, i: number) => ({ _k: g.index, num: i + 1, name: g.name, members: ((g.members as number[]) ?? []).map((cs) => ctSlotToPos.get(cs)).filter((n): n is number => n !== undefined) })) as unknown as typeof rxGroups;
@@ -7959,9 +7960,12 @@ function renderZoneDetail() {
   const avail = channels.map((_, i) => i + 1).filter((n) => !inSet.has(n));
   d.innerHTML = `
     <div class="frow"><label class="name">Zone name</label>
-      <input id="zn-name-input" type="text" maxlength="14" value="${esc(z.name)}" style="width:220px">
+      <input id="zn-name-input" type="text" maxlength="${anytoneMode ? 16 : 14}" value="${esc(z.name)}" style="width:220px">
       ${anytoneMode ? `<label style="margin-left:18px;display:inline-flex;align-items:center;gap:6px;font-weight:400">
-        <input id="zn-hidden" type="checkbox" ${z.hidden ? 'checked' : ''}> Hide this zone on the radio</label>` : ''}</div>
+        <input id="zn-hidden" type="checkbox" ${z.hidden ? 'checked' : ''}> Zone Hide</label>` : ''}</div>
+    ${anytoneMode ? (() => { const za: any = z; const opts = (key: number | undefined) => z.channels.map((n) => { const k = (channels[n - 1] as any)?._k; return `<option value="${k}"${k === key ? ' selected' : ''}>${esc(chName(n))}</option>`; }).join('');
+      return `<div class="frow" style="gap:14px;margin:6px 0"><label>A Channel <select id="zn-a">${opts(za._aKey)}</select></label><label>B Channel <select id="zn-b">${opts(za._bKey)}</select></label>
+        <span class="muted" style="font-size:12px">Order By</span><button id="zn-ord-id" class="mini">ID</button><button id="zn-ord-name" class="mini">Name</button></div>`; })() : ''}
     <div class="dual">
       <div class="dualcol"><div class="dualhdr">Available channels (${avail.length})</div>
         <select id="zn-avail" multiple>${avail.map((n) => `<option value="${n}">${esc(chName(n))}</option>`).join('')}</select></div>
@@ -7978,6 +7982,11 @@ function renderZoneDetail() {
     const lab = $('znlist').querySelector<HTMLElement>(`.row[data-i="${znSel}"] span`); if (lab) lab.textContent = z.name || '—';
   });
   document.getElementById('zn-hidden')?.addEventListener('change', (e) => { z.hidden = (e.target as HTMLInputElement).checked; zonesDirty = true; renderZones(); });
+  document.getElementById('zn-a')?.addEventListener('change', (e) => { (z as any)._aKey = Number((e.target as HTMLSelectElement).value); zonesDirty = true; });
+  document.getElementById('zn-b')?.addEventListener('change', (e) => { (z as any)._bKey = Number((e.target as HTMLSelectElement).value); zonesDirty = true; });
+  const ord = (by: 'id' | 'name') => { z.channels.sort((a, b) => by === 'id' ? a - b : chName(a).localeCompare(chName(b))); zonesDirty = true; rerenderZoneDetail(); };   // OEM "Order By" on the member list
+  document.getElementById('zn-ord-id')?.addEventListener('click', () => ord('id'));
+  document.getElementById('zn-ord-name')?.addEventListener('click', () => ord('name'));
   const moveSel = (dir: number) => {
     const s = selectedVals('zn-inzone'); if (!s.length) return;
     const idxs = s.map((n) => z.channels.indexOf(n)).sort((a, b) => dir < 0 ? a - b : b - a);

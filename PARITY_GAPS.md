@@ -250,6 +250,10 @@ zero-filled the whole region) and the presence bitmap is only written when it ch
 **✅ Contact/Talk Group — 1:1:** OEM columns No. · TG/DMR ID · **Call Alert** · Name · Call Type (Call Alert column added; +0x27,
 OEM probe 1 = Ring, 2 = Online Alert, 0 = None). The HD2-V3 "⬇ Load contacts" button is hidden on Anytone and its handler now refuses
 on any radio but the V3 (it would have sent RDTP frames to an Anytone).
+**✅ Zone editor:** OEM Zone Edit fields — Zone Name (16), Zone Hide, **A Channel / B Channel** (from the members; values read
+from settings +0x100/+0x300 and written by the existing structural planner — the UI was missing), Order By ID/Name on the member
+list. **Bug fixed:** the per-zone cap stayed at the HD2's 16 for Anytone, so Massi couldn't add a 17th channel to a zone (his GMRS
+General zone already has 22); now 250 (OEM).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

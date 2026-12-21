@@ -41,6 +41,7 @@ export interface DM32Codeplug {
   quickText: DM32QuickText[];
   rxGroups: DM32RxGroup[];
   zoneHeader: DM32ZoneHeader;
+  radioInfo?: DM32RadioInfo;
   settings: Record<string, string | number | boolean>;
   vfoA: DM32Vfo;
   vfoB: DM32Vfo;
@@ -99,6 +100,11 @@ function withVfoContact(v: DM32Vfo, pages: Map<number, { addr: number; data: Buf
   return { ...v, txContact: decodeTxContact(pg.data[DM32_VFO_TXC_OFF[k]], pg.data[DM32_VFO_TXC_OFF[k] + 1]) };
 }
 
+export interface DM32RadioInfo { serial: string; hardware: string; firmware: string }
+export function parseDM32RadioInfo(b: Buffer): DM32RadioInfo {
+  const str = (o: number) => { if (b.length < o + 16 || (b[o] === 0xff && b[o + 1] === 0xff)) return ''; let t = ''; for (let i = 0; i < 16; i++) { const c = b[o + i]; if (c === 0 || c === 0xff) break; t += String.fromCharCode(c); } return t; };
+  return { serial: str(0x30), hardware: str(0x40), firmware: str(0x50) };
+}
 export class DM32Session {
   private port: SerialPort;
   private buf: Buffer = Buffer.alloc(0);
@@ -126,7 +132,7 @@ export class DM32Session {
   private write(b: Buffer | number[]): void { this.port.write(Buffer.from(b)); }
 
   /** Handshake + enter PROGRAM mode. Returns {model, firmware}. */
-  csvBase = 0; csvMax = 0;
+  csvBase = 0; csvMax = 0; radioInfo: DM32RadioInfo = { serial: '', hardware: '', firmware: '' };
   async connect(opts?: { csvInfo?: boolean }): Promise<{ model: string; firmware: string }> {
     await sleep(400); this.flush(); await sleep(200); this.flush(); await sleep(200);
     // PSEARCH -> 06 + 7-char model
@@ -150,6 +156,13 @@ export class DM32Session {
       this.csvBase = f.readUInt32LE(0); this.csvMax = m[0] | m[1] << 8 | m[2] << 16;
       if (this.csvBase & 0xfff || this.csvBase < 0x100000 || !this.csvMax) throw new Error(`unexpected CSV DB info base=0x${this.csvBase.toString(16)} max=${this.csvMax}`);
     }
+    // Radio Information block ('G' → 'S' + 5 + 256 bytes): Serial @0x30, Hardware Version @0x40, Firmware @0x50 (16-byte strings,
+    // FF/00-terminated) — the OEM CPS sends the same read-only query before PROGRAM; its Radio Information page shows it.
+    try {
+      this.flush(); this.write([0x47, 0x00, 0x00, 0x00, 0x00, 0x01]); await this.drain();
+      const hdr = await this.readN(6, 1500);
+      if (hdr[0] === 0x53) this.radioInfo = parseDM32RadioInfo(await this.readN(256, 2000));
+    } catch { /* older firmware: no info block */ }
     // enter PROGRAM mode (10 ms apart)
     this.write([0xff, 0xff, 0xff, 0xff, 0x0c, ...Buffer.from('PROGRAM', 'ascii')]); await this.drain(); await sleep(10);
     const a1 = await this.readN(1, 1000); if (a1[0] !== 0x06) throw new Error('PROGRAM not acked');
@@ -262,7 +275,7 @@ export class DM32Session {
       progress?.('Reading', i + 1, DM32_CFG_PAGES);
     }
     return {
-      model, firmware, pages,
+      model, firmware, pages, radioInfo: this.radioInfo,
       channels: assembleChannels(pages),
       zones: assembleZones(pages),
       scanLists: assembleScanLists(pages),
@@ -522,8 +535,9 @@ export function parseDM32Buffer(buf: Buffer): DM32Codeplug {
     const lid = (tag !== 0x00 && tag !== 0xff) ? tag : DM32_FILE_LAYOUT[i];   // fall back to fixed layout for untagged (CPS-saved) files
     if (lid != null && lid !== 0x00 && lid !== 0xff && !pages.has(lid)) pages.set(lid, { addr: DM32_CFG_START + i * DM32_PAGE, data });
   }
+  // file page 4 = the radio-info block the CPS read ('G'): Serial/Hardware/Firmware at +0x30/+0x40/+0x50
   return {
-    model: 'Baofeng DM-32UV', firmware: '(file)', pages,
+    model: 'Baofeng DM-32UV', firmware: '(file)', pages, radioInfo: buf.length >= 5 * DM32_PAGE ? parseDM32RadioInfo(buf.subarray(4 * DM32_PAGE, 4 * DM32_PAGE + 256)) : undefined,
     channels: assembleChannels(pages),
     zones: assembleZones(pages),
     scanLists: assembleScanLists(pages),

@@ -1284,7 +1284,7 @@ ipcMain.handle('radio:readDM32', async () => {
       ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
       channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
       quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-      vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader,
+      vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader, radioInfo: cp.radioInfo,
     };
   } catch (e: any) {
     try { await s?.disconnect(); } catch { /* ignore */ }
@@ -1294,6 +1294,7 @@ ipcMain.handle('radio:readDM32', async () => {
 
 // A blank/default DM-32 codeplug so selecting the radio shows every screen (like the CPS at launch),
 // even before opening a file or reading the radio.
+ipcMain.handle('codeplug:dm32Schema', async () => ({ ok: true, settingsSchema: DM32_SETTINGS_SCHEMA, recScreens: DM32_REC_SCREENS }));   // static: settings screens render up front
 ipcMain.handle('codeplug:dm32Blank', async () => {
   // A fresh default codeplug = the bundled CPS "New" template (Sys 1, Encrypt 1, etc.), fully populated
   // and save-able. Opens every launch like the CPS, with no file to pick.
@@ -1325,7 +1326,7 @@ function dm32OpenResult(cp: DM32Codeplug, path: string) {
     ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length, path,
     channels: cp.channels, zones: cp.zones, scanLists: cp.scanLists, radioIds: cp.radioIds, contacts: cp.contacts,
     quickText: cp.quickText, rxGroups: cp.rxGroups, settings: cp.settings, settingsSchema: DM32_SETTINGS_SCHEMA,
-    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader,
+    vfoA: cp.vfoA, vfoB: cp.vfoB, roamChannels: cp.roamChannels, records: cp.records, recScreens: DM32_REC_SCREENS, extras: dm32Extras(cp.pages), zoneHeader: cp.zoneHeader, radioInfo: cp.radioInfo,
   };
 }
 // Auto-load the most recent valid DM-32 codeplug from Home/Desktop so Massi is always populated.

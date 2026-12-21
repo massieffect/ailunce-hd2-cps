@@ -233,6 +233,7 @@ declare global {
       fwFlash(patch: { bootImage?: string; powerOnTone?: boolean; zone32?: boolean }): Promise<{ ok: boolean; error?: string; log?: string[] }>;
       dm32CsvRead(): Promise<{ ok: boolean; error?: string; contacts?: DM32CsvContact[]; max?: number }>;
       dm32CsvWrite(list: DM32CsvContact[]): Promise<{ ok: boolean; error?: string; pages?: number; max?: number }>;
+      dm32Schema(): Promise<{ ok: boolean; settingsSchema?: any[]; recScreens?: any[] }>;
       dm32Info(): Promise<{ ok: boolean; error?: string; info?: Record<string, string> }>;
       picOpenBin(): Promise<{ ok: boolean; error?: string; path?: string; bytes?: number; data?: string }>;
       picSaveBin(b64: string): Promise<{ ok: boolean; error?: string; path?: string }>;
@@ -368,8 +369,9 @@ function selectView(view: string) {
   });
   document.querySelectorAll<HTMLElement>('main.content section').forEach((s) => (s.hidden = s.id !== 'view-' + view));
   // OEM DM-32 CPS: clicking VFO A / VFO B opens the VFO dialog straight away (no intermediate table).
+  if (!dm32Mode) { dmOwnOff('view-info'); dmOwnOff('view-dm-onekey'); }
   if (view === 'dm-csv' && dm32Mode) renderDM32Csv();   // settings-style page: controls up front, before any Read
-  if (dm32Mode) { const pg: Record<string, () => void> = { 'dm-emergency': renderDM32Emergency, 'dm-encrypt': renderDM32Encrypt, 'dm-analogcontacts': renderDM32AnalogContacts, 'dm-roamzone': renderDM32RoamZones, 'dm-roamchan': renderDM32RoamChannels }; pg[view]?.(); }
+  if (dm32Mode) { const pg: Record<string, () => void> = { info: renderDM32Info, 'dm-onekey': renderDM32OneKey, 'dm-emergency': renderDM32Emergency, 'dm-encrypt': renderDM32Encrypt, 'dm-analogcontacts': renderDM32AnalogContacts, 'dm-roamzone': renderDM32RoamZones, 'dm-roamchan': renderDM32RoamChannels }; pg[view]?.(); }
   if ((view === 'dm-vfoa' || view === 'dm-vfob') && dm32Mode) setTimeout(() => openVfoModal(view === 'dm-vfoa' ? 'A' : 'B'), 0);
   if (view === 'chanpool') {
     // OEM Channels ▸ Channel Pool: the pool is Massi's isPool zone — show the Zone List and auto-select it.
@@ -1133,6 +1135,13 @@ function settingControl(f: V1SettingField): string {
   const v = v1Settings[f.key];
   if (!f.editable) { const d = settingIsBool(f) ? (v ? 'On' : 'Off') : (f.options ? (f.options.find((o) => o[0] === v)?.[1] ?? String(v)) : String(v)); return `<span style="font-weight:600;justify-self:start">${esc(d)}</span>`; }
   if (f.kind === 'ascii') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 16}">`;
+  if ((f as any).kind === 'chsel') {   // DM-32 channel picker: 0 = Current Channel, else channel NUMBER (digital channels, like the OEM list)
+    const opts = [[0, 'Current Channel'] as [number, string], ...channels.map((c: any, j) => [j + 1, c.name, c] as any).filter((x: any) => x[2].dmMode === 1 || x[2].dmMode === 3).map((x: any) => [x[0], x[1]] as [number, string])];
+    if (v && !opts.some((o) => o[0] === Number(v))) opts.push([Number(v), `CH ${v}`]);
+    return `<select data-skey="${f.key}">${opts.map((o) => `<option value="${o[0]}"${o[0] === Number(v ?? 0) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+  }
+  if ((f as any).kind === 'coord') return `<input type="text" inputmode="decimal" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="10">`;
+  if ((f as any).pad) return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${String(Number(v) || 0).padStart((f as any).pad, '0')}" maxlength="${(f as any).pad}">`;   // OEM shows zero-padded digits (0001 / 001)
   if (f.kind === 'melody') return `<input type="text" data-skey="${f.key}" value="${esc(String(v ?? ''))}" style="min-width:220px;font-family:monospace" placeholder="910:6, 0:2, 910:3">`;
   if (f.kind === 'digits') return `<input type="text" inputmode="numeric" data-skey="${f.key}" value="${esc(String(v ?? ''))}" maxlength="${f.len ?? 8}">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" data-skey="${f.key}" value="${Number(v)}" min="${f.min ?? 0}" max="${f.max ?? 9999}">`;
@@ -1156,7 +1165,7 @@ function wireSettingInputs(host: HTMLElement) {
       const input = el as HTMLInputElement;
       let val: number | boolean | string;
       if (input.type === 'checkbox') val = input.checked;
-      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'melody' || f.kind === 'bcd') val = input.value;
+      else if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'melody' || f.kind === 'bcd' || (f as any).kind === 'coord') val = input.value;
       else val = Number(input.value);
       if (typeof val === 'number' && Number.isFinite(val)) {
         if (f.min != null && val < f.min) val = f.min;
@@ -1268,7 +1277,7 @@ function renderV1ScreenFields(viewId: string, screen: string, title: string, int
   const groups: string[] = [];
   const byGroup = new Map<string, V1SettingField[]>();
   for (const f of fields) { const g = f.group ?? title; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
-  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.note ?? f.unit ?? '')}">${esc(f.label)}${f.unit && f.kind !== 'bcdfreq2' && f.kind !== 'freqle' ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
+  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.note ?? f.unit ?? '')}">${esc(f.label)}${f.unit && f.kind !== 'bcdfreq2' && f.kind !== 'freqle' && !/\[/.test(f.label) ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
   host.innerHTML = `<h2 style="margin-top:0">${esc(title)} <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
     ${sections}${intro ? `<p class="muted" style="font-size:12px;max-width:640px">${esc(intro)}</p>` : ''}
     <div class="frow"><span class="muted" style="font-size:12px">Edit, then click <b>⬆ Write</b> at the top.</span></div>`;
@@ -1666,9 +1675,26 @@ function renderDM32ScreenFields(hostId: string, screen: string, legend: string) 
   const host = document.getElementById(hostId);
   if (!host) return;
   const fields = v1SettingsSchema.filter((f) => f.screen === screen);
-  if (!fields.length) { host.innerHTML = `<p class="muted">Load a DM-32 codeplug to edit ${esc(legend)}.</p>`; return; }
-  host.innerHTML = `<fieldset><legend>${esc(legend)}</legend><div class="form4">${fields.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}${f.unit ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`;
+  if (!fields.length) { host.innerHTML = ''; return; }
+  const groups: string[] = []; const by = new Map<string, V1SettingField[]>();   // OEM group boxes (e.g. APRS / Digital APRS, PTT ID Start(BOT))
+  for (const f of fields) { const g = (f as any).group ?? legend; if (!by.has(g)) { by.set(g, []); groups.push(g); } by.get(g)!.push(f); }
+  host.innerHTML = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${by.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}${f.unit && !/\[/.test(f.label) ? ` <span class="muted">[${esc(f.unit)}]</span>` : ''}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
   wireSettingInputs(host);
+}
+function renderDM32SettingScreens() {
+  renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
+  renderDM32ScreenFields('dmAprs', 'aprs', 'APRS'); renderDM32ScreenFields('dmTwoToneCfg', 'twotonecfg', 'Two Tone');
+  renderDM32ScreenFields('dmBdc1200Cfg', 'bdc1200cfg', 'BDC1200');
+}
+// RULE (settings up front): on selecting the DM-32 every settings screen shows its controls before any Read — the static schema +
+// fixed-table shapes come from main; lists stay empty (no template is loaded on select).
+async function loadDM32SchemaOnly() {
+  try {
+    const r = await window.radio.dm32Schema(); if (!r?.ok || !dm32Mode || channels.length) return;
+    v1SettingsSchema = r.settingsSchema as V1SettingField[]; v1Settings = {}; dm32RecScreens = r.recScreens ?? [];
+    dm32Records = {}; for (const sc of dm32RecScreens) if (sc.fixedCount) dm32Records[sc.key] = Array.from({ length: sc.fixedCount }, (_, i) => { const o: any = { index: i }; for (const f of sc.fields) o[f.key] = f.kind === 'ascii' || f.kind === 'digits' ? '' : f.options ? f.options[0][0] : 0; return o; });
+    renderV1Settings(); renderDM32SettingScreens(); renderDM32RecScreens();
+  } catch { /* main too old */ }
 }
 window.radio.onProgress((p) => {
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
@@ -1730,6 +1756,7 @@ function applyRadioModel() {
   // HD2 V1: these buttons speak the V3 RDTP protocol — never offer them on the V1 (audit 2026-12-19).
   for (const id of ['ct-load', 'rg-load', 'ab-read', 'ab-write']) { const b = document.getElementById(id); if (b) b.hidden = v1; }
   // Motorola XPR 6550 (MOTOTRBO): render its channel screen up front (empty) + info; Read pulls live.
+  if (dm) void loadDM32SchemaOnly();
   if (trbo) { trboSelIdx = -1; trboZoneMembers = {}; trboZonesDirty = false; trboZoneSelIdx = -1; trboNewZoneSeq = -1; trboContactSel = -1; trboContactsDirty = false; trboNewContactSeq = -1; trboRxMembers = {}; trboCapRxMembers = {}; trboCapRxSel = -1; trboNewCapRxSeq = -1; trboScMembers = {}; trboScPri = {}; trboListsDirty = false; trboRxSel = -1; trboScSel = -1; trboNewRxSeq = -1; trboNewScSeq = -1; trboChannels = []; trboContacts = []; trboMdcSystems = []; trboQciiSystems = []; trboTelemetry = []; trboTelemetryDirty = false; trboPrivacyKeys = []; trboZones = []; trboScanLists = []; trboRxGroups = []; trboCapRxGroups = []; trboSettings = []; trboOneTouch = []; trboProgramKeys = []; trboOneTouchEdit = []; trboProgramKeyEdit = []; trboBtnListsDirty = false; trboQuickText = []; trboQuickTextEdit = []; trboQuickTextDirty = false; trboNetwork = []; trboMenu = []; trboAccessories = []; trboControls = []; trboScan = []; trboDigSig = []; trboDigEmer = []; trboCapPlus = []; trboQcii = []; trboMdcSys = []; trboQciiSystemList = []; trboMdcSystemList = []; trboQciiSel = 0; trboMdcSysSel = 0; trboPhone = []; trboCapVoice = []; trboCapData = []; trboCapSites = []; trboRoam = []; trboCvMembers = {}; trboCdMembers = {}; trboRmMembers = {}; trboRmRssi = {}; trboNewCapSeq = -1; trboPrivacyKeys = []; trboPrivacyEdit = []; trboPrivacyDirty = false; trboPrivacySel = -1; trboRasKeys = []; trboFeatures = null; applyTrboNavGating(); renderTrboInfo(null); renderTrboRows([]); renderTrboZones([]); renderTrboContacts([]); renderTrboScans([]); renderTrboRxGroups([]); renderTrboSettings([]); renderTrboOneTouch([]); renderTrboProgramKeys([]); renderTrboQuickText(); renderTrboNetwork([]); renderTrboMenu([]); renderTrboAccessories([]); renderTrboControls([]); renderTrboScan([]); renderTrboDigSig([]); renderTrboDigEmer([]); renderTrboCapPlus([]); renderTrboQcii(); renderTrboMdcSys(); renderTrboPhone([]); renderTrboCapVoice(); renderTrboCapData(); renderTrboCapSites(); renderTrboRoam(); renderTrboTelemetry([]); renderTrboSecurity(); }
   { const it = document.getElementById('infoTitle'); if (it) { it.textContent = trbo ? 'Device Information' : 'Radio Information'; it.className = trbo ? 'trbo-title' : ''; } }   // OEM blue title bar
   if (v1) renderV1BasicInfo();
@@ -2270,13 +2297,13 @@ function renderDM32Csv() {
   const rows = shown.map((c, i) => `<tr data-ci="${i}"${i === dm32CsvSel ? ' class="sel"' : ''}><td class="num">${i + 1}</td>${inp(i, 'name', c.name, 16, 130)}
     <td><input type="number" data-ci="${i}" data-cf="id" min="1" max="16777215" value="${c.id}" style="width:95px"></td><td>Private Call</td>
     ${inp(i, 'repeater', c.repeater, 7, 80)}${inp(i, 'city', c.city, 15, 110)}${inp(i, 'province', c.province, 15, 110)}${inp(i, 'country', c.country, 15, 110)}${inp(i, 'remark', c.remark, 15, 110)}</tr>`).join('');
-  host.innerHTML = `<table class="grid"><thead><tr><th class="num">No.</th><th>Name</th><th>TG/DMR ID</th><th>Call Type</th><th>Repeater</th><th>City</th><th>Province</th><th>Country</th><th>Remark</th></tr></thead>
-    <tbody>${rows}</tbody></table>
-    ${dm32Csv.length > dm32CsvShown ? `<p><button id="csvMore">Show ${Math.min(500, dm32Csv.length - dm32CsvShown)} more (${dm32Csv.length - dm32CsvShown} not shown)</button></p>` : ''}
-    <div class="toolbar" style="margin-top:8px"><button id="csvAdd">Add</button><button id="csvDel"${dm32CsvSel < 0 || dm32Csv.length <= 1 ? ' disabled' : ''}>Delete</button><button id="csvDelAll">Delete All</button>
+  host.innerHTML = `<div class="toolbar" style="margin:0 0 8px"><button id="csvAdd">Add</button><button id="csvDel"${dm32CsvSel < 0 || dm32Csv.length <= 1 ? ' disabled' : ''}>Delete</button><button id="csvDelAll">Delete All</button>
       <button id="csvRead">Read</button><button id="csvWrite">Write</button><button id="csvImport">Import</button><button id="csvExport">Export</button>
       <span class="muted" id="csvStatus" style="margin-left:8px">${dm32Csv.length} contact(s) · radio holds up to ${dm32CsvMax.toLocaleString()}</span></div>
-    <input type="file" id="csvFile" accept=".csv" hidden>`;
+    <table class="grid"><thead><tr><th class="num">No.</th><th>Name</th><th>TG/DMR ID</th><th>Call Type</th><th>Repeater</th><th>City</th><th>Province</th><th>Country</th><th>Remark</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    ${dm32Csv.length > dm32CsvShown ? `<p><button id="csvMore">Show ${Math.min(500, dm32Csv.length - dm32CsvShown)} more (${dm32Csv.length - dm32CsvShown} not shown)</button></p>` : ''}
+<input type="file" id="csvFile" accept=".csv" hidden>`;
   host.querySelectorAll<HTMLTableRowElement>('tr[data-ci]').forEach((tr) => tr.addEventListener('click', (ev) => { if ((ev.target as HTMLElement).tagName !== 'INPUT') { dm32CsvSel = parseInt(tr.dataset.ci!, 10); renderDM32Csv(); } }));
   host.querySelectorAll<HTMLInputElement>('input[data-cf]').forEach((el) => el.addEventListener('change', () => {
     const c = dm32Csv[parseInt(el.dataset.ci!, 10)] as any; const k = el.dataset.cf!;
@@ -2344,7 +2371,7 @@ const recDirty: Record<string, boolean> = {};
 function recFieldControl(f: any, v: any, ri: number): string {
   const a = `data-ri="${ri}" data-rf="${f.key}"`;
   if (f.kind === 'hexkey') return `<input type="text" ${a} maxlength="${(f.len || 32) * 2}" value="${esc(String(v ?? ''))}" placeholder="hex, or paste the OEM key string" style="width:220px;font-family:monospace">`;
-  if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16' || f.kind === 'hex16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:110px">`;
+  if (f.kind === 'ascii' || f.kind === 'digits' || f.kind === 'utf16' || f.kind === 'hex16') return `<input type="text" ${a} maxlength="${f.len || 16}" value="${esc(String(v ?? ''))}" style="width:${Math.max(70, (f.len || 8) * 9 + 24)}px">`;
   if (f.kind === 'chlist') return `<input type="text" ${a} value="${esc(String(v ?? ''))}" placeholder="e.g. 1,2,3" style="width:140px">`;
   if (f.kind === 'freq10') return `<input type="number" step="0.1" ${a} value="${v ?? 0}" style="width:80px">`;
   if (f.kind === 'flag' || (f.kind === 'bits' && f.bit != null && !f.options)) return `<span><input type="checkbox" ${a}${v ? ' checked' : ''}></span>`;
@@ -2423,6 +2450,8 @@ function populateDM32(r: any, verb: string) {
   v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
   settingsRadioLabel = 'Baofeng DM-32UV'; settingsRadioHint = 'Edit a value, then ⬆ Write to send it to the radio.';
   channelsDirty = false; contactsDirty = false; zonesDirty = false; scansDirty = false; radioIdsDirty = false; quickTextDirty = false; rxGroupsDirty = false; settingsDirty = false; dm32Mode = true;
+  { const ri = r.radioInfo ?? { serial: '', hardware: '', firmware: '' };   // OEM "Radio Information" = the radio's info block ('G' query / file page 4)
+    dm32RadioInfoHtml = ['Serial Number', 'Hardware Version', 'Firmware Version'].map((l, k) => `<div class="frow"><label style="display:inline-block;width:150px">${l}</label><input type="text" readonly value="${esc([ri.serial, ri.hardware, ri.firmware][k] ?? '')}" style="width:160px"></div>`).join(''); }
   $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng DM-32UV')}</div>
      <div class="frow"><b style="display:inline-block;width:150px">Firmware</b>${esc(r.firmware ?? '')}</div>
      ${r.path ? `<div class="frow"><b style="display:inline-block;width:150px">File</b>${esc(String(r.path).split('/').pop() ?? '')}</div>` : ''}
@@ -2442,11 +2471,12 @@ function populateDM32(r: any, verb: string) {
   dm32RecScreens = (r.recScreens ?? []) as any[];
   dm32Records = JSON.parse(JSON.stringify(r.records ?? {}));
   for (const k of ['roamZone', 'emergency', 'encrypt', 'analogContacts']) (dm32Records[k] ?? []).forEach((x: any, i: number) => { x._src = i; });
+  { const srt = dm32SortedContactIdx();   // One Key digital Call Object = position in the name-sorted talk-group list → keep the contact itself
+    for (const r of dm32Records.okTouch ?? []) if (Number(r.callType) === 2 && r.callObject > 0) r._tg = contacts[srt[r.callObject - 1]];
+    for (const r of dm32Records.okFun ?? []) if (Number(r.callWay) === 2 && r.callObject > 0) r._tg = contacts[srt[r.callObject - 1]]; }
   for (const k of Object.keys(recDirty)) delete recDirty[k];
   renderDM32Vfo('A'); renderDM32Vfo('B'); renderDM32RoamChan(); renderDM32RecScreens(); renderDM32Csv();
-  renderDM32ScreenFields('dmDtmfCfg', 'dtmfcfg', 'DTMF'); renderDM32ScreenFields('dmFiveTone', 'fivetone', 'Five Tone');
-  renderDM32ScreenFields('dmAprs', 'aprs', 'APRS'); renderDM32ScreenFields('dmTwoToneCfg', 'twotonecfg', 'Two Tone Config');
-  renderDM32ScreenFields('dmBdc1200Cfg', 'bdc1200cfg', 'BDC1200 Settings');
+  renderDM32SettingScreens();
   renderDM32RoamCfg();
   setCount('c-channels', String(channels.length)); setCount('c-contacts', String(contacts.length)); setCount('c-zones', String(zones.length)); setCount('c-sc', String(scans.length)); setCount('c-rid', String(radioIds.length));
   selectView(r.blank ? 'settings' : 'channels');
@@ -2474,7 +2504,10 @@ function buildDM32Payload() {
   const payload: { zoneHeader?: any; channels?: any[]; zones?: any[]; scanLists?: any[]; radioIds?: any[]; contacts?: any[]; quickText?: any[]; rxGroups?: any[]; settings?: Record<string, string | number | boolean>; vfoA?: any; vfoB?: any; roamChannels?: any[]; records?: Record<string, any[]> } = {};
   if (vfoDirty) { if (dm32VfoDraftA) payload.vfoA = draftToVfo(dm32VfoDraftA, 1); if (dm32VfoDraftB) payload.vfoB = draftToVfo(dm32VfoDraftB, 2); }
   if (roamChannelsDirty) payload.roamChannels = dm32RoamChannels.map((c: any, i) => ({ ...c, index: i, src: c._src ?? -1 }));
-  { const rec: Record<string, any[]> = {}; let any = false; for (const k of Object.keys(recDirty)) if (recDirty[k]) { rec[k] = dm32Records[k].map((r: any, i) => ({ ...r, index: i, ...(['roamZone', 'emergency', 'encrypt', 'analogContacts'].includes(k) ? { src: r._src ?? -1 } : {}) })); any = true; } if (any) payload.records = rec; }
+  if (contactsDirty && ((dm32Records.okTouch ?? []).some((r: any) => r._tg) || (dm32Records.okFun ?? []).some((r: any) => r._tg))) recDirty.okTouch = recDirty.okFun = true;   // sorted positions may have moved
+  { const srt = dm32SortedContactIdx(); const pos = (r: any) => (r._tg ? srt.findIndex((ix) => contacts[ix] === r._tg) + 1 : r.callObject);
+    for (const k of ['okTouch', 'okFun']) for (const r of dm32Records[k] ?? []) if (r._tg) r.callObject = Math.max(0, pos(r)); }
+  { const rec: Record<string, any[]> = {}; let any = false; for (const k of Object.keys(recDirty)) if (recDirty[k]) { rec[k] = dm32Records[k].map((r: any, i) => ({ ...r, _tg: undefined, index: i, ...(['roamZone', 'emergency', 'encrypt', 'analogContacts'].includes(k) ? { src: r._src ?? -1 } : {}) })); any = true; } if (any) payload.records = rec; }
   if (settingsDirty) payload.settings = v1Settings as Record<string, string | number | boolean>;
   if (quickTextDirty) payload.quickText = quickText.map((q: any, i: number) => ({ ...(dm32QuickText[q._src] ?? {}), index: i, text: q.text, src: q._src ?? -1 }));
   if (rxGroupsDirty) payload.rxGroups = rxGroups.map((g: any, i: number) => ({ ...(dm32RxGroups[g._src] ?? {}), index: i, src: g._src ?? -1, name: g.name,
@@ -9936,6 +9969,45 @@ function renderDM32RoamChannels() {
 
 $('dmDlgOk').onclick = () => dmDlgStep(0); $('dmDlgCancel').onclick = () => dmDlgClose(); $('dmDlgX').onclick = () => dmDlgClose();
 $('dmDlgPrev').onclick = () => dmDlgStep(-1); $('dmDlgNext').onclick = () => dmDlgStep(1);
+
+// ---------- Radio Information (OEM: Serial Number / Hardware Version / Firmware Version, read-only) ----------
+let dm32RadioInfoHtml = ['Serial Number', 'Hardware Version', 'Firmware Version'].map((l) => `<div class="frow"><label style="display:inline-block;width:150px">${l}</label><input type="text" readonly value="" style="width:160px"></div>`).join('');
+function renderDM32Info() { const own = dmOwn('view-info'); if (own) own.innerHTML = `<div class="sechead"><h2>Radio Information</h2></div><div class="card" style="max-width:420px">${dm32RadioInfoHtml}</div>`; }
+
+// ---------- One Key Operation (OEM: Analog Call ×4 · One Touch Call ×5 · Fun+0…9, dependent cells + OEM greying) ----------
+const OK_ANALOG_TYPE: [number, string][] = [[0, 'Off'], [1, 'DTMF Encode'], [2, 'Two Tone Encode'], [3, 'Five Tone Special Call']];
+const OK_WAY: [number, string][] = [[0, 'Off'], [1, 'Analog'], [2, 'Digital']];
+const OK_DIG: [number, string][] = [[0, 'Off'], [2, 'Group'], [3, 'Message']];   // OEM list (stored 0 / 2 / 3)
+const OK_MENU: [number, string][] = [[0, 'Off'], [1, 'SMS'], [2, 'New SMS'], [3, 'Shortcut Text'], [4, 'Inbox'], [5, 'Outbox'], [6, 'Contact List'], [7, 'Manual Dial'], [8, 'Call Log'], [9, 'Sent Call'], [10, 'Answered Call'], [11, 'Missed Call'], [12, 'Zone'], [13, 'Radio Setting']];
+function dm32OkTgOptions(): [number, string][] { return [[0, 'Off'], ...dm32SortedContactIdx().map((ix, k) => [k + 1, (contacts[ix] as any).alias] as [number, string])]; }
+function dm32OkObjOptions(way: number): [number, string][] { return way === 1 ? [[0, 'Off'], [1, 'Analog Call 1'], [2, 'Analog Call 2'], [3, 'Analog Call 3'], [4, 'Analog Call 4']] : dm32OkTgOptions(); }
+function dm32OkCallIdOptions(type: number): [number, string][] {
+  const rows = type === 1 ? recRows('dtmfEncode').map((r: any) => String(r.code ?? r.number ?? r.encode ?? '')) : type === 2 ? recRows('twoTone').map((r: any) => r.name) : type === 3 ? recRows('ftSpecialCall').map((r: any) => r.name) : [];
+  return [[0, 'Off'], ...rows.map((t, k) => [k + 1, `${k + 1}:${t ?? ''}`] as [number, string])];
+}
+function renderDM32OneKey() {
+  const own = dmOwn('view-dm-onekey'); if (!own) return;
+  const A = recRows('okAnalog'), T = recRows('okTouch'), F = recRows('okFun');
+  const sel = (g: string, i: number, k: string, v: number, opts: [number, string][], on: boolean) => `<td><select data-ok="${g}" data-oi="${i}" data-ok-k="${k}"${on ? '' : ' disabled'}>${opts.map(([o, l]) => `<option value="${o}"${o === Number(v ?? 0) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td>`;
+  const tgPos = (r: any) => (r._tg ? dm32SortedContactIdx().findIndex((ix) => contacts[ix] === r._tg) + 1 : Number(r.callObject) || 0);
+  own.innerHTML = `<div class="sechead"><h2>One Key Operation</h2></div>
+    <table class="grid dmgrid"><thead><tr><th>No.</th><th>Call Type</th><th>Call ID</th></tr></thead><tbody>${A.map((r: any, i) => `<tr><td>Analog Call ${i + 1}</td>${sel('a', i, 'callType', r.callType, OK_ANALOG_TYPE, true)}${sel('a', i, 'callId', r.callId, dm32OkCallIdOptions(Number(r.callType)), Number(r.callType) > 0)}</tr>`).join('')}</tbody></table>
+    <table class="grid dmgrid" style="margin-top:14px"><thead><tr><th>No.</th><th>Call Type</th><th>Call Object</th><th>Digital Call Type</th><th>SMS</th></tr></thead><tbody>${T.map((r: any, i) => { const ct = Number(r.callType), obj = ct === 2 ? tgPos(r) : Number(r.callObject) || 0, dg = Number(r.digitalCallType) || 0;
+      return `<tr><td>One Touch Call ${i + 1}</td>${sel('t', i, 'callType', ct, OK_WAY, true)}${sel('t', i, 'callObject', obj, dm32OkObjOptions(ct), ct > 0)}${sel('t', i, 'digitalCallType', dg, OK_DIG, ct === 2 && obj > 0)}${sel('t', i, 'sms', r.sms, [[0, 'Off'], ...quickText.map((q, k) => [k + 1, q.text] as [number, string])], ct === 2 && dg === 3)}</tr>`; }).join('')}</tbody></table>
+    <table class="grid dmgrid" style="margin-top:14px"><thead><tr><th>Fun+Number</th><th>Operate Mode</th><th>Menu Select</th><th>Call Way</th><th>Call Object</th><th>Digital Call Type</th><th>SMS</th></tr></thead><tbody>${F.map((r: any, i) => { const op = Number(r.operateMode), way = Number(r.callWay), obj = way === 2 ? tgPos(r) : Number(r.callObject) || 0, dg = Number(r.digitalCallType) || 0;
+      return `<tr><td>Fun+${i}</td>${sel('f', i, 'operateMode', op, [[0, 'Call'], [1, 'Menu']], true)}${sel('f', i, 'menuSelect', r.menuSelect, OK_MENU, op === 1)}${sel('f', i, 'callWay', way, OK_WAY, op === 0)}${sel('f', i, 'callObject', obj, dm32OkObjOptions(way), op === 0 && way > 0)}${sel('f', i, 'digitalCallType', dg, OK_DIG, op === 0 && way === 2 && obj > 0)}${sel('f', i, 'sms', r.sms, [[0, 'Off'], ...quickText.map((q, k) => [k + 1, q.text] as [number, string])], op === 0 && way === 2 && dg === 3)}</tr>`; }).join('')}</tbody></table>`;
+  own.querySelectorAll<HTMLSelectElement>('select[data-ok]').forEach((el) => el.addEventListener('change', () => {
+    const g = el.dataset.ok!, i = Number(el.dataset.oi), k = el.dataset.okK!, v = Number(el.value);
+    const rows = g === 'a' ? A : g === 't' ? T : F; const r: any = rows[i];
+    r[k] = v;
+    if (k === 'callType' || k === 'callWay') { r.callObject = 0; r._tg = undefined; r.digitalCallType = 0; r.sms = 0; if (g === 'a') r.callId = 0; }   // OEM resets the dependent cells
+    if (k === 'operateMode') { r.menuSelect = 0; r.callWay = 0; r.callObject = 0; r._tg = undefined; r.digitalCallType = 0; r.sms = 0; }
+    if (k === 'callObject') { const digital = (g === 't' ? Number(r.callType) : Number(r.callWay)) === 2; r._tg = digital && v > 0 ? contacts[dm32SortedContactIdx()[v - 1]] : undefined; if (!v) { r.digitalCallType = 0; r.sms = 0; } }
+    if (k === 'digitalCallType' && v !== 3) r.sms = 0;
+    recDirty[g === 'a' ? 'okAnalog' : g === 't' ? 'okTouch' : 'okFun'] = true; renderDM32OneKey();
+  }));
+}
+
 // ---- boot ----
 renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Open)
 { // MOTOTRBO Basic/Expert view: OEM default Basic, else the user's last choice — applied silently at startup.

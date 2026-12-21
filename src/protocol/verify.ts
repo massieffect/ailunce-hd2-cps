@@ -2232,6 +2232,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('DM-32 scan: parse(encode) round-trips every OEM field', back.designatedTx === 17 && back.priCh1 === 192 && back.priType2 === 1 && back.hangTime === 20 && back.sweep === 63 && back.talkback && back.scanTxMode === 2 && back.members.length === 3);
 }
 
+// ── DM-32 OEM screen facts (2026-12-20 running-OEM audit): APRS coords text, Special Call = 32 rows, calibration page never encoded ──
+{
+  const C = await import('../codeplug/dm32.js');
+  const pages = new Map<number, { addr: number; data: Buffer }>(); const b4 = Buffer.alloc(0x1000); b4.write('00.000000N90.000000E', 0x306, 'latin1'); pages.set(0x04, { addr: 0x5000, data: b4 });
+  const b2 = Buffer.alloc(0x1000, 0xff); b2[0xfff] = 0x02; pages.set(0x02, { addr: 0x3000, data: b2 });
+  const st = C.parseDM32SettingsPages(pages);
+  check('DM-32 APRS latitude: radio "00.000000" shows 0.000000 (OEM display)', st.aprsLat === '0.000000' && st.aprsLon === '90.000000');
+  const W = new Map<number, Buffer>(); C.encodeDM32SettingsPages(pages, { ...st, aprsLat: '33.5', dtmfSpecialOtherSide: '123' }, W);
+  check('DM-32 APRS latitude encodes "%09.6f" (OEM) and the calibration block 0x02 is never put in the write set', W.get(0x04)!.toString('latin1', 0x306, 0x30f) === '33.500000' && !W.has(0x02));
+  const sc = C.DM32_REC_SCREENS.find((x: any) => x.key === 'ftSpecialCall')!;
+  check('DM-32 Five Tone Special Call = 32 rows (0x820…0xE20), DTMF Encode = fixed 16', sc.fixedCount === 32 && sc.endOff === 0xe20 && C.DM32_REC_SCREENS.find((x: any) => x.key === 'dtmfEncode')!.fixedCount === 16);
+}
+
 // ── HD2 V1 FreqSet live read = bank 0x0D @0, 16 bytes (OEM V1.10 Read captured on his radio 2026-12-20) ──
 {
   const oemFrame = '680d000100ef1000000010';

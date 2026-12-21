@@ -196,7 +196,7 @@ const DM_EMERG_ALARMTYPE: [number, string][] = [[0, 'None'], [1, 'Only Whistle']
 // [DigitalEmerMode] — ⚠ STORED = displayIndex+1 (HW-confirmed 2026-12-01: baseline 0x0b=3 shows "Emergency Call"). Values 1/2/3.
 const DM_EMERG_ALARMMODE: [number, string][] = [[1, 'Emergency Alarm'], [2, 'Alarm Call'], [3, 'Emergency Call']];
 const DM_PRIVACY_TYPE: [number, string][] = [[0, 'None'], [1, 'Custom'], [2, 'ARC4'], [3, 'AES128'], [4, 'AES256']];
-export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey' | 'chref'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
+export interface DM32RecField { key: string; label: string; off: number; kind: 'ascii' | 'byte' | 'freq' | 'bits' | 'bcd16' | 'flag' | 'digits' | 'chlist' | 'utf16' | 'freq10' | 'hex16' | 'hexkey' | 'chref' | 'u16'; len?: number; options?: [number, string][]; min?: number; max?: number; bit?: number; shift?: number; mask?: number; scale?: number; bias?: number; }
 export interface DM32RecScreen { key: string; title: string; el: string; block: number; start: number; recordLen: number; endOff: number; countOff?: number; fixedCount?: number; fields: DM32RecField[]; }
 // Five Tone Msg Code option lists (declared before the screen array that references them).
 const FIVETONE_MSGFUNC: [number, string][] = [[0, 'Squelch'], [1, 'All Call'], [2, 'Emergency Alarm'], [3, 'Stun'], [4, 'Kill'], [5, 'Wake Up'], [6, 'Group Call']];
@@ -287,7 +287,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
     key: 'okTouch', title: 'One Touch Call', el: 'dmOneKeyTouch', block: 0x04, start: 0x200, recordLen: 5, endOff: 0x219, fixedCount: 5,
     fields: [
       { key: 'callType', label: 'Call Type', off: 0, kind: 'byte', options: ONETOUCH_CALLTYPE },
-      { key: 'callObject', label: 'Call Object', off: 1, kind: 'byte', min: 0, max: 255 },
+      { key: 'callObject', label: 'Call Object', off: 1, kind: 'u16' },   // u16: analog = Analog Call n, digital = 1-based position in the name-sorted talk-group list (OEM file diffs)
       { key: 'digitalCallType', label: 'Digital Call Type', off: 3, kind: 'byte', options: FUNC_DIGCALLTYPE },
       { key: 'sms', label: 'SMS', off: 4, kind: 'byte', min: 0, max: 255 },
     ],
@@ -299,21 +299,21 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
       { key: 'operateMode', label: 'Operate Mode', off: 0, kind: 'byte', options: FUNC_OPTYPE },
       { key: 'menuSelect', label: 'Menu Select', off: 1, kind: 'byte', options: FUNC_MENUSEL },
       { key: 'callWay', label: 'Call Way', off: 2, kind: 'byte', options: FUNC_CALLTYPE },
-      { key: 'callObject', label: 'Call Object', off: 3, kind: 'byte', min: 0, max: 255 },
+      { key: 'callObject', label: 'Call Object', off: 3, kind: 'u16' },
       { key: 'digitalCallType', label: 'Digital Call Type', off: 5, kind: 'byte', options: FUNC_DIGCALLTYPE },
       { key: 'sms', label: 'SMS', off: 6, kind: 'byte', min: 0, max: 255 },
     ],
   },
   {
     // Five Tone Special Call: fixed 8-row table, 48-byte records @0x820 (stride 0x30). Confirmed new→sc.
-    key: 'ftSpecialCall', title: 'Special Call', el: 'dmFiveToneSpecial', block: 0x03, start: 0x820, recordLen: 0x30, endOff: 0x9e0, fixedCount: 8,
+    key: 'ftSpecialCall', title: 'Special Call', el: 'dmFiveToneSpecial', block: 0x03, start: 0x820, recordLen: 0x30, endOff: 0xe20, fixedCount: 32,   // 32 rows (OEM grid scrolls; One Key lists 1..32; rows 9-32 present in his radio's block 0x03)
     fields: [
       { key: 'callType', label: 'Call Type', off: 0x00, kind: 'byte', options: SPECIALCALL_TYPE },
-      { key: 'otherSide', label: 'Other Side Code', off: 0x01, kind: 'byte', min: 0, max: 255 },
+      { key: 'otherSide', label: 'Other Side Code', off: 0x01, kind: 'digits', len: 5 },   // digit-per-byte, FF-terminated (01 FF FF FF FF = "1")
       { key: 'middleDelim', label: 'Middle Delimiter', off: 0x06, kind: 'byte', options: SPECIALCALL_SIGN },
-      { key: 'encodeStd', label: 'Encode Standard', off: 0x07, kind: 'byte', options: SPECIALCALL_STD },
+      { key: 'encodeStd', label: 'Decode Stardand', off: 0x07, kind: 'byte', options: SPECIALCALL_STD },   // OEM column header spelling
       { key: 'toneLong', label: 'Tone Long', off: 0x08, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2550 },
-      { key: 'dataTrans', label: 'Data Transmission', off: 0x10, kind: 'byte', min: 0, max: 255 },
+      { key: 'dataTrans', label: 'Data Transmission', off: 0x10, kind: 'digits', len: 16 },
       { key: 'name', label: 'Name', off: 0x20, kind: 'ascii', len: 16 },
     ],
   },
@@ -327,7 +327,7 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
     ],
   },
   {
-    key: 'dtmfEncode', title: 'DTMF Encode', el: 'dmDtmf', block: 0x06, start: 0x000, recordLen: 16, endOff: 0x100,
+    key: 'dtmfEncode', title: 'DTMF Encode', el: 'dmDtmf', block: 0x06, start: 0x000, recordLen: 16, endOff: 0x100, fixedCount: 16,   // OEM: fixed 16-row Encode grid (blank rows allowed)
     fields: [
       { key: 'code', label: 'Encode', off: 0, kind: 'digits', len: 16 },
     ],
@@ -336,8 +336,8 @@ export const DM32_REC_SCREENS: DM32RecScreen[] = [
     key: 'bdc1200', title: 'BDC1200', el: 'dmBdc1200', block: 0x06, start: 0xaa0, recordLen: 20, endOff: 0xfe0, countOff: 0xa90,
     fields: [
       { key: 'name', label: 'Name', off: 0, kind: 'ascii', len: 14 },
+      { key: 'type', label: 'Type', off: 0x13, kind: 'byte', options: [[0, 'Private'], [1, 'Group']] },   // OEM column order: Name | Type | ID
       { key: 'id', label: 'ID', off: 0x10, kind: 'hex16' },
-      { key: 'type', label: 'Type', off: 0x13, kind: 'byte', options: [[0, 'Private'], [1, 'Group']] },
     ],
   },
   {
@@ -819,6 +819,9 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'roamcfg', block: 0x65, key: 'autoRoaming', label: 'Auto Roaming', off: 0x01, kind: 'bits', bit: 0, editable: true },
   { screen: 'roamcfg', block: 0x65, key: 'roamTimer', label: 'Roaming Timer[min]', off: 0x02, kind: 'byte', options: Array.from({ length: 255 }, (_, i) => [i + 1, String(i + 1)]), editable: true },
   { screen: 'roamcfg', block: 0x65, key: 'roamZoneSel', label: 'Roaming Zone', off: 0x03, kind: 'byte', options: [[1, 'Roam Zone 1']], editable: true },   // value = zone number (1-based); names filled from the list at render
+  // DTMF ▸ Special Call ▸ Other Side Code lives in block 0x02 (the CALIBRATION page) @0xFE8, digits + 0x0A terminator (OEM file
+  // diff 2026-12-20). Massi never writes block 0x02 — shown read-only (encodeDM32SettingsPages skips the block).
+  { screen: 'dtmfcfg', block: 0x02, key: 'dtmfSpecialOtherSide', label: 'Other Side Code', group: 'Special Call', off: 0xfe8, kind: 'digits', len: 6, editable: false },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfPreCarrier', label: 'Pre-Carrier Time', off: 0x100, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfFirstDigit', label: 'First Digit Time', off: 0x101, kind: 'byte', scale: 50, bias: 100, min: 100, max: 2000, unit: 'ms', editable: true },
   { screen: 'dtmfcfg', block: 0x06, key: 'dtmfSendDuration', label: 'Send DTMF Duration', off: 0x102, kind: 'byte', scale: 10, bias: 80, min: 80, max: 2000, unit: 'ms', editable: true },
@@ -852,10 +855,10 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftBotEncodeId', label: 'BOT Encode ID', off: 0x7d0, kind: 'digits', len: 5, editable: true },  // HW-captured (456)
   { screen: 'fivetone', block: 0x03, key: 'ftEotEncodeId', label: 'EOT Encode ID', off: 0x7f0, kind: 'digits', len: 5, editable: true },  // HW-captured (981)
   // BDC1200 Settings — HW-captured (block 0x06, 0xa20-0xa28).
-  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttBeep', label: 'PTT Beep Tone', off: 0xa25, kind: 'bits', bit: 0, options: DM_ONOFF, editable: true },
-  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttIdDecode', label: 'PTT ID Decode', off: 0xa25, kind: 'bits', bit: 1, options: DM_ONOFF, editable: true },
-  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPersonalId', label: 'Personal ID', off: 0xa20, kind: 'bcd16', min: 0, max: 9999, editable: true },
-  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcGroupId', label: 'Group ID', off: 0xa22, kind: 'bcd3', min: 0, max: 999, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttBeep', label: 'PTT Beep Tone', off: 0xa25, kind: 'bits', bit: 0, editable: true },
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPttIdDecode', label: 'PTT ID Decpde', off: 0xa25, kind: 'bits', bit: 1, editable: true },   // OEM label spelling; checkbox
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPersonalId', label: 'Personal ID', off: 0xa20, kind: 'bcd16', min: 0, max: 9999, pad: 4, editable: true },   // OEM shows 4 digits (0001)
+  { screen: 'bdc1200cfg', block: 0x06, key: 'bdcGroupId', label: 'Group ID', off: 0xa22, kind: 'bcd3', min: 0, max: 999, pad: 3, editable: true },   // OEM shows 3 digits (001)
   { screen: 'bdc1200cfg', block: 0x06, key: 'bdcPreCarrier', label: 'Pre-Carrier Time', off: 0xa24, kind: 'byte', scale: 50, bias: -450, min: 0, max: 2000, unit: 'ms', editable: true },
   { screen: 'bdc1200cfg', block: 0x06, key: 'bdcBitSync', label: 'Bit Sync Length', off: 0xa26, kind: 'byte', min: 0, max: 255, editable: true },
   { screen: 'bdc1200cfg', block: 0x06, key: 'bdcAutoReset', label: 'Auto Reset Time', off: 0xa27, kind: 'byte', min: 0, max: 255, unit: 's', editable: true },
@@ -867,22 +870,22 @@ export const DM32_SETTINGS_SCHEMA = [
   { screen: 'fivetone', block: 0x03, key: 'ftEotStd', label: 'PTT ID End (EOT) Encode Standard', off: 0x800, kind: 'byte', options: FIVETONE_STD, editable: true },
   { screen: 'fivetone', block: 0x03, key: 'ftEotToneLong', label: 'PTT ID End (EOT) Tone Long', off: 0x801, kind: 'byte', scale: 10, bias: 0, min: 0, max: 2550, unit: 'ms', editable: true },
   // --- APRS (own screen; block 0x04). Lat/Lon are ASCII "dd.dddddd"; hemisphere letters stored as ASCII N/S, E/W. Confirmed new→aprs. ---
-  { screen: 'aprs', key: 'aprsSendTime', label: 'Scheduled Send Time', off: 0x301, kind: 'byte', scale: 30, bias: 0, min: 0, max: 900, unit: 's', editable: true },
+  { screen: 'aprs', key: 'aprsSendTime', label: 'Scheduled Send Time[s]', off: 0x301, kind: 'byte', options: [[0, 'Off'], ...Array.from({ length: 240 }, (_, k) => [k + 1, String(30 * (k + 1))] as [number, string])], editable: true },   // index (OEM: Off, 30 … 7200)
   { screen: 'aprs', key: 'aprsFixedBeacon', label: 'Fixed Beacon', off: 0x302, kind: 'byte', options: [[0, 'Off'], [1, 'On']], editable: true },
-  { screen: 'aprs', key: 'aprsLat', label: 'Latitude', off: 0x306, kind: 'ascii', len: 9, editable: true },
+  { screen: 'aprs', key: 'aprsLat', label: 'Latitude', off: 0x306, kind: 'coord', len: 9, editable: true },   // OEM stores "%09.6f" text (00.000003), shows 0.000003
   { screen: 'aprs', key: 'aprsLatNS', label: 'Lines of latitude', off: 0x30f, kind: 'byte', options: [[0x4e, 'N'], [0x53, 'S']], editable: true },
-  { screen: 'aprs', key: 'aprsLon', label: 'Longitude', off: 0x310, kind: 'ascii', len: 9, editable: true },
+  { screen: 'aprs', key: 'aprsLon', label: 'Longitude', off: 0x310, kind: 'coord', len: 9, editable: true },
   { screen: 'aprs', key: 'aprsLonEW', label: 'East West longitude', off: 0x319, kind: 'byte', options: [[0x45, 'E'], [0x57, 'W']], editable: true },
   // Digital APRS Report Channels 1-8 — HW-captured (block 0x04, 0x320-0x327; 0 = Current Channel, else channel number).
-  { screen: 'aprs', key: 'aprsReportCh1', label: 'Report Channel 1', off: 0x320, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh2', label: 'Report Channel 2', off: 0x321, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh3', label: 'Report Channel 3', off: 0x322, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh4', label: 'Report Channel 4', off: 0x323, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh5', label: 'Report Channel 5', off: 0x324, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh6', label: 'Report Channel 6', off: 0x325, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh7', label: 'Report Channel 7', off: 0x326, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsReportCh8', label: 'Report Channel 8', off: 0x327, kind: 'byte', min: 0, max: 255, note: '0 = Current Channel', editable: true },
-  { screen: 'aprs', key: 'aprsRepeaterDelay', label: 'Repeater Active Delay', off: 0x330, kind: 'byte', scale: 100, bias: 0, min: 0, max: 3000, unit: 'ms', editable: true },
+  { screen: 'aprs', key: 'aprsReportCh1', label: 'Report Channel 1', off: 0x320, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh2', label: 'Report Channel 2', off: 0x321, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh3', label: 'Report Channel 3', off: 0x322, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh4', label: 'Report Channel 4', off: 0x323, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh5', label: 'Report Channel 5', off: 0x324, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh6', label: 'Report Channel 6', off: 0x325, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh7', label: 'Report Channel 7', off: 0x326, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsReportCh8', label: 'Report Channel 8', off: 0x327, kind: 'chsel', editable: true },   // channel NUMBER, 0 = Current Channel (OEM diffs)
+  { screen: 'aprs', key: 'aprsRepeaterDelay', label: 'Repeater Active Delay[ms]', off: 0x330, kind: 'byte', options: [[0, 'Off'], ...Array.from({ length: 10 }, (_, k) => [k + 1, String(100 * (k + 1))] as [number, string])], editable: true },   // index (OEM: Off, 100 … 1000)
   { screen: 'aprs', key: 'aprsCallType', label: 'Call Type', off: 0x331, kind: 'byte', options: [[0, 'Private'], [1, 'Group']], editable: true },
   { screen: 'aprs', key: 'aprsUploadNumber', label: 'Upload Number', off: 0x332, kind: 'byte', min: 0, max: 255, editable: true },
   // --- Two Tone config (own screen; block 0x03 global config @0x30). Confirmed twotone→t2. ---
@@ -907,10 +910,46 @@ for (const f of DM32_SETTINGS_SCHEMA as unknown as any[]) {
   const o = DM32_OEM_OPTS[f.key]; if (o) { f.label = o.label; if (o.rule === 'check') delete f.options; else f.options = o.opts; }   // 'check' = the OEM shows a checkbox
   if (['analogTxEndTone', 'distanceUnit', 'speedUnit', 'tkShort', 'tkLong', 'p3Short', 'p3Long'].includes(f.key)) f.screen = 'oem-hidden';   // OEM WS_VISIBLE off (Optional Features + Key Setting dialogs)
 }
+// OEM dialog order + group boxes for the DM-32 analog/APRS screens (control order + group-box rects from dumpdlg of the running OEM).
+const DM32_OEM_LAYOUT: Record<string, Array<[string, string, string?]>> = {   // [key, group, label override]
+  dtmfcfg: [['dtmfSideTone', 'DTMF'], ['dtmfPreCarrier', 'DTMF', 'Pre-Carrier Time[ms]'], ['dtmfFirstDigit', 'DTMF', 'First Digit Time[ms]'], ['dtmfSendDuration', 'DTMF', 'Send DTMF Duration[ms]'],
+    ['dtmfSendInterval', 'DTMF', 'Send DTMF Interval[ms]'], ['dtmfAutoReset', 'DTMF', 'Auto Reset Time[s]'], ['dtmfSelfId', 'DTMF'], ['dtmfPttIdUp', 'DTMF'], ['dtmfPttIdDown', 'DTMF'],
+    ['dtmfStunCode', 'DTMF'], ['dtmfKillCode', 'DTMF'], ['dtmfGroupCode', 'DTMF'], ['dtmfIntervalSign', 'DTMF'], ['dtmfAutoAnswer', 'DTMF'], ['dtmfPttIdPause', 'DTMF', 'PTT ID Pause Time[s]'],
+    ['dtmfDialCodeMin', 'DTMF', 'Dial Code Min Duration Time'], ['dtmfSpecialOtherSide', 'Special Call']],
+  twotonecfg: [['ttPreCarrier', 'Two Tone', 'Pre Carrier Time[s]'], ['ttFirstTone', 'Two Tone', 'First Tone Duration[s]'], ['ttSecondTone', 'Two Tone', 'Second Tone Duration[s]'],
+    ['ttLoneTone', 'Two Tone', 'Lone Tone Duration[s]'], ['ttIntervalTime', 'Two Tone', 'Interval Time[s]'], ['ttPoliteWait', 'Two Tone', 'Polite Wait Time[s]'], ['ttFreqA', 'Two Tone', 'A Frequency[Hz]'],
+    ['ttFreqB', 'Two Tone', 'B Frequency[Hz]'], ['ttFreqC', 'Two Tone', 'C Frequency[Hz]'], ['ttFreqD', 'Two Tone', 'D Frequency[Hz]'], ['ttAutoReset', 'Two Tone', 'Auto Reset Time[s]'],
+    ['ttIdleAck', 'Two Tone'], ['ttSideTone', 'Two Tone']],
+  fivetone: [['ftSelfId', 'Five Tone'], ['ftDecodeStd', 'Five Tone'], ['ftDecodeResp', 'Five Tone'], ['ftPreCarrier', 'Five Tone', 'Pre-Carrier Time[ms]'], ['ftAutoReset', 'Five Tone', 'Auto Reset Time[s]'],
+    ['ftDelayAfterSend', 'Five Tone', 'Delay Time After Send Code[ms]'], ['ftPttIdPause', 'Five Tone', 'PTT ID Pause Time[s]'], ['ftFirstDelay', 'Five Tone', 'First Delay Time[s]'],
+    ['ftBotEncodeId', 'PTT ID Start(BOT)', 'Encode ID'], ['ftBotStd', 'PTT ID Start(BOT)', 'Encode Standard'], ['ftBotToneLong', 'PTT ID Start(BOT)', 'Tone Long'],
+    ['ftEotEncodeId', 'PTT ID End(EOT)', 'Encode ID'], ['ftEotStd', 'PTT ID End(EOT)', 'Encode Standard'], ['ftEotToneLong', 'PTT ID End(EOT)', 'Tone Long']],
+  bdc1200cfg: [['bdcPttBeep', 'BDC1200'], ['bdcPttIdDecode', 'BDC1200'], ['bdcPersonalId', 'BDC1200'], ['bdcGroupId', 'BDC1200'], ['bdcPreCarrier', 'BDC1200', 'Pre-Carrier Time[ms]'],
+    ['bdcBitSync', 'BDC1200'], ['bdcAutoReset', 'BDC1200', 'Auto Reset Time[s]'], ['bdcPttIdPause', 'BDC1200', 'PTT ID Pause Time[s]']],
+  aprs: [['aprsSendTime', 'APRS'], ['aprsFixedBeacon', 'APRS'], ['aprsLat', 'APRS'], ['aprsLatNS', 'APRS'], ['aprsLon', 'APRS'], ['aprsLonEW', 'APRS'],
+    ['aprsRepeaterDelay', 'Digital APRS'], ['aprsCallType', 'Digital APRS'], ['aprsUploadNumber', 'Digital APRS'],
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((k) => [`aprsReportCh${k}`, 'Digital APRS'] as [string, string])],
+};
+{
+  const rank = new Map<string, number>(); let r = 0;
+  for (const [scr, list] of Object.entries(DM32_OEM_LAYOUT)) for (const [key, group, label] of list) {
+    rank.set(key, r++); const f: any = (DM32_SETTINGS_SCHEMA as unknown as any[]).find((x) => x.key === key && x.screen === scr);
+    if (f) { f.group = group; if (label) { f.label = label; delete f.unit; } }
+  }
+  // Five Tone "Side Tone" is NOT exposed: in the OEM it has no storage of its own — ticking it overwrites the First Delay byte
+  // (0x73E) and reloading reads that byte back as Side Tone (proved by save/reload on the running OEM, 2026-12-20).
+  const arr = DM32_SETTINGS_SCHEMA as unknown as any[];
+  for (const scr of Object.keys(DM32_OEM_LAYOUT)) {   // re-order each screen's fields inside the slots that screen already occupies
+    const slots = arr.map((f, i) => (f.screen === scr ? i : -1)).filter((i) => i >= 0);
+    const fs = slots.map((i) => arr[i]).sort((a, b) => (rank.get(a.key) ?? 1e9) - (rank.get(b.key) ?? 1e9));
+    slots.forEach((i, k) => { arr[i] = fs[k]; });
+  }
+}
 type DMVal = string | number | boolean;
 const fieldBlock = (f: any): number => f.block ?? DM32_SETTINGS_BLOCK;
 // A setting field may live in any logical block (default 0x04). 'bcd16' = 2-byte whole-MHz BCD (hi,lo).
 function readField(page: Buffer, f: any): DMVal {
+  if (f.kind === 'coord') { const t = readName(page, f.off, f.len); const n = parseFloat(t); return Number.isFinite(n) ? n.toFixed(6) : t; }   // APRS lat/lon text → OEM display
   if (f.kind === 'ascii') return readName(page, f.off, f.len);
   if (f.kind === 'freq') return bcdLeToMHz(page, f.off);                            // 4-byte BCD-LE MHz
   if (f.kind === 'digits') { let s = ''; for (let i = 0; i < (f.len ?? 8); i++) { const d = page[f.off + i]; if (d > 9) break; s += d; } return s; }  // DTMF digit-per-byte
@@ -927,6 +966,7 @@ function readField(page: Buffer, f: any): DMVal {
   return Math.round((page[f.off] * (f.scale ?? 1) + (f.bias ?? 0)) * 1000) / 1000;   // byte; scale/bias map a raw dropdown index to its displayed value (rounded to kill float noise)
 }
 function writeField(out: Buffer, f: any, v: DMVal): void {
+  if (f.kind === 'coord') { const n = Math.abs(parseFloat(String(v))) || 0; const t = n.toFixed(6).padStart(9, '0').slice(0, f.len ?? 9); for (let k = 0; k < (f.len ?? 9); k++) out[f.off + k] = t.charCodeAt(k); return; }   // OEM format %09.6f; capped at the field so it never overwrites the N/S/E/W byte
   if (f.kind === 'ascii') { writeName(out, f.off, f.len, String(v)); return; }
   if (f.kind === 'freq') { mhzToBcdLe(Number(v)).copy(out, f.off); return; }
   if (f.kind === 'digits') { const s = String(v).replace(/\D/g, '').slice(0, f.len ?? 8); for (let i = 0; i < (f.len ?? 8); i++) out[f.off + i] = i < s.length ? Number(s[i]) : 0xff; return; }
@@ -957,6 +997,7 @@ export function encodeDM32SettingsPages(pages: Map<number, { addr: number; data:
   for (const f of DM32_SETTINGS_SCHEMA) {
     if (!(f.key in vals)) continue;
     const blk = fieldBlock(f);
+    if (blk === 0x02 || (f as any).editable === false) continue;   // 0x02 = calibration block   // never touch the calibration page; read-only fields are not encoded
     if (!pages.has(blk)) continue;
     if (!working.has(blk)) working.set(blk, Buffer.from(pages.get(blk)!.data));
     writeField(working.get(blk)!, f, vals[f.key]);

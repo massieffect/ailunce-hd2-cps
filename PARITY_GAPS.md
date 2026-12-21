@@ -171,7 +171,7 @@ OEM grid shown with an honest "not supported yet" note — building the DMR-ID u
 3. General Settings renders raw bytes where the OEM shows scaled/labelled values (VOX Delay 10 vs 1.5s, DMR Mic Gain 2 vs 3,
    Time Out Timer 4 vs 120s, Menu Exit 5 vs 30, Power Save 1 vs 1:1, Priority Zone A 0 vs zone name, Brightness 4 vs 5, …).
 **OEM dialog pages still to compare field-by-field vs Massi** (screenshots in /tmp/atpages, regenerate with the capture loop):
-Embedded Message (Local Information), APRS, Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
+Embedded Message (Local Information), Master Id, Friend List, Talk Alias, 5Tone, 2Tone, FM (Frequency + Scan Add), GPS Roaming grid, Analog Address Book, Device Information (Model/Band/Version).
 **✅ DTMF Setting — 1:1 (2026-12-21, OEM-display + OEM-write proven):** the old decoder was MISALIGNED from +0x05 on. True map of
 the 0x024c1080 record: [0] interval char, [1] group code, [2] decoding response, [3] pretime ×10 ms, [4] first digit ×10 ms,
 [5] auto reset (SECONDS, not ×10), [6..8] self ID, [9] **Side Tone** (on only if ==1), [0x0A] time-lapse after encode ×10 ms,
@@ -207,6 +207,19 @@ row 2 of 7: bytemap[1] 00→FF, text of slot 1 KEPT, index entry 0's next pointe
 [+3]=k+1) — it renumbered messages (breaking Hot Key "Hot Text" slot refs) and wrote an index the OEM doesn't. Now
 `encodeSmsSlots` + text only for new/changed slots; Massi's delete-row-2 = the OEM's exact 2 bytes; no-op 0; verify anchor.
 The OEM display walks the chain from slot 0 (a bitmap hole without a chain fix hides the rest — seen in a probe).
+**✅ APRS — 1:1 (2026-12-21):** Massi showed ~12 of the OEM dialog's ~70 fields (several read-only). Full map proven by 4 OEM
+display rounds of raw/Massi-patched images + an OEM UI-edit write capture: Manual TX +0x0A, Auto TX +0x0B (×30 s), Roaming +0x78,
+Alt +0xA6 u16 (FEET; the OEM Feet/Meter selector is a CPS display preference — no radio byte, persists across re-reads),
+AprsDisTime +0x82 (raw+3 s), Fix1 +0x0E..0x15 and **Fix2–8 as parallel 7-entry arrays** (lat deg 0xCD, lat min 0xD4, lat
+1/100-min 0xDB, S 0xE2, lon deg 0xE9, lon min 0xF0, lon 1/100-min 0xF7, W 0xFE→0x104 — runs past the 0x100 element, so the region
+is now 0x240), 8 report rows (channel u16 +0x40: 0xFA0 VFO A / 0xFA1 VFO B / 0xFA2 Current / digital channel slot; slot +0x79;
+TG 4-byte BCD +0x50; call type +0x70), Repeater Activation Delay +0x81 (×100 ms), 8 analog freqs +0xAC (BCD 10 Hz), PASS ALL
++0xAB, TX Tone +0x0C, TOCALL/SSID +0x16/+0x1C, call/SSID +0x1D/+0x23, path +0x24, symbol table/icon +0x39/+0x3A, Transmit Delay
++0x05 (×20 ms), Sub Tone +0x06 (Off/CTC/DCS), CTCSS +0x07 (index, 0 = 62.5), DCS +0x08 u16 (octal value), Prewave +0x3C (×10 ms),
+Power +0x3B (Low/Mid/High/Turbo), Ana Aprs Tx +0xAA (Narrow/Wide), **Sending Text @0x02501200**. **Fixed Location Beacon** = ext
++0x6F (OEM writes it; its own read-back always shows "1" — OEM quirk, like Sate Aos Limit). Encoder writes only changed fields:
+Massi's encode of the OEM's Fix6 edit = the OEM capture bytes exactly; no-op 0 writes (planner now skips an unchanged APRS
+region instead of rewriting it); 3 verify anchors. The OEM normalises analog report channels → Current Channel on its writes.
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

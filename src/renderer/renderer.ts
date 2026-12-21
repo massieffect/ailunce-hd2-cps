@@ -571,32 +571,92 @@ const DM32_VIEWS = new Set(['info', 'channels', 'contacts', 'rxgroups', 'zones',
 const RT97_VIEWS = new Set(['info', 'channels', 'settings']);
 const TRBO_VIEWS = new Set(['info', 'settings', 'network', 'menu', 'accessories', 'controls', 'scanwide', 'digsig', 'digemer', 'capplus', 'qcii', 'mdcsys', 'phone', 'telemetry', 'quicktext', 'trbo-security', 'channels', 'zones', 'chanpool', 'contacts', 'scans', 'rxgroups', 'trbo-roam', 'trbo-cap-voice', 'trbo-cap-data', 'trbo-cap-sites', 'trbo-ctpage', 'trbo-folder']);
 const ANYTONE_VIEWS = new Set(['info', 'channels', 'contacts', 'zones', 'radioids', 'rxgroups', 'scans', 'settings', 'anyKeyFunc', 'anyDtmf', 'anyDtmfSet', 'any2tone', 'any2toneSet', 'any5tone', 'any5toneSet', 'anyFm', 'anyOffset', 'anyHotKey', 'anySms', 'anyStatus', 'anyAlarm', 'anyRoamCh', 'anyRoamZone', 'anyEnc', 'anyAprs', 'anyTalkAlias']);
-const APRS_TONE = ['Off', 'CTCSS', 'DCS'];
-let anyAprs: any = {}; let anyAprsDirty = false;
+// OEM APRS dialog. Raw codes proven by OEM display of Massi/raw-patched images + an OEM UI-edit write capture (2026-12-21).
+let anyAprs: any = {}; let anyAprsDirty = false; let anyAprsFix = 0; let anyAprsMeter = false;   // Feet/Meter = OEM display preference only (not in the radio)
+const APRS_CH_SPECIAL: [number, string][] = [[0xfa2, 'Current Channel'], [0xfa0, 'Channel VFO A'], [0xfa1, 'Channel VFO B']];
+const ANY_CTCSS_HZ = [62.5, ...CTCSS_HZ];   // Anytone tone index 0 = 62.5 (codec CTCSS_HZ); OEM probe: index 5 = 77.0
+function aprsDefaults(): any {
+  const fix = () => ({ latDeg: 0, latMin: 0, latHund: 0, south: 0, lonDeg: 0, lonMin: 0, lonHund: 0, west: 0 });
+  return { manualTx: 0, autoTx: 0, roaming: 0, altFeet: 0, disTime: 0, repDelay: 0, passAll: 0, fixes: Array.from({ length: 8 }, fix),
+    reports: Array.from({ length: 8 }, () => ({ channel: 0xfa2, slot: 0, tg: 0, callType: 0 })), freqs: Array(8).fill(0),
+    txTone: 0, destCall: '', destSSID: 0, srcCall: '', srcSSID: 0, symbolTable: '/', symbol: '[', path: '', text: '', txDelay: 0, subTone: 0, ctcss: 0, dcs: 0, prewave: 0, power: 0, width: 0 };
+}
 function renderAnytoneAprs(): void {
   const el = document.getElementById('anyAprsBox'); if (!el) return;
-  const a = anyAprs ?? {} as any;
-  const ti = (f: string, v: any, extra = '') => `<input class="cell-in" data-af="${f}" value="${esc(String(v ?? ''))}" ${extra}>`;
-  const row = (k: string, ctrl: string) => `<div class="frow"><b style="display:inline-block;width:200px">${k}</b>${ctrl}</div>`;
-  const ro = (v: string) => `${v} <span class="muted">read-only</span>`;
-  el.innerHTML = [
-    row('Your Call Sign', ti('sourceCall', a.sourceCall, 'maxlength="6"')),
-    row('Your SSID', ti('sourceSSID', a.sourceSSID, 'type="number" min="0" max="15" style="width:70px"')),
-    row('TOCALL (Destination)', ti('destCall', a.destCall, 'maxlength="6"')),
-    row('TOCALL SSID', ti('destSSID', a.destSSID, 'type="number" min="0" max="15" style="width:70px"')),
-    row('Digipeater Path', ti('path', a.path, 'maxlength="20" style="width:260px"')),
-    row('Manual TX Interval', ti('manualTxInterval', a.manualTxInterval, 'type="number" min="0" style="width:70px"') + ' s'),
-    row('Auto TX Interval', ti('autoTxInterval', a.autoTxInterval, 'type="number" min="0" step="30" style="width:70px"') + ' s'),
-    row('APRS TX Tone', `<select class="cell-in" data-af="txTone">${APRS_TONE.map((t, i) => `<option value="${i}" ${i === a.txTone ? 'selected' : ''}>${t}</option>`).join('')}</select>`),
-    row('TX Delay', ti('txDelayMs', a.txDelayMs, 'type="number" min="0" step="20" style="width:80px"') + ' ms'),
-    row('APRS Symbol Table', ro(String.fromCharCode(a.symbolTable || 32) + ` (0x${(a.symbolTable || 0).toString(16)})`)),
-    row('APRS Map Icon', ro(String.fromCharCode(a.symbol || 32) + ` (0x${(a.symbol || 0).toString(16)})`)),
-    row('Analog APRS Report Freq', ro((a.fmFreqsMHz ?? []).length ? a.fmFreqsMHz.map((f: number) => f.toFixed(5)).join(', ') + ' MHz' : '—')),
-  ].join('');
-  el.oninput = (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement; const f = (t as any).dataset.af; if (!f) return;
-    const num = ['sourceSSID', 'destSSID', 'manualTxInterval', 'autoTxInterval', 'txDelayMs', 'txTone'].includes(f);
-    anyAprs[f] = num ? (parseInt((t as HTMLInputElement).value) || 0) : (t as HTMLInputElement).value;
+  if (!anyAprs || !anyAprs.fixes) anyAprs = aprsDefaults();   // settings screen renders up front (rule)
+  const a = anyAprs;
+  const opt = (o: [number, string][], v: number) => (o.some(([c]) => c === v) ? o : [...o, [v, String(v)] as [number, string]]).map(([c, l]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const sel = (k: string, o: [number, string][], v: number) => `<select data-ap="${k}">${opt(o, Number(v))}</select>`;
+  const rng = (lo: number, hi: number, f: (n: number) => string = String) => Array.from({ length: hi - lo + 1 }, (_, i) => [lo + i, f(lo + i)] as [number, string]);
+  const txt = (k: string, v: string, n: number, w = 140) => `<input data-ap="${k}" value="${esc(v ?? '')}" maxlength="${n}" spellcheck="false" style="width:${w}px">`;
+  const ssid = rng(0, 15, (n) => (n ? `-${n}` : '0'));
+  const offOn: [number, string][] = [[0, 'Off'], [1, 'On']];
+  const dig = (channels as any[]).filter((c) => c._k != null && c._k < 100000 && Number(c.modeCode ?? 0) !== 0).map((c) => [c._k, String(c.name)] as [number, string]);
+  const chOpts: [number, string][] = [...APRS_CH_SPECIAL, ...dig];
+  const f = a.fixes[anyAprsFix];
+  const dec = (deg: number, min: number, hund: number) => (deg + (min + hund / 100) / 60).toFixed(5);
+  const alt = anyAprsMeter ? Math.round(a.altFeet * 0.3048) : a.altFeet;
+  el.innerHTML = `<div style="display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:16px;align-items:start">
+    <div>
+      <div class="form4" style="grid-template-columns:auto auto">
+        ${fieldRow('Manual TX Interval[s]', sel('manualTx', rng(0, 255), a.manualTx))}
+        ${fieldRow('APRS Auto TX Interval[s]', sel('autoTx', [[0, 'Off'], ...rng(1, 255, (n) => String(n * 30))], a.autoTx))}
+        ${fieldRow('Support For Roaming', sel('roaming', offOn, a.roaming))}
+        ${fieldRow('Fixed Location Beacon', `<select data-gs="aprsFixBeacon">${opt(rng(1, 8), Number(v1Settings.aprsFixBeacon ?? 1) || 1)}</select>`)}
+        ${fieldRow('AprsAlt Data', `<span style="display:flex;gap:6px"><select data-apunit><option value="0"${anyAprsMeter ? '' : ' selected'}>Feet</option><option value="1"${anyAprsMeter ? ' selected' : ''}>Meter</option></select><input data-ap="altFeet" type="number" min="0" value="${alt}" style="width:90px"></span>`)}
+        ${fieldRow('AprsDisTime', sel('disTime', rng(0, 252, (n) => `${n + 3}S`), a.disTime))}
+      </div>
+      <fieldset class="v1-oem-grp" style="margin-top:10px"><legend>Fixed location</legend>
+        <div style="display:flex;flex-wrap:wrap;gap:2px;margin-bottom:8px">${Array.from({ length: 8 }, (_, i) => `<button class="${i === anyAprsFix ? 'primary' : ''}" data-apfix="${i}" style="padding:2px 10px">Fix${i + 1}</button>`).join('')}</div>
+        <div class="form4" style="grid-template-columns:auto auto">
+          ${fieldRow('Latitude', `<input data-apll="lat" value="${dec(f.latDeg, f.latMin, f.latHund)}" style="width:120px">`)}
+          ${fieldRow('North or South', `<select data-apfx="south">${opt([[0, 'N'], [1, 'S']], f.south)}</select>`)}
+          ${fieldRow('Longitude', `<input data-apll="lon" value="${dec(f.lonDeg, f.lonMin, f.lonHund)}" style="width:120px">`)}
+          ${fieldRow('East or West Hemisphere', `<select data-apfx="west">${opt([[0, 'E'], [1, 'W']], f.west)}</select>`)}
+        </div></fieldset>
+    </div>
+    <div>
+      <fieldset class="v1-oem-grp"><legend>Digital</legend>
+        <table class="grid" style="width:auto"><thead><tr><th>No.</th><th>Report Channel</th><th>Report Slot</th><th>APRS TG</th><th>Call Type</th></tr></thead><tbody>
+        ${a.reports.map((r: any, i: number) => `<tr><td>${i + 1}</td><td><select class="cell-in" data-aprep="${i}" data-apk="channel">${opt(chOpts, r.channel)}</select></td>
+          <td><select class="cell-in" data-aprep="${i}" data-apk="slot">${opt([[0, 'Channel Slot'], [1, 'Slot1'], [2, 'Slot2']], r.slot)}</select></td>
+          <td><input class="cell-in" type="number" min="0" max="99999999" data-aprep="${i}" data-apk="tg" value="${r.tg}" style="width:100px"></td>
+          <td><select class="cell-in" data-aprep="${i}" data-apk="callType">${opt([[0, 'Private Call'], [1, 'Group Call'], [2, 'All Call']], r.callType)}</select></td></tr>`).join('')}
+        </tbody></table>
+        <div class="form4" style="grid-template-columns:auto auto;margin-top:8px">${fieldRow('Repeater Activation Delay[ms]', sel('repDelay', [[0, 'Off'], ...rng(1, 255, (n) => String(n * 100))], a.repDelay))}</div>
+      </fieldset>
+      <fieldset class="v1-oem-grp" style="margin-top:10px"><legend>Analog</legend>
+        <div style="display:grid;grid-template-columns:repeat(3,auto auto);gap:6px 10px;align-items:center">
+          ${a.freqs.map((mhz: number, i: number) => `<label>Transmission Frequency${i + 1}</label><input data-apfreq="${i}" type="number" step="0.00001" min="0" value="${Number(mhz).toFixed(5)}" style="width:110px">`).join('')}
+          <label>PASS ALL</label>${sel('passAll', offOn, a.passAll)}
+        </div></fieldset>
+    </div>
+  </div>
+  <fieldset class="v1-oem-grp" style="margin-top:12px"><legend>Analog</legend>
+    <div style="display:grid;grid-template-columns:auto auto auto auto;gap:6px 14px;align-items:center;max-width:900px">
+      <label>APRS TX Tone</label>${sel('txTone', offOn, a.txTone)}<label>Transmit Delay[ms]</label>${sel('txDelay', rng(0, 255, (n) => String(n * 20)), a.txDelay)}
+      <label>TOCALL</label>${txt('destCall', a.destCall, 6)}<label>Send Sub Tone</label>${sel('subTone', [[0, 'Off'], [1, 'CTC'], [2, 'DCS']], a.subTone)}
+      <label>TOCALL SSID</label>${sel('destSSID', ssid, a.destSSID)}<label>CTCSS</label>${sel('ctcss', ANY_CTCSS_HZ.map((hz, i) => [i, hz.toFixed(1)] as [number, string]), a.ctcss)}
+      <label>Your Call Sign</label>${txt('srcCall', a.srcCall, 6)}<label>DCS</label>${sel('dcs', Array.from({ length: 512 }, (_, c) => [c, `D${c.toString(8).padStart(3, '0')}N`] as [number, string]), a.dcs)}
+      <label>Your SSID</label>${sel('srcSSID', ssid, a.srcSSID)}<label>Prewave Time[ms]</label>${sel('prewave', rng(0, 255, (n) => String(n * 10)), a.prewave)}
+      <label>APRS Symbol Table</label>${txt('symbolTable', a.symbolTable, 1, 50)}<label>Transmit Power</label>${sel('power', [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']], a.power)}
+      <label>APRS Map Icon</label>${txt('symbol', a.symbol, 1, 50)}<label>Ana Aprs Tx</label>${sel('width', [[0, 'Narrow'], [1, 'Wide']], a.width)}
+      <label>Digipeater Path</label><span style="grid-column:2/5">${txt('path', a.path, 20, 320)}</span>
+      <label>Enter Your Sending Text</label><span style="grid-column:2/5">${txt('text', a.text, 60, 420)}</span>
+    </div></fieldset>`;
+  const toDMH = (v: string): [number, number, number] => { const x = Math.max(0, Math.abs(parseFloat(v) || 0)); const d = Math.floor(x); const mTot = Math.round((x - d) * 60 * 100); return [d, Math.floor(mTot / 100), mTot % 100]; };
+  el.querySelectorAll<HTMLButtonElement>('[data-apfix]').forEach((b) => b.onclick = () => { anyAprsFix = Number(b.dataset.apfix); renderAnytoneAprs(); });
+  el.onchange = el.oninput = (e) => {
+    const t = e.target as HTMLInputElement; const d = (t as any).dataset; const num = Number(t.value);
+    if ('apunit' in d) { anyAprsMeter = t.value === '1'; if (e.type === 'change') renderAnytoneAprs(); return; }
+    if (d.gs) { v1Settings[d.gs] = num; settingsDirty = true; return; }
+    if (d.apfix_ == null && d.apfx) a.fixes[anyAprsFix][d.apfx] = num;
+    else if (d.apll) { if (e.type !== 'change') return; const [dg, mn, hu] = toDMH(t.value); const fx = a.fixes[anyAprsFix];
+      if (d.apll === 'lat') { fx.latDeg = dg; fx.latMin = mn; fx.latHund = hu; } else { fx.lonDeg = dg; fx.lonMin = mn; fx.lonHund = hu; } }
+    else if (d.aprep != null) a.reports[+d.aprep][d.apk] = num || 0;
+    else if (d.apfreq != null) a.freqs[+d.apfreq] = num || 0;
+    else if (d.ap === 'altFeet') a.altFeet = anyAprsMeter ? Math.round((num || 0) / 0.3048) : (num || 0);
+    else if (d.ap) a[d.ap] = t.tagName === 'SELECT' ? num : t.value;
     anyAprsDirty = true;
   };
 }
@@ -2641,7 +2701,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     anyQuickCalls = ((r.quickCalls ?? []) as any[]).map((q) => ({ ...q })); anyQuickCallDirty = false; renderAnyHotKey();
     anyAlarm = r.alarm ? { ...(r.alarm as any) } : {}; anyAlarmDirty = false; renderAnyAlarm();
     if (r.masterId) anyMasterId = { ...(r.masterId as any) }; if (r.gpsRoam) anyGpsRoam = (r.gpsRoam as any[]).map((g) => ({ ...g })); if (r.localInfo) anyLocalInfo = { ...(r.localInfo as any) }; anyMasterIdDirty = anyGpsRoamDirty = false;
-    anyAprs = r.aprs ?? {}; anyAprsDirty = false; renderAnytoneAprs();
+    anyAprs = r.aprs ? JSON.parse(JSON.stringify(r.aprs)) : aprsDefaults(); anyAprsDirty = false; renderAnytoneAprs();
     anyTalkAlias = (r as any).talkAlias ?? talkAliasDefaults(); anyTalkAliasDirty = false; renderAnytoneTalkAlias();
     channels = anytoneBase.map((c: any) => ({
       num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,

@@ -210,7 +210,7 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     const r = Buffer.from(settingsRegion ?? lp.settings); for (const [o, v] of norm.settingsPatch) r.writeUInt16LE(v & 0xffff, o);
     if (!r.equals(lp.settings)) settingsRegion = r;
   }
-  const aprsRegion = (payload.aprs && !isGd) ? encodeAnytoneAprs(lp.rawAprs, payload.aprs) : undefined;
+  const aprsRegion = (payload.aprs && !isGd) ? ((r) => changed(r, lp.rawAprs) ? r : undefined)(encodeAnytoneAprs(lp.rawAprs, payload.aprs)) : undefined;
   // Optional Setting fields in the D878 extended element (0x02501420+; Talk Alias owns +0x00..0x1f). Never on the GD (sector hazard).
   if (payload.settings && lp.rawExt && !isGd) {
     const ext = encodeAnytoneSettings(lp.rawExt, payload.settings, 'ext');

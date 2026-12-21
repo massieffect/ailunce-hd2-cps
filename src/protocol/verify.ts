@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -192,6 +192,16 @@ console.log('\nAnytone codec round-trip:');
     const t = ['a', '', 'c', 'd', 'e', 'f', 'g', ...Array(93).fill('')]; const e = encodeSmsSlots(bm, idx, t);
     const bmOk = e.bytemap[1] === 0xff && e.bytemap.subarray(0x64).every((b) => b === 0) && e.bytemap.filter((b, i) => i !== 1 && b !== bm[i]).length === 0;
     check('Anytone SMS delete row 2 = bytemap[1]→FF + entry0.next 1→2 only (= OEM)', bmOk && e.index[2] === 2 && e.index.filter((b, i) => i !== 2 && b !== idx[i]).length === 0);
+  }
+  { // APRS — OEM display + OEM UI-edit capture (Fix6 = 12.5 N / 98.25 E → +D1=0C +D8=1E +ED=62 +F4=0F only)
+    const reg = Buffer.alloc(0x240, 0); reg.write('WIDE1-1,WIDE2-1', 0x24); reg[0x0e] = 33; reg[0x0f] = 30; reg[0x12] = 111; reg[0x13] = 50; reg[0x14] = 1; reg[0x15] = 1;
+    reg.writeUInt16LE(0xfa2, 0x40); reg.set([0, 0, 0x31, 0x04], 0x50); reg.set([0x14, 0x43, 0x90, 0x00], 0xac); reg.write('APRSCN', 0x200);
+    const a = parseAnytoneAprs(reg);
+    check('Anytone APRS decode: Fix1 33°30.00 / 111°50.01 W, TG 3104 BCD, 144.39 MHz, text @+0x200', a.fixes[0].lonHund === 1 && a.fixes[0].west === 1 && a.reports[0].tg === 3104 && a.freqs[0] === 144.39 && a.text === 'APRSCN' && a.reports[0].channel === 0xfa2);
+    check('Anytone APRS no-op byte-identical', encodeAnytoneAprs(reg, a).equals(reg));
+    a.fixes[5] = { ...a.fixes[5], latDeg: 12, latMin: 30, lonDeg: 98, lonMin: 15 }; const e = encodeAnytoneAprs(reg, a);
+    const ch: number[] = []; for (let i = 0; i < reg.length; i++) if (e[i] !== reg[i]) ch.push(i);
+    check('Anytone APRS Fix6 edit = OEM capture bytes (+D1 +D8 +ED +F4)', ch.join(',') === [0xd1, 0xd8, 0xed, 0xf4].join(',') && e[0xd1] === 12 && e[0xd8] === 30 && e[0xed] === 98 && e[0xf4] === 15);
   }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);

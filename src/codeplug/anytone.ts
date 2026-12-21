@@ -883,33 +883,54 @@ export function encodeFmBitmap(slots: number[]): Buffer {
 }
 
 // ================= APRS (region @ radio 0x02501000, 0x100) — qdmr d878uv_codeplug; labels from OEM CPS =================
-export const APRS_BASE = 0x02501000, APRS_LEN = 0x100;
+export const APRS_BASE = 0x02501000, APRS_LEN = 0x240;   // 0x100 element + Fix5–8 E/W flags @+0x101..0x104 + sending text @+0x200
+/** OEM APRS dialog, RAW values — every offset proven by OEM display of Massi/raw-patched images + an OEM UI-edit write capture
+ *  (2026-12-21). Fix1 = +0x0E..0x15; Fix2–8 = parallel 7-entry arrays (lat deg 0xCD, lat min 0xD4, lat 1/100 min 0xDB, South
+ *  0xE2, lon deg 0xE9, lon min 0xF0, lon 1/100 min 0xF7, West 0xFE…0x104). Report channel 0xFA0 VFO A / 0xFA1 VFO B /
+ *  0xFA2 Current Channel / else channel slot. TG = 4-byte BCD BE. Analog freqs = 4-byte BCD BE, 10 Hz units. */
+export interface AnytoneAprsFix { latDeg: number; latMin: number; latHund: number; south: number; lonDeg: number; lonMin: number; lonHund: number; west: number }
+export interface AnytoneAprsReport { channel: number; slot: number; tg: number; callType: number }
 export interface AnytoneAprs {
-  sourceCall: string; sourceSSID: number; destCall: string; destSSID: number; path: string;
-  symbolTable: number; symbol: number; manualTxInterval: number; autoTxInterval: number;
-  txTone: number; ctcss: number; txPowerCode: number; txDelayMs: number; fmFreqsMHz: number[];
+  manualTx: number; autoTx: number; roaming: number; altFeet: number; disTime: number; repDelay: number; passAll: number;
+  fixes: AnytoneAprsFix[]; reports: AnytoneAprsReport[]; freqs: number[];
+  txTone: number; destCall: string; destSSID: number; srcCall: string; srcSSID: number; symbolTable: string; symbol: string; path: string; text: string;
+  txDelay: number; subTone: number; ctcss: number; dcs: number; prewave: number; power: number; width: number;
 }
+const APRS_FIX_ARR = { latDeg: 0xcd, latMin: 0xd4, latHund: 0xdb, south: 0xe2, lonDeg: 0xe9, lonMin: 0xf0, lonHund: 0xf7, west: 0xfe } as const;
+const APRS_FIX1 = { latDeg: 0x0e, latMin: 0x0f, latHund: 0x10, south: 0x11, lonDeg: 0x12, lonMin: 0x13, lonHund: 0x14, west: 0x15 } as const;
+const fixOff = (i: number, k: keyof AnytoneAprsFix) => (i === 0 ? APRS_FIX1[k] : APRS_FIX_ARR[k] + i - 1);
+const bcdBE = (r: Buffer, o: number, n: number) => { let v = 0; for (let i = 0; i < n; i++) v = v * 100 + ((r[o + i] >> 4) & 0xf) * 10 + (r[o + i] & 0xf); return v; };
+const putBcdBE = (r: Buffer, o: number, n: number, v: number) => { let x = Math.max(0, Math.floor(v)); for (let i = n - 1; i >= 0; i--) { const lo = x % 10; x = Math.floor(x / 10); const hi = x % 10; x = Math.floor(x / 10); r[o + i] = (hi << 4) | lo; } };
+const zstr = (r: Buffer, o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = r[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
 export function parseAnytoneAprs(reg: Buffer): AnytoneAprs {
-  const txt = (o: number, n: number) => asciiAt(reg, o, n).replace(/[\s\0]+$/, '');
-  const freqs: number[] = [];
-  for (let n = 0; n < 8; n++) { const f = bcd8be(reg, 0xac + n * 4) * 10 / 1e6; if (f > 0) freqs.push(f); }
+  const fixes = Array.from({ length: 8 }, (_, i) => Object.fromEntries((Object.keys(APRS_FIX1) as Array<keyof AnytoneAprsFix>).map((k) => [k, reg[fixOff(i, k)] ?? 0])) as unknown as AnytoneAprsFix);
+  const reports = Array.from({ length: 8 }, (_, i) => ({ channel: reg.readUInt16LE(0x40 + i * 2), slot: reg[0x79 + i], tg: bcdBE(reg, 0x50 + i * 4, 4), callType: reg[0x70 + i] }));
   return {
-    destCall: txt(0x16, 6), destSSID: reg[0x1c], sourceCall: txt(0x1d, 6), sourceSSID: reg[0x23],
-    path: txt(0x24, 20), symbolTable: reg[0x39], symbol: reg[0x3a],
-    manualTxInterval: reg[0x0a], autoTxInterval: reg[0x0b] * 30, txTone: reg[0x06], ctcss: reg[0x07],
-    txPowerCode: reg[0x3b], txDelayMs: reg[0x05] * 20, fmFreqsMHz: freqs,
+    manualTx: reg[0x0a], autoTx: reg[0x0b], roaming: reg[0x78], altFeet: reg.readUInt16LE(0xa6), disTime: reg[0x82], repDelay: reg[0x81], passAll: reg[0xab],
+    fixes, reports, freqs: Array.from({ length: 8 }, (_, i) => bcdBE(reg, 0xac + i * 4, 4) / 1e5),
+    txTone: reg[0x0c], destCall: zstr(reg, 0x16, 6), destSSID: reg[0x1c], srcCall: zstr(reg, 0x1d, 6), srcSSID: reg[0x23],
+    symbolTable: String.fromCharCode(reg[0x39] || 0x20), symbol: String.fromCharCode(reg[0x3a] || 0x20), path: zstr(reg, 0x24, 0x15), text: reg.length > 0x200 ? zstr(reg, 0x200, 0x3d) : '',
+    txDelay: reg[0x05], subTone: reg[0x06], ctcss: reg[0x07], dcs: reg.readUInt16LE(0x08), prewave: reg[0x3c], power: reg[0x3b], width: reg[0xaa],
   };
 }
-
+/** Like the OEM: only fields whose value changed are written; every other byte keeps the radio's value. */
 export function encodeAnytoneAprs(orig: Buffer, a: AnytoneAprs): Buffer {
-  const reg = Buffer.from(orig.subarray(0, APRS_LEN));
-  const call = (off: number, s: string) => { const b = Buffer.alloc(6, 0x20); const up = (s || '').toUpperCase().slice(0, 6); for (let i = 0; i < up.length; i++) b[i] = up.charCodeAt(i) & 0x7f; b.copy(reg, off); };
-  call(0x16, a.destCall); reg[0x1c] = a.destSSID & 0xff;
-  call(0x1d, a.sourceCall); reg[0x23] = a.sourceSSID & 0xff;
-  const p = Buffer.alloc(20, 0x00); const ps = (a.path || '').slice(0, 20); for (let i = 0; i < ps.length; i++) p[i] = ps.charCodeAt(i) & 0x7f; p.copy(reg, 0x24);
-  reg[0x39] = a.symbolTable & 0xff; reg[0x3a] = a.symbol & 0xff;
-  reg[0x0a] = a.manualTxInterval & 0xff; reg[0x0b] = Math.round((a.autoTxInterval || 0) / 30) & 0xff;
-  reg[0x06] = a.txTone & 0xff; reg[0x07] = a.ctcss & 0xff; reg[0x05] = Math.round((a.txDelayMs || 0) / 20) & 0xff;
+  const reg = Buffer.from(orig.subarray(0, APRS_LEN)); const p = parseAnytoneAprs(reg);
+  const b8 = (o: number, k: keyof AnytoneAprs) => { if ((a as any)[k] !== (p as any)[k] && (a as any)[k] != null) reg[o] = Number((a as any)[k]) & 0xff; };
+  b8(0x0a, 'manualTx'); b8(0x0b, 'autoTx'); b8(0x78, 'roaming'); b8(0x82, 'disTime'); b8(0x81, 'repDelay'); b8(0xab, 'passAll');
+  b8(0x0c, 'txTone'); b8(0x1c, 'destSSID'); b8(0x23, 'srcSSID'); b8(0x05, 'txDelay'); b8(0x06, 'subTone'); b8(0x07, 'ctcss'); b8(0x3c, 'prewave'); b8(0x3b, 'power'); b8(0xaa, 'width');
+  if (a.altFeet !== p.altFeet) reg.writeUInt16LE(Math.max(0, Math.min(0xffff, Math.round(a.altFeet))), 0xa6);
+  if (a.dcs !== p.dcs) reg.writeUInt16LE(a.dcs & 0xffff, 0x08);
+  const str = (o: number, n: number, v: string, old: string) => { if (v === old) return; reg.fill(0x00, o, o + n); Buffer.from((v || '').replace(/[^\x20-\x7e]/g, '').slice(0, n), 'latin1').copy(reg, o); };
+  str(0x16, 6, (a.destCall || '').toUpperCase(), p.destCall); str(0x1d, 6, (a.srcCall || '').toUpperCase(), p.srcCall); str(0x24, 0x15, a.path, p.path);
+  if (reg.length > 0x200) str(0x200, 0x3d, a.text, p.text);
+  if (a.symbolTable !== p.symbolTable) reg[0x39] = (a.symbolTable || ' ').charCodeAt(0) & 0x7f;
+  if (a.symbol !== p.symbol) reg[0x3a] = (a.symbol || ' ').charCodeAt(0) & 0x7f;
+  (a.fixes ?? []).slice(0, 8).forEach((f, i) => (Object.keys(APRS_FIX1) as Array<keyof AnytoneAprsFix>).forEach((k) => { if (f[k] !== p.fixes[i][k]) reg[fixOff(i, k)] = f[k] & 0xff; }));
+  (a.reports ?? []).slice(0, 8).forEach((r, i) => { const q = p.reports[i];
+    if (r.channel !== q.channel) reg.writeUInt16LE(r.channel & 0xffff, 0x40 + i * 2); if (r.slot !== q.slot) reg[0x79 + i] = r.slot & 0xff;
+    if (r.tg !== q.tg) putBcdBE(reg, 0x50 + i * 4, 4, r.tg); if (r.callType !== q.callType) reg[0x70 + i] = r.callType & 0xff; });
+  (a.freqs ?? []).slice(0, 8).forEach((f, i) => { if (Math.round(f * 1e5) !== Math.round(p.freqs[i] * 1e5)) putBcdBE(reg, 0xac + i * 4, 4, Math.round(f * 1e5)); });
   return reg;
 }
 
@@ -1143,6 +1164,7 @@ export const ANYTONE_SETTINGS_SCHEMA = [
   { group: 'DTMF Encode', key: 'dtmfM14', label: 'M14', off: 0x5d0, kind: 'dtmfdigits', len: 16, editable: true },
   { group: 'DTMF Encode', key: 'dtmfM15', label: 'M15', off: 0x5e0, kind: 'dtmfdigits', len: 16, editable: true },
   { group: 'DTMF Encode', key: 'dtmfM16', label: 'M16', off: 0x5f0, kind: 'dtmfdigits', len: 16, editable: true },
+  { group: 'APRS', screen: 'aprs', region: 'ext', key: 'aprsFixBeacon', label: 'Fixed Location Beacon', off: 0x6f, kind: 'byte', min: 0, max: 8, editable: true },   // OEM writes it here (UI-edit capture) but its read-back always shows "1" (OEM quirk)
   // ---- D878 extended element @0x02501400 (region 'ext'; NOT written on the GD-AT10G — sector hazard). Offsets = qdmr
   //      ExtendedSettingsElement, each decoded from his radio = the OEM 3.06 display (2026-12-21); 0x6e/0x70/0x72 from OEM writes.
   { group: 'Auto Repeater', region: 'ext', key: 'ar2OffsetIdxUHF', label: 'Auto Repeater2(UHF)', off: 0x22, kind: 'byte', min: 0, max: 255, editable: true },

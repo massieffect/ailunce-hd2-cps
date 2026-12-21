@@ -13,7 +13,7 @@ import {
   mhzToFmBcd, encodeFmBitmap, FM_COUNT, FM_STRIDE,
   encodeAnytoneDtmfSettings, type AnytoneDtmfSettings,
   encodeAnytoneTwoToneSettings, type AnytoneTwoToneSettings, encodeAnytoneFiveToneSettings, type AnytoneFiveToneSettings,
-  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeAnytoneQuickCalls, type AnytoneQuickCall, encodeSmsText, encodeSmsBytemap, encodeSmsIndex, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT, encodeAnytoneAlarm, encodeAnytoneAlarmExt, type AnytoneAlarm,
+  encodeAnytoneOffsetFreqs, encodeAnytoneHotKeys, type AnytoneHotKey, encodeAnytoneQuickCalls, type AnytoneQuickCall, encodeSmsText, encodeSmsSlots, parseSmsText, smsMsgAddr, SMS_COUNT, SMS_MSG_STRIDE, encodeStatusMsgRegion, encodeStatusMsgBitmap, STATUSMSG_COUNT, encodeAnytoneAlarm, encodeAnytoneAlarmExt, type AnytoneAlarm,
   type AnytoneChannel, type AnytoneContact, type AnytoneRadioId, type AnytoneZone,
   type AnytoneGroupList, type AnytoneScanList,
   type AnytoneDtmf, type AnytoneTwoTone, type AnytoneFiveTone,
@@ -269,22 +269,17 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
   const offsetFreqRegion = payload.offsetFreqs ? ((r) => changed(r, lp.rawOffsetFreq) ? r : undefined)(encodeAnytoneOffsetFreqs(payload.offsetFreqs)) : undefined;
   const quickCallRegion = payload.quickCalls ? ((r) => changed(r, lp.rawQuickCall) ? r : undefined)(encodeAnytoneQuickCalls(lp.rawQuickCall, payload.quickCalls)) : undefined;
   const hotKeyRegion = payload.hotKeys ? ((r) => changed(r, lp.rawHotKey) ? r : undefined)(encodeAnytoneHotKeys(payload.hotKeys, lp.rawHotKey)) : undefined;
-  // Prefab SMS: dense rebuild. Write changed text blocks for slots 0..N-1, clear text of slots that were present
-  // but are now beyond the new count, plus the inverted bytemap and the display-order index list.
+  // Prefab SMS = 100 fixed slots like the OEM (payload.sms[slot], '' = empty): text written only for new/changed slots (a
+  // deleted slot keeps its text, as the OEM does), bytemap per slot, index chain over present slots (encodeSmsSlots).
   let smsText: Array<{ rec: Buffer; addr: number }> | undefined, smsBytemap: Buffer | undefined, smsIndex: Buffer | undefined;
   if (payload.sms) {
-    const list = payload.sms.slice(0, SMS_COUNT);
-    const prevMax = Math.max(0, ...Array.from(lp.rawSms.keys()).map((k) => k + 1));
+    const texts = Array.from({ length: SMS_COUNT }, (_, n) => (payload.sms![n] ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 99));
     const edits: Array<{ rec: Buffer; addr: number }> = [];
-    // The radio does NOT preserve un-rewritten bank text once the bytemap changes (HW-verified), so write
-    // EVERY present slot's text (like qdmr), and clear any slot that was present but is now removed.
-    for (let n = 0; n < Math.max(list.length, prevMax); n++) {
-      if (n < list.length) edits.push({ rec: encodeSmsText(list[n]), addr: smsMsgAddr(n) });
-      else if (lp.rawSms.has(n)) edits.push({ rec: Buffer.alloc(SMS_MSG_STRIDE, 0x00), addr: smsMsgAddr(n) });
-    }
+    texts.forEach((t, n) => { if (!t) return; const rec = encodeSmsText(t); const old = lp.rawSms.get(n); if (!old || parseSmsText(old) !== t) edits.push({ rec, addr: smsMsgAddr(n) }); });
+    const enc = encodeSmsSlots(lp.rawSmsBm, lp.rawSmsIndex, texts);
     smsText = edits.length ? edits : undefined;
-    smsBytemap = encodeSmsBytemap(list.length);
-    smsIndex = encodeSmsIndex(list.length);
+    smsBytemap = changed(enc.bytemap, lp.rawSmsBm) ? enc.bytemap : undefined;
+    smsIndex = changed(enc.index, lp.rawSmsIndex) ? enc.index : undefined;
   }
   let statusMsgRegion: Buffer | undefined, statusMsgBitmap: Buffer | undefined;
   if (payload.statusMsgs) {
@@ -356,12 +351,16 @@ export function planAnytoneWrite(lp: AnytoneCodeplug, payloadIn: AnytoneWritePay
     if (offsetFreqRegion) lp.rawOffsetFreq = offsetFreqRegion;
     if (hotKeyRegion) lp.rawHotKey = hotKeyRegion;
     if (quickCallRegion) { lp.rawQuickCall = quickCallRegion; lp.quickCalls = payload.quickCalls!.map((q) => ({ ...q })); }
-    if (payload.sms) { lp.rawSms.clear(); payload.sms.slice(0, SMS_COUNT).forEach((t, i) => lp.rawSms.set(i, encodeSmsText(t))); }
+    if (payload.sms) {
+      for (let n = 0; n < SMS_COUNT; n++) { const t = payload.sms[n] ?? ''; if (!t) lp.rawSms.delete(n); else if (!lp.rawSms.has(n) || parseSmsText(lp.rawSms.get(n)!) !== t) lp.rawSms.set(n, encodeSmsText(t)); }
+      if (smsBytemap) lp.rawSmsBm = smsBytemap; if (smsIndex) lp.rawSmsIndex = smsIndex;
+      lp.sms = Array.from(lp.rawSms.entries()).sort((a, b) => a[0] - b[0]).map(([index, b]) => ({ index, text: parseSmsText(b) }));
+    }
     if (statusMsgRegion) lp.rawStatusMsg = statusMsgRegion;
     if (statusMsgBitmap) lp.rawStatusMsgBm = statusMsgBitmap;
     if (alarmRegion) lp.rawAlarm = alarmRegion;
     if (alarmExtRegion) lp.rawAlarmExt = alarmExtRegion;
   };
-  const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (quickCallRegion ? 1 : 0) + (smsText || smsBytemap ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
+  const wrote = chan.length + chExt.length + rids.length + znames.length + zlists.length + glists.length + slists.length + cts.length + dtmfW.length + ttW.length + ftW.length + roamChW.length + roamZoneW.length + arc4W.length + aesW.length + (aprsRegion ? 1 : 0) + (talkAliasRegion ? 1 : 0) + (zoneHidden ? 1 : 0) + (fmRegion || fmBitmap || fmVfo ? 1 : 0) + (dtmfSetRegion ? 1 : 0) + (twoToneSetRegion ? 1 : 0) + (fiveToneSetRegion ? 1 : 0) + (offsetFreqRegion ? 1 : 0) + (hotKeyRegion ? 1 : 0) + (quickCallRegion ? 1 : 0) + (smsText || smsBytemap || smsIndex ? 1 : 0) + (statusMsgRegion || statusMsgBitmap ? 1 : 0) + (alarmRegion || alarmExtRegion ? 1 : 0);
   return { edits, refresh, wrote: wrote + norm.extra.length + (norm.contactWrites?.length ?? 0), aesBlocked, extSectorSkipped, isGd, slots: { channels: payload.channels?.map((c) => c.index), zones: payload.zones?.map((z) => z.index), radioIds: payload.radioIds?.map((r) => r.index), scanLists: payload.scanLists?.map((x) => x.index), groupLists: payload.groupLists?.map((x) => x.index) } };
 }

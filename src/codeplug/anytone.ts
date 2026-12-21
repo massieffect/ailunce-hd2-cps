@@ -482,6 +482,20 @@ export function encodeSmsIndex(count: number): Buffer {
   return idx;
 }
 
+/** OEM Prefabricated SMS = 100 FIXED SLOTS (OEM write capture 2026-12-21: deleting row 2 set bytemap[1]=0xFF, kept its text,
+ *  and re-pointed entry 0's next pointer 1→2). Index entry (16 B): [+2] = next present slot (0xFF = last), [+3] = own slot.
+ *  `texts` = 100 strings ('' = empty slot). Bytes past slot 99 of the bytemap and entries of absent slots keep the radio's bytes. */
+export function encodeSmsSlots(prevBm: Buffer, prevIdx: Buffer, texts: string[]): { bytemap: Buffer; index: Buffer } {
+  const bytemap = Buffer.from(prevBm.subarray(0, SMS_BYTEMAP_LEN)), index = Buffer.from(prevIdx.subarray(0, SMS_COUNT * SMS_INDEX_STRIDE));
+  const present: number[] = [];
+  for (let n = 0; n < SMS_COUNT; n++) { const on = !!texts[n]; bytemap[n] = on ? 0x00 : 0xff; if (on) present.push(n); }
+  present.forEach((n, j) => {
+    const o = n * SMS_INDEX_STRIDE;
+    if (prevBm[n] !== 0x00) index.fill(0x00, o, o + SMS_INDEX_STRIDE);   // newly present entry
+    index[o + 2] = j + 1 < present.length ? present[j + 1] : 0xff; index[o + 3] = n;
+  });
+  return { bytemap, index };
+}
 // ---- Status Messages (Digital) — qdmr StatusMessagesElement @0x025C0100 (single 0x400 region), 32 msgs × 0x20,
 // text @slot+0, max 32 chars ASCII. Regular bitmap @0x025C0B00 (SET=present); factory 0xFF = uninitialized. ----
 export const STATUSMSG_BASE = 0x025c0100, STATUSMSG_STRIDE = 0x20, STATUSMSG_COUNT = 32, STATUSMSG_LEN = 0x400, STATUSMSG_MAXLEN = 32;

@@ -742,16 +742,13 @@ function renderAnyOffset(): void {
 }
 document.getElementById('anyOffset-add')?.addEventListener('click', () => { anyOffsetFreqs.push(5.0); anyOffsetDirty = true; renderAnyOffset(); });
 // ---- Prefabricated SMS ----
-let anySms: string[] = []; let anySmsDirty = false;
+let anySms: string[] = []; let anySmsDirty = false;   // 100 FIXED slots ('' = empty) — OEM Prefabricated SMS (No. · Text)
 function renderAnySms(): void {
   const el = document.getElementById('anySmsRows'); if (!el) return;
-  el.innerHTML = anySms.length ? anySms.map((m, i) => `<tr><td>${i + 1}</td>
-    <td><input class="cell-in" data-si="${i}" value="${esc(m)}" maxlength="99" style="width:100%"></td>
-    <td><button class="mini" data-sdel="${i}" title="Delete">✕</button></td></tr>`).join('') : '<tr><td colspan="3" class="placeholder">No messages — click “Add message”.</td></tr>';
-  el.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.dataset.si == null) return; anySms[+t.dataset.si] = t.value; anySmsDirty = true; };
-  el.querySelectorAll<HTMLElement>('[data-sdel]').forEach((b) => b.onclick = () => { anySms.splice(+b.dataset.sdel!, 1); anySmsDirty = true; renderAnySms(); });
+  while (anySms.length < 100) anySms.push('');
+  el.innerHTML = anySms.slice(0, 100).map((m, i) => `<tr><td>${i + 1}</td><td><input class="cell-in" data-si="${i}" value="${esc(m)}" maxlength="99" style="width:100%"></td></tr>`).join('');
+  el.oninput = (e) => { const t = e.target as HTMLInputElement; if (t.dataset.si == null) return; t.value = t.value.replace(/[^\x20-\x7e]/g, ''); anySms[+t.dataset.si] = t.value; anySmsDirty = true; };
 }
-document.getElementById('anySms-add')?.addEventListener('click', () => { anySms.push(''); anySmsDirty = true; renderAnySms(); });
 // ---- Status Messages ----
 let anyStatus: string[] = []; let anyStatusDirty = false;   // 32 fixed slots — rendered on Hot Key ▸ State Information (OEM)
 function renderAnyStatus(): void { renderAnyHotKey(); }
@@ -822,7 +819,7 @@ function renderAnyAlarm(): void {
 }
 // ---- Hot Key / One-Touch ----
 let anyHotKeys: any[] = []; let anyHotKeyDirty = false;
-let anyQuickCalls: any[] = []; let anyQuickCallDirty = false; let anySmsSlots: number[] = [];
+let anyQuickCalls: any[] = []; let anyQuickCallDirty = false;
 let anyHkTab: 'quick' | 'state' | 'hot' = 'hot';
 // OEM "Hot Key Set" (english.ini 30300–30384). Raw codes proven by OEM display + OEM write capture 2026-12-21.
 const HK_KEYS = ['Hot Key 1', 'Hot Key 2', 'Hot Key 3', 'Hot Key 4', 'Hot Key 5', 'Hot Key 6', ...'0123456789*#'.split('').map((c) => `Fun Key+${c}`)];
@@ -850,7 +847,7 @@ function renderAnyHotKey(): void {
     while (anyHotKeys.length < 18) anyHotKeys.push({ mode: 0xff, menu: 0xff, callType: 0xff, digiCallType: 0xff, callObject: -1, content: 0xff });   // factory form, before a Read
     const cts: [number, string][] = [[-1, 'Off'], ...(contacts as any[]).filter((c) => c._k != null && c._k < 100000).map((c) => [c._k, String(c.alias || `Contact ${c._k + 1}`)] as [number, string])];
     const qcs: [number, string][] = [[-1, 'Off'], [0, 'QuickCall 1'], [1, 'QuickCall 2'], [2, 'QuickCall 3'], [3, 'QuickCall 4']];
-    const smsO: [number, string][] = [[0xff, 'Off'], ...anySmsSlots.map((slot, j) => [slot, anySms[j] || `SMS ${slot + 1}`] as [number, string])];
+    const smsO: [number, string][] = [[0xff, 'Off'], ...anySms.map((m, j) => [j, m] as [number, string]).filter(([, m]) => !!m)];
     const stO: [number, string][] = [[0xff, 'Off'], ...anyStatus.map((m, j) => [j, m] as [number, string]).filter(([, m]) => !!m)];
     body = `<table class="grid"><thead><tr><th style="width:90px">Key</th><th style="width:90px">Mode</th><th style="width:130px">Menu</th><th style="width:100px">Call Type</th><th style="width:160px">Call Object</th><th style="width:150px">Digi Call Type</th><th>Content</th></tr></thead><tbody>${anyHotKeys.slice(0, 18).map((k, i) => {
       const menu = k.mode === 1, dig = !menu && k.callType === 1, ana = !menu && k.callType === 0;
@@ -2639,7 +2636,7 @@ function applyAnytonePayload(r: any, rn: string, source: 'read' | 'file'): void 
     any5toneSet = r.fiveToneSettings ? { ...(r.fiveToneSettings as any) } : {}; any5toneSetDirty = false; renderAny5toneSet();
     anyOffsetFreqs = ((r.offsetFreqs ?? []) as number[]).slice(); anyOffsetDirty = false; renderAnyOffset();
     anyHotKeys = ((r.hotKeys ?? []) as any[]).map((k) => ({ ...k })); anyHotKeyDirty = false; renderAnyHotKey();
-    anySms = ((r.sms ?? []) as any[]).map((m: any) => m.text ?? ''); anySmsSlots = ((r.sms ?? []) as any[]).map((m: any, j: number) => m.index ?? j); anySmsDirty = false; renderAnySms();
+    anySms = Array(100).fill(''); ((r.sms ?? []) as any[]).forEach((m: any, j: number) => { anySms[m.index ?? j] = m.text ?? ''; }); anySmsDirty = false; renderAnySms();
     anyStatus = ((r.statusMsgs ?? []) as string[]).slice(); anyStatusDirty = false;
     anyQuickCalls = ((r.quickCalls ?? []) as any[]).map((q) => ({ ...q })); anyQuickCallDirty = false; renderAnyHotKey();
     anyAlarm = r.alarm ? { ...(r.alarm as any) } : {}; anyAlarmDirty = false; renderAnyAlarm();
@@ -7541,7 +7538,7 @@ $('write').onclick = async () => {
     if (any5toneSetDirty && any5toneSet) payload.fiveToneSettings = any5toneSet;
     if (anyOffsetDirty) payload.offsetFreqs = anyOffsetFreqs.filter((f) => f > 0);
     if (anyHotKeyDirty) payload.hotKeys = anyHotKeys;
-    if (anySmsDirty) payload.sms = anySms.map((m) => (m || '').slice(0, 99)).filter((m) => m.length > 0);
+    if (anySmsDirty) payload.sms = anySms.slice(0, 100).map((m) => (m || '').slice(0, 99));   // 100 fixed slots (OEM)
     if (anyStatusDirty) payload.statusMsgs = anyStatus.slice(0, 32).map((m) => (m || '').slice(0, 32));   // 32 fixed slots (OEM)
     if (anyQuickCallDirty) payload.quickCalls = anyQuickCalls;
     if (anyAlarmDirty && anyAlarm) payload.alarm = anyAlarm;
@@ -10290,7 +10287,7 @@ renderTrboTree();   // MOTOTRBO tree folders render up front (filled on Read/Ope
 initTrboHelpDock();                                                    // wire the MOTOTRBO help dock (focus → help, splitter drag) once
 wireTrboTypedNav();                                                    // wire the MOTOTRBO typed Contacts / RX-Group sub-nodes (filtered views)
 applyRadioModel();
-renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm(); renderAnyHotKey();  // settings screens visible before a read (rule)
+renderAnytoneAprs(); renderAnytoneDtmfSet(); renderAny2toneSet(); renderAny5toneSet(); renderAnyAlarm(); renderAnyHotKey(); renderAnySms();  // settings screens visible before a read (rule)
 // Comparison convenience: if launched with MASSI_AUTOLOAD_CTB, open that codeplug into MOTOTRBO on boot
 // (so screens can be compared to the OEM CPS side by side). No-op in normal launches.
 void (async () => {

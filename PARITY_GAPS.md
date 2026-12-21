@@ -200,8 +200,13 @@ like the OEM (Massi encode of the OEM's own UI edit = OEM capture byte-for-byte)
 [Operation Type Off/DTMF/2Tone/5Tone][Call ID]. **State Information** = the status messages, now **32 FIXED SLOTS** (the old dense
 model would have shifted messages past a gap; OEM probe slot 2 → row 3) — region + bitmap = OEM write capture. The separate
 "Status Message" view (not in the OEM tree) is gone. OEM greying: Menu only for Mode=Menu; Digi/Content only for Digital; Content
-only for Hot Text / State. No-op = 0 bytes; 3 verify anchors. ⚠ Prefabricated SMS is still a DENSE model — audit it vs the OEM
-(Hot Text content refers to an SMS SLOT).
+only for Hot Text / State. No-op = 0 bytes; 3 verify anchors.
+**✅ Prefabricated SMS — 1:1 (2026-12-21):** the OEM is **100 fixed slots** (No. · Text), not a dense list. OEM capture of deleting
+row 2 of 7: bytemap[1] 00→FF, text of slot 1 KEPT, index entry 0's next pointer 1→2 — nothing else. Index entry (16 B) =
+[00][00][next present slot | FF][own slot]. Massi's old write was a dense qdmr rebuild with the qdmr index form ([+2]=FF,
+[+3]=k+1) — it renumbered messages (breaking Hot Key "Hot Text" slot refs) and wrote an index the OEM doesn't. Now
+`encodeSmsSlots` + text only for new/changed slots; Massi's delete-row-2 = the OEM's exact 2 bytes; no-op 0; verify anchor.
+The OEM display walks the chain from slot 0 (a bitmap hole without a chain fix hides the rest — seen in a probe).
 **Verdict: the D878/GD-AT10G is NOT 1:1** — card status is the owner's call (was flipped Ready 2026-11-30 before this audit).
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

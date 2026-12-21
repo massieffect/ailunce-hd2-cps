@@ -12,7 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
-import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls } from '../codeplug/anytone.js';
+import { parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
   encodeChannelRecord as encodeTrboChannel,
@@ -185,6 +185,13 @@ console.log('\nAnytone codec round-trip:');
     check('Anytone State Information = 32 fixed slots (slot 2 stays slot 2; OEM probe)', m.length === 32 && m[0] === 'AAA' && m[1] === '' && m[2] === 'CCC' && encodeStatusMsgRegion(m).equals(reg) && encodeStatusMsgBitmap(m).equals(bm));
     const q = Buffer.from('0100020103020000ffffffffffffffff', 'hex');
     check('Anytone Analog Quick Call: [op type][call id] ×4, no-op byte-identical', parseAnytoneQuickCalls(q)[2].opType === 3 && encodeAnytoneQuickCalls(q, parseAnytoneQuickCalls(q)).equals(q));
+  }
+  { // Prefabricated SMS = 100 fixed slots + next-pointer chain (OEM write capture: delete row 2 of 7)
+    const bm = Buffer.alloc(0x90, 0xff); bm.fill(0, 0, 7); bm.fill(0, 0x64);
+    const idx = Buffer.alloc(1600, 0xff); for (let k = 0; k < 7; k++) idx.set([0, 0, k < 6 ? k + 1 : 0xff, k, ...Array(12).fill(0)], k * 16);
+    const t = ['a', '', 'c', 'd', 'e', 'f', 'g', ...Array(93).fill('')]; const e = encodeSmsSlots(bm, idx, t);
+    const bmOk = e.bytemap[1] === 0xff && e.bytemap.subarray(0x64).every((b) => b === 0) && e.bytemap.filter((b, i) => i !== 1 && b !== bm[i]).length === 0;
+    check('Anytone SMS delete row 2 = bytemap[1]→FF + entry0.next 1→2 only (= OEM)', bmOk && e.index[2] === 2 && e.index.filter((b, i) => i !== 2 && b !== idx[i]).length === 0);
   }
   { // DTMF Setting record — OEM-display-proven map (2026-12-21); his radio holds 0x0A at +0x09/+0x0C = OFF
     const r = Buffer.alloc(0x50, 0xff); r.set([14, 10, 0, 20, 20, 10, 0, 0, 0, 0x0a, 20, 10, 0x0a, 10], 0);

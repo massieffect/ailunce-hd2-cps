@@ -108,6 +108,8 @@ export interface AnytoneCodeplug {
   rawQuickCall: Buffer;          // 0x10 baseline @QUICKCALL_BASE
   sms: AnytoneSms[];             // prefabricated SMS (dense list in slot order)
   rawSms: Map<number, Buffer>;   // 0-based slot -> raw 0x100 text block baseline
+  rawSmsBm: Buffer;              // 0x90 presence bytemap baseline
+  rawSmsIndex: Buffer;           // 100 × 16 index-chain baseline
   statusMsgs: string[];          // status messages (32 fixed slots, '' = empty)
   rawStatusMsg: Buffer;          // 0x400 status-message region baseline
   rawStatusMsgBm: Buffer;        // 0x10 status-message bitmap baseline
@@ -405,6 +407,7 @@ export class AnytoneSession {
       rawSms.set(n, block);
       sms.push({ index: n, text: parseSmsText(block) });
     }
+    const rawSmsIndex = await this.readRegion(SMS_INDEX_BASE, SMS_COUNT * 16);
     // --- Status Messages (single 0x400 region + regular bitmap) ---
     const rawStatusMsg = await this.readRegion(STATUSMSG_BASE, STATUSMSG_LEN);
     const rawStatusMsgBm = await this.readRegion(STATUSMSG_BITMAP, STATUSMSG_BITMAP_LEN);
@@ -428,7 +431,7 @@ export class AnytoneSession {
     const settings = await this.readRegion(SETTINGS_ADDR, SETTINGS_LEN);
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**
@@ -466,7 +469,7 @@ export class AnytoneSession {
       quickCallRegion?: Buffer;                           // 0x10 Analog Quick Call (at QUICKCALL_BASE)
       smsText?: Array<{ rec: Buffer; addr: number }>;     // per-message 0x100 text blocks (scattered bank addrs)
       smsBytemap?: Buffer;                                // 0x90 presence bytemap (at SMS_BYTEMAP)
-      smsIndex?: Buffer;                                  // 0x640 display-order index list (at SMS_INDEX_BASE)
+      smsIndex?: Buffer;                                  // 100 × 16 index chain (at SMS_INDEX_BASE)
       statusMsgRegion?: Buffer;                           // whole 0x400 status-message region (at STATUSMSG_BASE)
       statusMsgBitmap?: Buffer;                           // 0x10 status-message bitmap (at STATUSMSG_BITMAP)
       alarmRegion?: Buffer;                               // whole 0x20 alarm container (at ALARM_BASE)

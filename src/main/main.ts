@@ -25,6 +25,7 @@ import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
 import type { AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
+import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, anytoneExpLst } from '../codeplug/anytone_csv.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -1538,6 +1539,22 @@ ipcMain.handle('radio:readAnytone', async () => {
   }
 });
 // Digital Contact List (DMR-ID database) — format = the OEM's own writes (anytone_userdb.ts); write = one write-only ascending session.
+// Tool ▸ Export (OEM CSV set) — written from the codeplug as last read from / written to the radio (lastAnytone), plus the Digital
+// Contact List the renderer holds. Formats = the OEM 3.06 export byte-for-byte (anytone_csv.ts).
+ipcMain.handle('codeplug:exportAnytoneCsv', async (_e, files: string[], users?: AnytoneUser[]) => {
+  const lp = lastAnytone; if (!lp) return { ok: false, error: 'Read the radio first — the export is made from the codeplug read from the radio.' };
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Export to folder', properties: ['openDirectory', 'createDirectory'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'cancelled' };
+  const dir = res.filePaths[0];
+  const all: Record<string, string> = { ...exportAnytoneLists(lp), 'Channel.CSV': exportAnytoneChannels(lp, lp.rawCh), 'HotKey_HotKey.CSV': exportAnytoneHotKeys(lp),
+    'AlertTone.CSV': exportAnytoneAlertTone(lp.settings, lp.rawExt), 'DigitalContactList.CSV': exportAnytoneUserDb(users ?? []) };
+  const settingsDecoded = parseAnytoneSettings(lp.settings, lp.rawExt);
+  Object.assign(all, exportAnytoneLists({ ...lp, settingsDecoded }));   // DTMF Encode needs the decoded M1–M16
+  let n = 0; for (const f of files) { if (!all[f]) continue; writeFileSync(path.join(dir, f), all[f], 'latin1'); n++; }
+  writeFileSync(path.join(dir, 'exp.lst'), anytoneExpLst(), 'latin1');
+  return { ok: true, dir, wrote: n };
+});
 ipcMain.handle('radio:readAnytoneUserDb', async () => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));

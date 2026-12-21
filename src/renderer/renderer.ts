@@ -220,6 +220,7 @@ declare global {
       reopenDM32(path: string): Promise<{ ok: boolean; error?: string; path?: string; [k: string]: unknown }>;
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytoneUserDb(): Promise<{ ok: boolean; error?: string; users?: any[] }>;
+      exportAnytoneCsv(files: string[], users?: any[]): Promise<{ ok: boolean; error?: string; dir?: string; wrote?: number }>;
       writeAnytoneUserDb(users: any[]): Promise<{ ok: boolean; error?: string; blocks?: number; count?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
@@ -2065,6 +2066,7 @@ function runMenuAction(act: string) {
     case 'rt97Factory': rt97FactoryReset(); break;
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
+    case 'anyExportCsv': openAnyExport(); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
     case 'powerpic': openPowerPic(); break;
     case 'v1PowerPic': openV1PowerPic(); break;
@@ -7313,6 +7315,30 @@ function dimModal() {
 }
 
 // Tool > Default Channel Information: edit the template in the normal channel modal (Anytone only).
+// Tool ▸ Export — the OEM's 25-file CSV set (exp.lst order). APRS / OptionalSetting are not yet byte-exact vs the OEM, so they are
+// offered disabled (PARITY_GAPS).
+const ANY_EXP_FILES = ['Channel.CSV', 'RadioIDList.CSV', 'Zone.CSV', 'ScanList.CSV', 'AnalogAddressBook.CSV', 'TalkGroups.CSV', 'PrefabricatedSMS.CSV', 'FM.CSV',
+  'ReceiveGroupCallList.CSV', '5ToneEncode.CSV', '2ToneEncode.CSV', 'DTMFEncode.CSV', 'HotKey_QuickCall.CSV', 'HotKey_State.CSV', 'HotKey_HotKey.CSV',
+  'DigitalContactList.CSV', 'AutoRepeaterOffsetFrequencys.CSV', 'RoamingChannel.CSV', 'RoamingZone.CSV', 'APRS.CSV', 'GPSRoaming.CSV', 'OptionalSetting.CSV',
+  'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'];
+const ANY_EXP_PENDING = new Set(['APRS.CSV', 'OptionalSetting.CSV']);
+function openAnyExport() {
+  const list = $('anyExpList');
+  list.innerHTML = ANY_EXP_FILES.map((f) => `<label style="display:flex;gap:6px;align-items:center${ANY_EXP_PENDING.has(f) ? ';opacity:.45' : ''}"><input type="checkbox" data-expf="${f}"${ANY_EXP_PENDING.has(f) ? ' disabled' : ' checked'}>${f}${ANY_EXP_PENDING.has(f) ? ' <span class="muted" style="font-size:11px">(not yet)</span>' : ''}</label>`).join('');
+  const boxes = () => Array.from(list.querySelectorAll<HTMLInputElement>('input[data-expf]:not([disabled])'));
+  $('anyExpAll').onclick = () => boxes().forEach((b) => { b.checked = true; });
+  $('anyExpNone').onclick = () => boxes().forEach((b) => { b.checked = false; });
+  $('anyExpClose').onclick = () => $('anyExpModal').classList.remove('show');
+  $('anyExpGo').onclick = async () => {
+    const files = boxes().filter((b) => b.checked).map((b) => b.dataset.expf!);
+    if (!files.length) { setStatus('bad', 'tick at least one section to export'); return; }
+    if (channelsDirty || contactsDirty || zonesDirty || radioIdsDirty || rxGroupsDirty || scansDirty || settingsDirty) setStatus('idle', 'Note: unsaved edits are not in the export — it is made from the codeplug as last read from / written to the radio.');
+    const r = await window.radio.exportAnytoneCsv(files, anyUserDb.length ? anyUserDb : undefined);
+    if (!r.ok) { if (r.error !== 'cancelled') setStatus('bad', r.error ?? 'export failed'); return; }
+    $('anyExpModal').classList.remove('show'); setStatus('ok', `Export Complete — ${r.wrote} file(s) + exp.lst → ${r.dir}`);
+  };
+  $('anyExpModal').classList.add('show');
+}
 // Tool ▸ Channel Talker Alias Operation (OEM 3.06 / GD 1.27): sets every channel's "Send Talker Alias" (channel +0x3B bit4) at once.
 function wireAnyTalkerAliasOp() {
   const m = document.getElementById('anyTaOpModal'); if (!m) return;

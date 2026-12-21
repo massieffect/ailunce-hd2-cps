@@ -391,7 +391,11 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   the old hot-key probe (every mode/menu/call type/Digi Call Type, Quick Call objects, content rules). Channel.CSV includes the
   VFO rows 4001/4002. Only deviation: DTMFEncode — the OEM 3.06 export prints Mk with M1's digits cut to Mk's
   length (OEM bug; Massi writes the real digits). AES/ARC4 export header-only like the OEM (keys read from a radio are masked
-  "xxxxxxxx" by the OEM). Still to do: APRS.CSV (231 cols), OptionalSetting.CSV (175 cols); then the Tool ▸ Export menu item and Tool ▸ Import.
+  "xxxxxxxx" by the OEM). ✅ **Tool ▸ Export BUILT** (D878 + GD menu): section checklist → folder; real-app E2E on the fake radio wrote 23 CSVs + exp.lst all
+  byte-identical to the OEM's Export All of the same codeplug. Still to do: APRS.CSV (231 cols) and OptionalSetting.CSV (offered
+  disabled) — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
+  and its header quoting is corrupt (`=2`, `VcallRpheader"SateLocalKind`), so byte-matching it means copying OEM bugs; then Tool ▸
+  Import. GD CPS export format not yet compared (assumed = D878 3.06).
 - **Tool menu (D878 OEM 3.06):** Aprs Information Manager (downloads received APRS packets from the radio — live tool), Import,
   Export (25-CSV set), Mode (CPS name/freq uniqueness + Blind Mode — CPS-side), eXtended (contact-list columns — CPS-side), Firmware
   and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,

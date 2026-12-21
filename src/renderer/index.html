@@ -515,6 +515,7 @@
       <div class="mitem" data-tool-radio="rt97" data-act="rt97Factory">Reset to Factory GMRS Channels</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
+      <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyExportCsv">Export</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyTalkerAliasOp">Channel Talker Alias Operation</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="v1" data-act="v1PowerPic">Power On Picture</div>
@@ -1610,6 +1611,15 @@
   <!-- Channel Edit modal -->
   <!-- OEM-style member picker dialog (HD2 V3: Zone "Channel List", Scan "Scan Channel List", "RX Group Members") -->
   <!-- OEM password dialog (HD2 V3 address book: the radio has a Reading/Writing password) -->
+  <!-- Anytone/GD Tool ▸ Export (OEM CSV set: one file per section + exp.lst) -->
+  <div class="overlay" id="anyExpModal">
+    <div class="modal" style="max-width:560px">
+      <header><b>Export</b><button class="x" id="anyExpClose">✕</button></header>
+      <div class="mbody"><div id="anyExpList" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;font-size:13px"></div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">Writes the OEM CPS's own .CSV files (the same format its Tool ▸ Export makes) from the codeplug as last read from / written to the radio, into a folder you pick.</p></div>
+      <footer><button id="anyExpAll">All</button><button id="anyExpNone">None</button><button id="anyExpGo" class="primary">Export</button></footer>
+    </div>
+  </div>
   <!-- Anytone/GD Tool ▸ Channel Talker Alias Operation (OEM: one frame, All Checked / All UNChecked, OK) -->
   <div class="overlay" id="anyTaOpModal">
     <div class="modal" style="max-width:360px">

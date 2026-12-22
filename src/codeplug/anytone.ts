@@ -671,8 +671,11 @@ function encodeDtmfDigits(rec: Buffer, off: number, maxLen: number, str: string)
   for (; i < maxLen; i++) rec[off + i] = 0xff;   // 0xFF-terminate / pad (empty field => first byte 0xFF)
 }
 export function dtmfSettingsUninit(rec: Buffer): boolean { return rec.length >= DTMFSET_LEN && rec.subarray(0, DTMFSET_LEN).every((b) => b === 0xff); }
+/** What the GD CPS v1.27 writes for a blank (all-FF) DTMF Settings record it read (fake-radio capture 2026-12-22; the real
+ *  GD-AT10G holds an all-FF record). Massi starts from these bytes, not invented defaults. */
+export const DTMFSET_OEM_BLANK = Buffer.concat([Buffer.from('0e0a00ff00ff000000ffffffffff0000', 'hex'), Buffer.alloc(0x40, 0xff)]);
 export function parseAnytoneDtmfSettings(rec: Buffer): AnytoneDtmfSettings {
-  if (dtmfSettingsUninit(rec)) return { intervalSymbol: 14, groupCode: 0, response: 0, preTimeMs: 100, firstDigitMs: 100, autoResetSec: 10, selfId: '', postEncodeMs: 100, pttIdPauseSec: 10, pttIdEnabled: false, dCodePauseSec: 10, sidetone: false, botId: '', eotId: '', killId: '', stunId: '' };
+  if (dtmfSettingsUninit(rec)) rec = DTMFSET_OEM_BLANK;   // show what the OEM shows (and writes) for a blank record
   return {
     intervalSymbol: rec[0x00] & 0x0f, groupCode: rec[0x01] & 0x0f, response: rec[0x02],
     // OEM-confirmed map (fake-radio probes 2026-12-21): auto reset / PTT-ID pause / D-code pause are plain seconds; time-lapse
@@ -685,8 +688,10 @@ export function parseAnytoneDtmfSettings(rec: Buffer): AnytoneDtmfSettings {
   };
 }
 export function encodeAnytoneDtmfSettings(orig: Buffer, s: AnytoneDtmfSettings): Buffer {
-  // Uninitialized (all-0xFF) region: start from a 0x00-cleared block like qdmr clear(); else preserve baseline.
-  const rec = dtmfSettingsUninit(orig) ? Buffer.alloc(DTMFSET_LEN, 0x00) : Buffer.from(orig.subarray(0, DTMFSET_LEN));
+  // Uninitialized (all-0xFF) record: unchanged → leave it blank; edited → start from the OEM's bytes for a blank record and
+  // change only the edited fields (HW test 2026-12-22: invented defaults filled 13 bytes the GD CPS would not have written).
+  if (dtmfSettingsUninit(orig) && JSON.stringify(parseAnytoneDtmfSettings(orig)) === JSON.stringify({ ...parseAnytoneDtmfSettings(orig), ...s })) return Buffer.from(orig.subarray(0, DTMFSET_LEN));
+  const rec = Buffer.from((dtmfSettingsUninit(orig) ? DTMFSET_OEM_BLANK : orig).subarray(0, DTMFSET_LEN));
   rec[0x00] = s.intervalSymbol & 0x0f; rec[0x01] = s.groupCode & 0x0f; rec[0x02] = s.response & 0xff;
   rec[0x03] = Math.round((s.preTimeMs || 0) / 10) & 0xff; rec[0x04] = Math.round((s.firstDigitMs || 0) / 10) & 0xff;
   rec[0x05] = Math.round(s.autoResetSec || 0) & 0xff;

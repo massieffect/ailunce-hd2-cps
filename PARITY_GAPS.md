@@ -392,8 +392,8 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
 - **Hot Key:** same 3 tabs / columns as the D878 (Analog Quick Call · State Information · Hot Key); Menu option list not probed.
 - **⚠️ AES bank conflict (OWNER/HW):** the GD CPS v1.27 reads AND writes AES keys at **0x024C4000–0x024C7FFF** (the D878 bank;
   1024 sixteen-byte writes in its no-op write) and never touches 0x024C8000 — but Massi's GD AES path (2026-11-29, "HW-proven" by a
-  Massi write + Massi read-back) uses **0x024C8000**. Not changed. Next time the GD is connected: OEM-read it (approved) and see
-  where its keys really live / which bank the radio uses on air.
+  Massi write + Massi read-back) uses **0x024C8000**. HW test #6 (below): the real GD holds its keys at 0x024C8000 (put there by
+  Massi on 11-29) and 00 at 0x024C4000; which bank the radio uses ON AIR is still open.
 - **GD CPS write order (fake-radio capture 2026-12-21, Program ▸ Write "Other Data", 6631 × 16 B, ascending):** same companion
   pattern as the D878 OEM — the 0x024C0000 unit's regions, then the AES bank **0x024C4000–7FFF (1024 blocks)**, …, General/ext/APRS
   regions, then **GPS 0x02504000–043FF (64 blocks)** although the GD has no GPS Roaming page — but **NO bitmap write at 0x024C8000**
@@ -404,6 +404,23 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   Prepared GD HW test: `~/massi-config/tools/at878_hwtest5.mts` (TAG=hw6gd REAL=1 PHASE=test|restore; refuses the real port without
   REAL=1); dry run on the fake GD = test + restore byte-identical. Its session-A file saves both 0x024C4000 and 0x024C8000 — which
   of the two holds the GD's keys answers the AES conflict.
+- **⭐ GD HW TEST #6 (owner OK, 2026-12-22, real GD-AT10G) — FAILED safely, radio restored byte-identical, two bugs fixed:**
+  1. **Where the GD's keys are:** session A read its 4 AES keys at **0x024C8000** (records 01…/02…/03…/04…, len 0x40 @+0x22); the
+     0x024C4000 bank (the GD CPS's AES page) reads all 00 on this radio. **Writing units 0x024C0000 + 0x024C4000 cleared
+     0x024C8000** (whole 4 KB read back 00) — the GD's erase reaches one unit further than the D878's. **Key blocks written later in
+     the same session did NOT stick** (tried in the restore); **a separate write-only session of just the 16 key blocks did** (keys
+     back, verified). Fix: `AnytoneSession.gdKeyPass()` (called before the read session — takes unit 0x024C8000 out of the read/write
+     set, overlays any key edit on the keys read, never reads the unit whole) + a **third write-only session** in
+     `radio:writeAnytone` (`writeBlocks`). ⚠ The GD CPS never writes 0x024C8000, so **any GD CPS write also clears those keys** —
+     whether the GD radio uses 0x024C8000 or 0x024C4000 keys on air is still OPEN (owner: encrypted-audio test).
+  2. **DTMF Settings on a blank record:** the GD's record 0x024C1080 is all FF. Massi's encoder filled 13 bytes with invented
+     defaults (`0e00000a0a0a…`) when Sidetone changed, and the restore couldn't undo them. GD CPS oracle (fake GD seeded with an FF
+     record, OEM read + write): it writes **`0e0a00ff00ff000000ffffffffff0000` + 0x40×FF**. Now `DTMFSET_OEM_BLANK`; a blank record
+     is left untouched when nothing in it changed, else only the edited fields change on top of the OEM bytes.
+  Restore: units 0x024C0000/0x024C4000/0x02500000 = pre-test image byte-identical, AES keys = backup, GPS untouched. Dry run of the
+  fixed flow on a fake GD seeded with the real GD's state: test + restore pass, key pass 16 blocks. **GD writes stay disabled**
+  until test #6 is re-run on the GD with this flow (`TAG=hw7gd REAL=1 PHASE=test|restore`, `at878_hwtest5.mts`). Data in
+  `~/massi-config/cap/hw6gd/` (local only).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

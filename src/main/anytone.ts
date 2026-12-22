@@ -683,6 +683,28 @@ export class AnytoneSession {
     for (const [a, d] of blocks) { await this.rawWriteBlock(a, d); if (++done % 64 === 0) progress?.('Writing flash blocks', done, blocks.length); }
     await this.end();
   }
+  /** GD-AT10G only (HW test #6, 2026-12-22): writing units 0x024C0000/0x024C4000 also clears the GD's AES keys at 0x024C8000, and
+   *  key blocks written later in that SAME session do not stick — a separate write-only session after it does (that is how the
+   *  keys were restored). Call BEFORE readUnits: the key unit is taken out of the read/write units (the GD CPS never reads it
+   *  whole), its patch bytes are applied to the key records read from the radio, and the 16-byte blocks of every present record
+   *  (id byte ≠ 00/FF) are returned for the third session. blocks = [] → no key pass (no AES-area unit is written). */
+  static gdKeyPass(units: number[], patch: Map<number, number>, rawAes: Map<number, Buffer>): { units: number[]; blocks: Array<[number, Buffer]> } {
+    const K = 0x024c8000, SPAN = 64 * 0x40;
+    if (![0x024c0000, 0x024c4000, K].some((u) => units.includes(u))) return { units, blocks: [] };
+    const area = Buffer.alloc(SPAN, 0x00);
+    for (const [i, r] of rawAes) if (i < 64) r.copy(area, i * 0x40, 0, 0x40);
+    for (const [a, v] of [...patch]) if (a >= K && a < K + AnytoneSession.ERASE_UNIT) { if (a - K >= SPAN) throw new Error('GD AES edit outside the key records'); area[a - K] = v; patch.delete(a); }
+    const blocks: Array<[number, Buffer]> = [];
+    for (let i = 0; i < 64; i++) { if (area[i * 0x40] === 0x00 || area[i * 0x40] === 0xff) continue;
+      for (let o = 0; o < 0x40; o += 16) blocks.push([K + i * 0x40 + o, Buffer.from(area.subarray(i * 0x40 + o, i * 0x40 + o + 16))]); }
+    return { units: units.filter((u) => u !== K), blocks };
+  }
+  /** Write-only session of loose 16-byte blocks (ascending, once, then END) — the GD key pass. */
+  async writeBlocks(blocks: Array<[number, Buffer]>, alreadyIdent = false): Promise<void> {
+    if (!alreadyIdent) await this.ident();
+    for (const [a, d] of [...blocks].sort((x, y) => x[0] - y[0])) await this.rawWriteBlock(a, d);
+    await this.end();
+  }
   /** The radio clears the AES key bank (+ its bitmap) when unit 0x024C0000 is written, and GPS Roaming when unit 0x02500000 is
    *  (D878UV2, 2026-12-21: AES keys lost after HW test #4, restored from backup). The OEM therefore rewrites them right after those
    *  units in every write. Returns the extra units to read and the companion blocks to write, OEM-style. */

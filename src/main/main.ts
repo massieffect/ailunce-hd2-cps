@@ -1649,9 +1649,13 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     const prog = (label: string, done: number, total: number) => win?.webContents.send('read:progress', { phase: `writing ${label}`, done, total });
     s = await AnytoneSession.open(toCu(hit.path));
     const patch = await s.recordEdits(plan.edits, prog);
-    const units = AnytoneSession.unitsOf(patch);
-    const comp = AnytoneSession.companions(units, lp.rawGpsRoam, (lp.model ?? '').includes('878S'));   // AES bank/bitmap + GPS Roaming are rewritten with their units, like the OEM
-    const img = await s.readUnits([...units, ...comp.readUnits].sort((x, y) => x - y), prog);
+    const isGdW = (lp.model ?? '').includes('878S');
+    const units0 = AnytoneSession.unitsOf(patch);
+    const comp = AnytoneSession.companions(units0, lp.rawGpsRoam, isGdW);   // AES bank/bitmap + GPS Roaming are rewritten with their units, like the OEM
+    // GD: its AES keys at 0x024C8000 are cleared by the unit writes and go back in a 3rd write-only session (HW test #6)
+    const gk = isGdW ? AnytoneSession.gdKeyPass(units0, patch, lp.rawAes) : { units: units0, blocks: [] as Array<[number, Buffer]> };
+    const gdKeys = gk.blocks; const units = gk.units;
+    const img = await s.readUnits([...new Set([...units, ...comp.readUnits])].sort((x, y) => x - y), prog);
     try { await s.end(); } catch { /* ignore */ }
     await s.close(); s = null;
     let opened = false;
@@ -1663,6 +1667,15 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     if (!s) throw new Error('radio did not come back after the read pass — nothing was written');
     await s.writeUnits(img, patch, prog, true, comp.extra(img));
     await s.close(); s = null;
+    if (gdKeys.length) {
+      for (let t = 0; t < 30 && !s; t++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const again = findRadioPort(await SerialPort.list()); if (!again) continue;
+        try { s = await AnytoneSession.open(toCu(again.path)); await s.ident(); } catch { try { await s?.close(); } catch { /* ignore */ } s = null; }
+      }
+      if (!s) throw new Error('radio did not come back for the AES key pass — the GD AES keys at 0x024C8000 must be rewritten (Write again)');
+      await s.writeBlocks(gdKeys, true); await s.close(); s = null;
+    }
     plan.refresh();
     const warnings: string[] = [];
     if (aesBlocked) warnings.push(`AES-256 keys were NOT written: AES write is only verified on the Radioddity GD-AT10G ("878S"). This radio (${lp.model}) stores AES keys differently and that path isn't hardware-verified yet, so it's disabled to avoid corrupting the key bank. Your keys are kept in the codeplug. Basic/ARC4 encryption writes normally.`);

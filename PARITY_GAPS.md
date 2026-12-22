@@ -365,6 +365,16 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   1024 sixteen-byte writes in its no-op write) and never touches 0x024C8000 — but Massi's GD AES path (2026-11-29, "HW-proven" by a
   Massi write + Massi read-back) uses **0x024C8000**. Not changed. Next time the GD is connected: OEM-read it (approved) and see
   where its keys really live / which bank the radio uses on air.
+- **GD CPS write order (fake-radio capture 2026-12-21, Program ▸ Write "Other Data", 6631 × 16 B, ascending):** same companion
+  pattern as the D878 OEM — the 0x024C0000 unit's regions, then the AES bank **0x024C4000–7FFF (1024 blocks)**, …, General/ext/APRS
+  regions, then **GPS 0x02504000–043FF (64 blocks)** although the GD has no GPS Roaming page — but **NO bitmap write at 0x024C8000**
+  (the GD CPS never reads or writes that address). Its read (4242) also takes the 0x024C4000 bank and the GPS blocks. So Massi's
+  write companions on a GD = AES bank unit + GPS, no bitmap (`companions(…, gd=true)`): the D878 bitmap write would have landed on
+  key slot 0 of Massi's GD AES bank 0x024C8000. GD writes were disabled, so it never reached a radio. Massi's GD read vs the GD CPS's:
+  a subset except 0x024C8000 (16 blocks, the AES conflict) and Local Info +0x30–0x5F (the GD page reads it live).
+  Prepared GD HW test: `~/massi-config/tools/at878_hwtest5.mts` (TAG=hw6gd REAL=1 PHASE=test|restore; refuses the real port without
+  REAL=1); dry run on the fake GD = test + restore byte-identical. Its session-A file saves both 0x024C4000 and 0x024C8000 — which
+  of the two holds the GD's keys answers the AES conflict.
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

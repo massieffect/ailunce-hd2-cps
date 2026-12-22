@@ -686,13 +686,15 @@ export class AnytoneSession {
   /** The radio clears the AES key bank (+ its bitmap) when unit 0x024C0000 is written, and GPS Roaming when unit 0x02500000 is
    *  (D878UV2, 2026-12-21: AES keys lost after HW test #4, restored from backup). The OEM therefore rewrites them right after those
    *  units in every write. Returns the extra units to read and the companion blocks to write, OEM-style. */
-  static companions(units: number[], gpsRoam: Buffer | undefined): { readUnits: number[]; extra: (img: Map<number, Buffer>) => Array<[number, Buffer]> } {
+  static companions(units: number[], gpsRoam: Buffer | undefined, gd = false): { readUnits: number[]; extra: (img: Map<number, Buffer>) => Array<[number, Buffer]> } {
     const has = (u: number) => units.includes(u); const read: number[] = [];
     const aes = has(0x024c0000) || has(0x024c4000) || has(0x024c8000);
     if (aes && !has(0x024c4000)) read.push(0x024c4000);
     return { readUnits: read, extra: (img) => {
       const out: Array<[number, Buffer]> = [];
-      if (aes && !img.has(0x024c8000)) { const bank = img.get(0x024c4000); if (bank) { const bm = Buffer.alloc(0x20, 0xff); let any = false;
+      // GD CPS v1.27 capture (fake radio, 2026-12-21): rewrites the 0x024C4000 bank + GPS like the D878 OEM but NEVER writes
+      // 0x024C8000 (= Massi's GD AES bank) — so no bitmap on the GD.
+      if (aes && !gd && !img.has(0x024c8000)) { const bank = img.get(0x024c4000); if (bank) { const bm = Buffer.alloc(0x20, 0xff); let any = false;
         for (let i = 0; i < 255; i++) { const rec = bank.subarray(i * 0x40, i * 0x40 + 0x40); const present = !rec.every((b) => b === 0xff); any ||= present; if (!present) bm[i >> 3] &= ~(1 << (i & 7)); }
         bm[31] &= 0x7f; void any; out.push([0x024c8000, bm.subarray(0, 16)], [0x024c8010, bm.subarray(16, 32)]); } }   // OEM: all 255 present → FF…FF7F
       if (has(0x02500000) && !gpsRoam) throw new Error('GPS Roaming not read — read the radio first (writing unit 0x02500000 clears it)');

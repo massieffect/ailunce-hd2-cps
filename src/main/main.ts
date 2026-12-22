@@ -1650,7 +1650,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     s = await AnytoneSession.open(toCu(hit.path));
     const patch = await s.recordEdits(plan.edits, prog);
     const units = AnytoneSession.unitsOf(patch);
-    const comp = AnytoneSession.companions(units, lp.rawGpsRoam);   // AES bank/bitmap + GPS Roaming are rewritten with their units, like the OEM
+    const comp = AnytoneSession.companions(units, lp.rawGpsRoam, (lp.model ?? '').includes('878S'));   // AES bank/bitmap + GPS Roaming are rewritten with their units, like the OEM
     const img = await s.readUnits([...units, ...comp.readUnits].sort((x, y) => x - y), prog);
     try { await s.end(); } catch { /* ignore */ }
     await s.close(); s = null;

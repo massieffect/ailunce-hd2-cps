@@ -2478,6 +2478,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const g = ex.filter(([a]) => a >= 0x02504000 && a < 0x02504400);
   check('Anytone write companions: AES unit read + bitmap (present bits, bit 255 clear) + 64 GPS blocks rewritten',
     c.readUnits.join() === String(0x024c4000) && bm.length === 32 && bm[0] === 0x01 && bm[1] === 0x02 && bm[2] === 0 && bm[31] === 0 && g.length === 64 && g.every(([, d]) => d.equals(Buffer.alloc(16, 0x11))));
+  const gd = AnytoneSession.companions([0x024c0000, 0x02500000], gps, true).extra(new Map([[0x024c0000, Buffer.alloc(0x4000)], [0x024c4000, bank], [0x02500000, Buffer.alloc(0x4000)]]));
+  check('Anytone write companions (GD = GD CPS capture): AES bank unit + GPS, never 0x024C8000 (Massi GD AES bank)', gd.length === 64 && !gd.some(([a]) => a >= 0x024c8000 && a < 0x024cc000));
   let threw = false; try { AnytoneSession.companions([0x02500000], undefined).extra(new Map()); } catch { threw = true; }
   check('Anytone write companions: refuses a General write without GPS Roaming read', threw && AnytoneSession.companions([0x00800000], undefined).extra(new Map()).length === 0);
 }

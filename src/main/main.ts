@@ -1667,6 +1667,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     if (!s) throw new Error('radio did not come back after the read pass — nothing was written');
     await s.writeUnits(img, patch, prog, true, comp.extra(img));
     await s.close(); s = null;
+    if (gdKeys.length) gdKeys.push(...AnytoneSession.gdTail(img));   // GD: keys, then its 0x024C1000–1FFF settings (HW test #7)
     if (gdKeys.length) {
       for (let t = 0; t < 30 && !s; t++) {
         await new Promise((r) => setTimeout(r, 2000));

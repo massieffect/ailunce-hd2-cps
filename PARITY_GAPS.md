@@ -429,6 +429,13 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   most likely clears 0x024C1000–1FFF on the GD. OPEN: GD DTMF/2-Tone/5-Tone settings writes are not reliable yet (next test idea:
   put those regions' blocks in the 3rd session too, after the keys). Restore (pre-test units exact + companions + key pass) =
   BYTE-IDENTICAL, keys kept. **GD writes stay disabled.** Data `~/massi-config/cap/hw7gd/` (local).
+- **GD HW TEST #8 (owner OK, 2026-12-22) — Massi side PASSED, restored byte-identical:** 3rd session = keys, THEN `gdTail(img)` (the
+  non-FF blocks of 0x024C1000–1FFF). Verify: units = written image (DTMF Sidetone edit + Brightness held), AES keys at 0x024C8000
+  kept, GPS kept. Restore (pre-test units + companions + keys + tail) = BYTE-IDENTICAL. **OEM check NOT done:** the GD CPS v1.27 in
+  Wine (COM1 → the GD) fails every read with `GetPersonFromCommData_Error:2---2580040` and exits — it reads 0x02580000–3F (radio
+  IDs) then fails at 0x02580040; the SAME error on the restored (= pre-test) radio, so it is not caused by Massi's write (on the
+  fake radio, fewer radio IDs, the read completes). Rule 8 (OEM must read clean) is therefore unproven on the GD → **GD writes stay
+  disabled** (owner call: test the GD CPS read on Windows, or accept Massi verify). Data `~/massi-config/cap/hw8gd/` (local).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

@@ -702,8 +702,17 @@ export class AnytoneSession {
   /** Write-only session of loose 16-byte blocks (ascending, once, then END) — the GD key pass. */
   async writeBlocks(blocks: Array<[number, Buffer]>, alreadyIdent = false): Promise<void> {
     if (!alreadyIdent) await this.ident();
-    for (const [a, d] of [...blocks].sort((x, y) => x[0] - y[0])) await this.rawWriteBlock(a, d);
+    for (const [a, d] of blocks) await this.rawWriteBlock(a, d);   // in the given order (the GD pass: keys, then gdTail)
     await this.end();
+  }
+  /** GD HW test #7 (2026-12-22): after the key pass the GD read 0x024C1000–1FFF (5-Tone/DTMF/2-Tone settings) back all FF although
+   *  session 2 wrote it (test #6, no key pass, kept it). So the 3rd session rewrites that range after the keys: every non-FF block
+   *  of the written image there (call AFTER writeUnits, which applies the patch to img). */
+  static gdTail(img: Map<number, Buffer>): Array<[number, Buffer]> {
+    const u = img.get(0x024c0000); if (!u) return [];
+    const out: Array<[number, Buffer]> = [];
+    for (let o = 0x1000; o < 0x2000; o += 16) { const b = u.subarray(o, o + 16); if (!b.every((x) => x === 0xff)) out.push([0x024c0000 + o, Buffer.from(b)]); }
+    return out;
   }
   /** The radio clears the AES key bank (+ its bitmap) when unit 0x024C0000 is written, and GPS Roaming when unit 0x02500000 is
    *  (D878UV2, 2026-12-21: AES keys lost after HW test #4, restored from backup). The OEM therefore rewrites them right after those

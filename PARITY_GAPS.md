@@ -59,7 +59,22 @@ the OEM's encode of "clear Rx Freq"); (4) Embedded Text is zero-padded (old comm
 write = PROGRAM,02,06,07,W×52, **no E** (the OEM sends none after a write) — Massi now identical. By design: bytes with no field are
 preserved (the OEM zeroes them), never-used empty slots are left as read. Owner decisions kept: GMRS-only Rx/Tx dropdowns, Info
 "Fre" band → Tool ▸ Reset to Factory GMRS Channels (the OEM's Info page is a band selector 450–520/350–390/136–174/400–520 stored in
-header byte 5 bits 4–6 that clears all 16 channels). Not HW-tested since these fixes (radio not connected).
+header byte 5 bits 4–6 that clears all 16 channels). Also: Add/Delete were disabled after an RT97 read (the OEM fills an empty row / clears Rx Freq) —
+enabled; a new channel takes the first free slot with the OEM SetModel defaults (tones off, High, 12.5KHz) — real-app E2E on a fake
+RT97 pty (MASSI_TEST_PORT): read 12, delete, add, write → OEM write sequence, only the new slot's bytes + nothing ≥0x340. Not HW-tested
+since these fixes (radio not connected).
+
+## BF-F8HP — CHIRP-ORACLE AUDIT (2026-12-21)
+CHIRP `uv5r.py` (the reference — no Baofeng vendor CPS on disk) run headless on his radio's image (`~/massi-config/chirp/src` = kk7ds/chirp
+shallow clone, `tools/uv5r_dump.py` / `uv5r_edit.py`, python3.14): **128/128 channels identical** (name, freqs/split, CTCSS/DCS N/I/cross,
+power, mode, skip, S-CODE, PTT-ID, BCL); all 100 CHIRP settings map to Massi fields with equal values (allrange = CHIRP-only upload
+override, not radio data). Encoder: CHIRP set_memory/erase_memory vs Massi on the same edits = **byte-identical** after fixes. Fixed:
+(1) **VFO Step list** was the 6-entry STEP_LIST — this firmware uses STEP291_LIST (2.5…12.5, **20.0**, 25.0, 50.0): his VFO A showed
+"25.0" for 20.0 kHz and choosing 25.0 wrote 20.0; (2) **VFO Band Width** reused the channel list (0 = Narrow) — CHIRP vfo.widenarr is
+0 = Wide; (3) **DTMF Speed on/off** = CHIRP DTMFSPEED_LIST (50–2000 ms) instead of a raw number; (4) a **deleted channel was never
+cleared** (now record + name = FF like erase_memory); (5) **Add/Duplicate gave num 0 / the original's num** — channels are slot-addressed
+by num, so an added channel was never written and a copy shared the original's slot; now the first free slot (BF + RT97). Not HW-tested
+since (radio not connected).
 
 ---
 

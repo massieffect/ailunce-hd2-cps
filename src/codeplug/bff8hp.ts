@@ -123,6 +123,7 @@ const L_PTTID: [number, string][] = [[0, 'Off'], [1, 'BOT'], [2, 'EOT'], [3, 'Bo
 const L_WORKMODE: [number, string][] = [[0, 'Frequency'], [1, 'Channel']];
 const L_AB: [number, string][] = [[0, 'A'], [1, 'B']];
 const L_TDRAB: [number, string][] = [[0, 'Off'], [1, 'A'], [2, 'B']];
+const L_DTMFSPEED: [number, string][] = Array.from({ length: 196 }, (_, i) => [i, `${50 + i * 10} ms`] as [number, string]);   // uv5r.py DTMFSPEED_LIST (raw > 0xC3 shows as index 0)
 
 /** The BF-F8HP settings schema (label/offset/kind/options), shared with the settings page renderer. */
 export const BFF8HP_SETTINGS_SCHEMA = [
@@ -162,8 +163,8 @@ export const BFF8HP_SETTINGS_SCHEMA = [
   { group: 'DTMF', key: 'dtmfst', label: 'DTMF Side Tone', off: BF_SET + 0x10, kind: 'byte', options: L_DTMFST, editable: true },
   { group: 'DTMF', key: 'pttlt', label: 'PTT ID Delay', off: BF_SET + 0x14, kind: 'byte', min: 0, max: 50, editable: true },
   { group: 'DTMF', key: 'aniid', label: 'ANI ID', off: 0x0cb7, kind: 'bits', mask: 0x03, options: L_PTTID, editable: true },
-  { group: 'DTMF', key: 'dtmfon', label: 'DTMF Speed (on, raw)', off: 0x0cba, kind: 'byte', min: 0, max: 255, editable: true },
-  { group: 'DTMF', key: 'dtmfoff', label: 'DTMF Speed (off, raw)', off: 0x0cbb, kind: 'byte', min: 0, max: 255, editable: true },
+  { group: 'DTMF', key: 'dtmfon', label: 'DTMF Speed (on)', off: 0x0cba, kind: 'byte', options: L_DTMFSPEED, editable: true },
+  { group: 'DTMF', key: 'dtmfoff', label: 'DTMF Speed (off)', off: 0x0cbb, kind: 'byte', options: L_DTMFSPEED, editable: true },
   // ---- AUX block (radio 0x1EC0-0x2000 → image 0x1808+): HW-captured 2026-12-01 ----
   { group: 'Other', key: 'fwmsg1', label: 'Firmware Message 1', off: 0x1838, kind: 'ascii', len: 7, editable: false },
   { group: 'Other', key: 'fwmsg2', label: 'Firmware Message 2', off: 0x183f, kind: 'ascii', len: 7, editable: false },
@@ -270,7 +271,10 @@ export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
   for (let n = 0; n < BFF8HP_CHANNELS; n++) {
     const o = CH_BASE + n * CH_STRIDE;
     const c = byNum.get(n + 1);
-    if (!c) continue;                              // leave this slot exactly as-is
+    if (!c) {   // deleted (absent from the full list) → CHIRP erase_memory: record + name = FF; an empty slot stays as-is
+      if (img[o] !== 0xff) { img.fill(0xff, o, o + CH_STRIDE); img.fill(0xff, NAME_BASE + n * NAME_STRIDE, NAME_BASE + (n + 1) * NAME_STRIDE); }
+      continue;
+    }
     mhzToLbcd(c.rxMHz).copy(img, o);
     if (c.txNone) img.fill(0xff, o + 4, o + 8); else mhzToLbcd(c.txMHz).copy(img, o + 4);   // receive-only → TX = 0xFFFFFFFF
     // "off" is stored as either 0x0000 or 0xFFFF; preserve the original encoding so a no-op write stays byte-identical.

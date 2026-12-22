@@ -1278,7 +1278,9 @@ function renderBFDtmf() {   // appended to #view-settings after renderV1Settings
 }
 // BF-F8HP VFO A/B editor (CHIRP uv5r.py option lists).
 const BF_SHIFTD: [number, string][] = [[0, 'Off'], [1, '+'], [2, '-']];
-const BF_STEP: [number, string][] = [[0, '2.5'], [1, '5.0'], [2, '6.25'], [3, '10.0'], [4, '12.5'], [5, '25.0']];
+// CHIRP uv5r.py STEP291_LIST (non-"orig" firmware, = the BF-F8HP): index 5 = 20.0 — the old 6-entry list showed 20.0 as "25.0"
+const BF_STEP: [number, string][] = ['2.5', '5.0', '6.25', '10.0', '12.5', '20.0', '25.0', '50.0'].map((v, i) => [i, v] as [number, string]);
+const BF_VFO_BWS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];   // CHIRP BANDWIDTH_LIST for vfo.widenarr (0 = Wide — NOT the channel wide bit)
 let bfVfos: { a: any; b: any } = { a: null, b: null };
 let bfVfoDirty = false;
 function renderBFVfo() {
@@ -1292,7 +1294,7 @@ function renderBFVfo() {
       <label>RX CTCSS/DCS</label><select data-bfv="${which}" data-k="rxTone">${toneOptions(v.rxTone)}</select>
       <label>TX CTCSS/DCS</label><select data-bfv="${which}" data-k="txTone">${toneOptions(v.txTone)}</select>
       <label>TX Power</label><select data-bfv="${which}" data-k="power">${opts(BF_PWS, v.power)}</select>
-      <label>Band Width</label><select data-bfv="${which}" data-k="wide">${opts(BF_BWS, v.wide)}</select>
+      <label>Band Width</label><select data-bfv="${which}" data-k="wide">${opts(BF_VFO_BWS, v.wide)}</select>
       <label>Step (kHz)</label><select data-bfv="${which}" data-k="step">${opts(BF_STEP, v.step)}</select>
       <label>PTT-ID (S-CODE)</label><select data-bfv="${which}" data-k="scode">${opts(BF_SCODE, v.scode)}</select>
     </div></div>`;
@@ -3131,6 +3133,7 @@ $('read').onclick = async () => {
     $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Retevis RT97S')}</div>
        <div class="frow"><b style="display:inline-block;width:150px">Type</b>GMRS repeater</div>
        <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
+    (['tb-add', 'tb-del'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });   // OEM: fill an empty row / clear Rx Freq
     renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
     selectView('channels');
     setStatus('ok', `Read ${channels.length} repeater channels + settings from the RT97 — edit, then ⬆ Write`);
@@ -6454,7 +6457,9 @@ $('tb-add').onclick = () => {
   }
   if (v1Blocked()) return;
   if (trboIsMode()) { if (!trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first.'); return; } trboChannels.push(newTrboChannel()); trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; openTrboModal(trboSelIdx); return; }
-  const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1); channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true);
+  const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1);
+  if (bffMode || rt97Mode) { const n = freeSlotNum(); if (!n) { setStatus('bad', `all ${bffMode ? 128 : 16} channels are in use`); return; } c.num = n; if (rt97Mode) Object.assign(c, { name: '', rxMHz: GMRS_RPT_RX[0], txMHz: GMRS_RPT_TX[0], pwCode: 1, bwCode: 1 }); }   // RT97: OEM SetModel defaults (tones off, High, 12.5KHz)
+  channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true);
 };
 $('tb-dup').onclick = () => {
   if (v1Blocked()) return;
@@ -6465,8 +6470,11 @@ $('tb-dup').onclick = () => {
   }
   if (selIdx < 0) return; const c = JSON.parse(JSON.stringify(channels[selIdx])); if (anytoneMode) delete (c as any)._k;   // a copy is a NEW channel (own slot)
   if (anytoneMode) { const at = selIdx + 1; anyChannelOp(() => { channels.splice(at, 0, c); }); selIdx = at; renderGrid(); return; }
+  if (bffMode || rt97Mode) { const n = freeSlotNum(); if (!n) { setStatus('bad', `all ${bffMode ? 128 : 16} channels are in use`); return; } c.num = n; }   // its own slot, not the original's
   channels.splice(selIdx + 1, 0, c); selIdx++; markCh(); renderGrid();
 };
+/** BF-F8HP / RT97: channels are SLOT-addressed by num (encoders place by num) — a new or copied channel needs a free slot. */
+function freeSlotNum(): number { const used = new Set(channels.map((c) => c.num)); const max = bffMode ? 128 : 16; for (let n = 1; n <= max; n++) if (!used.has(n)) return n; return 0; }
 $('tb-del').onclick = () => {
   // OEM: a blank row can be deleted too (the rows below shift up)
   if (v1Mode) { if (selIdx < 0 || selIdx >= channels.length) return; if (!(channels[selIdx] as any).empty && v1ZoneBlocks(selIdx)) return; const at = selIdx; v1ChannelOp(() => { channels.splice(at, 1); }); selIdx = Math.min(at, channels.length - 1); renderGrid(); return; }

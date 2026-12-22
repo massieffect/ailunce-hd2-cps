@@ -14,6 +14,7 @@ import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { AnytoneSession } from '../main/anytone.js';
 import { encodeRT97 as rt97Enc, RT97_OEM_LEN } from '../codeplug/rt97.js';
+import { encodeBFF8HP as bfEnc, parseBFF8HP as bfParse } from '../codeplug/bff8hp.js';
 import { RT97_WRITE_RANGES } from '../main/rt97.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
@@ -2496,6 +2497,15 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('RT97 delete = the OEM empty record (FF×12 00 00 10 00) + bit cleared', b.subarray(0x20, 0x30).toString('hex') === 'ff'.repeat(12) + '00001000' && b[0x320] === 0x05 && b[0x322] === 0x05);
   const c = rt97Enc(a, [1, 2, 3, 9].map(ch), { tail: false, transit: false, keylock: false, squelch: 5, relayDelay: 0, embed1: 'ABC', embed2: '' });
   check('RT97 Embedded Text zero-padded like the OEM; read/write = OEM range 0x000–0x33F only', c.subarray(0x300, 0x310).toString('hex') === '414243' + '00'.repeat(13) && RT97_OEM_LEN === 0x340 && JSON.stringify(RT97_WRITE_RANGES) === JSON.stringify([[0, 0x340]]));
+}
+
+// ── BF-F8HP vs CHIRP uv5r.py run headless on his radio image (2026-12-21: 128/128 channels identical; edits + delete byte-identical) ──
+{
+  const img = Buffer.alloc(0x1948, 0xff);
+  const mk = (num: number) => ({ num, name: 'CH' + num, rxMHz: 146.52, txMHz: 146.52, rxTone: { type: 'off' as const }, txTone: { type: 'off' as const }, powerCode: 0, wideCode: 1, scan: true });
+  const a = bfEnc(img, [1, 2, 3].map(mk)); const b = bfEnc(a, [1, 3].map(mk));
+  check('BF-F8HP delete = CHIRP erase_memory (record + name all FF), neighbours untouched',
+    b.subarray(0x18, 0x28).every((x) => x === 0xff) && b.subarray(0x1018, 0x1028).every((x) => x === 0xff) && bfParse(b).map((c) => c.num).join() === '1,3' && b.subarray(0x28, 0x38).equals(a.subarray(0x28, 0x38)));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

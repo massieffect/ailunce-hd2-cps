@@ -92,7 +92,12 @@ clean and lists the AES keys. **Fix:** `AnytoneSession.companions()` — when th
 AES bank unit is read in session 1 and rewritten, plus the bitmap (bit set = key present, bit 255 clear); when it touches 0x02500000
 the 64 GPS Roaming blocks are rewritten from the read; all merged into the same ascending write-only run. A write that touches
 0x02500000 without GPS Roaming read is refused. Proven on the fake radio: 3138 blocks in exactly the OEM order, only the edited bytes
-differ from the image; struct harness OEM-identical, 0 lost; no-op = 0 bytes; 2 verify anchors. Not yet re-run on the real radio.
+differ from the image; struct harness OEM-identical, 0 lost; no-op = 0 bytes; 2 verify anchors. **✅ HW test #5 PASSED (owner OK,
+2026-12-21, `~/massi-config/tools/at878_hwtest5.mts`):** on the real D878UV2, a DTMF Setting edit (Sidetone, unit 0x024C0000) + a General edit
+(Brightness, unit 0x02500000) through the main.ts flow wrote 3 units + 66 companion blocks; a verify session read the units = the written
+image and the AES bank (all keys), bitmap and GPS Roaming = the pre-test bytes; the OEM read the radio clean (`at878_oemread_real.sh`);
+the restore (same flow) left every touched unit byte-identical to before the test, AES/bitmap/GPS unchanged again. Note: the OEM
+never exports AES keys (AESEncryptionCode.CSV is header-only for every image) — check keys by bytes or the AES page, not the CSV.
 APRS Information Manager (captured on the real radio, read-only): CPS `kaprs` → radio `51 58 06`; CPS `58 00 00 00 00 06` and
 `58 80 00 00 00 06` are echoed back when no packets are stored; then END. Decoding packet records needs a radio with stored APRS data.
 

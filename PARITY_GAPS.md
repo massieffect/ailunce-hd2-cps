@@ -451,6 +451,12 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   + rollback on the fake first). **The GD CPS then read the real GD: "Read Data Completed"** (channels from 26 = GMRS as expected).
   With test #8 that closes rule 8 → `radio:writeAnytone` GD guard REMOVED (v1.0.16). Still off on the GD (never HW-tested): Digital
   Contact List write, Boot/Standby picture writes. Backup of the pre-repair units: `~/massi-config/cap/gdrepair/` (local).
+- **✅ GD END-TO-END IN THE v1.0.16 APP (owner OK, 2026-12-22):** the built app (no MASSI_TEST_PORT) read the real GD, Optional
+  Setting ▸ Display ▸ Brightness 4→3 + DTMF Setting ▸ Side Tone off, ⬆ Write. Script compare vs a read-only backup: EXACTLY
+  0x02500026 4→3 and 0x024C1089 1→0, everything else (units 0x024C0000/0x024C4000/0x02500000, AES keys, GPS) identical. **GD CPS
+  read it: "Read Data Completed", Display ▸ Brightness shows "4" (= code 3; the OEM labels 0–4 as 1–5, as Massi does).** App
+  restore (3→4, Side Tone on) → radio byte-identical to the backup. Status line counted 2 regions as "1 record" (General settings +
+  basic enc were missing from `wrote`) — fixed. Data `~/massi-config/cap/hw10app/` (local).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

@@ -396,7 +396,13 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   bugs) = OEM on the real codeplug and on a synthetic one with every numeric APRS byte distinct; packet types POSITION…STATUS =
   +0xA8 bits 0–7, OTHER = +0xA9 b0 (binary probe); Receive Filter from 0x02501800 (now read, as the OEM does); Fixed Location
   Beacon / APRS TG / Call Type export as OEM constants 1/1/0 (no byte moves them). APRS import → encode reproduces the radio bytes
-  on 3 codeplugs. Still to do: OptionalSetting.CSV (offered disabled) — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
+  on 3 codeplugs. ✅ **OptionalSetting.CSV** (177 cols, header verbatim): the OEM fills it only after its Optional Setting
+  dialog has loaded (before that: 0s, and APRS "Fixed Location Beacon" = 1 instead of 0) — Massi exports the LOADED state. Column
+  map from an 11-codeplug binary probe + calibration codeplug: raw General/ext bytes, hold/STE time ≥1, priority zones + startup
+  channels +1, Ext_Opt1 = GPS imperial|knob|keypad|side-lock bits, Ext_Opt2 = last-heard|key-tone level, VFO-scan limits as VB
+  Single, auto-repeater limits as Double, VoxHeadset also on when Remote Stun/Kill is set (OEM dialog), intro lines 14 / password 8
+  chars; byte-identical on all 13 probe codeplugs; import restores the bytes (verify anchor). **Real-app E2E: all 25 files + exp.lst
+  byte-identical to the OEM's (dialog-loaded) Export All.** Earlier remark kept for the record: — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
   and its header quoting is corrupt (`=2`, `VcallRpheader"SateLocalKind`), so byte-matching it means copying OEM bugs.
   Channel No. = radio slot + 1 (OEM-proven with a gap image; members pointing at a deleted channel print '').
 - ✅ **Tool ▸ Import BUILT** (`anytone_csv_import.ts`): folder of OEM .CSV files → every section found replaces the editor's

@@ -5,7 +5,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { CTCSS_HZ } from './anytone.js';
-import { exportAnytoneHotKeys as exportHotKeysFor } from './anytone_csv.js';
+import { exportAnytoneHotKeys as exportHotKeysFor, importAnytoneOptionalSetting } from './anytone_csv.js';
 
 /** OEM CSV → rows of fields (quoted fields, commas inside quotes kept, CRLF/LF, trailing commas tolerated). Row 0 = header. */
 export function parseOemCsv(text: string): string[][] {
@@ -160,6 +160,8 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
   if (at && at[1]) { const v = at[1].map((x) => num(x)); const keys = ['callToneMelody', 'idleToneMelody', 'resetToneMelody', 'callEndToneMelody', 'allCallToneMelody'];
     const m: Record<string, string> = {}; keys.forEach((k, gi) => { const p: string[] = []; for (let i = 0; i < 5; i++) p.push(`${v[gi * 10 + i * 2] ?? 0}:${Math.round((v[gi * 10 + i * 2 + 1] ?? 0) / 10)}`); m[k] = p.join(', '); });
     out.alertTones = m; }
+  const osr = rowsOf('OptionalSetting.CSV');
+  if (osr && osr[1] && cp.settings && cp.rawExt) out.settingsRaw = importAnytoneOptionalSetting(osr[1], cp.settings, cp.rawExt);
   // APRS.CSV → the APRS dialog model (Receive Filter / packet-type columns are CSV-only in the OEM and are kept as read).
   const ap = rowsOf('APRS.CSV');
   if (ap && ap[1] && cp.aprs) { const r = ap[1].slice(); const j = r.findIndex((x) => /^[^"]*"[^"]*$/.test(x));   // the OEM's missing comma: freq7"latDeg2

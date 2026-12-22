@@ -14,7 +14,7 @@ import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
-import { exportAnytoneLists, exportAnytoneChannels } from '../codeplug/anytone_csv.js';
+import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneOptionalSetting, importAnytoneOptionalSetting } from '../codeplug/anytone_csv.js';
 import { importAnytoneCsv, parseOemCsv } from '../codeplug/anytone_csv_import.js';
 import { channelAddr, parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
@@ -276,6 +276,13 @@ console.log('\nAnytone codec round-trip:');
     const a = ex(cp); const { sections } = importAnytoneCsv(cp, a); const b = ex({ ...cp, ...sections });
     check('Anytone CSV import: export→import→export byte-identical (leading space, duplicate names by freq, DCS I, zone A/B + hide, scan priority)',
       Object.keys(a).every((f) => a[f] === b[f]) && sections.channels.length === 3 && sections.zones[0].members.join() === '9,0,7' && parseOemCsv('"a","b,c"\r\n"1",""\r\n')[0][1] === 'b,c');
+  }
+  { // OptionalSetting.CSV (OEM dialog-loaded export): 177 columns; export → import restores the General / ext bytes
+    const g = Buffer.alloc(0x640, 0); const e = Buffer.alloc(0x80, 0); g[0x04] = 4; g[0x19] = 5; g[0x6f] = 2; g[0xbe] = 0x0b; g[0xbb] = 3; g.writeUInt32LE(43312500, 0x58); Buffer.from('HELLO', 'latin1').copy(g, 0x600); e[0x36] = 25; e[0x44] = 1;
+    const csv = exportAnytoneOptionalSetting(g, e); const row = parseOemCsv(csv)[1]; const back = importAnytoneOptionalSetting(row, Buffer.alloc(0x640, 0), Buffer.alloc(0x80, 0));
+    check('Anytone OptionalSetting.CSV: 177 cols, TOT raw, hold ≥1/+1 zones, Ext_Opt1 packed locks, VB-Single freq, export→import restores bytes',
+      row.length === 177 && row[4] === '4' && row[20] === '5' && row[79] === '3' && row[100] === '56' && row[102] === '48' && row[72] === '433.125' && row[46] === 'HELLO'
+      && back.g.equals(g) && back.e.equals(e));
   }
   { // GD-AT10G Digital Contact List — GD CPS v1.27 CSV-import + write capture (3 entries) reproduced block-for-block
     const db = encodeUserDb([

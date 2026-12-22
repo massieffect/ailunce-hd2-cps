@@ -177,7 +177,7 @@ const APRS_HEAD = "\"Manual TX Interval[s]\",\"APRS Auto TX Interval[s]\",\"Supp
 const bcd4v = (b: Buffer, o: number) => { let v = 0; for (let i = 0; i < 4; i++) { const x = b[o + i], hi = x >> 4, lo = x & 15; if (hi > 9 || lo > 9) return 0; v = v * 100 + hi * 10 + lo; } return v; };
 const zs = (b: Buffer, o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = b[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
 export function exportAnytoneAprs(r: Buffer, filt?: Buffer): string {
-  const v: Array<string | number> = [r[0x0a], r[0x0b], r[0x78] & 1, 1];
+  const v: Array<string | number> = [r[0x0a], r[0x0b], r[0x78] & 1, 0];   // Fixed Location Beacon: OEM constant — 1 before its Optional Setting dialog has loaded, 0 after (Massi = the loaded state)
   for (const o of [0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15]) v.push(r[o]);
   for (let i = 0; i < 8; i++) { const ch = r.readUInt16LE(0x40 + 2 * i); v.push(ch < 4000 ? ch + 1 : 0, r[0x79 + i] & 3, bcd4v(r, 0x50 + 4 * i), r[0x70 + i]); }
   v.push(1, 0, r[0x81] & 15, r[0x0c], zs(r, 0x16, 6), r[0x1c], zs(r, 0x1d, 6), r[0x23], String.fromCharCode(r[0x39]), String.fromCharCode(r[0x3a]), zs(r, 0x24, 0x15),
@@ -188,4 +188,69 @@ export function exportAnytoneAprs(r: Buffer, filt?: Buffer): string {
   const fix: number[] = []; for (let i = 0; i < 7; i++) for (const o of [0xcd, 0xd4, 0xdb, 0xe2, 0xe9, 0xf0, 0xf7, 0xfe]) fix.push(r[o + i]);
   const head = q(v) + ',' + q(freqs.slice(0, 7)) + ',"' + freqs[7] + '""' + fix[0] + '",' + q(fix.slice(1));
   return file([APRS_HEAD, head]);
+}
+
+
+// ---------------------------------------------------------------- OptionalSetting.CSV (177 columns, header VERBATIM incl. the OEM's empty
+// column and missing comma). = the OEM 3.06 export AFTER its Optional Setting dialog has been opened (before that the OEM exports 0 for
+// most fields). Column → byte map from an 11-codeplug binary probe + a calibration codeplug (General 0x02500000 = g, ext 0x02501400 = e):
+// mostly raw bytes; hold times / STE time show ≥1; priority zones and startup channels +1; Ext_Opt1/2 are packed bits; VFO-scan
+// limits print as VB Single, auto-repeater limits as Double. Columns no byte moves (Work_FMCH, MeasurePeriod, AprsTxFreq, …) are the
+// OEM's constants.
+const OS_HEAD = "\"Beep\",\"DSP\",\"KeyLock\",\"AutoPowerOff\",\"TOT\",\"Language\",\"StartDspSet\",\"Password\",\"Step\",\"SQL1\",\"SQL2\",\"PowerSave\",\"VOX\",\"VOX_Delay\",\"ScanType\",\"MicLevel\",\"RMV1\",\"RMV2\",\"STE_Type\",\"STE_Freq\",\"GroupTalkHold\",\"PersonTalkHold\",\"PreWave\",\"Preamble\",\"Work_FMCH\",\"FM_VFO\",\"Work_Zone1\",\"Work_Zone2\",\"FM_En\",\"Record_En\",\"FailAlarm\",\"MonType\",\"Lightness\",\"AutoBKLightTime\",\"Gps\",\"MsgRing\",\"FreqDis\",\"FmMon\",\"MainState\",\"SubMode\",\"TBST\",\"CallRing\",\"TmZone\",\"TalkTips\",\"OverVoice\",\"VoxHeadset\",\"Start_Char\",\"Reserved_Start_Char\",\"Password_Char\",\"Reserved_EMG_Kind\",\"Voice_Note\",\"SqOnVoice\",\"IdleWait\",\"MissCallFilter\",\"Boot_Sound\",\"TalkOverPoint\",\"MaxVol\",\"DigiStunKillEn\",\"Reserved_DigiKillEn\",\"RemoteMoniEn\",\"GpsReplyEn\",\"ContactOutSetEn\",\"Start_Char2\",\"PfLongTime\",\"VolNoteEn\",\"AutoRepeater\",\"DigiMoni\",\"AprsUpDate\",\"AprsTxFreq\",\"ManDownWait\",\"AnaHoldTime\",\"DateDisKind\",\"VfoScanFreq0\",\"VfoScanFreq1\",\"VfoScanFreq2\",\"VfoScanFreq3\",\"UhfAutoRep\",\"VhfAutoRep\",\"CurTalkPathHold\",\"PriZoneA\",\"PriZoneB\",\"EnSoundEffect\",\"MsgOacsuSet\",\"DigiMoniCc\",\"DigiMoniId\",\"LastCallDis\",\"EarMaxVol\",\"GpsTextUsed\",\"RecordDelay\",\"CallModeDisKind\",\"BlueToothOn\",\"MicInBlueTooth\",\"SpkInBlueTooth\",\"WtRecordNote\",\"MeasurePeriod\",\"BhtMicGain\",\"BhtSpkGain\",\"ChanNumDisKind\",\"MenuDisWorkContact\",\"WanderPerod\",\"Ext_Opt1\",\"WanderEffectWait\",\"Ext_Opt2\",\"Scan_Pri_Current\",\"GroupCallS_Ext\",\"Contact_Compression\",\"RX_Contact_Compression\",\"File_Optimization\",\"AutoRepFreq0\",\"AutoRepFreq1\",\"AutoRepFreq2\",\"AutoRepFreq3\",\"AutoRepeaterB\",\"BookOwnId\",\"AprsDistanceDis\",\"StartChUse\",\"StartZone1\",\"StartZone2\",\"StartCurChan1\",\"StartCurChan2\",\"MenuLowPower\",\"BsModeCheck\",\"TimeBsCheck\",\"BsCheckTimes\",\"FixRomanStartOp\",\"TxDimWait\",\"DiviDisEn\",\"LastHeardChanSet\",\"ChanNameColour\",\"OutRepNote\",\"RxDimWait\",\"TimeRoamOn\",\"CurRoamZone\",\"RoamEffectChanDis\",\"FixTimeMute\",\"comVersion\",\"OutNoteTimes\",\"StartTestGps\",\"StartResetEn\",\"BhtHoldTime\",\"BhtHoldDelay\",\"WxAlarmSign\",\"BhtPttHold\",\"UhfAutoRep2\",\"VhfAutoRep2\",\"CurUhfAutoRep\",\"CurVhfAutoRep\",\"PttSleepTime\",\"GpsMode\",\"SteTime\",\"CallSignColour\",\"AutoRepMinFreqV2\",\"AutoRepMaxFreqV2\",\"AutoRepMinFreqU2\",\"autoRepMaxFreqU2\",\"DialGroupHold\",\"DialPrivateHold\",\"ChanNameColourB\",\"DigiEmgKind\",\"WorkCharDisColour\",\"bkpic\",\"TotPreEn\",\"TxAgcCon\",\"ZoneNameColourA\",\"ZoneNameColourB\",\"ApoKind\",\"SmsFormat\",\"ChanDisCtr\",\"AnaSqOnVoice\",\"DateDisFormat\",\"AnaMic\",\"ZoneBarsEn\",,\"VcallRpheader\"\"SateLocalKind\",\"SateTxPower\",\"SateAnaSql\",\"SateAosLimit\"";
+const vbSingle = (x: number) => { const f = Math.fround(x); return String(Number(f.toPrecision(7))); };
+const fq = (b: Buffer, o: number) => b.readUInt32LE(o) / 1e5;
+const asc = (b: Buffer, o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = b[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
+type OsCol = ['g' | 'e', number, 'raw' | 'm1' | 'p1' | 'f1' | 'fd' | 'str' | 'vox' | 'x1' | 'x2' | 'rmv', number?] | ['c', string | number];
+const G = (o: number, k: OsCol[2] = 'raw', n?: number): OsCol => ['g', o, k, n];
+const E = (o: number, k: OsCol[2] = 'raw'): OsCol => ['e', o, k];
+const C = (v: string | number): OsCol => ['c', v];
+/** One spec drives both export and import (column order = the OEM header). */
+const OS_COLS: OsCol[] = [   // RMV1/RMV2 follow +0x01 in every OEM probe ('rmv' = export only)
+  ...Array.from({ length: 16 }, (_, o) => G(o)), G(0x01, 'rmv'), G(0x01, 'rmv'), G(0x17), G(0x18), G(0x19, 'm1'), G(0x1a, 'm1'), G(0x1b), G(0x1c), C(0), G(0x1e), G(0x1f), G(0x20), G(0x21), G(0x22),
+  ...[0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32].map((o) => G(o)), G(0x33, 'vox'),
+  G(0x600, 'str', 14), C(''), G(0x620, 'str', 8), C(0), ...[0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c].map((o) => G(o)),
+  C(0), G(0x3e), G(0x3f), G(0x40), G(0x610, 'str', 14), G(0x46), G(0x47), G(0x48), G(0x49), C(0), C(445), G(0x4f), G(0x50), G(0x51),
+  G(0x58, 'f1'), G(0x5c, 'f1'), G(0x60, 'f1'), G(0x64, 'f1'), C(0), C(0), G(0x6e), G(0x6f, 'p1'), G(0x70, 'p1'), G(0x57), G(0x71), G(0x4a), G(0x4b), G(0x4d), G(0x52), G(0x53),
+  G(0xae), G(0xaf), G(0xb1), G(0xb2), G(0xb3), G(0xb4), C(5), G(0xb6), G(0xb7), G(0xb8), G(0xb9), G(0xba), G(0xbd, 'x1'), G(0xbf), G(0xc2, 'x2'), C(0), C(0), C(0), C(0), C(0),
+  G(0xc4, 'fd'), G(0xc8, 'fd'), G(0xcc, 'fd'), G(0xd0, 'fd'), G(0xd4), G(0xd5), G(0xd6), G(0xd7), G(0xd8), G(0xd9), G(0xda, 'p1'), G(0xdb, 'p1'), C(0),
+  ...[0xdd, 0xde, 0xdf, 0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7].map((o) => G(o)), C(0), G(0xe8), G(0xe9), G(0x34), G(0xea), G(0xeb), G(0xec), G(0xed), G(0xee),
+  E(0x20), E(0x21), C(0), C(0), C(0), C(0), E(0x34), E(0x35), E(0x36, 'm1'), G(0xbc), E(0x24, 'fd'), E(0x28, 'fd'), E(0x2c, 'fd'), E(0x30, 'fd'), E(0x37, 'm1'), E(0x38, 'm1'),
+  E(0x39), E(0x3a), G(0xc0), G(0xc1), E(0x3b), E(0x3c), E(0x3d), E(0x3e), E(0x3f), G(0xc3), E(0x40), E(0x41), E(0x42), E(0x43), E(0x44), C(2), C(0), C(0), C(0), C(0)];
+export function exportAnytoneOptionalSetting(g: Buffer, e: Buffer): string {
+  const v = OS_COLS.map((c) => {
+    if (c[0] === 'c') return c[1];
+    const b = c[0] === 'g' ? g : e, o = c[1];
+    switch (c[2]) {
+      case 'm1': return Math.max(1, b[o]);
+      case 'p1': return b[o] + 1;
+      case 'f1': return vbSingle(fq(b, o));
+      case 'fd': return String(fq(b, o));
+      case 'str': return asc(b, o, c[3] ?? 16);
+      case 'vox': return b[o] || (g[0x3c] ? 1 : 0);   // the OEM's dialog also turns VoxHeadset on when Remote Stun/Kill (+0x3C) is set
+      case 'x1': return ((g[0xbd] & 1) << 2) | ((g[0xbe] & 1) << 3) | (((g[0xbe] >> 1) & 1) << 4) | (((g[0xbe] >> 3) & 1) << 5);   // GPS imperial, knob/keypad/side lock
+      case 'x2': return (g[0xc2] & 1) | ((g[0xbb] & 0x0f) << 4);   // show last heard, key-tone level
+      default: return b[o];
+    }
+  });
+  return file([OS_HEAD, q(v)]);
+}
+/** Inverse: OptionalSetting.CSV row → patched copies of the General / ext buffers (constants and derived columns are skipped). */
+export function importAnytoneOptionalSetting(row: string[], g0: Buffer, e0: Buffer): { g: Buffer; e: Buffer } {
+  const g = Buffer.from(g0), e = Buffer.from(e0); const n = (s: string) => { const x = parseFloat(s); return Number.isFinite(x) ? x : 0; };
+  OS_COLS.forEach((c, i) => {
+    if (c[0] === 'c' || c[2] === 'rmv' || row[i] === undefined) return;
+    const b = c[0] === 'g' ? g : e, o = c[1], s = row[i];
+    switch (c[2]) {
+      case 'm1': if (!(b[o] === 0 && n(s) === 1)) b[o] = n(s) & 0xff; break;   // 0 exports as 1 — keep a 0 that still reads 1
+      case 'p1': b[o] = (n(s) - 1) & 0xff; break;
+      case 'f1': case 'fd': if (Math.abs(fq(b, o) - n(s)) > 1e-4) b.writeUInt32LE(Math.round(n(s) * 1e5) >>> 0, o); break;
+      case 'str': { const len = c[3] ?? 16; if (asc(b, o, len) !== s) { b.fill(0, o, o + len); Buffer.from(s.slice(0, len), 'latin1').copy(b, o); } break; }
+      case 'vox': if (!(b[o] === 0 && g[0x3c] && n(s) === 1)) b[o] = n(s) & 0xff; break;
+      case 'x1': { const x = n(s); g[0xbd] = (g[0xbd] & ~1) | ((x >> 2) & 1); g[0xbe] = (g[0xbe] & ~0x0b) | ((x >> 3) & 1) | (((x >> 4) & 1) << 1) | (((x >> 5) & 1) << 3); break; }
+      case 'x2': { const x = n(s); g[0xc2] = (g[0xc2] & ~1) | (x & 1); g[0xbb] = (x >> 4) & 0x0f; break; }
+      default: b[o] = n(s) & 0xff;
+    }
+  });
+  return { g, e };
 }

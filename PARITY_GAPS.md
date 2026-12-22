@@ -187,7 +187,7 @@ offset / roam-zone / FM-channel lists from the codeplug). 30 new fields in the e
 labels, ranges and the full key-function code table (valid 0-5,7,8,10,11,13-16,18-34,36,38,39,41,42,44,45,47-56; 6/9/12/17/35/37/40/43/46/≥57
 show Off), Priority Zone stored = zone slot − 1, TOT Off..240s, VOX Delay 0.5-3.0s, Ste Time 10-1000MS, Voice header 4-8, Record Delay
 0.0-5.0s, Mute timing 1-255minute, Sate ANA Sql 0-5, Ana Mic Gain 1-5 (no Auto on 3.06), FM Work Channel = existing FM channels.
-Settings no-op writes 0 bytes. Still open: Volume Bar + Satellite Location (unmapped); TX preamble duration — the OEM control is stuck at
+Settings no-op writes 0 bytes. ~~Volume Bar + Satellite Location unmapped~~ — both mapped (Volume Bar = General +0x47, re-confirmed 2026-12-21 by an OEM Display-tab On/Off write diff; Satellite Location = ext +0x6F; Sate ANA Sql = ext +0x71); TX preamble duration — the OEM control is stuck at
 300ms and never reflects +0x1B (Massi keeps editing qdmr's +0x1B); Sate Aos Limit — the OEM writes ext 0x72 but reads it back as 0 (OEM bug).
 **✅ OEM tree + new pages (2026-12-21):** the D878 nav is now the OEM 3.06 tree (Common Setting / Digital / Analog, OEM labels and
 order; Status Message and the separate Key Function node removed — Key Function is an Optional Setting tab; 5Tone/2Tone Setting
@@ -229,7 +229,7 @@ byte, 0xFF-terminated (`dtmfM1..16`). **Special Call has NO storage**: Calling T
 "OtherID + interval char + Self ID" into M1 (OEM capture: 456/*/789 → M1 "456*789"); Massi's Special Call panel does the same.
 Page laid out as the OEM dialog (left column order + DTMF Encode frame). Probe: every field Massi encoded displayed identically in
 the OEM; no-op = 0 bytes; 4 `npm run verify` anchors. Cosmetic: OEM timing fields are dropdowns, Massi uses number inputs (same
-bytes). Open: the OEM write also cleared **General 0x4E** 1→0 (unmapped in Massi) — identify the control.
+bytes). ~~Open: General 0x4E~~ — RESOLVED 2026-12-21: no OEM control reads it (the OEM's dialog-loaded OptionalSetting export of an image holding 0x4E = 1 equals Massi's, which never reads 0x4E); the OEM simply writes 0 there. Massi keeps the radio's byte (safer).
 **✅ Alarm Setting (OEM "Emergency Information") — 1:1 (2026-12-21):** byte map (qdmr's, 0x024c1400 + ext 0x024c1440) PROVEN by 3
 OEM-display rounds of Massi-encoded images — every field shows exactly. Page rebuilt as the OEM dialog: Analog Alarm / Digital
 Alarm / Work Alone groups + Man Down & Man Down Delay (General 0x24/0x4F), OEM labels, OEM option lists (english.ini 2630–2636,

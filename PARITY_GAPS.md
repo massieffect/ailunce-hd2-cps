@@ -80,6 +80,21 @@ Setting changes) through the real Massi UI with the two-session write: re-read =
 to 13, Brightness 3 / Zone Name Colour A Green / Frequency Step 25K / PF1 Short Monitor / Voice header 6, everything else unchanged.
 Restored byte-identical (71,876 bytes + eighteen 8 KB blocks, 0 diffs). **D878UV2 writes re-enabled; GD-AT10G stays disabled** until
 the same test passes on a GD.
+**⛔→✅ AES KEYS + GPS ROAMING LOST, then RESTORED and FIXED (2026-12-21):** an approved real-radio read after HW test #4 showed the
+AES bank empty (0 keys, was 255) and GPS Roaming blank. Damage inventory vs the 04:49 full backup over every touched 64 KB block:
+ONLY the AES bank 0x024C4000–7FFF, its bitmap 0x024C8000–801F and 0x02504000–043FF differed (6500 other blocks identical). Cause: the
+radio **clears the AES bank + bitmap when unit 0x024C0000 is written, and GPS Roaming when unit 0x02500000 is written**. The OEM
+never loses them because every OEM write puts them back right after those units (captured order: unit 0x024C0000 → AES bank 1024
+blocks → bitmap 2 blocks `ff…ff`/`ff…7f` → unit 0x02500000 → GPS 0x02504000–043FF 64 blocks → 0x025C0000). Massi's unit write didn't.
+Restored with owner OK (read session, then one write-only session of 3141 blocks: both units as read now + AES/bitmap/GPS from the
+backup); a verify session read all 3141 blocks back identical and the full inventory showed no differences; the OEM read the radio
+clean and lists the AES keys. **Fix:** `AnytoneSession.companions()` — when the write touches unit 0x024C0000 (or an AES unit) the
+AES bank unit is read in session 1 and rewritten, plus the bitmap (bit set = key present, bit 255 clear); when it touches 0x02500000
+the 64 GPS Roaming blocks are rewritten from the read; all merged into the same ascending write-only run. A write that touches
+0x02500000 without GPS Roaming read is refused. Proven on the fake radio: 3138 blocks in exactly the OEM order, only the edited bytes
+differ from the image; struct harness OEM-identical, 0 lost; no-op = 0 bytes; 2 verify anchors. Not yet re-run on the real radio.
+APRS Information Manager (captured on the real radio, read-only): CPS `kaprs` → radio `51 58 06`; CPS `58 00 00 00 00 06` and
+`58 80 00 00 00 06` are echoed back when no packets are stored; then END. Decoding packet records needs a radio with stored APRS data.
 
 ## Anytone D878UV2 — RUNNING-OEM AUDIT (2026-12-21, IN PROGRESS) — ⚠️ NOT 1:1
 Method: OEM CPS **3.06** runs in Wine (`~/.wine-anytone`, launch `C:\CPS\run.bat` — it recreates the volatile

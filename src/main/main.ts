@@ -1650,7 +1650,8 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
     s = await AnytoneSession.open(toCu(hit.path));
     const patch = await s.recordEdits(plan.edits, prog);
     const units = AnytoneSession.unitsOf(patch);
-    const img = await s.readUnits(units, prog);
+    const comp = AnytoneSession.companions(units, lp.rawGpsRoam);   // AES bank/bitmap + GPS Roaming are rewritten with their units, like the OEM
+    const img = await s.readUnits([...units, ...comp.readUnits].sort((x, y) => x - y), prog);
     try { await s.end(); } catch { /* ignore */ }
     await s.close(); s = null;
     let opened = false;
@@ -1660,7 +1661,7 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
       try { s = await AnytoneSession.open(toCu(again.path)); await s.ident(); opened = true; } catch { try { await s?.close(); } catch { /* ignore */ } s = null; }
     }
     if (!s) throw new Error('radio did not come back after the read pass — nothing was written');
-    await s.writeUnits(img, patch, prog, true);
+    await s.writeUnits(img, patch, prog, true, comp.extra(img));
     await s.close(); s = null;
     plan.refresh();
     const warnings: string[] = [];

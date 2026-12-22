@@ -12,6 +12,7 @@ import {
 } from '../codeplug/mototrbo_integrity.js';
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
+import { AnytoneSession } from '../main/anytone.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneOptionalSetting, importAnytoneOptionalSetting } from '../codeplug/anytone_csv.js';
@@ -2466,6 +2467,19 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const qt = Buffer.alloc(4096, 0xff); for (let i = 0; i < V1_QT_MAX; i++) qt.writeUInt16LE(i < 2 ? i : 0xffff, i * 2);
   const qtAfter = encodeV1QuickText(qt, [{ num: 1, text: 'Hi' }]);
   check('V1 quick text: deleting the 2nd message zeroes its slot and frees its index', qtAfter.readUInt16LE(2) === 0xffff && qtAfter[V1_QT_HDR + V1_QT_STRIDE] === 0x00);
+}
+
+// ── Anytone companion blocks: writing unit 0x024C0000 clears the AES bank, 0x02500000 clears GPS Roaming (D878UV2 HW, 2026-12-21) ──
+{
+  const gps = Buffer.alloc(0x400, 0x11); const c = AnytoneSession.companions([0x024c0000, 0x02500000], gps);
+  const bank = Buffer.alloc(0x4000, 0xff); bank[0] = 1; bank[0x40 * 9] = 10;   // keys in slots 0 and 9
+  const ex = c.extra(new Map([[0x024c0000, Buffer.alloc(0x4000)], [0x024c4000, bank], [0x02500000, Buffer.alloc(0x4000)]]));
+  const bm = Buffer.concat(ex.filter(([a]) => a >= 0x024c8000 && a < 0x024c8020).map(([, d]) => d));
+  const g = ex.filter(([a]) => a >= 0x02504000 && a < 0x02504400);
+  check('Anytone write companions: AES unit read + bitmap (present bits, bit 255 clear) + 64 GPS blocks rewritten',
+    c.readUnits.join() === String(0x024c4000) && bm.length === 32 && bm[0] === 0x01 && bm[1] === 0x02 && bm[2] === 0 && bm[31] === 0 && g.length === 64 && g.every(([, d]) => d.equals(Buffer.alloc(16, 0x11))));
+  let threw = false; try { AnytoneSession.companions([0x02500000], undefined).extra(new Map()); } catch { threw = true; }
+  check('Anytone write companions: refuses a General write without GPS Roaming read', threw && AnytoneSession.companions([0x00800000], undefined).extra(new Map()).length === 0);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

@@ -672,12 +672,32 @@ export class AnytoneSession {
     return img;
   }
   /** Write patched erase units: a fresh session, NO reads, each unit completely, ascending, once (the OEM's proven pattern). */
-  async writeUnits(img: Map<number, Buffer>, patch: Map<number, number>, progress?: (label: string, done: number, total: number) => void, alreadyIdent = false): Promise<void> {
+  async writeUnits(img: Map<number, Buffer>, patch: Map<number, number>, progress?: (label: string, done: number, total: number) => void, alreadyIdent = false, extra: Array<[number, Buffer]> = []): Promise<void> {
     const U = AnytoneSession.ERASE_UNIT; if (!alreadyIdent) await this.ident();
     for (const [a, v] of patch) { const b = img.get(a - (a % U)); if (!b) throw new Error('unit not read: 0x' + (a - (a % U)).toString(16)); b[a % U] = v; }
-    const units = Array.from(img.keys()).sort((x, y) => x - y); const total = units.length * (U / 16); let done = 0;
-    for (const base of units) { const b = img.get(base)!; for (let o = 0; o < U; o += 16) { await this.rawWriteBlock(base + o, b.subarray(o, o + 16)); if (++done % 64 === 0) progress?.('Writing flash blocks', done, total); } }
+    // whole units + the OEM's companion blocks (AES bitmap, GPS Roaming) merged into ONE ascending run
+    const blocks: Array<[number, Buffer]> = [];
+    for (const [base, b] of img) for (let o = 0; o < U; o += 16) blocks.push([base + o, b.subarray(o, o + 16)]);
+    for (const [a, d] of extra) if (!img.has(a - (a % U))) blocks.push([a, d]);
+    blocks.sort((x, y) => x[0] - y[0]); let done = 0;
+    for (const [a, d] of blocks) { await this.rawWriteBlock(a, d); if (++done % 64 === 0) progress?.('Writing flash blocks', done, blocks.length); }
     await this.end();
+  }
+  /** The radio clears the AES key bank (+ its bitmap) when unit 0x024C0000 is written, and GPS Roaming when unit 0x02500000 is
+   *  (D878UV2, 2026-12-21: AES keys lost after HW test #4, restored from backup). The OEM therefore rewrites them right after those
+   *  units in every write. Returns the extra units to read and the companion blocks to write, OEM-style. */
+  static companions(units: number[], gpsRoam: Buffer | undefined): { readUnits: number[]; extra: (img: Map<number, Buffer>) => Array<[number, Buffer]> } {
+    const has = (u: number) => units.includes(u); const read: number[] = [];
+    const aes = has(0x024c0000) || has(0x024c4000) || has(0x024c8000);
+    if (aes && !has(0x024c4000)) read.push(0x024c4000);
+    return { readUnits: read, extra: (img) => {
+      const out: Array<[number, Buffer]> = [];
+      if (aes && !img.has(0x024c8000)) { const bank = img.get(0x024c4000); if (bank) { const bm = Buffer.alloc(0x20, 0xff); let any = false;
+        for (let i = 0; i < 255; i++) { const rec = bank.subarray(i * 0x40, i * 0x40 + 0x40); const present = !rec.every((b) => b === 0xff); any ||= present; if (!present) bm[i >> 3] &= ~(1 << (i & 7)); }
+        bm[31] &= 0x7f; void any; out.push([0x024c8000, bm.subarray(0, 16)], [0x024c8010, bm.subarray(16, 32)]); } }   // OEM: all 255 present → FF…FF7F
+      if (has(0x02500000) && !gpsRoam) throw new Error('GPS Roaming not read — read the radio first (writing unit 0x02500000 clears it)');
+      if (has(0x02500000) && gpsRoam && !units.includes(0x02504000)) for (let o = 0; o < gpsRoam.length; o += 16) out.push([0x02504000 + o, gpsRoam.subarray(o, o + 16)]);
+      return out; } };
   }
 
   /**

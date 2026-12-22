@@ -351,7 +351,8 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   pages Massi already mirrors (screenshots 2026-12-21); option lists not individually probed.
 - **AES Encryption Code / Encryption Code presentation:** GD lists No. · Encryption Id (1…255 for AES; FFFF for the 32 basic codes)
   · Encryption Key; Massi shows the D878 layout (Encryption ID "Off" dropdown) — open (cosmetic + tied to the AES bank conflict).
-- **Still to audit on the GD:**
+- **Remaining on the GD:** the AES-bank conflict and the erase-safe write test (both need the GD); everything else above is done.
+  Earlier list (all now covered):
   AES / Encryption Code pages, Analog pages, channel editor columns/dialog, Zone/Scan/Roaming dialogs, and the Tool menu (GD: Aprs
   Information Manager, Import, Export, Mode, eXtended, Firmware and Icon Update, Boot Image, Default Channel Information, Options,
   Standby BK Picture1/2, Zone Hide Operation, Channel Talker Alias Operation, export Data Conversion File).
@@ -363,6 +364,9 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   enabled; Write refused like every GD write.
 - **Aprs Information Manager / export Data Conversion File:** the manager talks a separate `kaprs` command (not the programming
   protocol) — needs a real radio with received packets to learn the reply; the .dcf is a D868UVE-V102 conversion image. Not built.
+- **GD channel editor (DONE):** = the GD CPS channel fields (its Channel.CSV columns): no separate TX Color Code, no Extend
+  Encryption (ex_emg_kind), no ARC4 key — hidden on the GD (real-app check: D878 shows them, GD doesn't). Zone / Scan List / Roaming
+  files are identical to the D878's, so those dialogs already match.
 - **GD writes stay DISABLED** until the two-session erase-safe write passes on a real GD (owner approval + GD connected).
 
 ## Anytone D878 + GD-AT10G — READ SET = the OEM's (2026-12-21)

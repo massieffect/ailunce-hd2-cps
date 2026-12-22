@@ -7140,6 +7140,8 @@ const ANY_SQUELCH: [number, string][] = [[0, 'Carrier'], [1, 'CTCSS/DCS']];
 const ANY_OPTSIG: [number, string][] = [[0, 'Off'], [1, 'DTMF'], [2, '2Tone'], [3, '5Tone']];
 const ANY_PTTID: [number, string][] = [[0, 'Off'], [1, 'Start (BOT)'], [2, 'End (EOT)'], [3, 'Both']];
 function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): string {
+  // GD-AT10G CPS channel = its Channel.CSV columns: no separate TX Color Code, no Extend Encryption (ex_emg_kind), no ARC4 key (GD export 2026-12-21)
+  const anyGdCh = currentRadioModel() === 'gdat10g';
   const sel = (f: string, o: [number, string][], v: any) => `<select data-f="${f}">${opts(o, v)}</select>`;
   const numIn = (f: string, v: any, max = 255) => `<input type="number" min="0" max="${max}" data-f="${f}" value="${v ?? 0}" style="width:80px">`;
   // contacts by key (slot) — slot 0 is a real contact (the OEM default for a new channel); 'None' only for a stored 0xFFFF
@@ -7178,7 +7180,7 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
       ${fieldRow('Contact', sel('txContact', ctOpts, c.txContact))}
       ${fieldRow('Radio ID', sel('radioId', ridOpts, c.radioId))}
       ${fieldRow('RX Color Code', `<input type="number" min="0" max="15" data-f="colorCode" value="${c.colorCode ?? 0}" style="width:70px">`)}
-      ${fieldRow('TX Color Code', `<input type="number" min="0" max="15" data-f="txColorCode" value="${c.txColorCode ?? c.colorCode ?? 0}" style="width:70px">`)}
+      ${anyGdCh ? '' : fieldRow('TX Color Code', `<input type="number" min="0" max="15" data-f="txColorCode" value="${c.txColorCode ?? c.colorCode ?? 0}" style="width:70px">`)}
       ${fieldRow('Slot', sel('slot', [[0, 'Slot1'], [1, 'Slot2']], c.slot))}
       ${fieldRow('Receive Group List', sel('rxGroupIndex', rgOpts, c.rxGroupIndex))}
       ${fieldRow('DataACK Disable', chk('dataAckDisable', c.dataAckDisable))}
@@ -7190,10 +7192,10 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
     </div>
     <div class="sec">Encryption</div>
     <div class="form4">
-      ${fieldRow('Extend Encryption', sel('extendEncType', [[0, 'AES'], [1, 'ARC4']], c.extendEncType))}
+      ${anyGdCh ? '' : fieldRow('Extend Encryption', sel('extendEncType', [[0, 'AES'], [1, 'ARC4']], c.extendEncType))}
       ${fieldRow('Digital Encryption', sel('encEnhanced', [[0, 'Normal Encryption'], [1, 'Enhanced Encryption']], c.encEnhanced ? 1 : 0))}
       ${fieldRow('AES Digital Encryption', numIn('aesKeyIndex', c.aesKeyIndex))}
-      ${fieldRow('ARC4 Encryption Code', numIn('arc4KeyIndex', c.arc4KeyIndex))}
+      ${anyGdCh ? '' : fieldRow('ARC4 Encryption Code', numIn('arc4KeyIndex', c.arc4KeyIndex))}
       ${fieldRow('Multiple Key', chk('multipleKey', c.multipleKey))}
       ${fieldRow('Random Key', chk('randomKey', c.randomKey))}
       ${fieldRow('SMS Forbid', chk('smsForbid', c.smsForbid))}

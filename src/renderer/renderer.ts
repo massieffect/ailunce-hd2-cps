@@ -222,6 +222,7 @@ declare global {
       readAnytoneUserDb(): Promise<{ ok: boolean; error?: string; users?: any[] }>;
       exportAnytoneCsv(files: string[], users?: any[]): Promise<{ ok: boolean; error?: string; dir?: string; wrote?: number }>;
       importAnytoneCsv(): Promise<any>;
+      anytonePicture(op: 'read' | 'write', which: string, data?: number[]): Promise<{ ok: boolean; error?: string; data?: number[] }>;
       writeAnytoneUserDb(users: any[]): Promise<{ ok: boolean; error?: string; blocks?: number; count?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
@@ -2068,6 +2069,7 @@ function runMenuAction(act: string) {
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
     case 'anyExportCsv': openAnyExport(); break;
+    case 'anyPicBoot': openAnyPicture('boot'); break; case 'anyPicBk1': openAnyPicture('bk1'); break; case 'anyPicBk2': openAnyPicture('bk2'); break;
     case 'anyImportCsv': void doAnyImport(); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
     case 'powerpic': openPowerPic(); break;
@@ -7323,6 +7325,38 @@ const ANY_EXP_FILES = ['Channel.CSV', 'RadioIDList.CSV', 'Zone.CSV', 'ScanList.C
   'DigitalContactList.CSV', 'AutoRepeaterOffsetFrequencys.CSV', 'RoamingChannel.CSV', 'RoamingZone.CSV', 'APRS.CSV', 'GPSRoaming.CSV', 'OptionalSetting.CSV',
   'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'];
 const ANY_EXP_PENDING = new Set<string>();
+// Tool ▸ Boot Image / Standby BK Picture1/2 — 160×128, RGB565 big-endian, pixel (x,y) at x*128+y (OEM write captures, exact on a BMP).
+let anyPic: Uint8Array = new Uint8Array(0xa000); let anyPicWhich = 'boot';
+function anyPicToCanvas() {
+  const cv = $('anyPicCanvas') as HTMLCanvasElement; const ctx = cv.getContext('2d')!; const img = ctx.createImageData(160, 128);
+  for (let x = 0; x < 160; x++) for (let y = 0; y < 128; y++) { const i = (x * 128 + y) * 2, v = (anyPic[i] << 8) | anyPic[i + 1], o = (y * 160 + x) * 4;
+    img.data[o] = ((v >> 11) & 31) * 255 / 31; img.data[o + 1] = ((v >> 5) & 63) * 255 / 63; img.data[o + 2] = (v & 31) * 255 / 31; img.data[o + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+}
+function anyPicFromCanvas() {
+  const d = ($('anyPicCanvas') as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 160, 128).data; const out = new Uint8Array(0xa000);
+  for (let x = 0; x < 160; x++) for (let y = 0; y < 128; y++) { const o = (y * 160 + x) * 4, v = ((d[o] >> 3) << 11) | ((d[o + 1] >> 2) << 5) | (d[o + 2] >> 3), i = (x * 128 + y) * 2; out[i] = v >> 8; out[i + 1] = v & 0xff; }
+  anyPic = out;
+}
+function openAnyPicture(which: 'boot' | 'bk1' | 'bk2') {
+  anyPicWhich = which; $('anyPicTitle').textContent = which === 'boot' ? 'Boot Image' : which === 'bk1' ? 'Standby BK Picture1' : 'Standby BK Picture2';
+  anyPicToCanvas();
+  const imgIn = $('anyPicImgFile') as HTMLInputElement, binIn = $('anyPicBinFile') as HTMLInputElement;
+  $('anyPicClose').onclick = () => $('anyPicModal').classList.remove('show');
+  $('anyPicOpenImg').onclick = () => { imgIn.value = ''; imgIn.click(); };
+  imgIn.onchange = () => { const f = imgIn.files?.[0]; if (!f) return; const url = URL.createObjectURL(f); const im = new Image();
+    im.onload = () => { const ctx = ($('anyPicCanvas') as HTMLCanvasElement).getContext('2d')!; ctx.drawImage(im, 0, 0, 160, 128); URL.revokeObjectURL(url); anyPicFromCanvas(); anyPicToCanvas(); setStatus('ok', 'Open Picture OK'); };
+    im.src = url; };
+  $('anyPicOpenBin').onclick = () => { binIn.value = ''; binIn.click(); };
+  binIn.onchange = async () => { const f = binIn.files?.[0]; if (!f) return; const b = new Uint8Array(await f.arrayBuffer());
+    if (b.length !== 0xa000) { setStatus('bad', `a picture .bin is 40960 bytes (this one is ${b.length})`); return; } anyPic = b; anyPicToCanvas(); };
+  $('anyPicSaveBin').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([anyPic as unknown as BlobPart])); a.download = `${anyPicWhich}.bin`; a.click(); URL.revokeObjectURL(a.href); };
+  $('anyPicRead').onclick = async () => { if (!confirm(`Read the ${$('anyPicTitle').textContent} from the radio?`)) return; setBusy(true);
+    try { const r = await window.radio.anytonePicture('read', anyPicWhich); if (!r.ok) { setStatus('bad', r.error ?? 'read failed'); return; } anyPic = Uint8Array.from(r.data ?? []); anyPicToCanvas(); setStatus('ok', 'Read Data Completed'); } finally { setBusy(false); } };
+  $('anyPicWrite').onclick = async () => { if (!confirm(`Write this picture to the radio's ${$('anyPicTitle').textContent}?`)) return; setBusy(true);
+    try { const r = await window.radio.anytonePicture('write', anyPicWhich, [...anyPic]); setStatus(r.ok ? 'ok' : 'bad', r.ok ? 'Write Data Completed' : (r.error ?? 'write failed')); } finally { setBusy(false); } };
+  $('anyPicModal').classList.add('show');
+}
 // Tool ▸ Import — OEM .CSV folder → the editor (sections found replace the current ones; ⬆ Write sends them over the radio's codeplug).
 async function doAnyImport() {
   const r = await window.radio.importAnytoneCsv();

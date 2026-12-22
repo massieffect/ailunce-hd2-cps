@@ -517,6 +517,9 @@
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyImportCsv">Import</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyExportCsv">Export</div>
+      <div class="mitem" data-tool-radio="d878" data-act="anyPicBoot">Boot Image</div>
+      <div class="mitem" data-tool-radio="d878" data-act="anyPicBk1">Standby BK Picture1</div>
+      <div class="mitem" data-tool-radio="d878" data-act="anyPicBk2">Standby BK Picture2</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyTalkerAliasOp">Channel Talker Alias Operation</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="v1" data-act="v1PowerPic">Power On Picture</div>
@@ -1612,6 +1615,19 @@
   <!-- Channel Edit modal -->
   <!-- OEM-style member picker dialog (HD2 V3: Zone "Channel List", Scan "Scan Channel List", "RX Group Members") -->
   <!-- OEM password dialog (HD2 V3 address book: the radio has a Reading/Writing password) -->
+  <!-- Anytone Tool ▸ Boot Image / Standby BK Picture1/2 (OEM dialog: picture · Open Image · Open Bin · Save Bin · Read · Write) -->
+  <div class="overlay" id="anyPicModal">
+    <div class="modal" style="max-width:460px">
+      <header><b id="anyPicTitle">Boot Image</b><button class="x" id="anyPicClose">✕</button></header>
+      <div class="mbody" style="display:flex;gap:16px;align-items:flex-start">
+        <canvas id="anyPicCanvas" width="160" height="128" style="width:240px;height:192px;border:1px solid var(--line,#ccc);image-rendering:pixelated;background:#000"></canvas>
+        <div style="display:flex;flex-direction:column;gap:8px"><button id="anyPicOpenImg">Open Image</button><button id="anyPicOpenBin">Open Bin</button><button id="anyPicSaveBin">Save Bin</button>
+          <input type="file" id="anyPicImgFile" accept="image/*" hidden><input type="file" id="anyPicBinFile" accept=".bin" hidden></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:0 16px 8px">160 × 128 pixels — any picture is resized to fit, like the OEM CPS.</p>
+      <footer><button id="anyPicRead">Read</button><button id="anyPicWrite" class="primary">Write</button></footer>
+    </div>
+  </div>
   <!-- Anytone/GD Tool ▸ Export (OEM CSV set: one file per section + exp.lst) -->
   <div class="overlay" id="anyExpModal">
     <div class="modal" style="max-width:560px">

@@ -1580,6 +1580,21 @@ ipcMain.handle('codeplug:importAnytoneCsv', async () => {
   if (sections.dtmfM || sections.alertTones) payload.settings = { ...payload.settings, ...(sections.dtmfM ?? {}), ...(sections.alertTones ?? {}) };
   return { ...payload, imported: Object.keys(sections), files: Object.keys(files), users: sections.users, warnings };
 });
+// Tool ▸ Boot Image / Standby BK Picture 1 / 2 (D878; GD addresses not yet verified against the GD CPS → refused there).
+ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: string, data?: number[]) => {
+  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: AnytoneSession | null = null;
+  try {
+    s = await AnytoneSession.open(toCu(hit.path));
+    const id = await s.ident(); if (id.includes('878S')) { try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: false, error: 'GD-AT10G pictures are not verified yet.' }; }
+    const prog = (l: string, d: number, t: number) => win?.webContents.send('read:progress', { phase: `${op === 'read' ? 'reading' : 'writing'} ${l}`, done: d, total: t });
+    if (op === 'read') { const buf = await s.readPicture(which, prog, true); try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: true, data: [...buf] }; }
+    try { await s.end(); } catch { /* ignore */ } await s.close(); s = null;
+    s = await AnytoneSession.open(toCu(hit.path));   // a fresh write-only session, like the OEM
+    await s.writePicture(which, Buffer.from(data ?? []), prog); await s.close(); return { ok: true };
+  } catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
+});
 ipcMain.handle('radio:readAnytoneUserDb', async () => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));

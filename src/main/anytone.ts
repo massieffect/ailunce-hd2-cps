@@ -641,6 +641,22 @@ export class AnytoneSession {
     for (const a of addrs) { await this.rawWriteBlock(a, blocks.get(a)!); if (++n % 64 === 0) progress?.('Digital Contact List', n, addrs.length); }
     await this.end(); return addrs.length;
   }
+  /** Boot image / Standby BK Picture 1 / 2 (160×128 RGB565, 0xA000 bytes) — read and written exactly like the OEM 3.06 Tool dialogs
+   *  (fake-radio traces 2026-12-21): 2560 sixteen-byte reads; write = one write-only session, 2560 blocks ascending, no reads. */
+  static readonly PICTURE_ADDR: Record<string, number> = { boot: 0x02ac0000, bk1: 0x02b00000, bk2: 0x02b80000 };
+  static readonly PICTURE_LEN = 0xa000;
+  async readPicture(which: string, progress?: (label: string, done: number, total: number) => void, alreadyIdent = false): Promise<Buffer> {
+    const base = AnytoneSession.PICTURE_ADDR[which]; if (base === undefined) throw new Error('unknown picture');
+    if (!alreadyIdent) await this.ident(); const out = Buffer.alloc(AnytoneSession.PICTURE_LEN); const n = out.length / 16;
+    for (let k = 0; k < n; k++) { (await this.readBlock16(base + k * 16)).copy(out, k * 16); if (k % 64 === 0) progress?.('Picture', k, n); }
+    return out;
+  }
+  async writePicture(which: string, data: Buffer, progress?: (label: string, done: number, total: number) => void): Promise<void> {
+    const base = AnytoneSession.PICTURE_ADDR[which]; if (base === undefined || data.length !== AnytoneSession.PICTURE_LEN) throw new Error('bad picture');
+    await this.ident(); const n = data.length / 16;
+    for (let k = 0; k < n; k++) { await this.rawWriteBlock(base + k * 16, data.subarray(k * 16, k * 16 + 16)); if (k % 64 === 0) progress?.('Picture', k, n); }
+    await this.end();
+  }
   static unitsOf(patch: Map<number, number>): number[] { const U = AnytoneSession.ERASE_UNIT; return Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % U)))).sort((x, y) => x - y); }
   /** Read whole erase units (do this in its OWN session — HW test #2 lost data when reads preceded writes in one session). */
   async readUnits(units: number[], progress?: (label: string, done: number, total: number) => void): Promise<Map<number, Buffer>> {

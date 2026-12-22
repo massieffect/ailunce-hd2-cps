@@ -420,8 +420,12 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,
   a write capture with GPS ticked changed no byte), Standby BK Picture1/2, Zone Hide Operation ✅, **Channel Talker Alias Operation ✅
   BUILT** (All Checked/All UNChecked → every channel's Send Talker Alias, +0x3B b4), export Data Conversion File, Satellite Data
-  Update (GD menu = same minus Satellite Data Update). Still missing in Massi: Import/Export CSV set, Boot Image, Standby BK
-  Pictures, Aprs Information Manager, export Data Conversion File, Satellite Data Update. ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
+  Update (GD menu = same minus Satellite Data Update). ✅ **Boot Image / Standby BK Picture1 / Standby BK Picture2 BUILT** (D878):
+  160×128 RGB565 big-endian, pixel (x,y) at x*128+y; boot 0x02AC0000, BK1 0x02B00000, BK2 0x02B80000, 0xA000 bytes each. OEM
+  read = 2560 sixteen-byte reads; OEM write = one write-only session, 2560 blocks ascending (fake-radio traces). Real-app E2E: Massi's
+  write of the test picture = the OEM's BMP write block-for-block; Read round-trips. Open Image (resized to 160×128) / Open Bin /
+  Save Bin like the OEM. GD-AT10G refused until its CPS addresses are checked. Still missing in Massi: Aprs Information Manager,
+  export Data Conversion File, Satellite Data Update (Firmware and Icon Update deliberately not built). ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
 pattern) — the OEM writes without reading.
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

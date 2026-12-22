@@ -419,7 +419,8 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
      is left untouched when nothing in it changed, else only the edited fields change on top of the OEM bytes.
   Restore: units 0x024C0000/0x024C4000/0x02500000 = pre-test image byte-identical, AES keys = backup, GPS untouched. Dry run of the
   fixed flow on a fake GD seeded with the real GD's state: test + restore pass, key pass 16 blocks. **GD writes stay disabled**
-  until test #6 is re-run on the GD with this flow (`TAG=hw7gd REAL=1 PHASE=test|restore`, `at878_hwtest5.mts`). Data in
+  until test #6 is re-run on the GD with this flow (`TAG=hw7gd REAL=1 PHASE=test|restore`, `at878_hwtest5.mts`; its restore now
+  writes the pre-test units back byte-for-byte + companions + key pass — dry run on the real-GD-seeded fake: BYTE-IDENTICAL). Data in
   `~/massi-config/cap/hw6gd/` (local only).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).

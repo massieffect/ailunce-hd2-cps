@@ -229,7 +229,9 @@ byte, 0xFF-terminated (`dtmfM1..16`). **Special Call has NO storage**: Calling T
 "OtherID + interval char + Self ID" into M1 (OEM capture: 456/*/789 → M1 "456*789"); Massi's Special Call panel does the same.
 Page laid out as the OEM dialog (left column order + DTMF Encode frame). Probe: every field Massi encoded displayed identically in
 the OEM; no-op = 0 bytes; 4 `npm run verify` anchors. Cosmetic: OEM timing fields are dropdowns, Massi uses number inputs (same
-bytes). ~~Open: General 0x4E~~ — RESOLVED 2026-12-21: no OEM control reads it (the OEM's dialog-loaded OptionalSetting export of an image holding 0x4E = 1 equals Massi's, which never reads 0x4E); the OEM simply writes 0 there. Massi keeps the radio's byte (safer).
+bytes). OEM lists read off the 3.06 dialog 2026-12-21 (windowless VB6 combos — not enumerable; read by scrolling): First Digit Time
+0–2500 ms step 10, Pretime and Time-Lapse After Encode 10–2500 ms step 10, Auto Reset Time 0–250 s, D Code Pause Off/1Second/2Second…
+(end not read), PTT ID Pause includes Off (rest not read). Not switched to dropdowns until both open lists are complete. ~~Open: General 0x4E~~ — RESOLVED 2026-12-21: no OEM control reads it (the OEM's dialog-loaded OptionalSetting export of an image holding 0x4E = 1 equals Massi's, which never reads 0x4E); the OEM simply writes 0 there. Massi keeps the radio's byte (safer).
 **✅ Alarm Setting (OEM "Emergency Information") — 1:1 (2026-12-21):** byte map (qdmr's, 0x024c1400 + ext 0x024c1440) PROVEN by 3
 OEM-display rounds of Massi-encoded images — every field shows exactly. Page rebuilt as the OEM dialog: Analog Alarm / Digital
 Alarm / Work Alone groups + Man Down & Man Down Delay (General 0x24/0x4F), OEM labels, OEM option lists (english.ini 2630–2636,

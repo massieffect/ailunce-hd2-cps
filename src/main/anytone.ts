@@ -657,6 +657,13 @@ export class AnytoneSession {
     for (let k = 0; k < n; k++) { await this.rawWriteBlock(base + k * 16, data.subarray(k * 16, k * 16 + 16)); if (k % 64 === 0) progress?.('Picture', k, n); }
     await this.end();
   }
+  /** GPS Satellite Data (11 × 0x200 @0x02EC0000) — written exactly like the OEM 3.06 dialog: one write-only session, ascending, no reads. */
+  async writeSatellites(data: Buffer, progress?: (label: string, done: number, total: number) => void): Promise<void> {
+    if (data.length !== 0x1600) throw new Error('bad satellite data');
+    await this.ident(); const n = data.length / 16;
+    for (let k = 0; k < n; k++) { await this.rawWriteBlock(0x02ec0000 + k * 16, data.subarray(k * 16, k * 16 + 16)); if (k % 32 === 0) progress?.('Satellite data', k, n); }
+    await this.end();
+  }
   static unitsOf(patch: Map<number, number>): number[] { const U = AnytoneSession.ERASE_UNIT; return Array.from(new Set(Array.from(patch.keys()).map((a) => a - (a % U)))).sort((x, y) => x - y); }
   /** Read whole erase units (do this in its OWN session — HW test #2 lost data when reads preceded writes in one session). */
   async readUnits(units: number[], progress?: (label: string, done: number, total: number) => void): Promise<Map<number, Buffer>> {

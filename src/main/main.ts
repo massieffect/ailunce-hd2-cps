@@ -27,6 +27,7 @@ import type { AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, exportAnytoneAprs, exportAnytoneOptionalSetting, anytoneExpLst, ANYTONE_CSV_FILES } from '../codeplug/anytone_csv.js';
 import { importAnytoneCsv } from '../codeplug/anytone_csv_import.js';
+import { encodeSatellites, type SatRow } from '../codeplug/anytone_sat.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -1595,6 +1596,19 @@ ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: s
     try { await s.end(); } catch { /* ignore */ } await s.close(); s = null;
     s = await AnytoneSession.open(toCu(hit.path));   // a fresh write-only session, like the OEM
     await s.writePicture(which, Buffer.from(data ?? []), prog); await s.close(); return { ok: true };
+  } catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
+});
+// Tool ▸ GPS Satellite Data Update (D878 only — the GD CPS has no such tool). rows → anytone_sat.encodeSatellites → OEM write sequence.
+ipcMain.handle('radio:anytoneSatellites', async (_e, rows: SatRow[]) => {
+  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
+  let s: AnytoneSession | null = null;
+  try {
+    s = await AnytoneSession.open(toCu(hit.path)); const id = await s.ident(); try { await s.end(); } catch { /* ignore */ } await s.close(); s = null;
+    if (id.includes('878S')) return { ok: false, error: 'The GD-AT10G has no satellite data.' };
+    s = await AnytoneSession.open(toCu(hit.path));
+    await s.writeSatellites(encodeSatellites(rows), (l, d, t) => win?.webContents.send('read:progress', { phase: `writing ${l}`, done: d, total: t }));
+    await s.close(); return { ok: true, written: Math.min(11, rows.filter((r) => r.write).length) };
   } catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
 });
 ipcMain.handle('radio:readAnytoneUserDb', async () => {

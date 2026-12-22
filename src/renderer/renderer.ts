@@ -1,6 +1,7 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
 import { DM32CsvContact, DM32_CSV_MAX_DEFAULT, dm32CsvToText, dm32CsvFromText } from '../codeplug/dm32_csvdb';
+import { parseTleFile, type SatRow } from '../codeplug/anytone_sat_tle';
 import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
 import { BUTTON_ENUMS } from '../codeplug/mototrbo_tables.js';
 import { V1_SETTINGS } from '../codeplug/hd2v1_radio.js';  // V1 settings schema: render the OEM screens up front, before any Read  // per-button feature value lists (MOTOTRBO Control Buttons)
@@ -223,6 +224,7 @@ declare global {
       exportAnytoneCsv(files: string[], users?: any[]): Promise<{ ok: boolean; error?: string; dir?: string; wrote?: number }>;
       importAnytoneCsv(): Promise<any>;
       anytonePicture(op: 'read' | 'write', which: string, data?: number[]): Promise<{ ok: boolean; error?: string; data?: number[] }>;
+      anytoneSatellites(rows: any[]): Promise<{ ok: boolean; error?: string; written?: number }>;
       writeAnytoneUserDb(users: any[]): Promise<{ ok: boolean; error?: string; blocks?: number; count?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
@@ -2069,6 +2071,7 @@ function runMenuAction(act: string) {
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
     case 'anyExportCsv': openAnyExport(); break;
+    case 'anySat': openAnySat(); break;
     case 'anyPicBoot': openAnyPicture('boot'); break; case 'anyPicBk1': openAnyPicture('bk1'); break; case 'anyPicBk2': openAnyPicture('bk2'); break;
     case 'anyImportCsv': void doAnyImport(); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
@@ -7358,6 +7361,28 @@ function openAnyPicture(which: 'boot' | 'bk1' | 'bk2') {
   $('anyPicWrite').onclick = async () => { if (!confirm(`Write this picture to the radio's ${$('anyPicTitle').textContent}?`)) return; setBusy(true);
     try { const r = await window.radio.anytonePicture('write', anyPicWhich, [...anyPic]); setStatus(r.ok ? 'ok' : 'bad', r.ok ? 'Write Data Completed' : (r.error ?? 'write failed')); } finally { setBusy(false); } };
   $('anyPicModal').classList.add('show');
+}
+// Tool ▸ GPS Satellite Data Update (D878) — anytone_sat_tle.ts (table + TLE parse); main encodes + writes like the OEM.
+let anySatRows: SatRow[] = [];
+function renderAnySat() {
+  const tone = (i: number, f: 'rxTone' | 'txTone', v: number) => `<select data-sat="${i}:${f}"><option value="0"${v ? '' : ' selected'}>Off</option>${CTCSS_HZ.map((h) => `<option value="${h}"${Math.abs(h - v) < 0.05 ? ' selected' : ''}>${h.toFixed(1)}</option>`).join('')}</select>`;
+  $('anySatRows').innerHTML = anySatRows.map((r, i) => `<tr><td>${i + 1}</td><td><select data-sat="${i}:write"><option value="1"${r.write ? ' selected' : ''}>Yes</option><option value="0"${r.write ? '' : ' selected'}>No</option></select></td>
+    <td>${esc(r.name)}</td><td><input type="number" data-sat="${i}:rx" value="${r.rx || ''}" style="width:120px"></td><td><input type="number" data-sat="${i}:tx" value="${r.tx || ''}" style="width:120px"></td>
+    <td>${r.rxTone ? 'CTCSS' : 'Off'}</td><td>${tone(i, 'rxTone', r.rxTone)}</td><td>${r.txTone ? 'CTCSS' : 'Off'}</td><td>${tone(i, 'txTone', r.txTone)}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="placeholder">Load DownLoad File to list the satellites.</td></tr>';
+  $('anySatRows').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-sat]').forEach((el) => el.addEventListener('change', () => {
+    const [i, f] = el.dataset.sat!.split(':'); const r: any = anySatRows[+i]; r[f] = f === 'write' ? el.value === '1' : Number(el.value) || 0; if (f.endsWith('Tone')) renderAnySat(); }));
+}
+function openAnySat() {
+  const fileIn = $('anySatFile') as HTMLInputElement; renderAnySat();
+  $('anySatClose').onclick = () => $('anySatModal').classList.remove('show');
+  $('anySatAll').onchange = () => { const on = ($('anySatAll') as HTMLInputElement).checked; anySatRows.forEach((r) => { if (r.rx) r.write = on; }); renderAnySat(); };
+  $('anySatLoad').onclick = () => { fileIn.value = ''; fileIn.click(); };
+  fileIn.onchange = async () => { const f = fileIn.files?.[0]; if (!f) return; anySatRows = parseTleFile(await f.text()); renderAnySat(); setStatus('ok', `${anySatRows.length} satellites loaded, ${anySatRows.filter((r) => r.write).length} known to the OEM table`); };
+  $('anySatWrite').onclick = async () => { const n = anySatRows.filter((r) => r.write).length; if (!n) { setStatus('bad', 'no satellite set to Write = Yes'); return; }
+    if (!confirm(`Write ${Math.min(n, 11)} satellite(s) to the radio's GPS Satellite Data?`)) return; setBusy(true);
+    try { const r = await window.radio.anytoneSatellites(anySatRows); setStatus(r.ok ? 'ok' : 'bad', r.ok ? `Write Data Completed — ${r.written} satellite(s)` : (r.error ?? 'write failed')); } finally { setBusy(false); } };
+  $('anySatModal').classList.add('show');
 }
 // Tool ▸ Import — OEM .CSV folder → the editor (sections found replace the current ones; ⬆ Write sends them over the radio's codeplug).
 async function doAnyImport() {

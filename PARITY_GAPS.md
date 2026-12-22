@@ -436,8 +436,14 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   160×128 RGB565 big-endian, pixel (x,y) at x*128+y; boot 0x02AC0000, BK1 0x02B00000, BK2 0x02B80000, 0xA000 bytes each. OEM
   read = 2560 sixteen-byte reads; OEM write = one write-only session, 2560 blocks ascending (fake-radio traces). Real-app E2E: Massi's
   write of the test picture = the OEM's BMP write block-for-block; Read round-trips. Open Image (resized to 160×128) / Open Bin /
-  Save Bin like the OEM. GD-AT10G refused until its CPS addresses are checked. Still missing in Massi: Aprs Information Manager,
-  export Data Conversion File, Satellite Data Update (Firmware and Icon Update deliberately not built). ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
+  Save Bin like the OEM. GD-AT10G refused until its CPS addresses are checked. ✅ **GPS Satellite Data Update BUILT** (D878; the GD menu has none):
+  `anytone_sat.ts` / `anytone_sat_tle.ts` — celestrak amateur.txt → the OEM's built-in table (lilacsat, iss, io-86, po-101, tevel-2/3/4/7/8,
+  ao-27, ao-91, so-50 with their frequencies + CTCSS, every entry confirmed by loading it in the OEM), 11 slots × 0x200 at 0x02EC0000
+  (name 8 chars + TLE fields as text, RX/TX u32 10 Hz, tone types + CTCSS indexes, APRS freq FFFFFFFF), written like the OEM (one
+  write-only session, 0x1600 ascending). Real-app E2E: Massi's write of a 14-satellite file = the OEM's block-for-block. Not built:
+  the OEM's "Http Download" (would make the app contact celestrak — owner's call), its Export/Load Data table files, DCS / ARM columns
+  (not in its built-in table). Still missing: Aprs Information Manager, export Data Conversion File (Firmware and Icon Update
+  deliberately not built). ⚠️ The write path's session-1 `readUnits` still reads whole 16 KB units (owner-approved, HW-proven erase-safe
 pattern) — the OEM writes without reading.
 
 ## Anytone D878UVII+ / GD-AT10G — ✅ READY (1:1 for everything programmable)

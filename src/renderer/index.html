@@ -521,6 +521,7 @@
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyPicBk1">Standby BK Picture1</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyPicBk2">Standby BK Picture2</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyTalkerAliasOp">Channel Talker Alias Operation</div>
+      <div class="mitem" data-tool-radio="d878" data-act="anySat">Satellite Data Update</div>
       <div class="mitem" data-tool-radio="v3" data-act="fwPowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="v1" data-act="v1PowerPic">Power On Picture</div>
       <div class="mitem" data-tool-radio="dm32" data-act="powerpic">Power On Picture</div>
@@ -1626,6 +1627,17 @@
       </div>
       <p class="muted" style="font-size:12px;margin:0 16px 8px">160 × 128 pixels — any picture is resized to fit, like the OEM CPS.</p>
       <footer><button id="anyPicRead">Read</button><button id="anyPicWrite" class="primary">Write</button></footer>
+    </div>
+  </div>
+  <!-- Anytone D878 Tool ▸ GPS Satellite Data Update (OEM: table · Load DownLoad File · Write data to radio) -->
+  <div class="overlay" id="anySatModal">
+    <div class="modal" style="max-width:900px">
+      <header><b>GPS Satellite Data Update</b><button class="x" id="anySatClose">✕</button></header>
+      <div class="mbody"><p class="muted" style="font-size:12px;margin-top:0">Load the satellite data in celestrak's amateur.txt format (download it from celestrak.org/NORAD/elements/amateur.txt). Satellites the OEM CPS knows get their frequencies and tones filled in; up to 11 are written.</p>
+        <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="anySatAll"> Write ALL</label>
+        <div class="gridwrap" style="max-height:360px"><table class="grid"><thead><tr><th>ID</th><th>Write</th><th>Name</th><th>RX Freq(Hz)</th><th>TX Freq(Hz)</th><th>CTC/DCS Decode</th><th>CTCSS</th><th>CTC/DCS Encode</th><th>CTCSS</th></tr></thead><tbody id="anySatRows"></tbody></table></div>
+        <input type="file" id="anySatFile" accept=".txt" hidden></div>
+      <footer><button id="anySatLoad">Load DownLoad File</button><button id="anySatWrite" class="primary">Write data to radio</button></footer>
     </div>
   </div>
   <!-- Anytone/GD Tool ▸ Export (OEM CSV set: one file per section + exp.lst) -->

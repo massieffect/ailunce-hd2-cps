@@ -1576,7 +1576,7 @@ ipcMain.handle('codeplug:importAnytoneCsv', async () => {
   const { sections, warnings } = importAnytoneCsv(lp, files);
   const merged = { ...lp, ...sections } as AnytoneCodeplug;
   const payload: any = anytoneReadPayload(merged);
-  if (sections.dtmfM) payload.settings = { ...payload.settings, ...sections.dtmfM };
+  if (sections.dtmfM || sections.alertTones) payload.settings = { ...payload.settings, ...(sections.dtmfM ?? {}), ...(sections.alertTones ?? {}) };
   return { ...payload, imported: Object.keys(sections), files: Object.keys(files), users: sections.users, warnings };
 });
 ipcMain.handle('radio:readAnytoneUserDb', async () => {

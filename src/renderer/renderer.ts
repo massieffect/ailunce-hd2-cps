@@ -7337,7 +7337,7 @@ async function doAnyImport() {
   if (im.has('fmChannels')) anyFmDirty = true; if (im.has('dtmf')) anyDtmfDirty = true; if (im.has('offsetFreqs')) anyOffsetDirty = true;
   if (im.has('roamCh')) anyRoamChDirty = true; if (im.has('roamZone')) anyRoamZoneDirty = true; if (im.has('twoTone')) anyTwoToneDirty = true;
   if (im.has('fiveTone')) anyFiveToneDirty = true; if (im.has('statusMsgs')) anyStatusDirty = true; if (im.has('gpsRoam')) anyGpsRoamDirty = true;
-  if (im.has('dtmfM')) settingsDirty = true;
+  if (im.has('dtmfM') || im.has('alertTones')) settingsDirty = true; if (im.has('hotKeys')) anyHotKeyDirty = true; if (im.has('quickCalls')) anyQuickCallDirty = true;
   if (im.has('users') && Array.isArray(r.users)) { anyUserDb = r.users; anyUserDbLoaded = true; anyUserDbDirty = true; }
   const w = (r.warnings ?? []) as string[];
   setStatus(w.length ? 'idle' : 'ok', `Import Complete — ${(r.files ?? []).length} file(s); edited: ${[...im].join(', ')} — ⬆ Write to send them${w.length ? ` · ${w.length} warning(s): ${w.slice(0, 2).join('; ')}` : ''}`);

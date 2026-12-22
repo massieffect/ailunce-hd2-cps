@@ -403,8 +403,9 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   scan list, SMS, FM, roaming, status, GPS roaming, VFO A/B decode identical. Deliberate differences: the OEM import TRIMS names
   (" Kingman GMRS" → "Kingman GMRS", then it can't match that zone member and drops it) and rebuilds channel records from defaults
   (zeroes don't-care bytes); Massi keeps names exactly and keeps bytes the CSV doesn't carry. The OEM's "Import From File List"
-  silently skipped Channel.CSV in that run (its single-file channel import works). Not imported yet: HotKey_* / AlertTone / AES /
-  ARC4 files. GD CPS export format not yet compared (assumed = D878 3.06).
+  silently skipped Channel.CSV in that run (its single-file channel import works). HotKey_QuickCall / HotKey_HotKey / AlertTone import too
+  (rows that still export identical keep the radio's raw bytes; edited rows parse — checked by edit→import→re-export). AES / ARC4
+  files carry no keys (OEM masks them), nothing to import. GD CPS export format not yet compared (assumed = D878 3.06).
 - **Tool menu (D878 OEM 3.06):** Aprs Information Manager (downloads received APRS packets from the radio — live tool), Import,
   Export (25-CSV set), Mode (CPS name/freq uniqueness + Blind Mode — CPS-side), eXtended (contact-list columns — CPS-side), Firmware
   and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,

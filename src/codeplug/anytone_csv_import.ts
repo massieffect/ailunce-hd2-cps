@@ -5,6 +5,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { CTCSS_HZ } from './anytone.js';
+import { exportAnytoneHotKeys as exportHotKeysFor } from './anytone_csv.js';
 
 /** OEM CSV → rows of fields (quoted fields, commas inside quotes kept, CRLF/LF, trailing commas tolerated). Row 0 = header. */
 export function parseOemCsv(text: string): string[][] {
@@ -139,5 +140,25 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
     return { on: g(r, 'OnOff') === '1', zone: num(g(r, 'Zone'), 255), latDeg: num(g(r, 'Latitude Degree')), latMin, latMark, south: g(r, 'North or South') === '1', lonDeg: num(g(r, 'Longtitude Degree')), lonMin, lonMark, west: g(r, 'East or West') === '1', radius: num(g(r, 'Radius(Meter)')) }; }); }
   const dc = rowsOf('DigitalContactList.CSV'); if (dc) { const g = col(dc); out.users = dc.slice(1).map((r) => ({ id: num(g(r, 'Radio ID')), callsign: g(r, 'Callsign'), name: g(r, 'Name'), city: g(r, 'City'), state: g(r, 'State'), country: g(r, 'Country'), remarks: g(r, 'Remarks'), callType: idx(CALLTYPE, g(r, 'Call Type'), 0), alert: idx(ALERT, g(r, 'Call Alert')) })); }
   const dt = rowsOf('DTMFEncode.CSV'); if (dt) { const g = col(dt); const m: Record<string, string> = {}; for (let k = 1; k <= 16; k++) m[`dtmfM${k}`] = ''; for (const r of dt.slice(1)) { const n = num(g(r, 'DTMF ID')); if (n >= 1 && n <= 16) m[`dtmfM${n}`] = dtmfIn(g(r, 'DTMF Encode')); } out.dtmfM = m; }
+  // Hot keys / Quick Call / Alert Tone: labels don't encode every raw value (e.g. any non-zero Mode prints "Menu"), so a row that
+  // still exports the same as the radio's record keeps the radio's bytes; only changed rows are parsed.
+  const qc = rowsOf('HotKey_QuickCall.CSV');
+  if (qc && cp.quickCalls) { const g = col(qc); const OP = ['Off', 'DTMF', '2Tone', '5Tone'];
+    out.quickCalls = cp.quickCalls.map((k: any, i: number) => { const r = qc[i + 1]; if (!r) return { ...k };
+      const opType = idx(OP, g(r, 'Operation Type')); const id = g(r, 'Call ID'); return { opType, callId: !opType || id === 'Off' ? 0xff : num(id) - 1 }; }); }
+  const hk = rowsOf('HotKey_HotKey.CSV');
+  if (hk && cp.hotKeys) { const MENU = ['Off', 'SMS', 'New SMS', 'Hot Text', 'Received SMS', 'Send SMS', 'Contact List', 'Manual Dial', 'Call Log', 'Dialed Call', 'Received Call', 'Missed Call', 'Zone', 'Radio Set', 'Channel Set'];
+    const DIGI: Record<string, number> = { 'Group Call': 0, 'Person Call': 1, 'All Call': 2, 'Hot Text': 3, 'Call Tip': 4, 'State Information': 5 };
+    const before = parseOemCsv(exportHotKeysFor(cp));
+    out.hotKeys = cp.hotKeys.map((h: any, i: number) => { const r = hk[i + 1]; if (!r || before[i + 1]?.join('\u0001') === r.join('\u0001')) return { ...h };
+      const [, mode, menu, ct, obj, , , tgid, digi, content] = r; const dig = ct === 'Digital', ana = ct === 'Analog';
+      const contact = dig ? contacts.find((c) => c.name === obj && String(c.id) === tgid) ?? contacts.find((c) => c.name === obj) : undefined;
+      const qcm = ana ? /^QuickCall (\d+)$/.exec(obj ?? '') : null;
+      return { ...h, mode: mode === 'Call' ? 0 : 1, menu: menu ? idx(MENU, menu, 0xff) : 0xff, callType: dig ? 1 : ana ? 0 : 0xff,
+        callObject: contact ? contact.index : qcm ? num(qcm[1]) - 1 : -1, digiCallType: dig ? (DIGI[digi] ?? 0xff) : 0xff, content: num(content) > 0 ? num(content) - 1 : 0xff }; }); }
+  const at = rowsOf('AlertTone.CSV');
+  if (at && at[1]) { const v = at[1].map((x) => num(x)); const keys = ['callToneMelody', 'idleToneMelody', 'resetToneMelody', 'callEndToneMelody', 'allCallToneMelody'];
+    const m: Record<string, string> = {}; keys.forEach((k, gi) => { const p: string[] = []; for (let i = 0; i < 5; i++) p.push(`${v[gi * 10 + i * 2] ?? 0}:${Math.round((v[gi * 10 + i * 2 + 1] ?? 0) / 10)}`); m[k] = p.join(', '); });
+    out.alertTones = m; }
   return { sections: out, warnings: warn };
 }

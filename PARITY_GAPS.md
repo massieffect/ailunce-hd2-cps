@@ -388,9 +388,9 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   Read → edit VFO A → Write → the fake received exactly that block changed (rest of the 16 KB unit = image).
 - **0x02501800 +0x100 = APRS Receive Filter** 32 × 8 B: [filter flag][call sign 6][SSID] (16 = all). In the OEM CSV only (APRS.CSV
   "Receive FilterN / Call SignN / SSIDN"); the OEM APRS dialog keeps its button hidden — no UI to copy. Massi preserves the bytes.
-- Not in any CSV / page found yet: 0x024C1800 +0x500 (32 × 0x28 records, 0xFFFF at +0x10), 0x02501280 +0x30 (analog-APRS tail),
-  0x02501480 +0x180 (ext tail, all FF), 0x025C0010 +0xF0, 0x02600000 +0x40 (u32 0…13 index list — 14 = the image's contact count),
-  0x02900000 +0x80 (all FF).
+- Reserved (read by the OEM, bound by NO page or export): 0x024C1800 +0x500 (32 × 0x28 records), 0x02501280 +0x30, 0x02501480
+  +0x180 (ext tail), 0x025C0010 +0xF0 (rest of the Quick Call block) — a marker codeplug exported with the Optional Setting dialog
+  loaded changed none of the 25 files. 0x02600000 = contact index list and 0x02900000 = address-book index (both handled).
 - **🐛 FIXED — Analog Address Book list index @0x02900000** (u8 slot per list position, 0xFF = end): the OEM reads entries THROUGH
   it and writes it with every address-book change; Massi never wrote it, so after a Massi address-book write the OEM showed the
   entries as "FFFFFFFFFFFFFF" / blank names (found by OEM Export of a Massi-built codeplug). Massi now reads it (list order) and

@@ -1583,14 +1583,14 @@ ipcMain.handle('codeplug:importAnytoneCsv', async () => {
   if (sections.dtmfM || sections.alertTones) payload.settings = { ...payload.settings, ...(sections.dtmfM ?? {}), ...(sections.alertTones ?? {}) };
   return { ...payload, imported: Object.keys(sections), files: Object.keys(files), users: sections.users, warnings };
 });
-// Tool ▸ Boot Image / Standby BK Picture 1 / 2 — same addresses on the GD-AT10G (GD CPS v1.27 reads them identically); GD writes stay off.
+// Tool ▸ Boot Image / Standby BK Picture 1 / 2 — same addresses on the GD-AT10G (GD CPS v1.27 reads them identically); GD picture writes stay off (not HW-tested).
 ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: string, data?: number[]) => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    const id = await s.ident(); if (id.includes('878S') && op === 'write') { try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: false, error: 'GD-AT10G writes are disabled until the erase-safe write is hardware-tested on a GD.' }; }   // GD CPS reads the same addresses (verified)
+    const id = await s.ident(); if (id.includes('878S') && op === 'write') { try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: false, error: 'Picture writes are not hardware-tested on the GD-AT10G yet, so they are disabled there (reading works). Use the GD CPS to change the boot picture.' }; }   // GD CPS reads the same addresses (verified)
     const prog = (l: string, d: number, t: number) => win?.webContents.send('read:progress', { phase: `${op === 'read' ? 'reading' : 'writing'} ${l}`, done: d, total: t });
     if (op === 'read') { const buf = await s.readPicture(which, prog, true); try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: true, data: [...buf] }; }
     try { await s.end(); } catch { /* ignore */ } await s.close(); s = null;
@@ -1621,7 +1621,7 @@ ipcMain.handle('radio:readAnytoneUserDb', async () => {
 });
 ipcMain.handle('radio:writeAnytoneUserDb', async (_e, users: AnytoneUser[]) => {
   const lp = lastAnytone; if (!lp) return { ok: false, error: 'read the radio first' };
-  if ((lp.model ?? '').includes('878S')) return { ok: false, error: 'GD-AT10G writes are disabled until the erase-safe write is hardware-tested on a GD.' };
+  if ((lp.model ?? '').includes('878S')) return { ok: false, error: 'The Digital Contact List write is not hardware-tested on the GD-AT10G yet, so it is disabled there. Use the GD CPS for the contact list.' };
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
@@ -1638,8 +1638,9 @@ ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) =>
   // re-enters it (or reads happen between writes); the OEM always rewrites whole regions in one ascending run. Writes stay off
   // until upload() copies the OEM region pattern and that is HW-proven (PARITY_GAPS "D878 ERASE-BLOCK INCIDENT").
   // ✅ D878UV2: the two-session whole-16 KB-unit write is HW-proven (test #3, 2026-12-21: OEM read clean, nothing blanked, restored).
-  // GD-AT10G ("878S"): not yet proven with this pattern — stays disabled.
-  if ((lp.model ?? '').includes('878S') && !process.env.MASSI_ANYTONE_WRITE_UNSAFE) return { ok: false, error: 'Radioddity GD-AT10G writes are temporarily disabled for safety until the new erase-safe write is hardware-tested on a GD. Use the OEM CPS to write for now.' };
+  // ✅ GD-AT10G ("878S"): HW test #8 (2026-12-22) passed with the GD 3rd session (AES keys at 0x024C8000, then 0x024C1000–1FFF —
+  // both are cleared by the unit writes on the GD), and the GD CPS read the radio clean after the bitmap repair written the same
+  // way → GD writes ENABLED (owner, 2026-12-22). The Digital Contact List write stays disabled on the GD (not HW-tested).
   const plan = planAnytoneWrite(lp, payload);
   const { aesBlocked, extSectorSkipped, wrote } = plan;
   let s: AnytoneSession | null = null;

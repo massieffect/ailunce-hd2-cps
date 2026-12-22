@@ -444,6 +444,13 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   on the GD, and Massi wrote the GD AES keys at 0x024C8000 on 2026-11-29 (before the 3rd-session/gdTail fix). REPAIR (needs owner
   OK — radio write): Massi read → derive the real zone/radio-ID/scan-list presence from the records → write the 0x024C1300 bitmaps
   (unit 0x024C0000 two-session write + companions + key pass + gdTail), then GD CPS read must complete.
+- **✅ GD REPAIRED + GD WRITES ENABLED (owner OK, 2026-12-22):** `~/massi-config/tools/gd_bitmap_repair.mts` rewrote 0x024C1000–1FFF
+  on the real GD = the GD CPS's own bytes for his Feb 2026 `.rdt` (fake-radio capture: 5-Tone/DTMF/2-Tone/Alarm/basic-enc settings)
+  with presence bits from the radio's records (Massi read hw9gd: 139 channels = the .rdt's set, 11 zones, 2 radio IDs, scan list 1
+  added since Feb). Two-session unit write + 3rd session (keys, then the range); verify = written image, AES keys + GPS kept (dry run
+  + rollback on the fake first). **The GD CPS then read the real GD: "Read Data Completed"** (channels from 26 = GMRS as expected).
+  With test #8 that closes rule 8 → `radio:writeAnytone` GD guard REMOVED (v1.0.16). Still off on the GD (never HW-tested): Digital
+  Contact List write, Boot/Standby picture writes. Backup of the pre-repair units: `~/massi-config/cap/gdrepair/` (local).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

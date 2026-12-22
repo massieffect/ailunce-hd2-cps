@@ -20,7 +20,7 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 import { formatTrboDate, MOTOTRBO_DIGITAL_CONTACT_TYPE, MOTOTRBO_CHANNEL_TYPE, MOTOTRBO_RXGROUP_HDR_TYPE, MOTOTRBO_SCAN_HDR_TYPE, MOTOTRBO_ENHPRI_TYPE,
-  MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_SITES_HDR_TYPE } from './mototrbo.js';
+  MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_VOICE_HDR_TYPE, MOTOTRBO_DATA_HDR_TYPE, MOTOTRBO_SITES_HDR_TYPE, MOTOTRBO_CAPPLUS_CONTACT_TYPE } from './mototrbo.js';
 import { GENSET_FIELDS, ACCY_FIELDS, SCAN_FIELDS, DIGSIG_FIELDS, DIGEMER_FIELDS, CAPPLUS_ESS_FIELDS, QCII_SYS_FIELDS, MDC_SYS_FIELDS, MENU_FIELDS, NETSET_FIELDS, CBP_FIELDS, CFS_FEATURE_ORDER, buildDeviceFeatures } from './mototrbo_tables.js';
 
 export interface CtbImportResult {
@@ -180,9 +180,21 @@ const SLOT_MAP: Record<string, number> = { SLOT1: 0, SLOT2: 1 };
 // the CP_*_Lov ordering and left to fall back+gap if a codeplug uses an unseen spelling.
 // MTCHCLRCD = "Match Color Code" — the token this XPR6550 sample stores for digital "Color Code Free"
 // (same admit code as ONCLRCDFREE=3; it keys off a matching color code). Mapped so the sample loads clean.
+// Channel enums the importer used to hard-code to 0 — values = the OEM's own CP_*_Lov tables (PCR.RadioFeatures.Consts),
+// confirmed against the binary decode of the same radio (OEM-oracle audit 2026-12-22, Spare-05 .ctb saved by the OEM CPS).
+const EMPHASEL_MAP: Record<string, number> = { NONE: 0, DEEMPH: 1, PREEMPH: 2, DEEMPHPREEMPH: 3 };
+const ADVRFAGC_MAP: Record<string, number> = { DISABLED: 0, STR_DISABLED: 0, STANDARD: 1, STR_STANDARD: 1, ENHANCED: 2, STR_ENHANCED: 2 };
+const HCS_MAP: Record<string, number> = { NONE: 0, COMPANDING: 1, FLUTTERFIGHTER: 2, HEARCLEAR: 3 };
+const MYCALLADCRTR_MAP: Record<string, number> = { ALWAYS: 0, POLITE: 0, FOLLOW_ADMIT_CRITERIA: 1, TRANSMITTER_INTERRUPT: 2 };
+const REFFREQ_MAP: Record<string, number> = { DEFAULT: 0, NOMINAL: 1, STR_8PT4MHZ: 1, ALTERNATE: 2, STR_5PT6MHZ: 2, STR_4PT2MHZ: 3, STR_3PT36MHZ: 4 };
+const RXSIGSQL_MAP: Record<string, number> = { AND: 0, OR: 1 };
+const REVBURST_MAP: Record<string, number> = { NONE: 0, NONSTNDRD: 1, STANDARD: 2 };
+const IFFILTER_MAP: Record<string, number> = { WIDE: 0, NARROW: 1 };
 const ADMIT_MAP: Record<string, number> = { ALWAYS: 0, ONCRCTCC: 1, ONCRCTCCPL: 1, ONCHNNLFREE: 2, ONCLRCDFREE: 3, MTCHCLRCD: 3 };
 const SQ_MAP: Record<string, number> = { CSQ: 0, TPL: 1, CTCSS: 1, DPL: 2 };
-const CALLTYPE_MAP: Record<string, number> = { ALLCALL: 0, PRVCALL: 1, GRPCALL: 2, MDCGPCALL: 2 };
+// Digital contact call type = the OEM DU_CALLTYPE values (same raw numbers the live ISH read returns). Was {ALLCALL 0, PRVCALL 1,
+// GRPCALL 2}: the OEM token is PRIVCALL (never matched) and the numbering disagreed with the live path (OEM-oracle audit 2026-12-22).
+const CALLTYPE_MAP: Record<string, number> = { GRPCALL: 1, PRIVCALL: 2, PRVCALL: 2, DGTLALLSYSCALL: 3, ALLCALL: 3, DISPATCHER: 4, PC: 5, SITECALL: 7, MULTISITECALL: 8 };
 // One-touch "Mode" (OTC_CALLMODETYPE) token→code, from OTC_CALLMODETYPE_Lov. This is the SAME value
 // the radio read packs into one-touch byte0 bits5:3 (callMode), so the file import matches that path.
 // NONE=0 (slot off), DGTLCONV6PT25=1 (digital call), CapPlus=2, Home Revert=3, MDC=4, DMR3=6.
@@ -272,7 +284,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'DIGITAL_UCL_DLL_TYPE')) {
     const id = listLetId(attrs);
     const name = g(body, 'DU_CALLALIAS') ?? '';
-    const callType = mapTok(CALLTYPE_MAP, g(body, 'DU_CALLTYPE'), 2, `digital contact "${name}" call type`);
+    const callType = mapTok(CALLTYPE_MAP, g(body, 'DU_CALLTYPE'), 1, `digital contact "${name}" call type`);
     contacts.push({ itemId: id, kind: 'digital', name, callId: gi(body, 'DU_CALLLSTID'), callType,
       ringType: mapTok(DU_RINGTYPE_MAP, g(body, 'DU_RINGTYPE'), 0, `digital contact "${name}" ring style`),
       routeType: mapTok(DU_ROUTETYPE_MAP, g(body, 'DU_ROUTETYPE'), 0, `digital contact "${name}" route type`),
@@ -328,9 +340,9 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     // AU_CALLLSTID is the MDC ANI id, stored as a hex string (e.g. "E001"). AU_CALLTYPE = the MDC call type.
     // AU_MDCSYS → MDC System ref (0x0FCC<<16 | id) when the type is set (not NONE), else 0.
     const mdcType = g(body, 'AU_MDCSYSTYPE');
-    // AU_RVRTPERS (Revert Channel): NONE → 0, SELECTED → 0x0000ffff, else a channel ref (0x0FFB<<16 | id).
+    // AU_RVRTPERS (Revert Channel): OEM AU_RVRTPERS_Lov SELECTED = 0 (raw 0 on the radio), else a channel ref (0x0FFB<<16 | id).
     const rvrtType = g(body, 'AU_RVRTPERSTYPE');
-    const revertRef = rvrtType === 'SELECTED' ? 0x0000ffff
+    const revertRef = rvrtType === 'SELECTED' ? 0
       : (rvrtType && rvrtType !== 'NONE') ? (((0x0ffb << 16) | gi(body, 'AU_RVRTPERSID')) >>> 0) : 0;
     contacts.push({ itemId: id, kind: 'analog', name: anName, callId: parseInt(g(body, 'AU_CALLLSTID') ?? '0', 16) || 0, callType: 0,
       anType: mapTok(AU_CALLTYPE_MAP, g(body, 'AU_CALLTYPE'), 1, `analog contact "${anName}" call type`),
@@ -340,9 +352,9 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'QCII_UCL_DLL_TYPE')) {
     const id = listLetId(attrs);
     const quName = g(body, 'QU_CALLENTRYALIAS') ?? '';
-    // QU_RVRTPERS (Revert Channel): NONE → 0, SELECTED → 0x0000ffff, else channel ref (0x0FFB<<16 | id).
+    // QU_RVRTPERS (Revert Channel): OEM QU_RVRTPERS_Lov SELECTED = 0, else channel ref (0x0FFB<<16 | id).
     const rvType = g(body, 'QU_RVRTPERSTYPE');
-    const quRevert = rvType === 'SELECTED' ? 0x0000ffff
+    const quRevert = rvType === 'SELECTED' ? 0
       : (rvType && rvType !== 'NONE') ? (((0x0ffb << 16) | gi(body, 'QU_RVRTPERSID')) >>> 0) : 0;
     // QU_QCIISYS → Quik-Call II System ref (0x0F9E<<16 | id) when set (not NONE), else 0.
     const qsType = g(body, 'QU_QCIISYSTYPE');
@@ -392,7 +404,10 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'CAPPLUS_RX_TG_LIST_DLH_TYPE')) {
     const id = listId(attrs);
     const members = walkChain(xml, 'CAPPLUS_RX_TG_LIST_DLL_TYPE', 'CAPPLUS_RXTG_UCLCOMPID', id, gi(body, 'CAPPLUS_RX_TG_LIST_DLH_TYPE_FTLLISHID'), g(body, 'CAPPLUS_RX_TG_LIST_DLH_TYPE_FTLLISHTYPE'));
-    capRxGroups.push({ itemId: id, name: g(body, 'CAPPLUS_RXTG_RXTGLISTALIAS') ?? '', memberCount: members.length, memberRefs: members });
+    // Full refs (0x0FA2 Cap+ contact << 16 | id), same as the live ISH read and the digital RX lists (OEM-oracle audit 2026-12-22:
+    // the importer returned the bare id 0 for Spare-05's member Call1 where the live read gives 0x0FA20000).
+    const memberRefs = members.map((m) => (MOTOTRBO_CAPPLUS_CONTACT_TYPE << 16 | m) >>> 0);
+    capRxGroups.push({ itemId: id, name: g(body, 'CAPPLUS_RXTG_RXTGLISTALIAS') ?? '', memberCount: memberRefs.length, memberRefs });
   }
   const scanLists: Array<Record<string, any>> = [];
   for (const { attrs, body } of elements(xml, 'SCAN_PER_DLH_TYPE')) {
@@ -546,12 +561,25 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       capPlusSlot2: gi(body, 'CP_CAPPLUSCHANNUMSLOT2'),
       capPlusPrefLev: parseInt((g(body, 'CP_CAPPLUSPREFLEV') ?? 'ID0').replace(/^ID/, ''), 10) || 0,
       autoScan: g(body, 'CP_UTOSCANEN') === '1', vox: g(body, 'CP_VOXSTATE') === '1',
-      loneWorker: false, optionBoard: g(body, 'CP_OPBEN') === '1',
-      emphasis: 0, rfAgc: 0, audioEnh: 0, squelchLevel: 0, allowInterrupt: false, inCallCrit: 0,
-      tocEn: g(body, 'CP_TOCEN') === '1', rxRefFreq: 0, txRefFreq: 0, totRekeyDelay: gi(body, 'CP_TOTREKEYDELAY'),
-      rxSigSql: 0, voicePrivacy: g(body, 'CP_VOICEPRIVACYEN') === '1', intrptMsgDly: 0,
-      devMedData: false, opOnTich: false, revBurst: 0, plReqData: g(body, 'CP_PLREQDATA') === '1',
-      prvtClStPop: false, iffilter: 0,
+      loneWorker: g(body, 'CP_LONEWORKEN') === '1', optionBoard: g(body, 'CP_OPBEN') === '1',
+      emphasis: mapTok(EMPHASEL_MAP, g(body, 'CP_EMPHASEL'), 0, `channel "${name}" voice emphasis`),
+      rfAgc: mapTok(ADVRFAGC_MAP, g(body, 'CP_ADVRFAGC'), 0, `channel "${name}" RF AGC`),
+      audioEnh: mapTok(HCS_MAP, g(body, 'CP_HCS'), 0, `channel "${name}" audio enhancement`),
+      squelchLevel: gi(body, 'CP_SQUELCHLEVELSETTING'), allowInterrupt: g(body, 'CP_VOICECALLINT') === '1',
+      inCallCrit: mapTok(MYCALLADCRTR_MAP, g(body, 'CP_MYCALLADCRTR'), 0, `channel "${name}" in call criteria`),
+      tocEn: g(body, 'CP_TOCEN') === '1',
+      rxRefFreq: mapTok(REFFREQ_MAP, g(body, 'CP_RXREFFREQ'), 0, `channel "${name}" RX ref frequency`),
+      txRefFreq: mapTok(REFFREQ_MAP, g(body, 'CP_TXREFFREQ'), 0, `channel "${name}" TX ref frequency`),
+      totRekeyDelay: gi(body, 'CP_TOTREKEYDELAY'),
+      rxSigSql: mapTok(RXSIGSQL_MAP, g(body, 'CP_RXSIGSQL'), 0, `channel "${name}" signaling squelch`),
+      voicePrivacy: g(body, 'CP_VOICEPRIVACYEN') === '1',
+      // OEM FieldAttribute: Messaging Delay 60–510 ms step 30; the codeplug stores the step index (raw 0 = 60 ms).
+      intrptMsgDly: Math.max(0, Math.min(15, Math.round(((g(body, 'CP_INTRPTMSGDLY') !== null ? gi(body, 'CP_INTRPTMSGDLY') : 60) - 60) / 30))),
+      devMedData: g(body, 'CP_DEVMEDFORINDDATACALL') === '1', opOnTich: g(body, 'CP_OPONTICH') === '1',
+      revBurst: mapTok(REVBURST_MAP, g(body, 'CP_REVBURST'), 0, `channel "${name}" TPL reverse burst`),
+      plReqData: g(body, 'CP_PLREQDATA') === '1',
+      prvtClStPop: g(body, 'CP_PRVTCLSTPOP') === '1',
+      iffilter: mapTok(IFFILTER_MAP, g(body, 'CP_IFFILTER'), 0, `channel "${name}" IF filter`),
     });
   }
 

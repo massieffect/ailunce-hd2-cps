@@ -452,6 +452,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     check('MOTOTRBO analog channel leaves byte 0x08 slot bits clear', (encodeTrboChannel(an)[0x08] & 0x06) === 0);
   }
 
+  // DPL code (CP_RXDPLCD @0x62 / CP_TXTDPLCD @0x60): the radio stores the OCTAL value as binary (DPL 023 = raw 19);
+  // the OEM .ctb / UI / Massi editor use the digits (23). OEM-oracle audit 2026-12-22: Spare-05 raw 19 ⇔ OEM "23".
+  {
+    const d = new Uint8Array(MOTOTRBO_CHANNEL_LEN); d[0x60] = 0; d[0x61] = 19; d[0x62] = 0; d[0x63] = 19;
+    const c = parseTrboChannel(d, 1, 0);
+    check('MOTOTRBO DPL raw 19 decodes as code 023 (OEM digits)', c.rxDpl === 23 && c.txDpl === 23);
+    check('MOTOTRBO DPL no-op encode byte-identical', encodeTrboChannel(c).every((b, i) => b === d[i]));
+    const e = encodeTrboChannel({ ...c, rxDpl: 754, txDpl: 25 });
+    check('MOTOTRBO DPL 754 encodes raw 0o754 (492), 025 → raw 21', ((e[0x62] << 8) | e[0x63]) === 0o754 && ((e[0x60] << 8) | e[0x61]) === 0o25);
+  }
+
   // Edit TX to 467.5625 MHz, confirm only the TX dword (0x24..0x27) changes.
   const edited = { ...ch, txMHz: 467.5625 };
   const out = encodeTrboChannel(edited);
@@ -948,8 +959,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const scBeh = trboApplyScanHeaderRefs(items, 0, -1, -1, -1,
     { plType: 3, talkback: true, channelMarker: true, signalingHoldMs: 500, prioritySampleMs: 2000 });
   const scBehHdr = scBeh.find((it) => it.type === MOTOTRBO_SCAN_HDR_TYPE && it.id === 0)!.data;
-  check('MOTOTRBO scan behaviors raw bytes (b7:6=3 | b5 | b4 @+52 = 0xF0, raw 18 @+53, raw 5 @+18)',
-    scBehHdr[12 + 52] === 0xf0 && scBehHdr[12 + 53] === 18 && scBehHdr[12 + 18] === 5);
+  // OEM-oracle audit 2026-12-22: value = raw × step (Spare-05 raw 20 ⇔ OEM 500 ms, raw 8 ⇔ OEM 2000 ms).
+  check('MOTOTRBO scan behaviors raw bytes (b7:6=3 | b5 | b4 @+52 = 0xF0, raw 20 @+53, raw 8 @+18)',
+    scBehHdr[12 + 52] === 0xf0 && scBehHdr[12 + 53] === 20 && scBehHdr[12 + 18] === 8);
   const scBehParsed = trboScanListsFromItems(scBeh).find((s) => s.itemId === 0)!;
   check('MOTOTRBO scan behaviors round-trip (PL3/on/on/500ms/2000ms)',
     scBehParsed.plType === 3 && scBehParsed.talkback === true && scBehParsed.channelMarker === true
@@ -1121,9 +1133,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   ];
   const s = trboSettingsFromItems(items as any);
   const val = (n: string) => s.find((f) => f.name === n)?.value;
-  check('MOTOTRBO GenSet RC_SIT scales raw 10 → 6000 ms', val('RC_SIT') === 6000);
-  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF signed raw 25 → 0 dB', val('RC_ALRTONEVOLOFF') === 0);
-  check('MOTOTRBO GenSet RC_TXHGHPWR1 raw 385 → 38.5 W', val('RC_TXHGHPWR1') === 38.5);
+  check('MOTOTRBO GenSet RC_SIT raw 10 → 5000 ms (raw×step, OEM oracle)', val('RC_SIT') === 5000);
+  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF raw 25 → +25 dB (OEM MicGainConverter signed byte)', val('RC_ALRTONEVOLOFF') === 25);
+  check('MOTOTRBO GenSet RC_TXHGHPWR1 raw 385 → 385 (portable: tiered out, OEM shows raw)', val('RC_TXHGHPWR1') === 385);
   check('MOTOTRBO GenSet CTMSG_SCANPREAMBLEDUR raw 16 → 960 ms (TXT_MSG block)', val('CTMSG_SCANPREAMBLEDUR') === 960);
   check('MOTOTRBO GenSet SURC_TXTMSGALTTNDUR reads 5 (SURC block)', val('SURC_TXTMSGALTTNDUR') === 5);
   check('MOTOTRBO GenSet PSWD_PSWDDATA reads "1111" (PSWD block)', val('PSWD_PSWDDATA') === '1111');
@@ -1168,13 +1180,13 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const applied = trboApplySettings(items as any, noop);
   check('MOTOTRBO GenSet no-op apply byte-identical (all blocks)',
     applied.every((it) => { const o = items.find((x) => x.type === it.type)!; return it.data.every((b, i) => b === o.data[i]); }));
-  // scaled write round-trip: RC_SIT 6000→3000 ⇒ raw (3000-1000)/500 = 4
+  // scaled write round-trip: RC_SIT → 3000 ⇒ raw 3000/500 = 6 (OEM: value = raw × step)
   const w1 = trboApplySettings(items as any, { RC_SIT: 3000 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
-  check('MOTOTRBO GenSet RC_SIT 3000 → raw nibble 4', ((w1[94] >> 4) & 0x0f) === 4);
+  check('MOTOTRBO GenSet RC_SIT 3000 → raw nibble 6', ((w1[94] >> 4) & 0x0f) === 6);
   check('MOTOTRBO GenSet RC_SIT edit touches only byte 94', w1.every((b, i) => i === 94 || b === radcfg[i]));
-  // signed write: -25 dB ⇒ raw 0
+  // signed write: -25 dB ⇒ raw 0xE7 (OEM MicGainConverter: value<0 → value+256)
   const w2 = trboApplySettings(items as any, { RC_ALRTONEVOLOFF: -25 }).find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
-  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF -25 dB → raw 0', w2[20] === 0);
+  check('MOTOTRBO GenSet RC_ALRTONEVOLOFF -25 dB → raw 0xE7', w2[20] === 0xe7);
   // cross-block routing: editing a SURC field changes ONLY the SURC block, never RAD_CFG
   const out = trboApplySettings(items as any, { SURC_TXTMSGALTTNDUR: 30 });
   const surcOut = out.find((x) => x.type === 0x7d)!.data;
@@ -1204,17 +1216,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const val = (n: string) => s.find((f) => f.name === n)?.value;
   check('MOTOTRBO Accessories Volume Control on (0x6d)', val('ACCY_VOLCTRLEN') === 1);
   check('MOTOTRBO Accessories Cable Type raw 2 → Data Accessory (0x6d byte1)', val('ACCY_3RDPPCBLMD') === 2);
-  check('MOTOTRBO Accessories Analog Accessory Mic Gain raw 15 → -15 dB', val('RC_EXTANLGFX') === -15);
-  check('MOTOTRBO Accessories Digital Accessory Mic Gain raw 16 → -14 dB', val('RC_EXTDIGFX') === -14);
+  check('MOTOTRBO Accessories Analog Accessory Mic Gain raw 15 → 15 dB (OEM oracle)', val('RC_EXTANLGFX') === 15);
+  check('MOTOTRBO Accessories Digital Accessory Mic Gain raw 16 → 16 dB (OEM oracle)', val('RC_EXTDIGFX') === 16);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyAccessories(items as any, noop);
   check('MOTOTRBO Accessories no-op apply byte-identical (both blocks)',
     applied.every((it) => { const o = items.find((x) => x.type === it.type)!; return it.data.every((b, i) => b === o.data[i]); }));
   // edit accessory mic gain → only RAD_CFG byte 27 changes, ACCESSORY_CONNECTOR untouched
-  const out = trboApplyAccessories(items as any, { RC_EXTANLGFX: 0 });  // 0 dB → raw 30
+  const out = trboApplyAccessories(items as any, { RC_EXTANLGFX: 0 });  // 0 dB → raw 0 (signed byte)
   const cfgOut = out.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
   const accOut = out.find((x) => x.type === 0x6d)!.data;
-  check('MOTOTRBO Accessories mic-gain 0 dB → raw 30 at byte 27', cfgOut[27] === 30);
+  check('MOTOTRBO Accessories mic-gain 0 dB → raw 0 at byte 27', cfgOut[27] === 0);
   check('MOTOTRBO Accessories mic-gain edit touches only byte 27', cfgOut.every((b, i) => i === 27 || b === radcfg[i]));
   check('MOTOTRBO Accessories mic-gain edit leaves 0x6d untouched', accOut.every((b, i) => b === acc[i]));
   // Volume Control toggle → only 0x6d byte 0 changes
@@ -1250,7 +1262,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Controls Side Button 1 short = 132 (High/Low Power)', val('CBP_S1BTNSHORT') === 132);
   check('MOTOTRBO Controls Orange short = 135 (Unassigned)', val('CBP_TOPBTNSHORT') === 135);
   check('MOTOTRBO Controls Emergency Short Press raw 1 → 50 ms', val('RC_EMSHRTKEYDUR') === 50);
-  check('MOTOTRBO Controls Long Press raw 4 → 1250 ms', val('RC_LONGKEYDUR') === 1250);
+  check('MOTOTRBO Controls Long Press raw 4 → 1000 ms (OEM oracle)', val('RC_LONGKEYDUR') === 1000);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyControls(items as any, noop);
   check('MOTOTRBO Controls no-op apply byte-identical (CBP + RAD_CFG)',
@@ -1263,7 +1275,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // edit long-press duration → 2000 ms (raw 7); only RAD_CFG byte 7
   const out2 = trboApplyControls(items as any, { RC_LONGKEYDUR: 2000 });
   const rcOut = out2.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data;
-  check('MOTOTRBO Controls Long Press 2000 ms → raw 7 at byte 7', rcOut[7] === 7);
+  check('MOTOTRBO Controls Long Press 2000 ms → raw 8 at byte 7', rcOut[7] === 8);
   check('MOTOTRBO Controls duration edit touches only RAD_CFG byte 7', rcOut.every((b, i) => i === 7 || b === radcfg[i]));
   const cbpUntouched = out2.find((x) => x.type === MOTOTRBO_CBP_TYPE)!.data;
   check('MOTOTRBO Controls duration edit leaves CBP untouched', cbpUntouched.every((b, i) => b === cbp[i]));
@@ -1286,7 +1298,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Scan does NOT expose SC_PSDEFSIGEN/NUMPRISAM/NUIDELEN (not in CPS)',
     !s.some((f) => f.name === 'SC_PSDEFSIGEN' || f.name === 'SC_NUMPRISAM' || f.name === 'SC_NUIDELEN'));
   check('MOTOTRBO Scan Priority Alert = 0 (off0 bit5)', val('SC_PSCANALERTEN') === 0);
-  check('MOTOTRBO Scan Digital Hang Time raw 8 → 4500 ms', val('SC_HANGTIME_DIGITAL') === 4500);
+  check('MOTOTRBO Scan Digital Hang Time raw 8 → 4000 ms (OEM oracle: raw×step)', val('SC_HANGTIME_DIGITAL') === 4000);
   check('MOTOTRBO Scan Analog Hang Time raw 2 → 1000 ms', val('SC_ALGHANGTIME') === 1000);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyScan(items as any, noop);
@@ -1297,11 +1309,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const scanOut = out.find((x) => x.type === MOTOTRBO_SCAN_TYPE)!.data;
   check('MOTOTRBO Scan Priority Alert on sets off0 bit5 only',
     scanOut[0] === (scan[0] | 0x20) && scanOut.every((b, i) => i === 0 || b === scan[i]));
-  // Digital Hang Time → 3000 ms → raw (3000-500)/500 = 5 at off1 only
+  // Digital Hang Time → 3000 ms → raw 3000/500 = 6 at off1 only
   const out2 = trboApplyScan(items as any, { SC_HANGTIME_DIGITAL: 3000 });
   const scanOut2 = out2.find((x) => x.type === MOTOTRBO_SCAN_TYPE)!.data;
-  check('MOTOTRBO Scan Digital Hang Time 3000 ms → raw 5 at off1 only',
-    scanOut2[1] === 5 && scanOut2.every((b, i) => i === 1 || b === scan[i]));
+  check('MOTOTRBO Scan Digital Hang Time 3000 ms → raw 6 at off1 only',
+    scanOut2[1] === 6 && scanOut2.every((b, i) => i === 1 || b === scan[i]));
   check('MOTOTRBO Scan edit leaves RAD_CFG untouched',
     out2.find((x) => x.type === MOTOTRBO_RADIO_CFG_TYPE)!.data.every((b, i) => b === radcfg[i]));
 }
@@ -1320,9 +1332,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO DigSig exposes 6 fields', s.length === 6);
   check('MOTOTRBO DigSig Remote Monitor = 0', val('DSS_RMOTDECEN') === 0);
   check('MOTOTRBO DigSig Emergency Remote Monitor = 1', val('DSS_EMRMOTEN') === 1);
-  check('MOTOTRBO DigSig Remote Monitor Duration raw 2 → 30 sec (min10+2*10)', val('DSS_RMOTTXTMR') === 30);
+  check('MOTOTRBO DigSig Remote Monitor Duration raw 2 → 20 sec (raw×step)', val('DSS_RMOTTXTMR') === 20);
   check('MOTOTRBO DigSig Radio Disable = 1', val('DSS_RDDISDECEN') === 1);
-  check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 275 ms', val('DSS_TXSYNCWAKETOT') === 275);
+  check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 150 ms (raw×step)', val('DSS_TXSYNCWAKETOT') === 150);
   check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 2 (step1 literal)', val('DSS_TXWAKEMSGLMT') === 2);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyDigSig(items as any, noop).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
@@ -1331,10 +1343,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const out = trboApplyDigSig(items as any, { DSS_RMOTDECEN: 1 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
   check('MOTOTRBO DigSig Remote Monitor on sets off0 bit1 only',
     out[0] === (ds[0] | 0x02) && out.every((b, i) => i === 0 || b === ds[i]));
-  // edit Remote Monitor Duration → 60 sec: raw = (60-10)/10 = 5, touches only byte 1
+  // edit Remote Monitor Duration → 60 sec: raw = 60/10 = 6, touches only byte 1
   const outDur = trboApplyDigSig(items as any, { DSS_RMOTTXTMR: 60 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
-  check('MOTOTRBO DigSig Remote Monitor Duration 60 sec writes raw 5 to byte 1 only',
-    outDur[1] === 5 && outDur.every((b, i) => i === 1 || b === ds[i]));
+  check('MOTOTRBO DigSig Remote Monitor Duration 60 sec writes raw 6 to byte 1 only',
+    outDur[1] === 6 && outDur.every((b, i) => i === 1 || b === ds[i]));
 }
 
 // ── MOTOTRBO Digital Emergency: DIGITAL_ESS_CMP_TYPE (0xFB6) — his real 40-byte block ──
@@ -1369,9 +1381,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyDigEmer(items as any, noop).find((x) => x.type === MOTOTRBO_DIGEMER_TYPE)!.data;
   check('MOTOTRBO DigEmer no-op apply byte-identical', applied.every((b, i) => b === de[i]));
-  // set Hot Mic 120 → raw 11; only byte1 top nibble changes
+  // set Hot Mic 120 → raw 12 (raw×step); only byte1 top nibble changes
   const o2 = trboApplyDigEmer(items as any, { DESS_EMHOTMICDUR: 120 }).find((x) => x.type === MOTOTRBO_DIGEMER_TYPE)!.data;
-  check('MOTOTRBO DigEmer set Hot Mic 120 → raw 11', ((o2[1] >> 4) & 0xf) === 11
+  check('MOTOTRBO DigEmer set Hot Mic 120 → raw 12', ((o2[1] >> 4) & 0xf) === 12
     && trboDigEmerFromItems([{ part: 0x80, type: MOTOTRBO_DIGEMER_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'DESS_EMHOTMICDUR')!.value === 120);
   // set Revert to CH7 → item ref (0x0FFB<<16)|7 at off2 (BE), only 4 bytes change
   const refVal = (((MOTOTRBO_CHANNEL_TYPE << 16) | 7) >>> 0);
@@ -1410,9 +1422,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;
   const applied = trboApplyCapPlus(items as any, noop).find((x) => x.type === MOTOTRBO_CAPPLUS_ESS_TYPE)!.data;
   check('MOTOTRBO Cap+ ESS no-op apply byte-identical', applied.every((b, i) => b === es[i]));
-  // set Hot Mic 120 → raw 11; only off1 top nibble changes
+  // set Hot Mic 120 → raw 12 (raw×step); only off1 top nibble changes
   const o2 = trboApplyCapPlus(items as any, { CAPPLUSESS_EMHOTMICDUR: 120 }).find((x) => x.type === MOTOTRBO_CAPPLUS_ESS_TYPE)!.data;
-  check('MOTOTRBO Cap+ ESS set Hot Mic 120 → raw 11', ((o2[1] >> 4) & 0xf) === 11
+  check('MOTOTRBO Cap+ ESS set Hot Mic 120 → raw 12', ((o2[1] >> 4) & 0xf) === 12
     && trboCapPlusFromItems([{ part: 0x80, type: MOTOTRBO_CAPPLUS_ESS_TYPE, id: 0, data: o2 }] as any).find((f) => f.name === 'CAPPLUSESS_EMHOTMICDUR')!.value === 120);
   // set Contact to Call1 → item ref (0x0FBE<<16)|1 at off2 (BE), only 4 bytes change
   const refVal = ((0x0fbe << 16) | 1) >>> 0;
@@ -1474,7 +1486,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   m[0] = 0x04;
   m[1] = 20;             // Auto Mute Duration raw 20 → 500 ms
   m[2] = 0x00; m[3] = 0x01;   // Primary ID = 0x0001 → "0001"
-  m[4] = 0x00; m[5] = 0x01;   // Group ID = 0x0001 → "001"
+  m[4] = 0x00; m[5] = 0x10;   // Group ID stored ×16 (OEM BCHSRConverter): 0x0010 → "001"
   m[6] = 4;              // Coast Duration raw 4 → 100 ms
   m[8] = 20;             // Pretime raw 20 → 500 ms
   m[9] = 0x20;           // EMGCYPTTSTEN(b5)=1, EMGCYATYPE(b3:2)=0, EMGCYTYPE(b1:0)=0
@@ -1644,7 +1656,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const c2 = r.channels![1] as any;
   check('CTB ch2 analog (type 0, no refs)', c2.channelType === 0 && c2.contactRef === 0 && c2.groupListRef === 0 && c2.privacyAliasRef === 0);
   check('CTB contacts (digital group id9 + analog + qcii + capplus)', r.contacts!.length === 4
-    && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 2 && (r.contacts![0] as any).callId === 9
+    && (r.contacts![0] as any).kind === 'digital' && (r.contacts![0] as any).callType === 1 /* OEM DU_CALLTYPE GRPCALL */ && (r.contacts![0] as any).callId === 9
     && (r.contacts![1] as any).kind === 'analog'
     && (r.contacts![1] as any).anType === 1 && (r.contacts![1] as any).callId === 0xe001);
   const cp = r.contacts!.find((c: any) => c.kind === 'capplus') as any;
@@ -1658,7 +1670,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     && tel0.callRef === (((0x0fbe << 16) | 0) >>> 0) && tel0.channelRef === 0x0000ffff);
   const qc = r.contacts!.find((c: any) => c.kind === 'qcii') as any;
   check('CTB QCII contact: name, Two Tone, strip off, revert Selected, tones Hz×10 (2885/2965), QCII-sys ref + systems list',
-    !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0x0000ffff
+    !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0 /* OEM QU_RVRTPERS_Lov SELECTED = 0 */
     && qc.toneA === 2885 && qc.toneB === 2965 && qc.qciiSysRef === (((0x0f9e << 16) | 0) >>> 0)
     && (r as any).qciiSystems!.length === 2 && (r as any).qciiSystems![0].name === 'QcSys0');
   check('CTB digital contact per-contact fields (ring/route/tones)',
@@ -1843,16 +1855,33 @@ console.log('\nMOTOTRBO channel codec round-trip:');
 }
 
 {
+  // Live-read items are Node Buffers and Buffer.slice() is a VIEW: an apply that edits a slice in place also edits the
+  // radio baseline, and the write diff then drops the edit (Quick Text / One Touch / Prog Buttons, found 2026-12-22).
+  {
+    const qtB = Buffer.alloc(40); qtB[13] = 0x41;   // "A" @12
+    const otB = Buffer.alloc(14), pkB = Buffer.alloc(8);
+    const live = [{ part: 0x80, type: 0x0fbb, id: 0, data: qtB }, { part: 0x80, type: 0x0fb1, id: 0, data: otB }, { part: 0x80, type: 0x0f8c, id: 0, data: pkB }];
+    const snap = live.map((x) => Buffer.from(x.data));
+    trboApplyQuickText(live as any, ['ZZ']);
+    check('MOTOTRBO applyQuickText does not mutate Buffer-backed input', live[0].data.equals(snap[0]));
+    const ot = trboApplyOneTouch(live as any, [{ slot: 1, callMode: 2, callType: 1, contactRef: 0x0fbe0001, textRef: 0 }]);
+    check('MOTOTRBO applyOneTouch does not mutate Buffer-backed input (and does edit the copy)', live[1].data.equals(snap[1]) && !Buffer.from(ot.find((x: any) => x.type === 0x0fb1)!.data).equals(snap[1]));
+    const pk = trboApplyProgramKeys(live as any, [{ key: 0, mode: 1, contactRef: 0x0fbe0002 } as any]);
+    check('MOTOTRBO applyProgramKeys does not mutate Buffer-backed input (and does edit the copy)', live[2].data.equals(snap[2]) && !Buffer.from(pk.find((x: any) => x.type === 0x0f8c)!.data).equals(snap[2]));
+  }
   console.log('\nMOTOTRBO Text Messages / Quick Text (applyQuickText, 0x0FBB):');
   const QT = 0x0fbb;
-  // Build a quick-text record: 12-byte list-hdr prefix + 6 + UTF-16 BE string region (here 200 bytes).
+  // Build a quick-text record: 12-byte list-hdr prefix + UTF-16 BE string region @12 (real Spare-05 item: "I am Hungry" @12;
+  // OEM-oracle audit 2026-12-22 — Massi used @18 and dropped the first 3 characters). Record length 218 kept for the checks below.
   const mkQt = (id: number, s: string) => {
     const d = Buffer.alloc(18 + 200);
-    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); d[18 + i * 2] = (c >> 8) & 0xff; d[18 + i * 2 + 1] = c & 0xff; }
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); d[12 + i * 2] = (c >> 8) & 0xff; d[12 + i * 2 + 1] = c & 0xff; }
     return { part: 0x80, type: QT, id, data: d };
   };
   const base = [{ part: 0x80, type: 10, id: 0, data: Buffer.alloc(300) }, mkQt(0, 'hello'), mkQt(1, 'world')];
   const read = trboQuickTextFromItems(base as any);
+  { const real = Buffer.from('0fbb0001000100000000000000490020'+'0061006d002000480075006e0067007200790000', 'hex');
+    check('QT reads the real Spare-05 record "I am Hungry" (string @12)', trboQuickTextFromItems([{ part: 0x80, type: QT, id: 0, data: real }] as any)[0] === 'I am Hungry'); }
   check('QT read: 2 messages in order', read.length === 2 && read[0] === 'hello' && read[1] === 'world');
   // Edit existing text in place — same id, same length, only the string region changes.
   const edited = trboApplyQuickText(base as any, ['HELLO', 'world']);

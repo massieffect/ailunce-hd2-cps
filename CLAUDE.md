@@ -256,6 +256,11 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   contacts / dealer" conclusions were WRONG — when one radio works and another doesn't on identical firmware, diff
   EVERY per-radio identity field and trace its reader before blaming hardware. Spare-6 then cloned as Spare-06 /
   ID 106 + keys. Details: Claude memory `reference_mototrbo_firmware_update`. Massi still has NO flasher.
+  ✅ **OEM oracle (2026-12-22): the real Motorola CPS 16 runs on the Mac (Wine) and reads radios through Massi's USB link** —
+  Massi's live decode is now diffed against the OEM's own `.ctb` of the same radio (see PARITY_GAPS "RUNNING-OEM ORACLE AUDIT").
+  Value conversions come from the OEM `BLValueConverter`s (PCR.RadioFeatures.CompileLogic) and `CP_*_Lov` tables — never infer a
+  scale from defaults again (the inferred `min + raw×step` rule was wrong for 12 fields). Live items are Node Buffers: never
+  `.slice()` item data to copy it (it's a view) — use `Uint8Array.from`.
   ✅ **macOS full-speed USB link to the OLDER radio — SOLVED (2026-12-15).** His R01.06.10 unit enumerates its
   RNDIS interface at USB *full-speed* (0cad:1021) and macOS left it wedged pre-configuration — answers
   descriptors but STALLs SET_CONFIGURATION (`kUSBHostReturnPipeStalled` 0xe0005000). Fix is a single IOKit

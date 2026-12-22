@@ -296,6 +296,12 @@ export interface MototrboChannel {
 const rdU16 = (b: Uint8Array, o: number) => (b[o] << 8) | b[o + 1];
 const rdU32 = (b: Uint8Array, o: number) => (b[o] * 0x1000000 + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]) >>> 0;
 function wrU16(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 8) & 0xff; b[o + 1] = v & 0xff; }
+// DPL codes: the radio stores the code's OCTAL value as a binary u16 (DPL 023 = 0o23 = 19 raw); the OEM .ctb, the
+// OEM UI and Massi's editor (TRBO_DPL_CODES) use the octal DIGITS (23). Verified vs the OEM CPS's own .ctb of the same
+// radio (2026-12-22 oracle audit: raw 19 ⇔ CP_RXDPLCD "23"). Before this, Massi showed D019 and would have written
+// DPL 027 when 023 was picked.
+export function dplFromRaw(raw: number): number { return raw ? Number(raw.toString(8)) : 0; }
+export function dplToRaw(code: number): number { const s = String(code ?? 0); return /^[0-7]{1,4}$/.test(s) ? parseInt(s, 8) : NaN; }
 function wrU32(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 24) & 0xff; b[o + 1] = (v >>> 16) & 0xff; b[o + 2] = (v >>> 8) & 0xff; b[o + 3] = v & 0xff; }
 const rdU24 = (b: Uint8Array, o: number) => ((b[o] << 16) | (b[o + 1] << 8) | b[o + 2]) >>> 0;   // 24-bit BE (Cap+ Call ID)
 function wrU24(b: Uint8Array, o: number, v: number) { b[o] = (v >>> 16) & 0xff; b[o + 1] = (v >>> 8) & 0xff; b[o + 2] = v & 0xff; }
@@ -359,8 +365,8 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     txSquelchTy: rdBits(raw, F.txSquelchTy),
     rxToneHz: rdU16(raw, F.rxTone.off) / 10,
     txToneHz: rdU16(raw, F.txTone.off) / 10,
-    rxDpl: rdU16(raw, F.rxDpl.off),
-    txDpl: rdU16(raw, F.txDpl.off),
+    rxDpl: dplFromRaw(rdU16(raw, F.rxDpl.off)),
+    txDpl: dplFromRaw(rdU16(raw, F.txDpl.off)),
     rxDplInvert: rdBits(raw, F.rxDplInv) === 1,
     txDplInvert: rdBits(raw, F.txDplInv) === 1,
     colorCode: rdBits(raw, F.colorCode),
@@ -447,8 +453,9 @@ export function encodeChannelRecord(ch: MototrboChannel): Uint8Array {
   wrBits(out, F.txSquelchTy, ch.txSquelchTy);
   wrU16(out, F.rxTone.off, Math.round(ch.rxToneHz * 10));
   wrU16(out, F.txTone.off, Math.round(ch.txToneHz * 10));
-  wrU16(out, F.rxDpl.off, ch.rxDpl);
-  wrU16(out, F.txDpl.off, ch.txDpl);
+  { const r = dplToRaw(ch.rxDpl), t = dplToRaw(ch.txDpl);     // invalid (non-octal) code → keep the radio's own bytes
+    if (!Number.isNaN(r)) wrU16(out, F.rxDpl.off, r);
+    if (!Number.isNaN(t)) wrU16(out, F.txDpl.off, t); }
   wrBits(out, F.rxDplInv, ch.rxDplInvert ? 1 : 0);
   wrBits(out, F.txDplInv, ch.txDplInvert ? 1 : 0);
   wrBits(out, F.colorCode, ch.colorCode);
@@ -878,7 +885,7 @@ export interface MototrboContact {
   callType: number;  // digital only (CONTACT_CALL_TYPE)
   anType?: number;   // analog only (AU_CALLTYPE: 1 MDC Group / 2 MDC Private / 3 Analog All-System)
   mdcSysRef?: number; // analog only — AU_MDCSYS (MDC System ref, type<<16|id into 0x0FCC), 0 = None
-  revertRef?: number; // analog/qcii — AU_RVRTPERS / QU_RVRTPERS (Revert Channel ref @field+2; 0 None / 0x0000ffff Selected / 0x0FFB<<16|id)
+  revertRef?: number; // analog/qcii — AU_RVRTPERS / QU_RVRTPERS (Revert Channel ref @field+2; 0 = Selected (OEM Lov), else 0x0FFB<<16|id)
   // Quik-Call II contact (QCII_UCL_DLL) fields — all at the let field area (prefix+N):
   callFormat?: number;  // qcii — QU_CALLFORMAT b0 (0 Two Tone / 1 Long Tone)
   stripTones?: boolean; // qcii — QU_STRIPPLDPL b1 (strip TPL/DPL from received signal)
@@ -1273,8 +1280,9 @@ export function applyScanHeaderRefs(items: MototrboItem[], itemId: number, pri1:
         if (behaviors.plType != null) d[b + 52] = (d[b + 52] & ~0xc0) | ((behaviors.plType & 0x03) << 6);            // bits7:6
         if (behaviors.talkback != null) d[b + 52] = (d[b + 52] & ~0x10) | (behaviors.talkback ? 0x10 : 0);          // bit4
         if (behaviors.channelMarker != null) d[b + 52] = (d[b + 52] & ~0x20) | (behaviors.channelMarker ? 0x20 : 0); // bit5
-        if (behaviors.signalingHoldMs != null) d[b + 53] = Math.max(0, Math.min(255, Math.round((behaviors.signalingHoldMs - 50) / 25)));
-        if (behaviors.prioritySampleMs != null) d[b + 18] = Math.max(0, Math.min(255, Math.round((behaviors.prioritySampleMs - 750) / 250)));
+        // raw × step (OEM-oracle audit 2026-12-22: Spare-05 raw 20 ⇔ OEM 500 ms, raw 8 ⇔ 2000 ms); unchanged value → bytes kept.
+        if (behaviors.signalingHoldMs != null && scanHoldMs(d[b + 53]) !== behaviors.signalingHoldMs) d[b + 53] = Math.max(0, Math.min(255, Math.round(behaviors.signalingHoldMs / 25)));
+        if (behaviors.prioritySampleMs != null && scanPrioMs(d[b + 18]) !== behaviors.prioritySampleMs) d[b + 18] = Math.max(0, Math.min(255, Math.round(behaviors.prioritySampleMs / 250)));
       }
       return { ...it, data: d };
     }
@@ -1481,8 +1489,8 @@ export interface MototrboScanList {
   plType: number;           // SP_SCPLTYPE      @52 bits7:6 (0 Disabled/1 Non-Priority/2 Priority/3 Priority+Non-Priority)
   talkback: boolean;        // SP_TLKSCNEN      @52 bit4
   channelMarker: boolean;   // SP_PLLOCKCHMARKEN @52 bit5
-  signalingHoldMs: number;  // SC_SCANSIGHT     @53 (8-bit, logical = 50 + raw*25, 50..6375)
-  prioritySampleMs: number; // SCAN_RAD_TBPRIOSAMP @18 (8-bit, logical = 750 + raw*250, 750..7750)
+  signalingHoldMs: number;  // SC_SCANSIGHT     @53 (8-bit, logical = raw*25, shown ≥ 50)
+  prioritySampleMs: number; // SCAN_RAD_TBPRIOSAMP @18 (8-bit, logical = raw*250, shown ≥ 750)
 }
 // SP_SCPLTYPE_Lov (scan list "PL Type") display labels.
 export const SCAN_PL_TYPE: Record<number, string> = { 0: 'Disabled', 1: 'Non-Priority Channel', 2: 'Priority Channel', 3: 'Priority and Non-Priority Channel' };
@@ -1508,8 +1516,8 @@ export function scanListsFromItems(items: MototrboItem[]): MototrboScanList[] {
       plType: (d[b + 52] >> 6) & 0x03,                 // SP_SCPLTYPE bits7:6
       talkback: ((d[b + 52] >> 4) & 1) === 1,          // SP_TLKSCNEN bit4
       channelMarker: ((d[b + 52] >> 5) & 1) === 1,     // SP_PLLOCKCHMARKEN bit5
-      signalingHoldMs: 50 + d[b + 53] * 25,            // SC_SCANSIGHT (min 50, step 25)
-      prioritySampleMs: 750 + d[b + 18] * 250,         // SCAN_RAD_TBPRIOSAMP (min 750, step 250)
+      signalingHoldMs: scanHoldMs(d[b + 53]),            // SC_SCANSIGHT (step 25, min 50)
+      prioritySampleMs: scanPrioMs(d[b + 18]),           // SCAN_RAD_TBPRIOSAMP (step 250, min 750)
     });
   }
   return out;
@@ -1774,28 +1782,32 @@ function wrGenBits(d: Uint8Array, off: number, hi: number, w: number, v: number)
   d[off] = (d[off] & ~mask) | ((v << shift) & mask);
 }
 type GenField = (typeof GENSET_FIELDS)[number];
-// How the stored raw maps to the CPS-displayed value. Derived (not assumed) from the vendor data —
-// the base formula is display = min + raw*step, with ONE exception:
-//   • step == 1 AND min > 0 → LITERAL: display = raw (the stored byte is the value itself, min is
-//     only a validation floor). Proven by step-1, positive-min fields whose stored raw equals the
-//     field default while min+raw would overshoot by `min`: retry counts (raw 15 = 15, default/max
-//     15) and TX Wakeup Message Limit (raw 2 = 2, default 2).
-//   • everything else → min + raw*step. Covers fractional scales (TX power step 0.1 → raw 385 =
-//     38.5 W), multi-step indexes (TX Preamble step 60 → 960 ms; SIT; hang times), and — crucially —
-//     step-1 NEGATIVE-min fields, which store an unsigned offset: Alert-Tone Volume Offset (min −25,
-//     raw 25 = 0 dB) and mic-gain dB (min −30, raw 15 = −15 dB). So the mic-gain sign is settled: it
-//     is min+raw, NOT a signed literal — no capture needed.
+// How the stored raw maps to the CPS-displayed value — Motorola's OWN rules (PCR.RadioFeatures.CompileLogic
+// BLValueConverters + FieldAttribute), proven by the OEM-oracle audit 2026-12-22: the OEM CPS (in Wine) read Spare-05 and
+// saved its .ctb; all 57 scaled fields of the same radio fit these rules. (The previous "min + raw*step" rule was inferred
+// without the oracle and was wrong for 12 of them, e.g. SIT 6000 vs OEM 5000, Analog Mic Gain −14 vs OEM 6.)
+//   • MicGainConverter fields (mic gains, accessory mic gains, alert-tone volume offset): SIGNED byte, value = raw
+//     (OEM Pack: value<0 → value+256; UnPack: >127 → −256).
+//   • Radio TX power fields (Radio_TX_Power_Converter family): on a portable they are tiered out and the OEM shows the
+//     raw value literally (Spare-05: raw 65535 ⇔ OEM "65535.0").
+//   • everything else: value = raw × step (OEM ExpressionConverter / ×step), shown no lower than the field's Min
+//     (FieldAttribute ForceValueInRange: raw 0 on a Min-10/Step-10 field displays 10).
+const GEN_SIGNED_BYTE = new Set(['RC_INTANLGFX', 'RC_IXTDIGFX', 'RC_ALRTONEVOLOFF', 'RC_EXTANLGFX', 'RC_EXTDIGFX', 'RC_INTANLGFXDEF', 'RC_EXTANLGFXDEF', 'RC_INTDGTLFXDEF', 'RC_EXTDGTLFXDEF']);
+const GEN_LITERAL = new Set(['RC_TXHGHPWR1', 'RC_TXHGHPWR2', 'RC_TXLOWPWR1', 'RC_TXLOWPWR2']);
 function genScaleFromRaw(f: GenField, raw: number): number {
-  if (f.step === 1 && (f.min ?? 0) > 0) return raw;           // literal (positive-min counter)
-  if (f.step == null) return raw;
-  return Number(((f.min ?? 0) + raw * f.step).toFixed(3));
+  if (GEN_SIGNED_BYTE.has(f.name)) return raw > 127 ? raw - 256 : raw;
+  if (GEN_LITERAL.has(f.name) || f.step == null) return raw;
+  const v = Number((raw * f.step).toFixed(3));
+  return f.min != null && v < f.min ? f.min : v;
 }
-/** CPS-displayed value → stored raw (inverse of genScaleFromRaw). */
+/** CPS-displayed value → stored raw (inverse of genScaleFromRaw; the OEM's Pack). */
 function genRawFromScaled(f: GenField, disp: number): number {
-  if (f.step === 1 && (f.min ?? 0) > 0) return Math.round(disp);
-  if (f.step == null) return Math.round(disp);
-  return Math.round((disp - (f.min ?? 0)) / f.step);
+  if (GEN_SIGNED_BYTE.has(f.name)) { const v = Math.round(disp); return v < 0 ? v + 256 : v; }
+  if (GEN_LITERAL.has(f.name) || f.step == null) return Math.round(disp);
+  return Math.round(disp / f.step);
 }
+// MDCSYS_GRPID uses the OEM BCHSRConverter: stored = hex value × 16 (Spare-05: raw 0x0010 ⇔ OEM "001").
+const GEN_HEX_X16 = new Set(['MDCSYS_GRPID']);
 // RC_RADIOID (RC_SUBSCRIBERID @0xA2) is PACKED BCD like the contact Call ID, NOT binary. HW-proven
 // 2026-12-19: his "Massimo" radio stores 3221581 as 03 22 15 81 (MASSIMO.CTB says 3221581), and spare
 // radios written with BCD IDs 100-104 came up on-air with those IDs. The old binary read showed 52565377.
@@ -1833,7 +1845,7 @@ function settingsFromItems(items: MototrboItem[], fields: readonly GenField[], t
     if (f.type === 'String') value = rdU16Z(d, f.off, f.size);
     // HexU16: a 16-bit ID shown as fixed-width hex (MDC Primary/Group ID). Digit width = hex length
     // of the field's max (PRMID max 0xFFFF → 4 digits, GRPID max 0xFFF → 3).
-    else if (f.ftype === 'HexU16') value = rdU16(d, f.off).toString(16).toUpperCase().padStart((f.max ?? 0xffff).toString(16).length, '0');
+    else if (f.ftype === 'HexU16') value = (GEN_HEX_X16.has(f.name) ? rdU16(d, f.off) >> 4 : rdU16(d, f.off)).toString(16).toUpperCase().padStart((f.max ?? 0xffff).toString(16).length, '0');
     // RC_GUITPT (Talk Permit Tone) is a UI composite of two RAD_CFG bits: RC_TPTEN (byte1 b5, digital) +
     // RC_ANLGTPTEN (byte254 b1, analog). No flat field exists on Matrix — see mototrbo_tables.ts.
     else if (f.name === 'RC_GUITPT') value = ((d[1] >> 5) & 1) | (d.length > 254 ? (((d[254] >> 1) & 1) << 1) : 0);
@@ -1862,13 +1874,15 @@ function applySettings(items: MototrboItem[], edits: Record<string, number | str
         const s = String(v); const n = Math.min(s.length, max / 2);
         for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); d[f.off + i * 2] = (c >> 8) & 0xff; d[f.off + i * 2 + 1] = c & 0xff; }
       } else if (f.ftype === 'HexU16') {
-        wrU16(d, f.off, (parseInt(String(v), 16) || 0) & 0xffff);
+        { const hv = parseInt(String(v), 16) || 0; wrU16(d, f.off, (GEN_HEX_X16.has(f.name) ? hv << 4 : hv) & 0xffff); }
       } else if (f.name === 'RC_GUITPT') {
         // composite → RC_TPTEN (byte1 b5, digital = bit0 of value) + RC_ANLGTPTEN (byte254 b1, analog = bit1)
         const gv = Number(v) || 0;
         d[1] = (d[1] & ~(1 << 5)) | ((gv & 1) << 5);
         if (d.length > 254) d[254] = (d[254] & ~(1 << 1)) | (((gv >> 1) & 1) << 1);
       } else {
+        // Unchanged value → keep the radio's own bytes (a raw below Min displays as Min; re-encoding it would rewrite the byte).
+        if (genScaleFromRaw(f, genReadRaw(f, d)) === Number(v)) continue;
         genWriteRaw(f, d, genRawFromScaled(f, Number(v)));
       }
     }
@@ -2210,7 +2224,7 @@ export function applyOneTouch(items: MototrboItem[], slots: MototrboOneTouch[]):
   const by = new Map(slots.map((s) => [s.slot - 1, s] as const));
   return items.map((it) => {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ONETOUCH_TYPE || !by.has(it.id) || it.data.length < 10) return it;
-    const s = by.get(it.id)!; const d = it.data.slice();
+    const s = by.get(it.id)!; const d = Uint8Array.from(it.data);   // COPY — Buffer.slice() is a view (edits leaked into the diff baseline)
     d[0] = (d[0] & 0xc0) | (((s.callMode & 0x07) << 3) | (s.callType & 0x07));
     wrU32(d, 2, s.contactRef >>> 0); wrU32(d, 6, s.textRef >>> 0);
     if (s.channelRef !== undefined && d.length >= 14) wrU32(d, 10, s.channelRef >>> 0);   // OTC_HMREVTITEM
@@ -2237,7 +2251,7 @@ export function applyProgramKeys(items: MototrboItem[], keys: MototrboProgramKey
   const by = new Map(keys.map((k) => [k.key, k] as const));
   return items.map((it) => {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_PGK_TYPE || !by.has(it.id) || it.data.length < 8) return it;
-    const k = by.get(it.id)!; const d = it.data.slice();
+    const k = by.get(it.id)!; const d = Uint8Array.from(it.data);   // COPY — Buffer.slice() is a view
     d[0] = (d[0] & ~0x03) | (k.mode & 0x03);
     wrU32(d, 4, k.contactRef >>> 0);
     return { ...it, data: d };
@@ -2246,8 +2260,13 @@ export function applyProgramKeys(items: MototrboItem[], keys: MototrboProgramKey
 
 // ── Quick Text messages (QCK_TXT_MSG list @ 0x0FBB) ──
 // QTMSG_QCKTXTMSG @6 String(280) UTF-16 BE (after the 12-byte list header prefix). His one slot is empty.
+// Scan-list timings: OEM value = raw × step, shown no lower than Min (same rule as the settings fields).
+function scanHoldMs(raw: number): number { return Math.max(50, raw * 25); }
+function scanPrioMs(raw: number): number { return Math.max(750, raw * 250); }
 export const MOTOTRBO_QUICKTEXT_TYPE = 0x0fbb;
-const QUICKTEXT_STR_BASE = LIST_HDR_PREFIX + 6; // 18 — QTMSG_QCKTXTMSG UTF-16 BE region
+// QTMSG_QCKTXTMSG UTF-16 BE starts RIGHT AFTER the 12-byte list-header prefix. OEM-oracle audit 2026-12-22: Spare-05's
+// item bytes 12.. = "I am Hungry" (OEM .ctb), Massi read @18 and showed "m Hungry" (and wrote 6 bytes late).
+const QUICKTEXT_STR_BASE = LIST_HDR_PREFIX;
 export function quickTextFromItems(items: MototrboItem[]): string[] {
   const out: string[] = [];
   for (const it of items) {
@@ -2258,7 +2277,7 @@ export function quickTextFromItems(items: MototrboItem[]): string[] {
   }
   return out;
 }
-// Write-back: each Quick Text message is its OWN independent 0x0FBB item (string @18 UTF-16 BE); they are
+// Write-back: each Quick Text message is its OWN independent 0x0FBB item (string @12 UTF-16 BE); they are
 // NOT a chained list, so the parser just iterates them — we can overwrite / add / drop by id with no pointer
 // fixups. Existing items keep their exact bytes (only the string region is rewritten); new messages clone an
 // existing item as the record template (header + length) and take a fresh id. The item-diff write path
@@ -2274,7 +2293,8 @@ export function applyQuickText(items: MototrboItem[], messages: string[]): Motot
   let nextId = Math.max(-1, ...existing.map((e) => e.id)) + 1;
   msgs.forEach((msg, i) => {
     const base = existing[i] ? existing[i].data : template;
-    const data = base.slice();
+    const data = Uint8Array.from(base);   // COPY — live items are Buffers and Buffer.slice() is a VIEW: the edit leaked into
+    // lastTrboItems, so the write diff saw no change and quick-text edits were never written (found 2026-12-22, OEM-oracle write test)
     const id = existing[i] ? existing[i].id : nextId++;
     wrU16Z(data, QUICKTEXT_STR_BASE, data.length - QUICKTEXT_STR_BASE, msg);
     out.push({ part: 0x80, type: QT, id, data });

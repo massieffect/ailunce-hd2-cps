@@ -3990,6 +3990,9 @@ function trboTplCodeOpts(selHz: number): string {
 }
 const TRBO_SLOT_OPTS: [number, string][] = [[0, 'Slot 1'], [1, 'Slot 2']];
 const TRBO_CC_OPTS: [number, string][] = Array.from({ length: 16 }, (_, i) => [i, String(i)] as [number, string]);
+// Messaging Delay (CP_INTRPTMSGDLY): OEM FieldAttribute Min 60 / Max 510 / Step 30 ms; the radio stores the 4-bit step index
+// (raw 0 = 60 ms … 15 = 510 ms). OEM-oracle audit 2026-12-22: Spare-05 raw 0 ⇔ OEM .ctb "60". Was shown as raw 0–15 "ms".
+const TRBO_MSGDLY_OPTS: [number, string][] = Array.from({ length: 16 }, (_, i) => [i, String(60 + i * 30)]);
 const TRBO_TOT_OPTS: [number, string][] = [[0, 'Infinite (off)'], ...Array.from({ length: 33 }, (_, i) => [(i + 1) * 15, `${(i + 1) * 15} s`] as [number, string])];
 // TPL Frequency list = EXACTLY the OEM CP_RXTPLFREQINDEX_Lov / CP_TXTPLFREQINDEX_Lov: the 42 coded tones (same set as
 // the TPL Code list). The 8 uncoded EIA tones (159.8 …199.5) are NOT offered by the OEM for this radio.
@@ -4478,7 +4481,7 @@ function renderTrboContacts(contacts: Array<{ itemId: number; kind: string; name
       // are the standard-tone presets linked to the Tone freq cell on the same row).
       const cc = c as any;
       return `<td><select data-cf="qciiSysRef">${opts(ctQciiSysOpts(), (cc.qciiSysRef ?? 0) >>> 0)}</select></td>`
-        + `<td><select data-cf="revertRef">${opts(ctRevertOpts(), (cc.revertRef ?? 0x0000ffff) >>> 0)}</select></td>`
+        + `<td><select data-cf="revertRef">${opts(ctRevertOpts(), (cc.revertRef ?? 0) >>> 0)}</select></td>`
         + `<td><select data-cf="callFormat">${opts([[0, 'Two Tone'], [1, 'Long Tone']], cc.callFormat ?? 0)}</select></td>`
         + `<td class="num"><input type="number" min="288.5" max="3086.0" step="0.1" data-cf="toneAhz" data-qpair="A" value="${((c.toneA ?? 0) / 10).toFixed(1)}" style="width:90px"></td>`
         + `<td><select data-qcode="A">${qciiCodeOptions(c.toneA ?? 0)}</select></td>`
@@ -4552,7 +4555,8 @@ document.addEventListener('click', (e) => {
 });
 // Shared contact option lists (grid cells + contact page).
 function ctRevertOpts(): [number, string][] {
-  return ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch) => [(((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0), ch.name || '(unnamed)'] as [number, string]));   // OEM: plain names
+  // OEM AU_RVRTPERS_Lov / QU_RVRTPERS_Lov = { SELECTED: 0 } — no "None"; raw 0 IS "Selected" (OEM-oracle audit 2026-12-22).
+  return ([[0, 'Selected']] as [number, string][]).concat(trboChannels.map((ch) => [(((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0), ch.name || '(unnamed)'] as [number, string]));   // OEM: plain names
 }
 function ctQciiSysOpts(): [number, string][] { return ([[0, 'None']] as [number, string][]).concat(trboQciiSystems.map((x) => [(((0x0f9e << 16) | x.itemId) >>> 0), x.name || '#' + x.itemId] as [number, string])); }
 function ctMdcSysOpts(): [number, string][] { return ([[0, 'None']] as [number, string][]).concat(trboMdcSystems.map((x) => [(((0x0fcc << 16) | x.itemId) >>> 0), x.name || '#' + x.itemId] as [number, string])); }
@@ -4564,7 +4568,7 @@ function trboContactFormHtml(i: number): string {
   const c = trboContacts[i]; if (!c) return '';
   const nameRow = fieldRow('Contact Name', `<input type="text" maxlength="16" data-cf="name" value="${esc(c.name)}">`);
   const chRefOf = (ch: Record<string, any>) => ((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0;
-  const revertOpts = ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, n) => [chRefOf(ch), `${ch.name || '(unnamed)'}`] as [number, string]));
+  const revertOpts = ([[0, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, n) => [chRefOf(ch), `${ch.name || '(unnamed)'}`] as [number, string]));   // OEM: SELECTED = 0, no None
   const ring = fieldRow('Ring Style', `<select data-cf="ringType">${opts(Object.entries(CT_RING).map(([v, l]) => [Number(v), l]), c.ringType ?? 0)}</select>`);
   const txt = fieldRow('Text Message Alert Tone', `<select data-cf="txMsgAlertTone">${opts(Object.entries(CT_TXTALERT).map(([v, l]) => [Number(v), l]), c.txMsgAlertTone ?? 0)}</select>`);
   const rxTone = fieldRow('Call Receive Tone', `<span><input type="checkbox" data-cf="callRxTone"${c.callRxTone ? ' checked' : ''}></span>`);
@@ -4586,7 +4590,7 @@ function trboContactFormHtml(i: number): string {
     return `<div class="form4">
         ${fieldRow('Call ID (Hex)', hexSpin('data-cf="callIdHex"', callIdHex, 80))}
         ${fieldRow('MDC System', `<select data-cf="mdcSysRef">${opts(mdcOpts, (c.mdcSysRef ?? 0) >>> 0)}</select>`)}
-      </div>${expertBlock(nameRow + fieldRow('Call Type', `<select data-cf="anType">${opts(anOpts, c.anType ?? 1)}</select>`) + fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0x0000ffff) >>> 0)}</select>`))}`;
+      </div>${expertBlock(nameRow + fieldRow('Call Type', `<select data-cf="anType">${opts(anOpts, c.anType ?? 1)}</select>`) + fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0) >>> 0)}</select>`))}`;
   }
   if (c.kind === 'qcii') {
     const cfOpts = [[0, 'Two Tone'], [1, 'Long Tone']] as [number, string][];
@@ -4597,14 +4601,16 @@ function trboContactFormHtml(i: number): string {
     const tone = (lab: string, f: string, fx: number) => fieldRow(lab, `<span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><input type="number" min="288.5" max="3086.0" step="0.1" data-cf="${f}" class="qu-hz" value="${(fx / 10).toFixed(1)}" style="width:100px"><label style="margin:0">Code</label><select class="qu-code" style="min-width:70px">${qciiCodeOptions(fx)}</select></span>`);
     return `<div class="form4">
         ${fieldRow('Quik-Call II System', `<select data-cf="qciiSysRef">${opts(qsOpts, (c.qciiSysRef ?? 0) >>> 0)}</select>`)}
-        ${fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0x0000ffff) >>> 0)}</select>`)}
+        ${fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0) >>> 0)}</select>`)}
         ${fieldRow('Call Format', `<select data-cf="callFormat">${opts(cfOpts, c.callFormat ?? 0)}</select>`)}
         ${tone('Tone A Freq (Hz)', 'toneAhz', toneAfx)}
         ${tone('Tone B Freq (Hz)', 'toneBhz', toneBfx)}
       </div>${expertBlock(nameRow + fieldRow('Strip TPL/DPL', `<span><input type="checkbox" data-cf="stripTones"${c.stripTones ? ' checked' : ''}></span>`))}`;
   }
   // Digital
-  const ctOpts = [[1, 'Private Call'], [2, 'Group Call'], [0, 'All Call']] as [number, string][];
+  // OEM DU_CALLTYPE values (PCR.RadioFeatures.Consts): GRPCALL 1 / PRIVCALL 2 / DGTLALLSYSCALL 3 — the live read delivers these raw.
+  // (Was [1 Private, 2 Group, 0 All]: every live-read group contact showed as "Private Call" — OEM-oracle audit 2026-12-22.)
+  const ctOpts = [[1, 'Group Call'], [2, 'Private Call'], [3, 'All Call']] as [number, string][];
   const route = fieldRow('Route Type', `<select data-cf="routeType">${opts(Object.entries(CT_ROUTE).map(([v, l]) => [Number(v), l]), c.routeType ?? 0)}</select>`);
   return `<div class="form4">${callId}${route}</div>${expertBlock(nameRow + fieldRow('Call Type', `<select data-cf="callType">${opts(ctOpts, c.callType)}</select>`) + ring + txt + rxTone)}`;
 }
@@ -4958,7 +4964,7 @@ function renderTrboRxDetail(g: typeof trboRxGroups[number]): void {
   const inList = new Set(members);
   // RX group members are GROUP-type digital contacts (talkgroups), per the OEM rule. OEM IMG_0411 = dual list only;
   // the list name is edited in Expert View.
-  const pool = trboContacts.filter((c) => c.kind === 'digital' && c.callType === 2);
+  const pool = trboContacts.filter((c) => c.kind === 'digital' && c.callType === 1);   // DU_CALLTYPE GRPCALL = 1
   const byId = (id: number) => trboContacts.find((x) => x.kind === 'digital' && x.itemId === id);
   detail.innerHTML = trboDualHtml('rx', pool.filter((c) => !inList.has(c.itemId)).map((c) => [c.itemId, c.name || '(unnamed)']),
       members.map((id) => [id, esc(byId(id)?.name || '#' + id)])) +
@@ -6134,7 +6140,7 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
       ${fieldRow('Privacy Alias (Enh)', `<select data-tf="privacyAliasRef">${opts(trboPrivacyRefOpts(c), (c.privacyAliasRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('Allow Interruption', chk('allowInterrupt', c.allowInterrupt))}
       ${fieldRow('Data Call Confirmed', chk('devMedData', c.devMedData))}
-      ${fieldRow('Messaging Delay (ms)', `<input type="number" min="0" max="15" data-tf="intrptMsgDly" value="${c.intrptMsgDly}">`)}
+      ${fieldRow('Messaging Delay (ms)', `<select data-tf="intrptMsgDly">${opts(TRBO_MSGDLY_OPTS, c.intrptMsgDly)}</select>`)}
       ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
       ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('GNSS Revert', `<select data-tf="gpsRevertRef">${opts(trboGpsRevertRefOpts(c), (c.gpsRevertRef ?? 0) >>> 0)}</select>`)}

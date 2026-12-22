@@ -1195,6 +1195,38 @@ the OEM exe strings are in a compressed overlay, not minable):**
 Already 1:1 & validated vs screenshots: Basic Information, Setting, ID Setting, Channel grid (note VFO-A/VFO-B rows
 exist in OEM grid — our grid omits them = residual), Zone Information, Priority Contacts.
 
+## Motorola XPR 6550 — RUNNING-OEM ORACLE AUDIT (2026-12-22, MOTOTRBO CPS 16.0.828 under Wine on his Mac)
+The real Motorola CPS now runs on the Mac and READS a real radio (recipe: Claude memory `reference_mototrbo_cps_wine`;
+tools outside the repo: `~/massi-config/wine-gptk/` launcher + `trbo_relay.mts` USB relay, `~/massi-config/tools/trbo_oem_audit.mts`).
+Method: the OEM reads Spare-05 and saves a `.ctb` (= the OEM's own decode of every field); Massi reads the same radio live
+(`buildTrboReadPayload`, now `src/main/mototrbo_payload.ts`, the exact app decode) and the two are diffed field by field.
+Write side: Massi writes an edit, the OEM reads the radio, the OEM's value is checked; Spare-05 restored from backup after.
+**Fixed (all OEM-proven, `npm run verify` anchors added/updated):**
+- **DPL codes** were shown as raw (DPL 023 → "D019") and would have been written as digits (picking 023 wrote 027). Codec now
+  octal ⇔ digits (`dplFromRaw`/`dplToRaw`) = the OEM `CP_RXTXTDPLCD_Converter` (`Convert.ToInt32(v, 8)`).
+- **Scaled settings** (General/Accessories/Controls/Scan/DigSig/Phone/…): the old `min + raw×step` rule was wrong for 12 fields
+  (SIT 6000 vs OEM 5000, mic gains −14/−23 vs 6/7, Volume Offset −25 vs 0, Long Press 1250 vs 1000, Hang Time 1500 vs 1000…).
+  Now = the OEM converters: `MicGainConverter` fields are SIGNED bytes; TX-power fields literal (portable, tiered out);
+  everything else `raw × step`, shown ≥ Min. Proven both ways: Massi wrote −5 dB / SIT 3000 → OEM read −5 / 3000.
+  Unchanged fields keep their bytes on write. Scan-list Signaling Hold / Priority Sample had the same min-offset bug (fixed).
+- **MDC Group ID** stored ×16 (OEM `BCHSRConverter`): "010" → "001".
+- **Quick Text** string is at item byte 12, not 18 — Massi dropped 3 chars ("m Hungry") and wrote 6 bytes late. Proven both ways.
+- **Quick Text / One Touch / Programmable Button edits were NEVER written** from a live read: `Buffer.slice()` is a view, the
+  edit leaked into the diff baseline. Fixed (copies + the write handler snapshots the original bytes first).
+- **Digital contact Call Type** labels were swapped: the live read gives OEM `DU_CALLTYPE` (1 Group / 2 Private / 3 All) but the
+  form used 1 Private / 2 Group / 0 All, and the RX-group picker offered private contacts. Now OEM values everywhere.
+- **MDC/Quik-Call contact Revert Channel**: OEM `AU/QU_RVRTPERS_Lov` = { SELECTED: 0 } — no "None"; raw 0 was shown as "None".
+- **`.ctb` importer**: 16 channel fields were hard-coded (emphasis, RF AGC, audio enh, squelch level, in-call criteria,
+  ref freqs, signaling squelch, messaging delay, reverse burst, IF filter, …) → now read via the OEM `CP_*_Lov` values;
+  Cap+ RX-group members now full refs; call types / reverts per the OEM tables.
+- **Messaging Delay** shown as Motorola's 60–510 ms (step 30) choices, stored as the 4-bit step index.
+**Result:** every field VALUE in every section matches the OEM's decode of Spare-05. Remaining diffs: channel ORDER (and the
+option lists / zone positions derived from it — owner decision 2026-12-18: leave), telemetry (no storage on the portable),
+importer-only extras (MENU_HANGTM). **OPEN:** writing a channel DPL code (and Analog Mic Gain −3 with mic AGC on) makes the
+OEM's read offer a "device conversion" (it re-derives the codeplug and finds a difference). Massi's bytes equal the OEM's Pack
+(only the 2 DPL bytes change), so the OEM is normalizing something else — not yet identified. The OEM's own write is blocked
+here by the 20/25 kHz entitlement (Error #1233), so its behaviour for the same edit can't be compared on this Mac yet.
+
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 
 > 🔍 **2026-12-19 RE-AUDIT ROUNDS 1–4 (after v1.0.14; pre-v1.0.15, NOT yet released).** 60 OEM photos re-audited by

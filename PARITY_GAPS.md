@@ -422,6 +422,13 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   until test #6 is re-run on the GD with this flow (`TAG=hw7gd REAL=1 PHASE=test|restore`, `at878_hwtest5.mts`; its restore now
   writes the pre-test units back byte-for-byte + companions + key pass — dry run on the real-GD-seeded fake: BYTE-IDENTICAL). Data in
   `~/massi-config/cap/hw6gd/` (local only).
+- **GD HW TEST #7 (owner OK, 2026-12-22) — key pass PROVEN, one open problem, radio restored byte-identical:** with `gdKeyPass` +
+  the 3rd write-only session the **4 AES keys at 0x024C8000 survived the write** (verified) and Brightness (0x02500026) stuck. BUT
+  the DTMF Settings edit at 0x024C1080 read back all FF — the whole 0x024C1000–1FFF range (5-Tone/DTMF/2-Tone settings) is FF on
+  this GD before and after. In test #6 (no key pass) the same DTMF write DID stick, so the key-pass session (writes to 0x024C8000)
+  most likely clears 0x024C1000–1FFF on the GD. OPEN: GD DTMF/2-Tone/5-Tone settings writes are not reliable yet (next test idea:
+  put those regions' blocks in the 3rd session too, after the keys). Restore (pre-test units exact + companions + key pass) =
+  BYTE-IDENTICAL, keys kept. **GD writes stay disabled.** Data `~/massi-config/cap/hw7gd/` (local).
 - **Talk Alias (DONE):** GD dialog = **Send Talker Alias** (Off/On) + Alias Display Priority + Alias Data Format; Send = ext
   0x02501400 **+0x00** (GD CPS write capture: 0→1, nothing else in the element) — shown on the GD only (the D878 dialog has 2 fields).
 - **Friends List / Analog Address Book / 5Tone / 2Tone (Encode·Decode) / DTMF (M1–M16, Special Call):** same layouts as the D878

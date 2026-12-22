@@ -1519,8 +1519,19 @@ ipcMain.handle('codeplug:openMototrboCtb', async (_e, ctbPath?: string) => {
 // (used to load a sample .ctb into the build so screens can be compared to the OEM CPS side by side).
 ipcMain.handle('app:autoloadCtb', async () => ({ path: process.env.MASSI_AUTOLOAD_CTB || '', view: process.env.MASSI_AUTOLOAD_VIEW || '' }));
 
+// The radio restarts after every session END (35 s, and its USB port disappears for a few seconds): wait that out — showing it —
+// then look for the port with retries. Before this, a Read clicked right after a write failed with "no serial port found"
+// (GD app test 2026-12-22): the port lookup ran before AnytoneSession.open()'s own gap wait.
+async function anytonePortAfterGap(): Promise<ReturnType<typeof findRadioPort>> {
+  for (let left = AnytoneSession.gapLeft(); left > 0; left = AnytoneSession.gapLeft()) {
+    win?.webContents.send('read:progress', { phase: `waiting for the radio to restart (${Math.ceil(left / 1000)} s)`, done: 35000 - left, total: 35000 });
+    await new Promise((r) => setTimeout(r, Math.min(1000, left)));
+  }
+  for (let t = 0; t < 15; t++) { const h = findRadioPort(await SerialPort.list()); if (h) return h; await new Promise((r) => setTimeout(r, 2000)); }
+  return undefined;
+}
 ipcMain.handle('radio:readAnytone', async () => {
-  const hit = findRadioPort(await SerialPort.list());
+  const hit = await anytonePortAfterGap();
   if (!hit) return { ok: false, error: 'no serial port found — plug in the Anytone programming cable and set the radio to PROGRAM mode' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
@@ -1585,7 +1596,7 @@ ipcMain.handle('codeplug:importAnytoneCsv', async () => {
 });
 // Tool ▸ Boot Image / Standby BK Picture 1 / 2 — same addresses on the GD-AT10G (GD CPS v1.27 reads them identically); GD picture writes stay off (not HW-tested).
 ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: string, data?: number[]) => {
-  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  const hit = await anytonePortAfterGap(); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try {
@@ -1600,7 +1611,7 @@ ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: s
 });
 // Tool ▸ GPS Satellite Data Update (D878 only — the GD CPS has no such tool). rows → anytone_sat.encodeSatellites → OEM write sequence.
 ipcMain.handle('radio:anytoneSatellites', async (_e, rows: SatRow[]) => {
-  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  const hit = await anytonePortAfterGap(); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try {
@@ -1612,7 +1623,7 @@ ipcMain.handle('radio:anytoneSatellites', async (_e, rows: SatRow[]) => {
   } catch (e) { try { await s?.close(); } catch { /* ignore */ } return { ok: false, error: String((e as Error).message ?? e) }; }
 });
 ipcMain.handle('radio:readAnytoneUserDb', async () => {
-  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  const hit = await anytonePortAfterGap(); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try { s = await AnytoneSession.open(toCu(hit.path)); const users = await s.readUserDb((l, d, t) => win?.webContents.send('read:progress', { phase: `reading ${l}`, done: d, total: t }));
@@ -1622,7 +1633,7 @@ ipcMain.handle('radio:readAnytoneUserDb', async () => {
 ipcMain.handle('radio:writeAnytoneUserDb', async (_e, users: AnytoneUser[]) => {
   const lp = lastAnytone; if (!lp) return { ok: false, error: 'read the radio first' };
   if ((lp.model ?? '').includes('878S')) return { ok: false, error: 'The Digital Contact List write is not hardware-tested on the GD-AT10G yet, so it is disabled there. Use the GD CPS for the contact list.' };
-  const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
+  const hit = await anytonePortAfterGap(); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try { s = await AnytoneSession.open(toCu(hit.path)); const n = await s.writeUserDb(users, lp.model ?? '', (l, d, t) => win?.webContents.send('read:progress', { phase: `writing ${l}`, done: d, total: t }));
@@ -1632,7 +1643,7 @@ ipcMain.handle('radio:writeAnytoneUserDb', async (_e, users: AnytoneUser[]) => {
 ipcMain.handle('radio:writeAnytone', async (_e, payload: AnytoneWritePayload) => {
   const lp = lastAnytone;
   if (!lp) return { ok: false, error: 'read the Anytone first (need the baseline to write back)' };
-  const hit = findRadioPort(await SerialPort.list());
+  const hit = await anytonePortAfterGap();
   if (!hit) return { ok: false, error: 'no serial port found' };
   // ⛔ DISABLED 2026-12-21: a Massi write blanked parts of a real D878UV2 — the radio erases an 8 KB flash block when a write
   // re-enters it (or reads happen between writes); the OEM always rewrites whole regions in one ascending run. Writes stay off

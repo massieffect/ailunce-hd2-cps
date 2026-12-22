@@ -160,8 +160,10 @@ export class AnytoneSession {
    *  across processes (the app and the tools share this timestamp file). */
   static readonly END_GAP_MS = 35000;
   static readonly END_STAMP = join(tmpdir(), 'massi-anytone-last-end');
+  /** ms still to wait before a new session may open (0 = now). */
+  static gapLeft(): number { try { const t = Number(readFileSync(AnytoneSession.END_STAMP, 'utf8')); return Math.max(0, t + AnytoneSession.END_GAP_MS - Date.now()); } catch { return 0; } }
   static async open(path: string): Promise<AnytoneSession> {
-    try { const t = Number(readFileSync(AnytoneSession.END_STAMP, 'utf8')); const wait = t + AnytoneSession.END_GAP_MS - Date.now(); if (wait > 0) await sleep(wait); } catch { /* no previous END */ }
+    const wait = AnytoneSession.gapLeft(); if (wait > 0) await sleep(wait);
     return new Promise((resolve, reject) => {
       const port = new SerialPort({ path, baudRate: ANYTONE_BAUD, dataBits: 8, parity: 'none', stopBits: 1, rtscts: false, autoOpen: false });
       port.open((err) => (err ? reject(err) : resolve(new AnytoneSession(port))));

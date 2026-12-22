@@ -4678,6 +4678,17 @@ function applyCtField(c: typeof trboContacts[number], el: HTMLElement): void {
   else if (f === 'toneBhz') c.toneB = Math.round((parseFloat(v) || 0) * 10); // QU_TONEBTXFRE Hz → Hz×10
   else (c as any)[f] = parseInt(v, 10) || 0;
 }
+// OEM contact rules (DigitalCalls_* / CapacityPlusCalls_*, Matrix): Call ID is greyed for an All Call; Ring Style / Text Message
+// Alert Tone / Call Receive Tone need Route Type Regular (digital: or Broadcast); Call Receive Tone is also greyed by General ▸
+// Disable All Tones. Raw route: 0 Regular / 1 Option Board / 2 Non-IP Peripheral / 3 Broadcast.
+function trboApplyContactRules(scope: ParentNode, c: Record<string, any>): void {
+  const dig = c.kind === 'digital', cap = c.kind === 'capplus';
+  if (!dig && !cap) return;
+  const route = Number(c.routeType) || 0, allCall = Number(c.callType) === 3;
+  const routeOk = route === 0 || (dig && route === 3);
+  const st: Record<string, boolean> = { callId: allCall, ringType: !routeOk, txMsgAlertTone: !routeOk, callRxTone: !routeOk || trboGenSetting('RC_DISABLEALLT') !== 0 };
+  for (const [f, off] of Object.entries(st)) scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-cf="${f}"]`).forEach((el) => { el.disabled = off; });
+}
 // Tree contact node → inline OEM form page titled with the contact name; edits apply immediately (like the OEM).
 function renderTrboContactPage(i: number): void {
   const c = trboContacts[i]; if (!c) return;
@@ -4685,8 +4696,9 @@ function renderTrboContactPage(i: number): void {
   const sec = document.getElementById('view-trbo-ctpage'); if (!sec) return;
   sec.innerHTML = `<div class="trbo-title">${esc(c.name || '(unnamed)')}</div><div style="max-width:620px;margin:10px auto">${trboContactFormHtml(i)}</div>`;
   const touched = () => { trboContactsDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', `Edited contact "${c.name}" — ⬆ Write to send edits to the radio (backed up + verified)`); };
+  trboApplyContactRules(sec, c);
   sec.querySelectorAll<HTMLElement>('[data-cf]').forEach((el) => el.addEventListener('change', () => {
-    applyCtField(c, el); touched();
+    applyCtField(c, el); touched(); trboApplyContactRules(sec, c);
     if (el.dataset.cf === 'name') { const t = sec.querySelector('.trbo-title'); if (t) t.textContent = c.name || '(unnamed)'; renderTrboTree(); }
   }));
   wireQuCodes(sec, (hz) => { applyCtField(c, hz); touched(); });
@@ -4724,10 +4736,44 @@ function telChLabel(ref: number): string {
   return i >= 0 ? `${trboChannels[i].name || '(unnamed)'}` : `#${id}`;
 }
 function telOptLists() {
-  const chOpts = ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, idx) => [(((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0), `${ch.name || '(unnamed)'}`] as [number, string]));
+  const chOpts = ([[0, 'Selected']] as [number, string][])   /* OEM TEL_OTTRPIT_Lov: SELECTED = 0, no None (audit 2026-12-22) */.concat(trboChannels.map((ch, idx) => [(((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0), `${ch.name || '(unnamed)'}`] as [number, string]));
   const callOpts = ([[0, 'None']] as [number, string][]).concat(trboContacts.filter((c) => c.kind === 'digital').map((c) => [(((0x0fbe << 16) | (c.itemId & 0xffff)) >>> 0), c.name || '#' + c.itemId] as [number, string]));
   const textOpts = ([[0, 'None']] as [number, string][]).concat(trboQuickText.map((s, idx) => [(((0x0fbb << 16) | (idx & 0xffff)) >>> 0), s || `Message ${idx + 1}`] as [number, string]));
   return { chOpts, callOpts, textOpts };
+}
+// OEM TelemetryListItems_Internal rules (rows 0-2 = Telemetry Button 1-3, rows 3-5 = VIO 1-3). TEL_IOCONFIG values:
+// 0 None, 1 Voltage High, 2 Voltage Low, 3 Toggle, 4 Pulse, 5 Status, 6 Status w/ Text, 7 Query, 128/129/130 capable set/toggle/pulse.
+// Action_ValidItemValue: buttons allow {0,4,7,1,2,3}; VIOs allow {0,130,129,128,5,6,4,1,2,3}. "Passive value setters" reset a
+// greyed field to its default, which Massi mirrors so a greyed field never keeps a stale value (audit 2026-12-22).
+function telActionsFor(row: number, cur: number): [number, string][] {
+  const ok = row < 3 ? [0, 4, 7, 1, 2, 3] : [0, 130, 129, 128, 5, 6, 4, 1, 2, 3];
+  return TEL_ACTIONS.filter(([v]) => ok.includes(v) || v === cur);
+}
+function trboTelRuleState(t: { ioConfig: number; mode: number }, row: number): Record<string, boolean> {
+  const io = Number(t.ioConfig) || 0, mode = Number(t.mode) || 0, btn = row < 3, dig = mode === 1 || mode === 2;
+  const vioOk = io !== 0 && !(btn && io === 7) && !(!btn && [5, 6, 128, 129, 130].includes(io));
+  return {   // true = editable
+    pulseMs: io === 130 && !btn,                       // PulseTime_ms_Editable
+    mode: [1, 2, 3, 4, 5, 6, 7].includes(io),          // Mode_Editable
+    channelRef: btn && dig,                            // Channel_Editable
+    callRef: dig,                                      // Call_Editable
+    targetVio: vioOk,                                  // TargetVIO_Editable
+    textRef: io === 6,                                 // TextMessage_Editable
+  };
+}
+function trboApplyTelRules(scope: ParentNode, t: any, row: number): void {
+  const st = trboTelRuleState(t, row);
+  if (!st.mode && t.mode) t.mode = 0;                  // Mode_ValueSetter
+  if (!st.channelRef && t.channelRef) t.channelRef = 0;   // Channel_ValueSetter (→ Selected)
+  if (Number(t.mode) === 0 && t.callRef) t.callRef = 0;   // Call_ValueSetter
+  if (!st.targetVio && t.targetVio) t.targetVio = 0;   // TargetVIO_ValueSetter
+  if (!st.textRef && t.textRef) t.textRef = 0;         // TextMessage_ValueSetter
+  const st2 = trboTelRuleState(t, row);
+  for (const [f, on] of Object.entries(st2)) scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-tf="${f}"]`).forEach((el) => {
+    el.disabled = !on || (el as any).dataset.locked === '1';
+    if (f !== 'pulseMs' && 'value' in el) { const v = String((t as any)[f] >>> 0); if ((el as HTMLSelectElement).value !== v && Array.from((el as HTMLSelectElement).options ?? []).some((o) => o.value === v)) (el as HTMLSelectElement).value = v; }
+    if (f === 'pulseMs') (el as HTMLInputElement).style.visibility = on ? '' : 'hidden';   // OEM leaves the cell blank when not applicable
+  });
 }
 function renderTrboTelemetry(entries: typeof trboTelemetry): void {
   const rows = document.getElementById('telRows'); if (!rows) return;
@@ -4751,7 +4797,7 @@ function renderTrboTelemetry(entries: typeof trboTelemetry): void {
   rows.innerHTML = entries.length
     ? entries.map((t, i) => `<tr data-ti="${i}"><td>${esc(t.feature)}</td>
         <td><input type="text" maxlength="16" data-tf="desc" value="${esc(t.desc || '')}" style="width:120px"></td>
-        <td><select data-tf="ioConfig">${opts(TEL_ACTIONS, t.ioConfig)}</select></td>
+        <td><select data-tf="ioConfig">${opts(telActionsFor(i, t.ioConfig), t.ioConfig)}</select></td>
         <td class="num"><input type="number" min="200" max="50000" step="200" data-tf="pulseMs" value="${t.pulseMs ?? 0}" style="width:80px"></td>
         <td><select data-tf="mode">${opts(TEL_MODES, t.mode)}</select></td>
         <td><select data-tf="channelRef">${opts(chOpts, t.channelRef >>> 0)}</select></td>
@@ -4761,9 +4807,12 @@ function renderTrboTelemetry(entries: typeof trboTelemetry): void {
     : '<tr><td colspan="9" class="placeholder">Read the radio to list telemetry entries.</td></tr>';
   rows.querySelectorAll<HTMLTableRowElement>('tr[data-ti]').forEach((tr) => {
     const t = entries[parseInt(tr.dataset.ti!, 10)];
+    const ti = parseInt(tr.dataset.ti!, 10);
+    trboApplyTelRules(tr, t, ti);
     if (!writable) { tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-tf]').forEach((el) => { el.disabled = true; }); return; }
     tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-tf]').forEach((el) => el.addEventListener('change', () => {
       const f = el.dataset.tf!; if (f === 'desc') t.desc = el.value; else (t as any)[f] = parseInt(el.value, 10) >>> 0;
+      trboApplyTelRules(tr, t, ti);
       trboTelemetryDirty = true; ($('write') as HTMLButtonElement).disabled = false;
       setStatus('idle', `Edited ${t.feature} — ⬆ Write to send edits to the radio (backed up + verified)`);
     }));
@@ -4777,7 +4826,7 @@ function openTelModal(i: number): void {
   telDraftIdx = i;
   $('telmTitle').textContent = `${t.feature}`;
   const chRefOf = (ch: Record<string, any>) => ((0x0ffb << 16) | ((ch.itemId as number) & 0xffff)) >>> 0;
-  const chOpts = ([[0, 'None'], [0x0000ffff, 'Selected']] as [number, string][]).concat(trboChannels.map((ch, idx) => [chRefOf(ch), `${ch.name || '(unnamed)'}`] as [number, string]));
+  const chOpts = ([[0, 'Selected']] as [number, string][])   /* OEM TEL_OTTRPIT_Lov: SELECTED = 0, no None (audit 2026-12-22) */.concat(trboChannels.map((ch, idx) => [chRefOf(ch), `${ch.name || '(unnamed)'}`] as [number, string]));
   const dcRefOf = (c: { itemId: number }) => ((0x0fbe << 16) | (c.itemId & 0xffff)) >>> 0;
   const callOpts = ([[0, 'None']] as [number, string][]).concat(trboContacts.filter((c) => c.kind === 'digital').map((c) => [dcRefOf(c), c.name || '#' + c.itemId] as [number, string]));
   const qtRefOf = (idx: number) => ((0x0fbb << 16) | (idx & 0xffff)) >>> 0;
@@ -4928,7 +4977,7 @@ function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
        <label>Scan List Name</label><input id="scName" type="text" maxlength="16" value="${esc(s.name)}">
        <label>Channel Marker</label><span><input type="checkbox" id="scChanMarker"${s.channelMarker ? ' checked' : ''}></span>
        <label>Signaling Hold Time (ms)</label><input type="number" id="scSigHold" min="50" max="6375" step="25" value="${s.signalingHoldMs ?? 2000}">
-       <label>Priority Sample Time (ms)</label><input type="number" id="scPrioSamp" min="750" max="7750" step="250" value="${s.prioritySampleMs ?? 2000}">
+       <label>Priority Sample Time (ms)</label><input type="number" id="scPrioSamp" min="750" max="7750" step="250" value="${s.prioritySampleMs ?? 2000}"${(pri.p1 ?? -1) < 0 ? ' disabled title="OEM: needs a Priority 1 member (PrioritySampleTime_ms_Editable)"' : ''}>
      </div></div>`;
   const re = () => { trboDirtyLists(); const row = document.querySelector('#sclist .row.sel .c'); if (row) row.textContent = `${members.length} ch`; renderTrboScanDetail(s); (document.querySelector('#sclist .row.sel') as HTMLElement | null)?.classList.add('sel'); };
   (document.getElementById('scName') as HTMLInputElement).oninput = (e) => { s.name = (e.target as HTMLInputElement).value; trboDirtyLists(); const sp = document.querySelector('#sclist .row.sel span'); if (sp) sp.textContent = s.name || '(unnamed)'; };
@@ -5235,11 +5284,22 @@ function trboApplyQciiRules(scope: HTMLElement): void {
 // Digital Mic Gain only while Digital Mic AGC is OFF (AnalogMicGain_dB_MatPho_Editable / DigitalMicGain_dB_Mat_Editable).
 // A gain changed while AGC is on makes the OEM's next read offer a "device conversion" (seen 2026-12-22 on Spare-05).
 function trboApplyMicAgcRules(scope: HTMLElement): void {
-  const pairs: Array<[string, string]> = [['RC_INTMICAGCEN', 'RC_INTANLGFX'], ['RC_DGTLMICAGCEN', 'RC_IXTDIGFX']];
-  for (const [agc, gain] of pairs) {
-    const a = scope.querySelector<HTMLInputElement>(`[data-sf="${agc}"]`), g = scope.querySelector<HTMLInputElement>(`[data-sf="${gain}"]`);
-    if (a && g) g.disabled = a.checked;
-  }
+  // Value of a settings field: the control on THIS page if present (live edit), else the stored/edited value (other pages —
+  // e.g. the accessory mic gains depend on the AGC switches on General Settings).
+  const val = (n: string): number => { const el = scope.querySelector<HTMLInputElement>(`[data-sf="${n}"]`); if (el) return el.type === 'checkbox' ? (el.checked ? 1 : 0) : (Number(el.value) || 0); return trboGenSetting(n); };
+  const strVal = (n: string): string => { const el = scope.querySelector<HTMLInputElement>(`[data-sf="${n}"]`); if (el) return el.value; if (n in trboSettingsEdits) return String(trboSettingsEdits[n] ?? ''); return String(trboSettings.find((x) => x.name === n)?.value ?? ''); };
+  // [field(s) greyed, condition that GREYS them] — OEM GeneralSettings_Internal/_External + Accessories_External (Matrix).
+  const rules: Array<[string[], () => boolean]> = [
+    [['RC_INTANLGFX', 'RC_EXTANLGFX'], () => val('RC_INTMICAGCEN') !== 0],                                   // *MicGain_dB_*_Editable
+    [['RC_IXTDIGFX', 'RC_EXTDIGFX'], () => val('RC_DGTLMICAGCEN') !== 0],
+    [['SURC_CALLALTTNDUR', 'SURC_ARTSADBIDCTP', 'RC_CHCGCLKTNEN', 'SURC_TXTMSGALTTNDUR', 'RC_ESCALRTEN', 'RC_DIGCFIENABLE', 'RC_GUITPT'],
+      () => val('RC_DISABLEALLT') !== 0],                                                                      // CallAlertToneDuration / EscalertTone_Edit
+    [['RC_DMBATTSVROPEN'], () => val('RC_BATTERYSAVEPREEN') === 0],                                          // Receive_Edit
+    [['RC_DELPERSISLRRPREQ'], () => val('RC_SAVEPLRRPREQ') === 0],                                           // Delete_Editable
+    [['PSWD_PSWDDATA'], () => val('PSWD_RADIOLCEN') === 0],                                                  // Password_Editable
+    [['RC_CODEPLUGPASSWORDPOLICY'], () => strVal('RC_CPPASSWORD') === ''],                                   // CheckforPassword_Editable
+  ];
+  for (const [fields, grey] of rules) { const off = grey(); for (const f of fields) scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sf="${f}"]`).forEach((el) => { el.disabled = off; }); }
 }
 function trboApplyEmerRules(scope: HTMLElement): void {
   trboApplyQciiRules(scope);

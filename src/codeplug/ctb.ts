@@ -312,7 +312,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
     const textType = g(body, 'TEL_QTXTMSGITEMTYPE');
     const textRef = textType && textType !== 'NONE' ? (((0x0fbb << 16) | gi(body, 'TEL_QTXTMSGITEMID')) >>> 0) : 0;
     const chType = g(body, 'TEL_OTTRPITTYPE');
-    const channelRef = chType === 'SELECTED' ? 0x0000ffff : (chType && chType !== 'NONE' ? (((0x0ffb << 16) | gi(body, 'TEL_OTTRPITID')) >>> 0) : 0);
+    const channelRef = chType === 'SELECTED' ? 0 /* OEM TEL_OTTRPIT_Lov */ : (chType && chType !== 'NONE' ? (((0x0ffb << 16) | gi(body, 'TEL_OTTRPITID')) >>> 0) : 0);
     telemetry.push({ itemId: id, feature: TELEMETRY_FEATURES_CTB[id] ?? `Telemetry ${id + 1}`,
       desc: g(body, 'TEL_DESC') ?? '',
       ioConfig: mapTok(TEL_IOCONFIG_MAP, g(body, 'TEL_IOCONFIG'), 0, `telemetry ${id} action`),

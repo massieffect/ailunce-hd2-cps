@@ -1668,7 +1668,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('CTB telemetry: feature "Telemetry Button 1", desc VIOa, action PULSE(4), mode Digital(1), VIO1(1), pulse 1000ms, call ref 0x0FBE, channel Selected',
     (r as any).telemetry!.length === 1 && tel0.feature === 'Telemetry Button 1' && tel0.desc === 'VIOa'
     && tel0.ioConfig === 4 && tel0.mode === 1 && tel0.targetVio === 1 && tel0.pulseMs === 1000
-    && tel0.callRef === (((0x0fbe << 16) | 0) >>> 0) && tel0.channelRef === 0x0000ffff);
+    && tel0.callRef === (((0x0fbe << 16) | 0) >>> 0) && tel0.channelRef === 0 /* OEM TEL_OTTRPIT_Lov SELECTED = 0 */);
   const qc = r.contacts!.find((c: any) => c.kind === 'qcii') as any;
   check('CTB QCII contact: name, Two Tone, strip off, revert Selected, tones Hz×10 (2885/2965), QCII-sys ref + systems list',
     !!qc && qc.name === 'QcCall' && qc.callFormat === 0 && qc.stripTones === false && qc.revertRef === 0 /* OEM QU_RVRTPERS_Lov SELECTED = 0 */

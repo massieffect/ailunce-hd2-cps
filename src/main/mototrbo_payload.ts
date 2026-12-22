@@ -50,7 +50,7 @@ export async function buildTrboReadPayload(items: any[], serial: string): Promis
   ] };
   const payload = {
     ok: true, model: 'Motorola XPR 6550', channelCount: chans.length, channels: chans,
-    password: password ?? radioCfg?.cpsPassword ?? null,
+    password: password ?? (radioCfg?.cpsPassword || null)   /* no password = null, same as the .ctb import */,
     deviceInfo: { memoryUsage, serial, ...(lastProgrammedFromItems(items as any) ?? {}) },
     basicPrivacyAvailable: !!(await import('./mototrbo_keys.js')).loadBasicPrivacyTable(),
     radioName: radioCfg?.radioName ?? '', radioId: radioCfg?.radioId ?? 0, language: radioCfg?.language ?? '',

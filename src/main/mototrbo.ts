@@ -458,8 +458,9 @@ export function findPasswordBlock(items: IshItem[]): { salt: Buffer; hash: Buffe
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== 0x000a) continue;
     let blk: Buffer | null = null;
-    for (let off = 0; off + 60 <= it.data.length; off++) {
-      if (it.data.readUInt32BE(off) === 1) blk = it.data.subarray(off, off + 60);
+    const d = Buffer.isBuffer(it.data) ? it.data : Buffer.from(it.data);   // edited items are plain Uint8Array copies
+    for (let off = 0; off + 60 <= d.length; off++) {
+      if (d.readUInt32BE(off) === 1) blk = d.subarray(off, off + 60);
     }
     if (blk) return { salt: Buffer.from(blk.subarray(4, 28)), hash: Buffer.from(blk.subarray(28, 60)) };
   }

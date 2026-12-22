@@ -246,6 +246,16 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   codeplug-only (read / field-edit / structural write) over the RNDIS/XNL link; that is the whole feature.
   (The HD2 V3 MassiOS firmware patcher — `src/firmware/patch.ts` + `src/main/flash.ts` — is a SEPARATE,
   HW-proven, shipped feature and is untouched.)
+  ✅ **Both radios RECOVERED (2026-12-22) — root cause = the removed flasher.** It wrote app+DSP (R01.12.17) but
+  NOT the L2 bootloader (R02.04.00) or the "PHDR" software header table at 0x0C00E000 (the OEM updater writes all
+  of them together) → blank screen. Recovery was done from FlashZap (Emergency+PTT at power-on) with RE tools kept
+  OUTSIDE this repo (`~/massi-config/fzrecover/`, owner-approved write per step, full flash read-back before reset).
+  Spare-6 then booted but the normal-mode programming cable gave only a short tone (no "IMPRES (TM) Accessory", no
+  USB): cause = factory identity record **0x1011 byte +7** — R01.12.17 reads `byte & 3` (DeviceControlManager) and
+  Spare-6 had 0xa0 (→0) where Spare-05 has 0x03; set to 0x03 → cable recognized. ⚠ Earlier "hardware / clean the
+  contacts / dealer" conclusions were WRONG — when one radio works and another doesn't on identical firmware, diff
+  EVERY per-radio identity field and trace its reader before blaming hardware. Spare-6 then cloned as Spare-06 /
+  ID 106 + keys. Details: Claude memory `reference_mototrbo_firmware_update`. Massi still has NO flasher.
   ✅ **macOS full-speed USB link to the OLDER radio — SOLVED (2026-12-15).** His R01.06.10 unit enumerates its
   RNDIS interface at USB *full-speed* (0cad:1021) and macOS left it wedged pre-configuration — answers
   descriptors but STALLs SET_CONFIGURATION (`kUSBHostReturnPipeStalled` 0xe0005000). Fix is a single IOKit

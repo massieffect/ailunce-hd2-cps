@@ -134,6 +134,7 @@ export interface AnytoneCodeplug {
   rawAlarmExt: Buffer;           // 0x30 alarm extension baseline
   aprs: AnytoneAprs;
   rawAprs: Buffer;
+  rawAprsFilter: Buffer;          // 0x02501800 APRS Receive Filter (read like the OEM; exported in APRS.CSV)
   talkAlias: AnytoneTalkAlias;
   rawTalkAlias: Buffer;
   rawExt: Buffer;
@@ -487,6 +488,7 @@ export class AnytoneSession {
     const isGdModel = model.includes('878S');
     // GD CPS reads APRS +0x000–0x0FF and +0x200.. but never +0x100–0x1FF (Fix2–8 / text — no APRS page on the GD)
     const rawAprs = isGdModel ? await this.readRegionHoles(APRS_BASE, APRS_LEN, Array.from({ length: 16 }, (_, k) => 0x100 + k * 16)) : await this.readRegion(APRS_BASE, APRS_LEN);
+    const rawAprsFilter = await this.readRegion(0x02501800, 0x100);   // APRS Receive Filter (32 × [flag][call 6][SSID]) — OEM reads it (CSV-only, no dialog)
     const aprs = parseAnytoneAprs(rawAprs);
     const rawExt = await this.readRegion(EXT_SETTINGS_BASE, EXT_SETTINGS_LEN);
     const rawMasterId = isGdModel ? Buffer.alloc(MASTERID_LEN, 0xff) : await this.readRegion(MASTERID_BASE, MASTERID_LEN);   // GD CPS has no Master Id and never reads it
@@ -502,7 +504,7 @@ export class AnytoneSession {
     const settings = await this.readRegionHoles(SETTINGS_ADDR, SETTINGS_LEN, [0xf0, 0x630]);   // both OEMs skip +0xF0 and +0x630 (no field there)
     for (const z of zones) { z.aPos = settings.readUInt16LE(ZONE_A_OFF + z.index * 2); z.bPos = settings.readUInt16LE(ZONE_B_OFF + z.index * 2); }
 
-    return { model, firmware: this.firmware, channels, vfoChannels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, rawDtmfIdx, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
+    return { model, firmware: this.firmware, channels, vfoChannels, rawCh, rawChExt, contacts, rawCt, radioIds, rawRid, rawChBm, rawZsl: zslMap, rawGlBm, rawCtBm: cBitmap, contactsTotal, zones, rawZname, rawZlist, rawZoneHidden: zoneHiddenBm, groupLists, rawGl, scanLists, rawSl, settings, dtmf, rawDtmf, rawDtmfBm: dtmfMap, rawDtmfIdx, dtmfSettings, rawDtmfSet, twoTone, rawTwoTone, rawTwoToneBm: ttMap, twoToneDec, rawTwoToneDec, rawTwoToneDecBm: tdMap, twoToneSettings, rawTwoToneSet, fiveToneSettings, rawFiveToneSet, fiveTone, rawFiveTone, rawFiveToneBm: ftMap, fiveToneFns, rawFiveToneFns, roamCh, rawRoamCh, roamZone, rawRoamZone, encKeys, rawArc4, rawAes, basicEncCodes, rawBasicEnc, fmChannels, fmVfoMHz, rawFmRegion, rawFmBm: fmBitmap, rawFmScan, rawFmVfo, offsetFreqs, rawOffsetFreq, hotKeys, rawHotKey, quickCalls, rawQuickCall, sms, rawSms, rawSmsBm: smsBytemap, rawSmsIndex, statusMsgs, rawStatusMsg, rawStatusMsgBm, alarm, rawAlarm, rawAlarmExt, aprs, rawAprs, rawAprsFilter, talkAlias, rawTalkAlias, rawExt, masterId: parseAnytoneMasterId(rawMasterId), rawMasterId, gpsRoam: parseAnytoneGpsRoam(rawGpsRoam), rawGpsRoam, localInfo };
   }
 
   /**

@@ -160,5 +160,19 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
   if (at && at[1]) { const v = at[1].map((x) => num(x)); const keys = ['callToneMelody', 'idleToneMelody', 'resetToneMelody', 'callEndToneMelody', 'allCallToneMelody'];
     const m: Record<string, string> = {}; keys.forEach((k, gi) => { const p: string[] = []; for (let i = 0; i < 5; i++) p.push(`${v[gi * 10 + i * 2] ?? 0}:${Math.round((v[gi * 10 + i * 2 + 1] ?? 0) / 10)}`); m[k] = p.join(', '); });
     out.alertTones = m; }
+  // APRS.CSV → the APRS dialog model (Receive Filter / packet-type columns are CSV-only in the OEM and are kept as read).
+  const ap = rowsOf('APRS.CSV');
+  if (ap && ap[1] && cp.aprs) { const r = ap[1].slice(); const j = r.findIndex((x) => /^[^"]*"[^"]*$/.test(x));   // the OEM's missing comma: freq7"latDeg2
+    if (j >= 0) { const [x, y] = r[j].split('"'); r.splice(j, 1, x, y); }
+    const n = (i: number) => num(r[i]); const a = JSON.parse(JSON.stringify(cp.aprs));
+    a.manualTx = n(0); a.autoTx = n(1); a.roaming = n(2);
+    const fk = ['latDeg', 'latMin', 'latHund', 'south', 'lonDeg', 'lonMin', 'lonHund', 'west'];
+    fk.forEach((k, i) => { a.fixes[0][k] = n(4 + i); });
+    for (let i = 0; i < 8; i++) { const ch = n(12 + i * 4); a.reports[i] = { channel: ch ? ch - 1 : (cp.aprs.reports[i]?.channel >= 4000 ? cp.aprs.reports[i].channel : 4002), slot: n(13 + i * 4), tg: n(14 + i * 4), callType: n(15 + i * 4) }; }
+    a.repDelay = n(46); a.txTone = n(47); a.destCall = r[48] ?? ''; a.destSSID = n(49); a.srcCall = r[50] ?? ''; a.srcSSID = n(51); a.symbolTable = r[52] || ' '; a.symbol = r[53] || ' ';
+    a.path = r[54] ?? ''; a.text = r[55] ?? ''; a.txDelay = Math.round(n(57) / 20); a.subTone = n(58); a.ctcss = n(59); a.dcs = n(60); a.prewave = Math.round(n(61) / 10); a.power = n(62);
+    for (let i = 0; i < 8; i++) a.freqs[i] = n(168 + i);
+    for (let f = 1; f < 8; f++) fk.forEach((k, i) => { a.fixes[f][k] = n(176 + (f - 1) * 8 + i); });
+    out.aprs = a; }
   return { sections: out, warnings: warn };
 }

@@ -392,8 +392,11 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   VFO rows 4001/4002. Only deviation: DTMFEncode — the OEM 3.06 export prints Mk with M1's digits cut to Mk's
   length (OEM bug; Massi writes the real digits). AES/ARC4 export header-only like the OEM (keys read from a radio are masked
   "xxxxxxxx" by the OEM). ✅ **Tool ▸ Export BUILT** (D878 + GD menu): section checklist → folder; real-app E2E on the fake radio wrote 23 CSVs + exp.lst all
-  byte-identical to the OEM's Export All of the same codeplug. Still to do: APRS.CSV (231 cols) and OptionalSetting.CSV (offered
-  disabled) — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
+  byte-identical to the OEM's Export All of the same codeplug. ✅ **APRS.CSV** (231 cols, header verbatim with its two OEM quoting
+  bugs) = OEM on the real codeplug and on a synthetic one with every numeric APRS byte distinct; packet types POSITION…STATUS =
+  +0xA8 bits 0–7, OTHER = +0xA9 b0 (binary probe); Receive Filter from 0x02501800 (now read, as the OEM does); Fixed Location
+  Beacon / APRS TG / Call Type export as OEM constants 1/1/0 (no byte moves them). APRS import → encode reproduces the radio bytes
+  on 3 codeplugs. Still to do: OptionalSetting.CSV (offered disabled) — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
   and its header quoting is corrupt (`=2`, `VcallRpheader"SateLocalKind`), so byte-matching it means copying OEM bugs.
   Channel No. = radio slot + 1 (OEM-proven with a gap image; members pointing at a deleted channel print '').
 - ✅ **Tool ▸ Import BUILT** (`anytone_csv_import.ts`): folder of OEM .CSV files → every section found replaces the editor's

@@ -25,7 +25,7 @@ import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
 import type { AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
-import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, anytoneExpLst, ANYTONE_CSV_FILES } from '../codeplug/anytone_csv.js';
+import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, exportAnytoneAprs, anytoneExpLst, ANYTONE_CSV_FILES } from '../codeplug/anytone_csv.js';
 import { importAnytoneCsv } from '../codeplug/anytone_csv_import.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
@@ -1554,7 +1554,7 @@ ipcMain.handle('codeplug:exportAnytoneCsv', async (_e, files: string[], users?: 
   if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'cancelled' };
   const dir = res.filePaths[0];
   const all: Record<string, string> = { ...exportAnytoneLists(lp), 'Channel.CSV': exportAnytoneChannels(lp, lp.rawCh), 'HotKey_HotKey.CSV': exportAnytoneHotKeys(lp),
-    'AlertTone.CSV': exportAnytoneAlertTone(lp.settings, lp.rawExt), 'DigitalContactList.CSV': exportAnytoneUserDb(users ?? []) };
+    'AlertTone.CSV': exportAnytoneAlertTone(lp.settings, lp.rawExt), 'DigitalContactList.CSV': exportAnytoneUserDb(users ?? []), 'APRS.CSV': exportAnytoneAprs(lp.rawAprs, lp.rawAprsFilter) };
   const settingsDecoded = parseAnytoneSettings(lp.settings, lp.rawExt);
   Object.assign(all, exportAnytoneLists({ ...lp, settingsDecoded }));   // DTMF Encode needs the decoded M1–M16
   let n = 0; for (const f of files) { if (!all[f]) continue; writeFileSync(path.join(dir, f), all[f], 'latin1'); n++; }

@@ -13,6 +13,8 @@ import {
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { AnytoneSession } from '../main/anytone.js';
+import { encodeRT97 as rt97Enc, RT97_OEM_LEN } from '../codeplug/rt97.js';
+import { RT97_WRITE_RANGES } from '../main/rt97.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneOptionalSetting, importAnytoneOptionalSetting } from '../codeplug/anytone_csv.js';
@@ -2482,6 +2484,18 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('Anytone write companions (GD = GD CPS capture): AES bank unit + GPS, never 0x024C8000 (Massi GD AES bank)', gd.length === 64 && !gd.some(([a]) => a >= 0x024c8000 && a < 0x024cc000));
   let threw = false; try { AnytoneSession.companions([0x02500000], undefined).extra(new Map()); } catch { threw = true; }
   check('Anytone write companions: refuses a General write without GPS Roaming read', threw && AnytoneSession.companions([0x00800000], undefined).extra(new Map()).length === 0);
+}
+
+// ── RT97S vs the OEM RetevisCps RT97Cps (headless oracle 2026-12-21: decode 0 mismatches; delete + bitmaps byte-identical) ──
+{
+  const base = Buffer.alloc(0x3c0, 0xff); Buffer.from('P3118').copy(base, 0);
+  const ch = (num: number) => ({ num, rxMHz: 467.55, txMHz: 462.55, rxTone: { type: 'off' as const }, txTone: { type: 'off' as const }, highPower: true, narrow: true });
+  const a = rt97Enc(base, [1, 2, 3, 9].map(ch));
+  check('RT97 presence bitmaps 0x320/0x322 recomputed like the OEM (bit n-1 per programmed channel)', a.subarray(0x320, 0x324).toString('hex') === '07010701');
+  const b = rt97Enc(a, [1, 3, 9].map(ch));
+  check('RT97 delete = the OEM empty record (FF×12 00 00 10 00) + bit cleared', b.subarray(0x20, 0x30).toString('hex') === 'ff'.repeat(12) + '00001000' && b[0x320] === 0x05 && b[0x322] === 0x05);
+  const c = rt97Enc(a, [1, 2, 3, 9].map(ch), { tail: false, transit: false, keylock: false, squelch: 5, relayDelay: 0, embed1: 'ABC', embed2: '' });
+  check('RT97 Embedded Text zero-padded like the OEM; read/write = OEM range 0x000–0x33F only', c.subarray(0x300, 0x310).toString('hex') === '414243' + '00'.repeat(13) && RT97_OEM_LEN === 0x340 && JSON.stringify(RT97_WRITE_RANGES) === JSON.stringify([[0, 0x340]]));
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

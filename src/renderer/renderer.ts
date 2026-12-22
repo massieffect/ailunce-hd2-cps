@@ -300,8 +300,8 @@ const BF_SCODE: [number, string][] = Array.from({ length: 15 }, (_, i) => [i, St
 const DM32_PWS: [number, string][] = [[0, 'Low'], [1, 'Middle'], [2, 'High']];   // OEM CPS 1.45 channel dialog
 const DM32_BWS: [number, string][] = [[0, '12.5KHz'], [1, '25KHz']];   // OEM CPS 1.45 channel dialog
 // Retevis RT97S repeater: power Low(5W)/High(10W); bandwidth wide/narrow.
-const RT97_PWS: [number, string][] = [[0, 'Low (5W)'], [1, 'High (10W)']];
-const RT97_BWS: [number, string][] = [[0, 'Wide (25k)'], [1, 'Narrow (12.5k)']];
+const RT97_PWS: [number, string][] = [[0, 'Low'], [1, 'High']];          // OEM RetevisCps RT97 ChannelPowerList
+const RT97_BWS: [number, string][] = [[1, '12.5KHz'], [0, '25KHz']];         // OEM BandWidthList (this order)
 // RT97S settings schema (schema-driven settings page, shared renderer). This is the ENTIRE OEM
 // RetevisCps RT97 Setting page — 7 fields, nothing else (a GMRS repeater has no mic/VOX/DMR/battery/
 // display/Bluetooth). Dropdown option lists mirror the OEM exactly:
@@ -7281,8 +7281,8 @@ function rt97ModalBody(c: Channel): string {
   return `
     <div class="sec">Repeater Channel</div>
     <div class="form4">
-      ${fieldRow('Rx Freq [MHz]', `<select data-f="rxMHz">${rt97FreqOpts(GMRS_RPT_RX, c.rxMHz)}</select>`)}
-      ${fieldRow('Tx Freq [MHz]', `<select data-f="txMHz">${rt97FreqOpts(GMRS_RPT_TX, c.txMHz)}</select>`)}
+      ${fieldRow('Rx Freq[MHz]', `<select data-f="rxMHz">${rt97FreqOpts(GMRS_RPT_RX, c.rxMHz)}</select>`)}
+      ${fieldRow('Tx Freq[MHz]', `<select data-f="txMHz">${rt97FreqOpts(GMRS_RPT_TX, c.txMHz)}</select>`)}
       ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
       ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
       ${fieldRow('Band Width', `<select data-f="bwCode">${opts(RT97_BWS, c.bwCode)}</select>`)}

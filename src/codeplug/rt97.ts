@@ -9,12 +9,16 @@ export const RT97_CH_BASE = 0x0010;
 export const RT97_CH_LEN = 16;
 export const RT97_CHANNELS = 16;
 export const RT97_SETTINGS = 0x0330;
+/** The OEM (RetevisCps RT97Cps) reads and writes ONLY 0x000–0x33F (DataByteLen 832, 16-byte blocks); never touch 0x340+ (calibration). */
+export const RT97_OEM_LEN = 0x0340;
+/** Channel presence bitmaps (OEM GetAllInfo: bit n-1 set at 0x320 and 0x322 for every programmed channel). */
+export const RT97_BITMAP_A = 0x0320, RT97_BITMAP_B = 0x0322;
 
 // RT97S fixed GMRS repeater input (RX) frequencies; TX = RX − 5 MHz.
 export const RT97_RX_FREQS = [467.550, 467.575, 467.600, 467.625, 467.650, 467.675, 467.700, 467.725];
 export const RT97_OFFSET = 5.0;
-export const RT97_POWER: [number, string][] = [[0, 'Low (5W)'], [1, 'High (10W)']];
-export const RT97_BW: [number, string][] = [[0, 'Wide (25k)'], [1, 'Narrow (12.5k)']];
+export const RT97_POWER: [number, string][] = [[0, 'Low'], [1, 'High']];          // OEM ChannelPowerList
+export const RT97_BW: [number, string][] = [[1, '12.5KHz'], [0, '25KHz']];         // OEM BandWidthList (this order)
 
 // ---- frequency: lbcd, value//10 (10 Hz units). 467.550 MHz = digits 46755000 stored LE. ----
 function lbcdToMHz(b: Buffer, o: number): number {
@@ -71,8 +75,8 @@ function readAscii(img: Buffer, o: number, len: number): string {
   return s;
 }
 function writeEmbed(img: Buffer, o: number, text: string): void {
-  const t = (text || '').replace(/[^\x20-\x7e]/g, '').slice(0, RT97_EMBED_LEN);  // OEM pads unused with 0xff
-  for (let i = 0; i < RT97_EMBED_LEN; i++) img[o + i] = i < t.length ? t.charCodeAt(i) : 0xff;
+  const t = (text || '').replace(/[^\x20-\x7e]/g, '').slice(0, RT97_EMBED_LEN);  // OEM GetBytesByGB2312En(16): zero-padded (oracle 2026-12-21)
+  for (let i = 0; i < RT97_EMBED_LEN; i++) img[o + i] = i < t.length ? t.charCodeAt(i) : 0x00;
 }
 export interface RT97Settings { tail: boolean; transit: boolean; keylock: boolean; squelch: number; relayDelay: number; embed1: string; embed2: string; }
 export function parseRT97Settings(img: Buffer): RT97Settings {
@@ -95,13 +99,19 @@ export function encodeRT97(orig: Buffer, channels: RT97Channel[], settings?: RT9
   for (let n = 0; n < RT97_CHANNELS; n++) {
     const o = RT97_CH_BASE + n * RT97_CH_LEN;
     const c = byNum.get(n + 1);
-    if (!c) continue;
+    if (!c) {   // deleted (OEM: clearing Rx Freq empties the channel) → the OEM's empty record; untouched if it was already empty
+      if (img[o] !== 0xff) { img.fill(0xff, o, o + 12); img[o + 12] = 0; img[o + 13] = 0; img[o + 14] = 0x10; img[o + 15] = 0; }
+      continue;
+    }
     mhzToLbcd(c.rxMHz).copy(img, o);
     mhzToLbcd(c.txMHz).copy(img, o + 4);
     img.writeUInt16LE(encodeTone(c.rxTone) & 0xffff, o + 8);
     img.writeUInt16LE(encodeTone(c.txTone) & 0xffff, o + 10);
     img[o + 14] = (img[o + 14] & ~0x18) | ((c.highPower ? 1 : 0) << 4) | ((c.narrow ? 1 : 0) << 3);
   }
+  // presence bitmaps, recomputed like the OEM (bit set = channel has an Rx frequency)
+  for (const base of [RT97_BITMAP_A, RT97_BITMAP_B]) { img[base] = 0; img[base + 1] = 0; }
+  for (let n = 0; n < RT97_CHANNELS; n++) if (img[RT97_CH_BASE + n * RT97_CH_LEN] !== 0xff) for (const base of [RT97_BITMAP_A, RT97_BITMAP_B]) img[base + (n >> 3)] |= 1 << (n & 7);
   if (settings) {
     img[RT97_SETTINGS] = (img[RT97_SETTINGS] & ~0x01) | (settings.tail ? 1 : 0);
     img[RT97_SETTINGS + 1] = (img[RT97_SETTINGS + 1] & ~0x50) | ((settings.transit ? 1 : 0) << 6) | ((settings.keylock ? 1 : 0) << 4);

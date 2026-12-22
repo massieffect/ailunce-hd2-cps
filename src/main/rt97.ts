@@ -1,15 +1,15 @@
 // Retevis RT97S GMRS repeater serial protocol. Ported from CHIRP chirp/drivers/retevis_rt97s.py (GPL).
 // 9600 8N1. Enter: "PROGRAM"->0x06, 0x02->8B ident ("P3118..."), 0x06->0x06, 0x07->0x4E.
 // Read block: 'R'+addr(BE u16)+0x10 -> 'W'+addr+0x10+16B+checksum. Write: 'W'+addr+0x10+16B+checksum -> 0x06.
-// Exit: 'E'. Image = 0x03C0. Upload skips the 0x0350-0x036F calibration curve.
+// Exit: 'E' after a read (the OEM sends none after a write). Read/write = 0x000–0x33F only, like the OEM RetevisCps.
 
 import { SerialPort } from 'serialport';
-import { RT97_MEM_SIZE, rt97Checksum } from '../codeplug/rt97.js';
+import { RT97_MEM_SIZE, RT97_OEM_LEN, rt97Checksum } from '../codeplug/rt97.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const RT97_BAUD = 9600;
 export const RT97_BLOCK = 0x10;
-export const RT97_WRITE_RANGES: [number, number][] = [[0x0000, 0x0350], [0x0380, 0x03c0]];  // skip calibration
+export const RT97_WRITE_RANGES: [number, number][] = [[0x0000, RT97_OEM_LEN]];  // = the OEM write (52 blocks); calibration 0x350+ never touched
 
 export class RT97Session {
   private port: SerialPort;
@@ -69,7 +69,7 @@ export class RT97Session {
   async download(progress?: (done: number, total: number) => void): Promise<Buffer> {
     await this.enter();
     const img = Buffer.alloc(RT97_MEM_SIZE, 0xff);
-    for (let addr = 0; addr < RT97_MEM_SIZE; addr += RT97_BLOCK) { (await this.readBlock(addr)).copy(img, addr); progress?.(addr + RT97_BLOCK, RT97_MEM_SIZE); }
+    for (let addr = 0; addr < RT97_OEM_LEN; addr += RT97_BLOCK) { (await this.readBlock(addr)).copy(img, addr); progress?.(addr + RT97_BLOCK, RT97_OEM_LEN); }   // OEM read set: 0x000–0x33F only
     await this.exit();
     return img;
   }
@@ -78,7 +78,7 @@ export class RT97Session {
     const blocks: number[] = [];
     for (const [s, e] of RT97_WRITE_RANGES) for (let a = s; a < e; a += RT97_BLOCK) blocks.push(a);
     for (let i = 0; i < blocks.length; i++) { await this.writeBlock(blocks[i], img.subarray(blocks[i], blocks[i] + RT97_BLOCK)); progress?.(i + 1, blocks.length); }
-    await this.exit();
+    // the OEM sends no 'E' after a write (only after a read) — copy it
   }
   async close(): Promise<void> { await new Promise<void>((r) => this.port.close(() => r())); }
 }

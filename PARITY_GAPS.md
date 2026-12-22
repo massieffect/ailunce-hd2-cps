@@ -48,6 +48,18 @@ OEM RetevisCps has 3 RT97 pages (Channel/Setting/Info), all covered. Channel edi
 fields (RX/TX freq as GMRS-only dropdowns, RX/TX tone, bandwidth, power); grid hides DMR columns.
 Setting = 7 OEM fields, rendered up front. Info "Fre" band reset = Tool ▸ Reset to Factory GMRS
 Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his radio.
+**2026-12-21 OEM-ORACLE AUDIT** (the OEM's own `CpsHelper.Spec.RT97Cps` run headless: `~/massi-config/v3host/rt97oracle`,
+`decode <img> <json>` / `encode <json> <img>`; the RT97_setup210126 Setup Factory installer crashes in Wine, so RetevisCps = the oracle):
+decode of a 12-channel/all-tone-kinds/settings image = **0 mismatches**. Fixed: (1) Massi read AND wrote 0x340–0x3BF (CHIRP range,
+incl. calibration) — the OEM reads/writes only **0x000–0x33F** (52 × 16 B), now Massi too; (2) the OEM recomputes the channel
+**presence bitmaps 0x320/0x322** on every write, Massi never did (a Reset-to-Factory/added channel could be ignored) — now recomputed;
+(3) a deleted channel was never cleared on the radio — now the OEM empty record `FF×12 00 00 10 00` + bit cleared (byte-identical to
+the OEM's encode of "clear Rx Freq"); (4) Embedded Text is zero-padded (old comment said 0xFF); (5) Band Width / Power labels = OEM
+(`12.5KHz`,`25KHz` / `Low`,`High`; "Rx Freq[MHz]"). Protocol vs the OEM code (fake RT97 pty): read = PROGRAM,02,06,07,R×52,E;
+write = PROGRAM,02,06,07,W×52, **no E** (the OEM sends none after a write) — Massi now identical. By design: bytes with no field are
+preserved (the OEM zeroes them), never-used empty slots are left as read. Owner decisions kept: GMRS-only Rx/Tx dropdowns, Info
+"Fre" band → Tool ▸ Reset to Factory GMRS Channels (the OEM's Info page is a band selector 450–520/350–390/136–174/400–520 stored in
+header byte 5 bits 4–6 that clears all 16 channels). Not HW-tested since these fixes (radio not connected).
 
 ---
 

@@ -1,5 +1,6 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
+import { BFF8HP_SETTINGS_SCHEMA } from '../codeplug/bff8hp.js';
 import { DM32CsvContact, DM32_CSV_MAX_DEFAULT, dm32CsvToText, dm32CsvFromText } from '../codeplug/dm32_csvdb';
 import { parseTleFile, type SatRow } from '../codeplug/anytone_sat_tle';
 import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
@@ -1970,6 +1971,14 @@ function applyRadioModel() {
     v1Settings = { ...rt97Settings, keylock: 0 };                     // keylock number for the Manual/Auto dropdown
     settingsRadioLabel = 'Retevis RT97S';
     settingsRadioHint = 'Read the repeater to load its values, then edit and ⬆ Write.';
+    renderV1Settings();
+  }
+  // BF-F8HP: same rule — its settings schema renders at radio-select (defaults), values fill on Read.
+  if (bf) {
+    v1SettingsSchema = BFF8HP_SETTINGS_SCHEMA as unknown as V1SettingField[];
+    v1Settings = Object.fromEntries((BFF8HP_SETTINGS_SCHEMA as any[]).map((f) => [f.key, f.kind === 'bool' ? false : f.kind === 'ascii' ? '' : f.options ? f.options[0][0] : (f.min ?? 0)]));
+    settingsRadioLabel = 'Baofeng BF-F8HP';
+    settingsRadioHint = 'Read the radio to load its values, then edit and ⬆ Write.';
     renderV1Settings();
   }
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.

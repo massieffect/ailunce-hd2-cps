@@ -39,7 +39,7 @@ the sample XPR6550 `.ctb` has zero `CS_LANGPACK_*` nodes), so no numbers are eve
 - **Anytone optional-settings** (Screen Direction, Auto Power On, RX Way Select, Speaker Switch, Hand-Mic Key Brightness, Save Channel Parameter, TRF Enable, Scan Recovery Time): **confirmed ABSENT from qdmr** — need OEM-CPS RE or a radio capture.
 - **DM-32 Digital Emergency record:** our codec offsets CONFLICT with the confirmed spec (our HOT MIC @0x10 vs spec @0x0F; RX Dur / Auto-Emergency-Timer shifted). Needs HIS DM-32 connected to resolve before adding Revert Channel / Polite Retries / Auto Emergency Call.
 - **DM-32 Alert Tones / Analog Emergency / BDC1200 / Man Down / Bluetooth:** offsets DERIVED/"probably wrong"/unknown in the spec — need a fresh capture of his radio.
-- **BF-F8HP Power-On Message** text is at image 0x1828 (UV-5R aux block); our 0x1808 read doesn't include it — needs an aux-block read.
+- ~~**BF-F8HP Power-On Message** not read~~ — RESOLVED: the read includes the aux block (image 0x1948 bytes); CHIRP-oracle 2026-12-21 shows Power-On Message 1/2, firmware/6+ messages, TX limits and service squelch all equal to CHIRP's decode.
 
 ---
 
@@ -74,7 +74,7 @@ override, not radio data). Encoder: CHIRP set_memory/erase_memory vs Massi on th
 0 = Wide; (3) **DTMF Speed on/off** = CHIRP DTMFSPEED_LIST (50–2000 ms) instead of a raw number; (4) a **deleted channel was never
 cleared** (now record + name = FF like erase_memory); (5) **Add/Duplicate gave num 0 / the original's num** — channels are slot-addressed
 by num, so an added channel was never written and a copy shared the original's slot; now the first free slot (BF + RT97). Not HW-tested
-since (radio not connected).
+since (radio not connected). (6) The settings page rendered only after a Read — now at radio-select (standing rule), real-app checked.
 
 ---
 

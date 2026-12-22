@@ -355,6 +355,14 @@ fake radio (`at878_fakeradio.py` with `FAKE_IDENT=494438373853000000563130300000
   AES / Encryption Code pages, Analog pages, channel editor columns/dialog, Zone/Scan/Roaming dialogs, and the Tool menu (GD: Aprs
   Information Manager, Import, Export, Mode, eXtended, Firmware and Icon Update, Boot Image, Default Channel Information, Options,
   Standby BK Picture1/2, Zone Hide Operation, Channel Talker Alias Operation, export Data Conversion File).
+- **Tool ▸ Export / Import on the GD (DONE):** the GD CPS v1.27 Export All = 21 files (no OptionalSetting / AlertTone / AES /
+  ARC4); variants: Channel.CSV 52 columns with "Color Code" (no AnaAprsTxPath / ARC4 / ex_emg_kind / TxCC), APRS.CSV 176 columns (no
+  Fix2–8, no quoting bug, Fixed Location Beacon 1), 5Tone header "Encode Standard". Real-app E2E on the fake radio with the GD ident:
+  all 21 files + exp.lst byte-identical to the GD CPS export. GD import keeps the radio's values for columns the GD file lacks.
+- **Boot Image / Standby BK Picture1/2 on the GD:** the GD CPS reads the same addresses (0x02AC0000 / 0x02B00000 / 0x02B80000) — Read
+  enabled; Write refused like every GD write.
+- **Aprs Information Manager / export Data Conversion File:** the manager talks a separate `kaprs` command (not the programming
+  protocol) — needs a real radio with received packets to learn the reply; the .dcf is a D868UVE-V102 conversion image. Not built.
 - **GD writes stay DISABLED** until the two-session erase-safe write passes on a real GD (owner approval + GD connected).
 
 ## Anytone D878 + GD-AT10G — READ SET = the OEM's (2026-12-21)

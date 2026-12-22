@@ -1553,12 +1553,14 @@ ipcMain.handle('codeplug:exportAnytoneCsv', async (_e, files: string[], users?: 
   const res = await dialog.showOpenDialog(win!, { title: 'Export to folder', properties: ['openDirectory', 'createDirectory'] });
   if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'cancelled' };
   const dir = res.filePaths[0];
-  const all: Record<string, string> = { ...exportAnytoneLists(lp), 'Channel.CSV': exportAnytoneChannels(lp, lp.rawCh), 'HotKey_HotKey.CSV': exportAnytoneHotKeys(lp),
-    'AlertTone.CSV': exportAnytoneAlertTone(lp.settings, lp.rawExt), 'DigitalContactList.CSV': exportAnytoneUserDb(users ?? []), 'APRS.CSV': exportAnytoneAprs(lp.rawAprs, lp.rawAprsFilter), 'OptionalSetting.CSV': exportAnytoneOptionalSetting(lp.settings, lp.rawExt) };
+  const gd = (lp.model ?? '').includes('878S');   // GD-AT10G CPS v1.27 export = 21 files with GD column variants (byte-compared)
   const settingsDecoded = parseAnytoneSettings(lp.settings, lp.rawExt);
-  Object.assign(all, exportAnytoneLists({ ...lp, settingsDecoded }));   // DTMF Encode needs the decoded M1–M16
+  const all: Record<string, string> = { ...exportAnytoneLists({ ...lp, settingsDecoded }, gd), 'Channel.CSV': exportAnytoneChannels(lp, lp.rawCh, gd), 'HotKey_HotKey.CSV': exportAnytoneHotKeys(lp),
+    'DigitalContactList.CSV': exportAnytoneUserDb(users ?? []), 'APRS.CSV': exportAnytoneAprs(lp.rawAprs, lp.rawAprsFilter, gd) };
+  if (!gd) Object.assign(all, { 'AlertTone.CSV': exportAnytoneAlertTone(lp.settings, lp.rawExt), 'OptionalSetting.CSV': exportAnytoneOptionalSetting(lp.settings, lp.rawExt) });
+  else { delete all['AESEncryptionCode.CSV']; delete all['ARC4EncryptionCode.CSV']; }
   let n = 0; for (const f of files) { if (!all[f]) continue; writeFileSync(path.join(dir, f), all[f], 'latin1'); n++; }
-  writeFileSync(path.join(dir, 'exp.lst'), anytoneExpLst(), 'latin1');
+  writeFileSync(path.join(dir, 'exp.lst'), anytoneExpLst(gd), 'latin1');
   return { ok: true, dir, wrote: n };
 });
 // Tool ▸ Import (OEM CSV set): pick the folder of an OEM / Massi export; every known .CSV found replaces its section (anytone_csv_import).
@@ -1580,14 +1582,14 @@ ipcMain.handle('codeplug:importAnytoneCsv', async () => {
   if (sections.dtmfM || sections.alertTones) payload.settings = { ...payload.settings, ...(sections.dtmfM ?? {}), ...(sections.alertTones ?? {}) };
   return { ...payload, imported: Object.keys(sections), files: Object.keys(files), users: sections.users, warnings };
 });
-// Tool ▸ Boot Image / Standby BK Picture 1 / 2 (D878; GD addresses not yet verified against the GD CPS → refused there).
+// Tool ▸ Boot Image / Standby BK Picture 1 / 2 — same addresses on the GD-AT10G (GD CPS v1.27 reads them identically); GD writes stay off.
 ipcMain.handle('radio:anytonePicture', async (_e, op: 'read' | 'write', which: string, data?: number[]) => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };
   if (port?.isOpen) await new Promise<void>((r) => port!.close(() => r()));
   let s: AnytoneSession | null = null;
   try {
     s = await AnytoneSession.open(toCu(hit.path));
-    const id = await s.ident(); if (id.includes('878S')) { try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: false, error: 'GD-AT10G pictures are not verified yet.' }; }
+    const id = await s.ident(); if (id.includes('878S') && op === 'write') { try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: false, error: 'GD-AT10G writes are disabled until the erase-safe write is hardware-tested on a GD.' }; }   // GD CPS reads the same addresses (verified)
     const prog = (l: string, d: number, t: number) => win?.webContents.send('read:progress', { phase: `${op === 'read' ? 'reading' : 'writing'} ${l}`, done: d, total: t });
     if (op === 'read') { const buf = await s.readPicture(which, prog, true); try { await s.end(); } catch { /* ignore */ } await s.close(); return { ok: true, data: [...buf] }; }
     try { await s.end(); } catch { /* ignore */ } await s.close(); s = null;

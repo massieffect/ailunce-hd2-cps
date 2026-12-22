@@ -7377,7 +7377,8 @@ async function doAnyImport() {
 }
 function openAnyExport() {
   const list = $('anyExpList');
-  list.innerHTML = ANY_EXP_FILES.map((f) => `<label style="display:flex;gap:6px;align-items:center${ANY_EXP_PENDING.has(f) ? ';opacity:.45' : ''}"><input type="checkbox" data-expf="${f}"${ANY_EXP_PENDING.has(f) ? ' disabled' : ' checked'}>${f}${ANY_EXP_PENDING.has(f) ? ' <span class="muted" style="font-size:11px">(not yet)</span>' : ''}</label>`).join('');
+  const gdExp = currentRadioModel() === 'gdat10g';   // GD-AT10G CPS exports 21 files (no OptionalSetting / AlertTone / AES / ARC4)
+  list.innerHTML = ANY_EXP_FILES.filter((f) => !gdExp || !['OptionalSetting.CSV', 'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'].includes(f)).map((f) => `<label style="display:flex;gap:6px;align-items:center${ANY_EXP_PENDING.has(f) ? ';opacity:.45' : ''}"><input type="checkbox" data-expf="${f}"${ANY_EXP_PENDING.has(f) ? ' disabled' : ' checked'}>${f}${ANY_EXP_PENDING.has(f) ? ' <span class="muted" style="font-size:11px">(not yet)</span>' : ''}</label>`).join('');
   const boxes = () => Array.from(list.querySelectorAll<HTMLInputElement>('input[data-expf]:not([disabled])'));
   $('anyExpAll').onclick = () => boxes().forEach((b) => { b.checked = true; });
   $('anyExpNone').onclick = () => boxes().forEach((b) => { b.checked = false; });

@@ -70,7 +70,8 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
   // channels (scan-list refs resolved after the scan lists are known)
   const chRows = rowsOf('Channel.CSV'); const scanNameOf = new Map<number, string>();
   if (chRows) {
-    const g = col(chRows); const baseBy = new Map<number, any>(); for (const c of cp.channels ?? []) baseBy.set(c.index, c); for (const c of cp.vfoChannels ?? []) baseBy.set(c.index, c);
+    const g = col(chRows); const hasCol = new Set((chRows[0] ?? []).map((x) => x.trim()));   // GD-AT10G file: 52 cols, "Color Code"
+    const baseBy = new Map<number, any>(); for (const c of cp.channels ?? []) baseBy.set(c.index, c); for (const c of cp.vfoChannels ?? []) baseBy.set(c.index, c);
     const chans: any[] = []; const vfos: any[] = [];
     for (const r of chRows.slice(1)) {
       const no = num(g(r, 'No.')); if (!no) continue; const slot = no - 1; const base = baseBy.get(slot) ?? {};
@@ -86,7 +87,7 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
         contactIndex: ct ? ct.index : 0xffff, radioId: rd ? rd.index : (base.radioId ?? 0),
         admit: idx(mode === 0 || mode === 2 ? CH_BUSY : CH_ADMIT, g(r, 'Busy Lock/TX Permit')), squelchMode: idx(CH_SQL, g(r, 'Squelch Mode')),
         optSignal: idx(CH_OPT, g(r, 'Optional Signal')), dtmfID: num(g(r, 'DTMF ID'), 1) - 1, twoToneID: num(g(r, '2Tone ID'), 1) - 1, fiveToneID: num(g(r, '5Tone ID'), 1) - 1,
-        pttID: idx(CH_PTTID, g(r, 'PTT ID')), colorCode: num(g(r, 'RX Color Code')), slot2: g(r, 'Slot') === '2',
+        pttID: idx(CH_PTTID, g(r, 'PTT ID')), colorCode: num(g(r, hasCol.has('RX Color Code') ? 'RX Color Code' : 'Color Code')), slot2: g(r, 'Slot') === '2',
         scanListIndex: 0xff, rxGroupIndex: gl ? gl.index : 0xff, rxOnly: g(r, 'PTT Prohibit') === 'On', reverse: g(r, 'Reverse') === 'On',
         slotSuit: g(r, 'Slot Suit') === 'On', encEnhanced: g(r, 'AES Digital Encryption') === 'Enhanced Encryption', aesKeyIndex: aes === 'Off' ? 0 : num(aes),
         callConfirm: g(r, 'Call Confirmation') === 'On', talkaround: g(r, 'Talk Around(Simplex)') === 'On', workAlone: g(r, 'Work Alone') === 'On',
@@ -95,7 +96,9 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
         digAprsReportCh: num(g(r, 'Digital APRS Report Channel'), 1) - 1, freqCorrection: num(g(r, 'Correct Frequency[Hz]')), smsConfirm: g(r, 'SMS Confirmation') === 'On',
         excludeRoaming: g(r, 'Exclude channel from roaming') === '1', dmrMode: num(g(r, 'DMR MODE')), dataAckDisable: g(r, 'DataACK Disable') === '1',
         r5toneBot: num(g(r, 'R5toneBot')), r5toneEot: num(g(r, 'R5ToneEot')), autoScan: g(r, 'Auto Scan') === '1', anaAprsMute: g(r, 'Ana Aprs Mute') === '1',
-        talkerAlias: g(r, 'Send Talker Alias') === '1', arc4KeyIndex: num(g(r, 'ARC4')), extendEncType: num(g(r, 'ex_emg_kind')), txColorCode: num(g(r, 'TxCC')) };
+        talkerAlias: g(r, 'Send Talker Alias') === '1',
+        arc4KeyIndex: hasCol.has('ARC4') ? num(g(r, 'ARC4')) : (base.arc4KeyIndex ?? 0), extendEncType: hasCol.has('ex_emg_kind') ? num(g(r, 'ex_emg_kind')) : (base.extendEncType ?? 0),
+        txColorCode: hasCol.has('TxCC') ? num(g(r, 'TxCC')) : num(g(r, hasCol.has('RX Color Code') ? 'RX Color Code' : 'Color Code')) };   // GD file has no TxCC → TX CC = RX CC
       if (glName !== 'None' && !gl) warn.push(`channel ${no}: Receive Group List "${glName}" not found`);
       if (ctName && !ct) warn.push(`channel ${no}: contact "${ctName}" not found`);
       const sl = g(r, 'Scan List'); if (sl && sl !== 'None') scanNameOf.set(slot, sl);
@@ -174,7 +177,7 @@ export function importAnytoneCsv(cp: any, files: Record<string, string>): { sect
     a.repDelay = n(46); a.txTone = n(47); a.destCall = r[48] ?? ''; a.destSSID = n(49); a.srcCall = r[50] ?? ''; a.srcSSID = n(51); a.symbolTable = r[52] || ' '; a.symbol = r[53] || ' ';
     a.path = r[54] ?? ''; a.text = r[55] ?? ''; a.txDelay = Math.round(n(57) / 20); a.subTone = n(58); a.ctcss = n(59); a.dcs = n(60); a.prewave = Math.round(n(61) / 10); a.power = n(62);
     for (let i = 0; i < 8; i++) a.freqs[i] = n(168 + i);
-    for (let f = 1; f < 8; f++) fk.forEach((k, i) => { a.fixes[f][k] = n(176 + (f - 1) * 8 + i); });
+    if (r.length >= 176 + 7 * 8) for (let f = 1; f < 8; f++) fk.forEach((k, i) => { a.fixes[f][k] = n(176 + (f - 1) * 8 + i); });   // GD-AT10G file has no Fix2–8 columns
     out.aprs = a; }
   return { sections: out, warnings: warn };
 }

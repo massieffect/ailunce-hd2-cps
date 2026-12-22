@@ -16,13 +16,15 @@ export const ANYTONE_CSV_FILES = ['Channel.CSV', 'RadioIDList.CSV', 'Zone.CSV', 
   'HotKey_State.CSV', 'HotKey_HotKey.CSV', 'DigitalContactList.CSV', 'AutoRepeaterOffsetFrequencys.CSV', 'RoamingChannel.CSV', 'RoamingZone.CSV',
   'APRS.CSV', 'GPSRoaming.CSV', 'OptionalSetting.CSV', 'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'];
 
-export function anytoneExpLst(): string { return file([String(ANYTONE_CSV_FILES.length), ...ANYTONE_CSV_FILES.map((f, i) => `${i},"${f}"`)]); }
+/** GD-AT10G CPS v1.27 Export All = 21 files (no OptionalSetting / AlertTone / AES / ARC4), same order. */
+export const GD_CSV_FILES = ANYTONE_CSV_FILES.filter((f) => !['OptionalSetting.CSV', 'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'].includes(f));
+export function anytoneExpLst(gd = false): string { const L = gd ? GD_CSV_FILES : ANYTONE_CSV_FILES; return file([String(L.length), ...L.map((f, i) => `${i},"${f}"`)]); }
 
 const CALLTYPE = ['Private Call', 'Group Call', 'All Call'];
 const ALERT = ['None', 'Ring', 'Online Alert'];
 
 /** Export the list-type sections (everything except Channel / APRS / OptionalSetting / AlertTone, which have their own encoders). */
-export function exportAnytoneLists(cp: Cp): Record<string, string> {
+export function exportAnytoneLists(cp: Cp, gd = false): Record<string, string> {
   const out: Record<string, string> = {};
   const chBy = new Map<number, any>(); for (const c of cp.channels ?? []) chBy.set(c.index, c);
   const ctBy = new Map<number, any>(); for (const c of cp.contacts ?? []) ctBy.set(c.index, c);
@@ -72,7 +74,7 @@ export function exportAnytoneLists(cp: Cp): Record<string, string> {
   out['AutoRepeaterOffsetFrequencys.CSV'] = file([q(['No.', 'Offset Frequency']),
     ...(cp.offsetFreqs ?? []).map((m: number, i: number) => q([i + 1, m < 1 ? `${(Math.round(m * 1e5) / 100).toFixed(2)} KHz` : `${m.toFixed(5)} MHz`]))]);
   const FT_STD = ['ZVEI1', 'ZVEI2', 'ZVEI3', 'PZVEI', 'DZVEI', 'PDZVEI', 'CCIR1', 'CCIR2', 'PCCIR', 'EEA', 'EuroSignal', 'NATEL', 'MODAT', 'CCITT', 'EIA'];
-  out['5ToneEncode.CSV'] = file([q(['NO.', 'Encode ID', 'Encode/Decode Standard', 'Time Of Encode Tone[ms]', 'Name']),
+  out['5ToneEncode.CSV'] = file([q(['NO.', 'Encode ID', gd ? 'Encode Standard' : 'Encode/Decode Standard', 'Time Of Encode Tone[ms]', 'Name']),   // GD CPS header: "Encode Standard"
     ...(cp.fiveTone ?? []).map((f: any) => q([f.index + 1, String(f.id ?? '').toUpperCase(), FT_STD[f.standard] ?? String(f.standard), f.toneMs ?? 70, String(f.name ?? '').replace(/ +$/, '')]))]);   // NO. = slot
   out['2ToneEncode.CSV'] = file([q(['NO.', '1st Tone Frequency[Hz]', '2nd Tone Frequency[Hz]', 'Name']),
     ...(cp.twoTone ?? []).map((t: any) => q([t.index + 1, (t.toneA ?? 0).toFixed(1), (t.toneB ?? 0).toFixed(1), t.name]))]);   // NO. = slot
@@ -106,7 +108,7 @@ const CH_PTTID = ['Off', 'Start', 'End', 'Start&End'];
 const CH_APRS_TYPE = ['Off', 'Analog', 'Digital'];
 const CH_ANA_PTT = ['Off', 'Start Of Transmission', 'End Of Transmission'];
 
-export function exportAnytoneChannels(cp: Cp, rawCh?: Map<number, Buffer>): string {
+export function exportAnytoneChannels(cp: Cp, rawCh?: Map<number, Buffer>, gd = false): string {
   const ctBy = new Map<number, any>(); for (const c of cp.contacts ?? []) ctBy.set(c.index, c);
   const ridBy = new Map<number, any>(); for (const r of cp.radioIds ?? []) ridBy.set(r.index, r);
   const slBy = new Map<number, any>(); for (const s of cp.scanLists ?? []) slBy.set(s.index, s);
@@ -127,8 +129,11 @@ export function exportAnytoneChannels(cp: Cp, rawCh?: Map<number, Buffer>): stri
       c.freqCorrection ?? 0, ONOFF(c.smsConfirm), c.excludeRoaming ? 1 : 0, c.dmrMode ?? 0, c.dataAckDisable ? 1 : 0, c.r5toneBot ?? 0, c.r5toneEot ?? 0,
       c.autoScan ? 1 : 0, c.anaAprsMute ? 1 : 0, c.talkerAlias ? 1 : 0, 0, c.arc4KeyIndex ?? 0, c.extendEncType ? 1 : 0, c.txColorCode ?? c.colorCode]);   // ex_emg_kind = +0x3B b5
   };
-  const lines = [q(CH_HEAD), ...(cp.channels ?? []).map((c: any) => row(c, c.index + 1, c.name)),
-    ...(cp.vfoChannels ?? []).map((c: any, k: number) => row(c, 4001 + k, `Channel VFO ${k ? 'B' : 'A'}`))];
+  // GD-AT10G CPS: 52 columns (no AnaAprsTxPath / ARC4 / ex_emg_kind / TxCC) and "Color Code" for "RX Color Code"
+  const head = gd ? CH_HEAD.slice(0, 52).map((h) => (h === 'RX Color Code' ? 'Color Code' : h)) : CH_HEAD;
+  const cut = (line: string) => (gd ? line.split('","').slice(0, 52).join('","') + (line.split('","').length > 52 ? '"' : '') : line);
+  const lines = [q(head), ...(cp.channels ?? []).map((c: any) => cut(row(c, c.index + 1, c.name))),
+    ...(cp.vfoChannels ?? []).map((c: any, k: number) => cut(row(c, 4001 + k, `Channel VFO ${k ? 'B' : 'A'}`)))];
   return file(lines);
 }
 
@@ -176,7 +181,7 @@ export function exportAnytoneHotKeys(cp: Cp): string {
 const APRS_HEAD = "\"Manual TX Interval[s]\",\"APRS Auto TX Interval[s]\",\"Support For Roaming\",\"Fixed Location Beacon\",\"LatiDegree\",\"LatiMinInt\",\"LatiMinMark\",\"North or South\",\"LongtiDegree\",\"LongtiMinInt\",\"LongtiMinMark\",\"East or West Hemisphere\",\"channel1\",\"slot1\",\"Aprs Tg1\",\"Call Type1\",\"channel2\",\"slot2\",\"Aprs Tg2\",\"Call Type2\",\"channel3\",\"slot3\",\"Aprs Tg3\",\"Call Type3\",\"channel4\",\"slot4\",\"Aprs Tg4\",\"Call Type4\",\"channel5\",\"slot5\",\"Aprs Tg5\",\"Call Type5\",\"channel6\",\"slot6\",\"Aprs Tg6\",\"Call Type6\",\"channel7\",\"slot7\",\"Aprs Tg7\",\"Call Type7\",\"channel8\",\"slot8\",\"Aprs Tg8\",\"Call Type8\",\"APRS TG\",\"Call Type\",\"Repeater Activation Delay[ms]\",\"APRS TX Tone\",\"TOCALL\",\"TOCALL SSID\",\"Your Call Sign\",\"Your SSID\",\"APRS Symbol Table\",\"APRS Map Icon\",\"Digipeater Path\",\"Enter Your Sending Text\",\"Transmission Frequency [MHz]\",\"Transmit Delay[ms]\",\"Send Sub Tone\",\"CTCSS\",\"DCS\",\"Prewave Time[ms]\",\"Transmit Power\",\"Receive Filter1\",\"Call Sign1\",\"SSID1\",\"Receive Filter2\",\"Call Sign2\",\"SSID2\",\"Receive Filter3\",\"Call Sign3\",\"SSID3\",\"Receive Filter4\",\"Call Sign4\",\"SSID4\",\"Receive Filter5\",\"Call Sign5\",\"SSID5\",\"Receive Filter6\",\"Call Sign6\",\"SSID6\",\"Receive Filter7\",\"Call Sign7\",\"SSID7\",\"Receive Filter8\",\"Call Sign8\",\"SSID8\",\"Receive Filter9\",\"Call Sign9\",\"SSID9\",\"Receive Filter10\",\"Call Sign10\",\"SSID10\",\"Receive Filter11\",\"Call Sign11\",\"SSID11\",\"Receive Filter12\",\"Call Sign12\",\"SSID12\",\"Receive Filter13\",\"Call Sign13\",\"SSID13\",\"Receive Filter14\",\"Call Sign14\",\"SSID14\",\"Receive Filter15\",\"Call Sign15\",\"SSID15\",\"Receive Filter16\",\"Call Sign16\",\"SSID16\",\"Receive Filter17\",\"Call Sign17\",\"SSID17\",\"Receive Filter18\",\"Call Sign18\",\"SSID18\",\"Receive Filter19\",\"Call Sign19\",\"SSID19\",\"Receive Filter20\",\"Call Sign20\",\"SSID20\",\"Receive Filter21\",\"Call Sign21\",\"SSID21\",\"Receive Filter22\",\"Call Sign22\",\"SSID22\",\"Receive Filter23\",\"Call Sign23\",\"SSID23\",\"Receive Filter24\",\"Call Sign24\",\"SSID24\",\"Receive Filter25\",\"Call Sign25\",\"SSID25\",\"Receive Filter26\",\"Call Sign26\",\"SSID26\",\"Receive Filter27\",\"Call Sign27\",\"SSID27\",\"Receive Filter28\",\"Call Sign28\",\"SSID28\",\"Receive Filter29\",\"Call Sign29\",\"SSID29\",\"Receive Filter30\",\"Call Sign30\",\"SSID30\",\"Receive Filter31\",\"Call Sign31\",\"SSID31\",\"Receive Filter32\",\"Call Sign32\",\"SSID32\",\"POSITION\",\"MIC-E\",\"OBJECT\",\"ITEM\",\"MESSAGE\",\"WX REPORT\",\"NMEA REPORT\",\"STATUS REPORT\",\"OTHER\",\"Transmission Frequency\"0,\"Transmission Frequency\"1,\"Transmission Frequency\"2,\"Transmission Frequency\"3,\"Transmission Frequency\"4,\"Transmission Frequency\"5,\"Transmission Frequency\"6,\"Transmission Frequency\"7\"LatiDegree1\",\"LatiMinInt1\",\"LatiMinMark1\",\"North or South1\",\"LongtiDegree1\",\"LongtiMinInt1\",\"LongtiMinMark1\",\"East or West Hemisphere1\",\"LatiDegree2\",\"LatiMinInt2\",\"LatiMinMark2\",\"North or South2\",\"LongtiDegree2\",\"LongtiMinInt2\",\"LongtiMinMark2\",\"East or West Hemisphere2\",\"LatiDegree3\",\"LatiMinInt3\",\"LatiMinMark3\",\"North or South3\",\"LongtiDegree3\",\"LongtiMinInt3\",\"LongtiMinMark3\",\"East or West Hemisphere3\",\"LatiDegree4\",\"LatiMinInt4\",\"LatiMinMark4\",\"North or South4\",\"LongtiDegree4\",\"LongtiMinInt4\",\"LongtiMinMark4\",\"East or West Hemisphere4\",\"LatiDegree_21\",\"LatiMinInt_21\",\"LatiMinMark_21\",\"North or South_21\",\"LongtiDegree_21\",\"LongtiMinInt_21\",\"LongtiMinMark_21\",\"East or West Hemisphere_21\",\"LatiDegree_22\",\"LatiMinInt_22\",\"LatiMinMark_22\",\"North or South_22\",\"LongtiDegree_22\",\"LongtiMinInt_22\",\"LongtiMinMark_22\",\"East or West Hemisphere_22\",\"LatiDegree_23\",\"LatiMinInt_23\",\"LatiMinMark_23\",\"North or South_23\",\"LongtiDegree_23\",\"LongtiMinInt_23\",\"LongtiMinMark_23\",\"East or West Hemisphere_23\"";
 const bcd4v = (b: Buffer, o: number) => { let v = 0; for (let i = 0; i < 4; i++) { const x = b[o + i], hi = x >> 4, lo = x & 15; if (hi > 9 || lo > 9) return 0; v = v * 100 + hi * 10 + lo; } return v; };
 const zs = (b: Buffer, o: number, n: number) => { let s = ''; for (let i = 0; i < n; i++) { const c = b[o + i]; if (c === 0 || c === 0xff) break; s += String.fromCharCode(c); } return s; };
-export function exportAnytoneAprs(r: Buffer, filt?: Buffer): string {
+export function exportAnytoneAprs(r: Buffer, filt?: Buffer, gd = false): string {
   const v: Array<string | number> = [r[0x0a], r[0x0b], r[0x78] & 1, 0];   // Fixed Location Beacon: OEM constant — 1 before its Optional Setting dialog has loaded, 0 after (Massi = the loaded state)
   for (const o of [0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15]) v.push(r[o]);
   for (let i = 0; i < 8; i++) { const ch = r.readUInt16LE(0x40 + 2 * i); v.push(ch < 4000 ? ch + 1 : 0, r[0x79 + i] & 3, bcd4v(r, 0x50 + 4 * i), r[0x70 + i]); }
@@ -186,6 +191,7 @@ export function exportAnytoneAprs(r: Buffer, filt?: Buffer): string {
   for (let k = 0; k < 9; k++) v.push(k < 8 ? (r[0xa8] >> k) & 1 : r[0xa9] & 1);   // packet types POSITION…STATUS = +0xA8 bits 0–7, OTHER = +0xA9 bit0 (binary probe)
   const freqs = Array.from({ length: 8 }, (_, i) => String(bcd4v(r, 0xac + 4 * i) / 1e5));
   const fix: number[] = []; for (let i = 0; i < 7; i++) for (const o of [0xcd, 0xd4, 0xdb, 0xe2, 0xe9, 0xf0, 0xf7, 0xfe]) fix.push(r[o + i]);
+  if (gd) { v[3] = 1; return file([APRS_HEAD.slice(0, APRS_HEAD.indexOf('"LatiDegree1"')), q(v) + ',' + q(freqs)]); }   // GD CPS: no Fix2–8 columns; Fixed Location Beacon stays 1
   const head = q(v) + ',' + q(freqs.slice(0, 7)) + ',"' + freqs[7] + '""' + fix[0] + '",' + q(fix.slice(1));
   return file([APRS_HEAD, head]);
 }

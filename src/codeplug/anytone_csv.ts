@@ -27,14 +27,15 @@ export function exportAnytoneLists(cp: Cp): Record<string, string> {
   const chBy = new Map<number, any>(); for (const c of cp.channels ?? []) chBy.set(c.index, c);
   const ctBy = new Map<number, any>(); for (const c of cp.contacts ?? []) ctBy.set(c.index, c);
   const chName = (i: number) => chBy.get(i)?.name ?? '';
-  const members = (idx: number[]) => [idx.map(chName).join('|'), idx.map((i) => f5(chBy.get(i)?.rxMHz ?? 0)).join('|'), idx.map((i) => f5(chBy.get(i)?.txMHz ?? 0)).join('|')];
+  const fq = (i: number, k: 'rxMHz' | 'txMHz') => (chBy.has(i) ? f5(chBy.get(i)[k]) : '');   // a member pointing at a deleted channel prints '' (OEM)
+  const members = (idx: number[]) => [idx.map(chName).join('|'), idx.map((i) => fq(i, 'rxMHz')).join('|'), idx.map((i) => fq(i, 'txMHz')).join('|')];
 
   out['RadioIDList.CSV'] = file([q(['No.', 'Radio ID', 'Name']), ...(cp.radioIds ?? []).map((r: any, i: number) => q([i + 1, r.id, r.name]))]);
 
   out['Zone.CSV'] = file([q(['No.', 'Zone Name', 'Zone Channel Member', 'Zone Channel Member RX Frequency', 'Zone Channel Member TX Frequency', 'A Channel',
     'A Channel RX Frequency', 'A Channel TX Frequency', 'B Channel', 'B Channel RX Frequency', 'B Channel TX Frequency', 'Zone Hide ']),
   ...(cp.zones ?? []).map((z: any, i: number) => { const m: number[] = z.members ?? []; const a = m[z.aPos ?? 0], b = m[z.bPos ?? 0];
-    const one = (k: number | undefined) => (k === undefined ? ['', '', ''] : [chName(k), f5(chBy.get(k)?.rxMHz ?? 0), f5(chBy.get(k)?.txMHz ?? 0)]);
+    const one = (k: number | undefined) => (k === undefined ? ['', '', ''] : [chName(k), fq(k, 'rxMHz'), fq(k, 'txMHz')]);
     return q([i + 1, z.name, ...members(m), ...one(a), ...one(b), z.hidden ? 1 : 0]); })]);
 
   out['TalkGroups.CSV'] = file([q(['No.', 'Radio ID', 'Name', 'Call Type', 'Call Alert']),
@@ -55,7 +56,7 @@ export function exportAnytoneLists(cp: Cp): Record<string, string> {
     ...(cp.quickCalls ?? []).map((k: any, i: number) => q([i + 1, ['Off', 'DTMF', '2Tone', '5Tone'][k.opType] ?? 'Off', k.callId === 0xff || !k.opType ? 'Off' : String(k.callId + 1)]))]);   // Call ID = 1-based list number (0xFF = Off), as the OEM page
   out['HotKey_State.CSV'] = file([q(['No.', 'State Content']), ...(cp.statusMsgs ?? []).map((t: string, i: number) => (t ? q([i + 1, t]) : '')).filter(Boolean)]);   // No. = slot
 
-  const pri = (v: number) => (v === 0xffff || v === undefined ? ['Off', '', ''] : v === 0 ? ['Current Channel', '', ''] : [chName(v - 1), f5(chBy.get(v - 1)?.rxMHz ?? 0), f5(chBy.get(v - 1)?.txMHz ?? 0)]);
+  const pri = (v: number) => (v === 0xffff || v === undefined ? ['Off', '', ''] : v === 0 ? ['Current Channel', '', ''] : [chName(v - 1), fq(v - 1, 'rxMHz'), fq(v - 1, 'txMHz')]);
   const PRISEL = ['Off', 'Priority Channel Select1', 'Priority Channel Select2', 'Priority Channel Select1 + Priority Channel Select2'];
   const REVERT = ['Selected', 'Selected + TalkBack', 'Priority Channel Select1', 'Priority Channel Select2', 'Last Called', 'Last Used', 'Priority Channel Select1 + TalkBack', 'Priority Channel Select2 + TalkBack'];
   const s10 = (v: number) => ((v ?? 0) / 10).toFixed(1);
@@ -126,7 +127,7 @@ export function exportAnytoneChannels(cp: Cp, rawCh?: Map<number, Buffer>): stri
       c.freqCorrection ?? 0, ONOFF(c.smsConfirm), c.excludeRoaming ? 1 : 0, c.dmrMode ?? 0, c.dataAckDisable ? 1 : 0, c.r5toneBot ?? 0, c.r5toneEot ?? 0,
       c.autoScan ? 1 : 0, c.anaAprsMute ? 1 : 0, c.talkerAlias ? 1 : 0, 0, c.arc4KeyIndex ?? 0, c.extendEncType ? 1 : 0, c.txColorCode ?? c.colorCode]);   // ex_emg_kind = +0x3B b5
   };
-  const lines = [q(CH_HEAD), ...(cp.channels ?? []).map((c: any, i: number) => row(c, i + 1, c.name)),
+  const lines = [q(CH_HEAD), ...(cp.channels ?? []).map((c: any) => row(c, c.index + 1, c.name)),
     ...(cp.vfoChannels ?? []).map((c: any, k: number) => row(c, 4001 + k, `Channel VFO ${k ? 'B' : 'A'}`))];
   return file(lines);
 }

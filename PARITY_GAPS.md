@@ -394,8 +394,17 @@ D878 decode of the real backup: identical before/after. Struct harness byte-iden
   "xxxxxxxx" by the OEM). ✅ **Tool ▸ Export BUILT** (D878 + GD menu): section checklist → folder; real-app E2E on the fake radio wrote 23 CSVs + exp.lst all
   byte-identical to the OEM's Export All of the same codeplug. Still to do: APRS.CSV (231 cols) and OptionalSetting.CSV (offered
   disabled) — the OEM's OptionalSetting export writes 0 for most General fields (TOT/SQL/Step/Mic show 0 where the radio has 4/1/5/2)
-  and its header quoting is corrupt (`=2`, `VcallRpheader"SateLocalKind`), so byte-matching it means copying OEM bugs; then Tool ▸
-  Import. GD CPS export format not yet compared (assumed = D878 3.06).
+  and its header quoting is corrupt (`=2`, `VcallRpheader"SateLocalKind`), so byte-matching it means copying OEM bugs.
+  Channel No. = radio slot + 1 (OEM-proven with a gap image; members pointing at a deleted channel print '').
+- ✅ **Tool ▸ Import BUILT** (`anytone_csv_import.ts`): folder of OEM .CSV files → every section found replaces the editor's
+  (radio baseline unchanged; ⬆ Write sends them). Names resolved like the OEM format (Contact + TG ID, Radio ID / Scan List / RX
+  Group names, members by name + RX/TX). export→import→export byte-identical on 5 real/probe codeplugs (+ verify anchor).
+  Real-app E2E vs the OEM: same edited folder imported by both + written to the fake radio → contacts (new TG), radio IDs, new
+  scan list, SMS, FM, roaming, status, GPS roaming, VFO A/B decode identical. Deliberate differences: the OEM import TRIMS names
+  (" Kingman GMRS" → "Kingman GMRS", then it can't match that zone member and drops it) and rebuilds channel records from defaults
+  (zeroes don't-care bytes); Massi keeps names exactly and keeps bytes the CSV doesn't carry. The OEM's "Import From File List"
+  silently skipped Channel.CSV in that run (its single-file channel import works). Not imported yet: HotKey_* / AlertTone / AES /
+  ARC4 files. GD CPS export format not yet compared (assumed = D878 3.06).
 - **Tool menu (D878 OEM 3.06):** Aprs Information Manager (downloads received APRS packets from the radio — live tool), Import,
   Export (25-CSV set), Mode (CPS name/freq uniqueness + Blind Mode — CPS-side), eXtended (contact-list columns — CPS-side), Firmware
   and Icon Update, Boot Image, Default Channel Information ✅, Options (Annex: GPS/Bluetooth/500 Hours/APRS/Analog APRS — CPS-side,

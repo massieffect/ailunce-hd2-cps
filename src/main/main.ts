@@ -25,7 +25,8 @@ import { AnytoneSession, type AnytoneCodeplug } from './anytone.js';
 import { planAnytoneWrite, type AnytoneWritePayload } from './anytone_plan.js';
 import type { AnytoneUser } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
-import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, anytoneExpLst } from '../codeplug/anytone_csv.js';
+import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneHotKeys, exportAnytoneAlertTone, exportAnytoneUserDb, anytoneExpLst, ANYTONE_CSV_FILES } from '../codeplug/anytone_csv.js';
+import { importAnytoneCsv } from '../codeplug/anytone_csv_import.js';
 import { parseRdt } from '../codeplug/rdt.js';
 import {
   encodeAnytoneChannel, encodeAnytoneChannelExt, CHANNEL_EXT_OFFSET, encodeAnytoneContact, encodeAnytoneRadioId,
@@ -1438,7 +1439,20 @@ ipcMain.handle('codeplug:saveDM32', async (_e, payload: DM32Edits) => {
 });
 
 // ---- Anytone D878UVII+ / Radioddity GD-AT10G (dmrconfig protocol) ----
-let lastAnytone: AnytoneCodeplug | null = null;   // baseline from the last Anytone read (for write-back)
+let lastAnytone: AnytoneCodeplug | null = null;
+// What the renderer gets from an Anytone/GD read (also used by Tool ▸ Import, with the imported sections swapped in).
+function anytoneReadPayload(cp: AnytoneCodeplug) {
+  return {
+      ok: true, model: cp.model, firmware: cp.firmware, channelCount: cp.channels.length,
+      channels: cp.channels, vfoChannels: cp.vfoChannels, contacts: cp.contacts, radioIds: cp.radioIds,
+      zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
+      settings: parseAnytoneSettings(cp.settings, cp.rawExt), settingsSchema: buildAnytoneOemSchema(cp.model.includes('878S')),
+      dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,
+      fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
+      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, quickCalls: cp.quickCalls, fiveToneFns: cp.fiveToneFns, twoToneDec: cp.twoToneDec, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm, masterId: cp.masterId, gpsRoam: cp.gpsRoam, localInfo: cp.localInfo,
+  };
+}
+   // baseline from the last Anytone read (for write-back)
 
 // Open an OEM .rdt codeplug FILE from disk (the Anytone/Radioddity CPS's own save format — a
 // different layout from the radio flash image). Returns channels/zones in the same shape
@@ -1524,15 +1538,7 @@ ipcMain.handle('radio:readAnytone', async () => {
     const fwNote = fwTested ? '' :
       !known ? `This radio reports model "${cp.model}" (fw ${cp.firmware || '?'}), which this app hasn't been tested against. Reads should be fine; verify a read→write→read round-trip before trusting writes.`
              : `This radio's firmware (${cp.firmware || '?'}) is newer/untested — tested: ${known.join(', ')}. Reads are safe; verify a write round-trip before relying on writes.`;
-    return {
-      ok: true, model: cp.model, firmware: cp.firmware, fwTested, fwNote, channelCount: cp.channels.length,
-      channels: cp.channels, vfoChannels: cp.vfoChannels, contacts: cp.contacts, radioIds: cp.radioIds,
-      zones: cp.zones, groupLists: cp.groupLists, scanLists: cp.scanLists,
-      settings: parseAnytoneSettings(cp.settings, cp.rawExt), settingsSchema: buildAnytoneOemSchema(cp.model.includes('878S')),
-      dtmf: cp.dtmf, twoTone: cp.twoTone, fiveTone: cp.fiveTone, roamCh: cp.roamCh, roamZone: cp.roamZone, encKeys: cp.encKeys, basicEncCodes: cp.basicEncCodes, aprs: cp.aprs, talkAlias: cp.talkAlias,
-      fmChannels: cp.fmChannels, fmVfoMHz: cp.fmVfoMHz, dtmfSettings: cp.dtmfSettings,
-      twoToneSettings: cp.twoToneSettings, fiveToneSettings: cp.fiveToneSettings, offsetFreqs: cp.offsetFreqs, hotKeys: cp.hotKeys, quickCalls: cp.quickCalls, fiveToneFns: cp.fiveToneFns, twoToneDec: cp.twoToneDec, sms: cp.sms, statusMsgs: cp.statusMsgs, alarm: cp.alarm, masterId: cp.masterId, gpsRoam: cp.gpsRoam, localInfo: cp.localInfo,
-    };
+    return { ...anytoneReadPayload(cp), fwTested, fwNote };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
@@ -1554,6 +1560,24 @@ ipcMain.handle('codeplug:exportAnytoneCsv', async (_e, files: string[], users?: 
   let n = 0; for (const f of files) { if (!all[f]) continue; writeFileSync(path.join(dir, f), all[f], 'latin1'); n++; }
   writeFileSync(path.join(dir, 'exp.lst'), anytoneExpLst(), 'latin1');
   return { ok: true, dir, wrote: n };
+});
+// Tool ▸ Import (OEM CSV set): pick the folder of an OEM / Massi export; every known .CSV found replaces its section (anytone_csv_import).
+// The radio baseline (lastAnytone) is NOT changed — the renderer marks the imported sections edited and ⬆ Write sends them.
+ipcMain.handle('codeplug:importAnytoneCsv', async () => {
+  const lp = lastAnytone; if (!lp) return { ok: false, error: 'Read the radio first — imported sections are written over the codeplug read from the radio.' };
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Import from folder (OEM .CSV files)', properties: ['openDirectory'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'cancelled' };
+  const dir = res.filePaths[0]; const { readdirSync } = await import('node:fs');
+  const present = new Map(readdirSync(dir).map((f) => [f.toLowerCase(), f]));
+  const files: Record<string, string> = {};
+  for (const f of ANYTONE_CSV_FILES) { const real = present.get(f.toLowerCase()); if (real) files[f] = readFileSync(path.join(dir, real), 'latin1'); }
+  if (!Object.keys(files).length) return { ok: false, error: 'no OEM .CSV files found in that folder' };
+  const { sections, warnings } = importAnytoneCsv(lp, files);
+  const merged = { ...lp, ...sections } as AnytoneCodeplug;
+  const payload: any = anytoneReadPayload(merged);
+  if (sections.dtmfM) payload.settings = { ...payload.settings, ...sections.dtmfM };
+  return { ...payload, imported: Object.keys(sections), files: Object.keys(files), users: sections.users, warnings };
 });
 ipcMain.handle('radio:readAnytoneUserDb', async () => {
   const hit = findRadioPort(await SerialPort.list()); if (!hit) return { ok: false, error: 'no serial port found' };

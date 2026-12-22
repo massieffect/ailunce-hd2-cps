@@ -221,6 +221,7 @@ declare global {
       writeDM32(payload: { channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown> }): Promise<{ ok: boolean; error?: string; wrote?: number }>;
       readAnytoneUserDb(): Promise<{ ok: boolean; error?: string; users?: any[] }>;
       exportAnytoneCsv(files: string[], users?: any[]): Promise<{ ok: boolean; error?: string; dir?: string; wrote?: number }>;
+      importAnytoneCsv(): Promise<any>;
       writeAnytoneUserDb(users: any[]): Promise<{ ok: boolean; error?: string; blocks?: number; count?: number }>;
       readAnytone(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; fwTested?: boolean; fwNote?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[]; dtmf?: Array<Record<string, unknown>>; twoTone?: Array<Record<string, unknown>>; fiveTone?: Array<Record<string, unknown>>; roamCh?: Array<Record<string, unknown>>; roamZone?: Array<Record<string, unknown>>; encKeys?: Array<Record<string, unknown>>; basicEncCodes?: string[]; aprs?: Record<string, unknown>; fmChannels?: Array<Record<string, unknown>>; fmVfoMHz?: number; dtmfSettings?: Record<string, unknown>; twoToneSettings?: Record<string, unknown>; fiveToneSettings?: Record<string, unknown>; offsetFreqs?: number[]; hotKeys?: Array<Record<string, unknown>>; sms?: Array<Record<string, unknown>>; statusMsgs?: string[]; alarm?: Record<string, unknown> }>;
       openAnytoneRdt(): Promise<{ ok: boolean; error?: string; source?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; groupLists?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; settingsSchema?: V1SettingField[] }>;
@@ -2067,6 +2068,7 @@ function runMenuAction(act: string) {
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
     case 'anyExportCsv': openAnyExport(); break;
+    case 'anyImportCsv': void doAnyImport(); break;
     case 'anyZoneHide': selectView('zones'); setStatus('idle', 'Zone Hide: tick “Hide this zone on the radio” on any zone, then ⬆ Write'); break;
     case 'powerpic': openPowerPic(); break;
     case 'v1PowerPic': openV1PowerPic(); break;
@@ -7322,6 +7324,24 @@ const ANY_EXP_FILES = ['Channel.CSV', 'RadioIDList.CSV', 'Zone.CSV', 'ScanList.C
   'DigitalContactList.CSV', 'AutoRepeaterOffsetFrequencys.CSV', 'RoamingChannel.CSV', 'RoamingZone.CSV', 'APRS.CSV', 'GPSRoaming.CSV', 'OptionalSetting.CSV',
   'AlertTone.CSV', 'AESEncryptionCode.CSV', 'ARC4EncryptionCode.CSV'];
 const ANY_EXP_PENDING = new Set(['APRS.CSV', 'OptionalSetting.CSV']);
+// Tool ▸ Import — OEM .CSV folder → the editor (sections found replace the current ones; ⬆ Write sends them over the radio's codeplug).
+async function doAnyImport() {
+  const r = await window.radio.importAnytoneCsv();
+  if (!r.ok) { if (r.error !== 'cancelled') setStatus('bad', r.error ?? 'import failed'); return; }
+  const rn = RADIO_NAMES[currentRadioModel()] ?? 'Anytone';
+  applyAnytonePayload(r, rn, 'read');
+  const im = new Set<string>(r.imported ?? []);
+  if (im.has('channels')) channelsDirty = true; if (im.has('vfoChannels')) anyVfoDirty = true;
+  if (im.has('contacts')) contactsDirty = true; if (im.has('radioIds')) radioIdsDirty = true; if (im.has('zones')) zonesDirty = true;
+  if (im.has('scanLists')) scansDirty = true; if (im.has('groupLists')) rxGroupsDirty = true; if (im.has('sms')) anySmsDirty = true;
+  if (im.has('fmChannels')) anyFmDirty = true; if (im.has('dtmf')) anyDtmfDirty = true; if (im.has('offsetFreqs')) anyOffsetDirty = true;
+  if (im.has('roamCh')) anyRoamChDirty = true; if (im.has('roamZone')) anyRoamZoneDirty = true; if (im.has('twoTone')) anyTwoToneDirty = true;
+  if (im.has('fiveTone')) anyFiveToneDirty = true; if (im.has('statusMsgs')) anyStatusDirty = true; if (im.has('gpsRoam')) anyGpsRoamDirty = true;
+  if (im.has('dtmfM')) settingsDirty = true;
+  if (im.has('users') && Array.isArray(r.users)) { anyUserDb = r.users; anyUserDbLoaded = true; anyUserDbDirty = true; }
+  const w = (r.warnings ?? []) as string[];
+  setStatus(w.length ? 'idle' : 'ok', `Import Complete — ${(r.files ?? []).length} file(s); edited: ${[...im].join(', ')} — ⬆ Write to send them${w.length ? ` · ${w.length} warning(s): ${w.slice(0, 2).join('; ')}` : ''}`);
+}
 function openAnyExport() {
   const list = $('anyExpList');
   list.innerHTML = ANY_EXP_FILES.map((f) => `<label style="display:flex;gap:6px;align-items:center${ANY_EXP_PENDING.has(f) ? ';opacity:.45' : ''}"><input type="checkbox" data-expf="${f}"${ANY_EXP_PENDING.has(f) ? ' disabled' : ' checked'}>${f}${ANY_EXP_PENDING.has(f) ? ' <span class="muted" style="font-size:11px">(not yet)</span>' : ''}</label>`).join('');

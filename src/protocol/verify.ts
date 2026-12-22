@@ -14,7 +14,8 @@ import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
-import { exportAnytoneLists } from '../codeplug/anytone_csv.js';
+import { exportAnytoneLists, exportAnytoneChannels } from '../codeplug/anytone_csv.js';
+import { importAnytoneCsv, parseOemCsv } from '../codeplug/anytone_csv_import.js';
 import { channelAddr, parseAnytoneSettings, encodeAnytoneSettings, parseAnytoneChannel, encodeAnytoneChannel, contactMapKey, OEM_NEW_CHANNEL, encodeAnytoneHotKeys, parseAnytoneHotKeys, parseAnytoneDtmfSettings, encodeAnytoneDtmfSettings, parseStatusMsgs, encodeStatusMsgRegion, encodeStatusMsgBitmap, parseAnytoneQuickCalls, encodeAnytoneQuickCalls, encodeSmsSlots, parseAnytoneAprs, encodeAnytoneAprs, parseAnytoneFiveToneSettings, encodeAnytoneFiveToneSettings, parseAnytoneFiveToneFns, encodeAnytoneFiveToneFns, encodeAnytoneFiveTone, fiveToneNewRecord, parseAnytoneTwoToneSettings, encodeAnytoneTwoTone, encodeAnytoneTwoToneDec, encodeAnytoneDtmf } from '../codeplug/anytone.js';
 import {
   parseChannelRecord as parseTrboChannel,
@@ -260,6 +261,21 @@ console.log('\nAnytone codec round-trip:');
       && x['AutoRepeaterOffsetFrequencys.CSV'].endsWith('"1","600.00 KHz"\r\n"2","5.00000 MHz"\r\n') && x['HotKey_State.CSV'].endsWith('"2","S2"\r\n')
       && x['2ToneEncode.CSV'].endsWith('"3","300.0","0.0","T"\r\n') && x['RoamingZone.CSV'] === '"No.","Name","Roaming Channel Member",\r\n'
       && x['ScanList.CSV'].endsWith('"1","S","C1","151.82000","151.82000","Off","Priority Channel Select1 + Priority Channel Select2","Current Channel","","","C2","446.00000","441.00000","Priority Channel Select1 + TalkBack","2.0","3.0","3.1","0.7"\r\n'));
+  }
+  { // OEM Tool ▸ Import = inverse of Export: export → import → export is byte-identical (names resolved like the OEM CSV)
+    const ch = (i: number, name: string, extra: any = {}) => ({ index: i, name, rxMHz: 146.52 + i / 100, txMHz: 146.52 + i / 100, mode: 1, power: 2, wide: false, rxTone: { type: 'off' }, txTone: { type: 'off' },
+      contactIndex: 0, radioId: 0, admit: 1, squelchMode: 0, optSignal: 0, dtmfID: 0, twoToneID: 0, fiveToneID: 0, pttID: 0, colorCode: 3, slot2: true, scanListIndex: 0, rxGroupIndex: 0xff,
+      rxOnly: false, reverse: false, slotSuit: false, encEnhanced: false, aesKeyIndex: 0, callConfirm: false, talkaround: false, workAlone: false, twoToneDecode: 0, ranging: false, rxAPRS: false,
+      anaAprsPtt: 0, digAprsPtt: 0, aprsReportType: 0, digAprsReportCh: 0, freqCorrection: 0, smsConfirm: false, excludeRoaming: false, dmrMode: 1, dataAckDisable: false, r5toneBot: 0, r5toneEot: 0,
+      autoScan: false, anaAprsMute: false, talkerAlias: false, arc4KeyIndex: 0, extendEncType: 0, txColorCode: 3, ...extra });
+    const cp: any = { channels: [ch(0, ' Lead'), ch(7, 'Dup', { mode: 0, rxTone: { type: 'dcsI', code: 23 }, admit: 2, pttID: 3 }), ch(9, 'Dup', { rxMHz: 446.1, txMHz: 441.1 })],
+      contacts: [{ index: 0, id: 3104, name: 'TG', type: 1, alert: 1 }], radioIds: [{ index: 0, id: 1234567, name: 'Me' }],
+      zones: [{ index: 0, name: 'Z', members: [9, 0, 7], aPos: 2, bPos: 0, hidden: true }],
+      scanLists: [{ index: 0, name: 'S', members: [7, 9], priCh1: 10, priCh2: 0, priSelect: 1, revert: 4, lookBackA: 20, lookBackB: 30, dropout: 31, dwell: 7 }] };
+    const ex = (c: any): Record<string, string> => ({ ...exportAnytoneLists(c), 'Channel.CSV': exportAnytoneChannels(c) });
+    const a = ex(cp); const { sections } = importAnytoneCsv(cp, a); const b = ex({ ...cp, ...sections });
+    check('Anytone CSV import: export→import→export byte-identical (leading space, duplicate names by freq, DCS I, zone A/B + hide, scan priority)',
+      Object.keys(a).every((f) => a[f] === b[f]) && sections.channels.length === 3 && sections.zones[0].members.join() === '9,0,7' && parseOemCsv('"a","b,c"\r\n"1",""\r\n')[0][1] === 'b,c');
   }
   { // GD-AT10G Digital Contact List — GD CPS v1.27 CSV-import + write capture (3 entries) reproduced block-for-block
     const db = encodeUserDb([

@@ -653,6 +653,10 @@ ipcMain.handle('mototrbo:help', async () => {
         nested.push(path.join(base, d.name, 'Motorola', 'MOTOTRBO CPS', 'resources', 'help_en-us.xml'), path.join(base, d.name, 'MOTOTRBO CPS', 'resources', 'help_en-us.xml'));
       } } catch { /* folder missing */ }
     }
+    // Wine prefixes (the OEM CPS installed under Wine on macOS/Linux, e.g. ~/.wine-trbo5/drive_c/Program Files (x86)/Motorola/…).
+    try { for (const d of readdirSync(os.homedir(), { withFileTypes: true })) if (d.isDirectory() && d.name.startsWith('.wine')) {
+      for (const pf of ['Program Files (x86)', 'Program Files']) nested.push(path.join(os.homedir(), d.name, 'drive_c', pf, 'Motorola', 'MOTOTRBO CPS', 'resources', 'help_en-us.xml'));
+    } } catch { /* no home listing */ }
     const candidates = [envPath, ...oemHelpCandidates(os.homedir()), ...nested].filter(Boolean) as string[];
     const found = candidates.find((p) => { try { return existsSync(p); } catch { return false; } });
     if (!found) { trboHelpCache = { found: false, path: null, help: {} }; return trboHelpCache; }

@@ -1222,10 +1222,17 @@ Write side: Massi writes an edit, the OEM reads the radio, the OEM's value is ch
 - **Messaging Delay** shown as Motorola's 60–510 ms (step 30) choices, stored as the 4-bit step index.
 **Result:** every field VALUE in every section matches the OEM's decode of Spare-05. Remaining diffs: channel ORDER (and the
 option lists / zone positions derived from it — owner decision 2026-12-18: leave), telemetry (no storage on the portable),
-importer-only extras (MENU_HANGTM). **OPEN:** writing a channel DPL code (and Analog Mic Gain −3 with mic AGC on) makes the
-OEM's read offer a "device conversion" (it re-derives the codeplug and finds a difference). Massi's bytes equal the OEM's Pack
-(only the 2 DPL bytes change), so the OEM is normalizing something else — not yet identified. The OEM's own write is blocked
-here by the 20/25 kHz entitlement (Error #1233), so its behaviour for the same edit can't be compared on this Mac yet.
+importer-only extras (MENU_HANGTM). **RESOLVED (same day):** the OEM "device conversion" prompt was NOT an encoding problem — Massi's DPL write (squelch DPL + code 754)
+reads clean in the OEM and shows 754; the prompt only appeared for values left in fields the OEM GREYS (a DPL code on a CSQ channel,
+Mic Gain changed while Mic AGC is on). Fix: Massi now applies the OEM's editability rules — mic gains greyed while their AGC is on
+(GeneralSettings_Internal), and the full OEM channel rule set (ConventionalPersonality_Internal/_External, Matrix): RX Only greys every
+transmit-side field (TX freq/ref, power, TOT, admit, TX squelch + tone/DPL, interruption fields, VOX, lone worker, data confirm, TX
+interruptible, TX contact, emergency system); TOT Infinite greys TOT Rekey Delay; turn-off code needs TX DPL; reverse burst needs TX
+TPL; VOX off with Allow Interruption (digital); Emergency Ack needs Alarm Indication; Option-Board Trunking needs Option Board (and
+greys its dependants); Enhanced Channel Access off with Admit Always / Enhanced GNSS / RX Only; Enhanced GNSS + GNSS Revert need the
+General GNSS; Privacy needs a Privacy Type, Privacy Alias needs Privacy + Enhanced; Messaging Delay needs IP Site Connect (digital);
+Unmute Rule off on CSQ. UI-verified on the OEM .ctb (`~/massi-config/tools/trbo_oemfix_ui.cjs`). The context-help dock now also finds
+the OEM help file inside Wine prefixes.
 
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 

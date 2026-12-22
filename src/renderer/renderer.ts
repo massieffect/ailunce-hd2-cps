@@ -3730,14 +3730,58 @@ function trboZoneEditCells(c: any): string {
 //   Auto Scan (CP_UTOSCANEN)    — off when the Scan/Roam List is None or a Roam list (AutoScan_O_Editable)
 //   Allow Talkaround            — off when RX Only, or on a simplex channel (TX = RX) (AllowTalkaround_MatPar_edit/_edit)
 //   Private Call Confirmed      — off when RX Only (AllowInterruption_Editable)
+// Full OEM channel rule set (ConventionalPersonality_Internal/_External, Matrix family; added 2026-12-22 after the OEM-oracle
+// write test showed the OEM "converting" values left in fields it greys). true = DISABLED. Rules that hinge on fields this radio
+// doesn't have (CB channel, repeater voting, Capacity Max, satellite receiver, 6.25e DCDM) are not applicable to the XPR 6550.
+function trboGenSetting(name: string): number {
+  if (name in trboSettingsEdits) return Number(trboSettingsEdits[name]) || 0;
+  const f = trboSettings.find((x) => x.name === name); return f ? Number(f.value) || 0 : 0;
+}
 function trboChRuleState(c: Record<string, any>): Record<string, boolean> {
+  const rx = !!c.rxOnly, dig = trboIsDigitalCh(c.channelType);
   const scanOn = ((c.scanListRef ?? 0) >>> 0) !== 0;
   const simplex = Math.abs((Number(c.rxMHz) || 0) - (Number(c.txMHz) || 0)) < 1e-7;
-  return { autoScan: !scanOn, talkaround: !!c.rxOnly || simplex, prvtClStPop: !!c.rxOnly };
+  const txSq = Number(c.txSquelchTy) || 0, rxSq = Number(c.rxSquelchTy) || 0;      // 0 CSQ / 1 TPL / 2 DPL
+  const gps = !!c.enhancedGps, obTrunk = dig && !!c.optionBoard && !!c.optionBoardTrunking;
+  const gpsOn = trboGenSetting('GPS_GPSEN') !== 0, privType = trboPrivacyTypeCur();
+  return {
+    autoScan: !scanOn || obTrunk,                                     // AutoScan_O_Editable / AutoScan_Editable
+    talkaround: rx || simplex || (dig && gps),                        // AllowTalkaround_edit / _MatPar_edit / _Mat_edit
+    prvtClStPop: rx, allowInterrupt: rx, inCallCrit: rx,              // AllowInterruption_Editable
+    txMHz: rx, txRefFreq: rx, tot: rx, power: rx, admit: rx,          // RefFrequency…MatPhoPar / TOT_sec / AdmitCriteria
+    txSquelchTy: rx,                                                  // SquelchType_MatParPho_Editable
+    totRekeyDelay: rx || (Number(c.tot) || 0) === 0,                  // TOTRekeyDelay_sec_Editable (TOT Infinite)
+    tocEn: rx || txSq !== 2,                                          // DPLTurn_OffCode (TX squelch must be DPL)
+    revBurst: rx || txSq !== 1,                                       // TPLReverseBurst (TX squelch must be TPL)
+    vox: rx || (dig && !!c.allowInterrupt) || obTrunk,                // VOX_Editable / VOX_Edit
+    loneWorker: rx,                                                   // LoneWorker_Editable
+    devMedData: rx || (dig && gps),                                   // DataCallConfirmed_Editable
+    opOnTich: rx,                                                     // TXInterruptibleFrequencies_Editable
+    contactRef: rx,                                                   // SignalingSystem_Editable (CP_UKPPERS)
+    emSysRef: rx || obTrunk,                                          // EmergencySystem_Editable
+    groupListRef: obTrunk, scanRoamRef: obTrunk,                      // GroupList_Editable / Scan_RoamList_edit
+    emAlarmInd: obTrunk, emCallInd: obTrunk,                          // EmergencyAlarmIndication_Editable
+    emAlarmAck: !c.emAlarmInd,                                        // EmergencyAlarmAck_Editable
+    optionBoardTrunking: !c.optionBoard,                              // OptionBoardTrunking_Editable
+    enhChannelAccess: rx || (Number(c.admit) || 0) === 0 || gps || obTrunk,   // EnhancedChannelAccess_Editable (Admit Always)
+    enhancedGps: !gpsOn || obTrunk,                                   // EnhancedGPS_Editable (General ▸ GNSS off)
+    gpsRevertRef: !gpsOn || obTrunk,                                  // GPSRevert_Editable
+    voicePrivacy: privType === 0,                                     // Privacy_Editable (Privacy Type None)
+    privacyAliasRef: !c.voicePrivacy || privType !== 2,               // PrivacyAlias_Editable (Enhanced only)
+    intrptMsgDly: dig && !c.ipSiteConnect,                            // MessagingDelay_ms_Editable (IP Site Connect)
+    unmuteRule: rxSq === 0,                                           // UnmuteRule_Editable (RX squelch CSQ)
+  };
 }
 function trboApplyChRules(root: ParentNode, c: Record<string, any>, recSel = ''): void {
   const st = trboChRuleState(c);
   for (const [f, off] of Object.entries(st)) root.querySelectorAll<HTMLInputElement>(`[data-tf="${f}"]${recSel}`).forEach((el) => { el.disabled = off; });
+  // TX tone / DPL controls: greyed by TX squelch type (existing data-sq logic) AND by RX Only (TPLFrequency_Hz_MatPar /
+  // DPLCode_Octal…: transmit-side fields are not editable on an RX-only channel).
+  const txSq = Number(c.txSquelchTy) || 0, rxSq = Number(c.rxSquelchTy) || 0;
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="tx-dpl"]${recSel}`).forEach((x) => { x.disabled = !!c.rxOnly || txSq !== 2; });
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="tx-tpl"]${recSel}`).forEach((x) => { x.disabled = !!c.rxOnly || txSq !== 1; });
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="rx-dpl"]${recSel}`).forEach((x) => { x.disabled = rxSq !== 2; });
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sq="rx-tpl"]${recSel}`).forEach((x) => { x.disabled = rxSq !== 1; });
 }
 // Wire in-place edits in a zone / pool grid: each control updates its channel exactly like the Channel editor does.
 function wireTrboZoneEdits(root: HTMLElement): void {
@@ -5187,8 +5231,19 @@ function trboApplyQciiRules(scope: HTMLElement): void {
   set('QCIISYS_TONECRF', none || fmt === 0 || fmt === 3);
   set('QCIISYS_TONEDRF', none || !(fmt === 8 || fmt === 9));
 }
+// OEM GeneralSettings_Internal (PCR.RadioFeatures.Constraints): Analog Mic Gain is editable only while Analog Mic AGC is OFF,
+// Digital Mic Gain only while Digital Mic AGC is OFF (AnalogMicGain_dB_MatPho_Editable / DigitalMicGain_dB_Mat_Editable).
+// A gain changed while AGC is on makes the OEM's next read offer a "device conversion" (seen 2026-12-22 on Spare-05).
+function trboApplyMicAgcRules(scope: HTMLElement): void {
+  const pairs: Array<[string, string]> = [['RC_INTMICAGCEN', 'RC_INTANLGFX'], ['RC_DGTLMICAGCEN', 'RC_IXTDIGFX']];
+  for (const [agc, gain] of pairs) {
+    const a = scope.querySelector<HTMLInputElement>(`[data-sf="${agc}"]`), g = scope.querySelector<HTMLInputElement>(`[data-sf="${gain}"]`);
+    if (a && g) g.disabled = a.checked;
+  }
+}
 function trboApplyEmerRules(scope: HTMLElement): void {
   trboApplyQciiRules(scope);
+  trboApplyMicAgcRules(scope);
   const get = (n: string) => scope.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-sf="${n}"]`);
   for (const r of TRBO_EMER_RULES) {
     const a = get(r.alarm); if (!a) continue;

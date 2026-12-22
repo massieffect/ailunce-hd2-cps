@@ -23,6 +23,7 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/usb/IOUSBLib.h>
+#include <CoreFoundation/CoreFoundation.h>
 
 #define VID 0x0cad
 
@@ -43,6 +44,24 @@ static IOUSBDeviceInterface500 **findDev(void) {
       }
     }
     IOObjectRelease(svc);
+  }
+  IOObjectRelease(it);
+  // Fallback (2026-12-22, XPR 6550 on R01.12.17): a wedged full-speed radio can be MISSING from IOServiceGetMatchingServices
+  // (same blind spot as node-usb) while it is present on the IOUSB registry plane — walk the plane like moto_fzbridge does.
+  if (IORegistryCreateIterator(kIOMainPortDefault, kIOUSBPlane, kIORegistryIterateRecursively, &it) != KERN_SUCCESS) return NULL;
+  io_registry_entry_t e;
+  while ((e = IOIteratorNext(it))) {
+    CFTypeRef v = IORegistryEntryCreateCFProperty(e, CFSTR("idVendor"), kCFAllocatorDefault, 0); long vid = -1;
+    if (v) { if (CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberLongType, &vid); CFRelease(v); }
+    if (vid == VID) {
+      IOCFPlugInInterface **plug = NULL; SInt32 sc;
+      if (IOCreatePlugInInterfaceForService(e, kIOUSBDeviceUserClientTypeID, kIOCFPlugInInterfaceID, &plug, &sc) == KERN_SUCCESS && plug) {
+        (*plug)->QueryInterface(plug, CFUUIDGetUUIDBytes(kIOUSBDeviceInterfaceID500), (LPVOID *)&dev);
+        IODestroyPlugInInterface(plug);
+        if (dev) { IOObjectRelease(e); IOObjectRelease(it); return dev; }
+      }
+    }
+    IOObjectRelease(e);
   }
   IOObjectRelease(it);
   return NULL;

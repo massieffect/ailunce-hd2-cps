@@ -2957,7 +2957,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   const chMember = (ref: number) => { const r = ref >>> 0; if (r === 0x0000ffff) return TRBO_RAW_REF + r; if (r <= 0xffff) return r; return (r >>> 16) === 0x0ffb ? (r & 0xffff) : TRBO_RAW_REF + r; };
   for (const l of trboCapVoice) trboCvMembers[l.itemId] = (l.memberRefs ?? []).map(chMember);
   for (const l of trboCapData) trboCdMembers[l.itemId] = (l.memberRefs ?? []).map(chMember);
-  for (const l of trboRoam) { trboRmMembers[l.itemId] = (l.memberRefs ?? []).map(chMember); trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : (l.rssiRaw ? (l.rssiRaw > 127 ? l.rssiRaw - 256 : l.rssiRaw) : -108); }
+  for (const l of trboRoam) { trboRmMembers[l.itemId] = (l.memberRefs ?? []).map(chMember); trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : (l.rssiRaw != null ? l.rssiRaw - 120 : -108); }   // OEM Minus120Converter
   for (const l of trboCapSites) trboRmRssi[l.itemId] = l.rssi != null ? l.rssi : -108;
   for (const d of [trboSettingsEdits, trboNetworkEdits, trboMenuEdits, trboAccessoryEdits, trboControlEdits, trboScanEdits, trboDigSigEdits, trboDigEmerEdits, trboCapPlusEdits, trboQciiEdits, trboMdcSysEdits, trboPhoneEdits])
     for (const k of Object.keys(d)) delete d[k];

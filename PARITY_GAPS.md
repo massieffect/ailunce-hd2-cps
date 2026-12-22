@@ -1233,6 +1233,19 @@ greys its dependants); Enhanced Channel Access off with Admit Always / Enhanced 
 General GNSS; Privacy needs a Privacy Type, Privacy Alias needs Privacy + Enhanced; Messaging Delay needs IP Site Connect (digital);
 Unmute Rule off on CSQ. UI-verified on the OEM .ctb (`~/massi-config/tools/trbo_oemfix_ui.cjs`). The context-help dock now also finds
 the OEM help file inside Wine prefixes.
+**Round 3 (same day) — the audit is now CLEAN (8 remaining "mismatches" = password ""/null, serial not passed to the tool,
+telemetry entries in the .ctb that the portable has no storage for):**
+- **Live-read channels were missing ~20 fields** (scan/roam/emergency/phone/privacy-alias/GNSS/IPSC/Cap+ refs and flags): the
+  payload used a fixed field list. A live read showed e.g. Privacy Alias "None" on 25 channels that have Key1. Now every decoded
+  field is sent (writes were never at risk: the merge only takes fields the renderer sent).
+- **Channel Pool** = the pool's own assignment chain (OEM: channels in no zone). Spare-05's OEM pool is EMPTY; Massi listed all 116.
+- **Zone member order** in the `.ctb` importer now follows the chain (OEM-saved .ctb files carry it); importer channel numbering
+  = the live read's. All 13 zones + pool match the OEM tree in content AND order (checked against the OEM CPS's own tree).
+- **Roam / Cap+ Site List RSSI** = OEM `Minus120Converter` (raw = dBm + 120): raw 12 ⇔ −108; Massi showed 12 and would have
+  written −108 as 0x94.
+- **Phone TX tone duration / interval** = raw × 20 (100 / 60 ms, was 140 / 100).
+- Importer reads Menu Hang Time (`MENU_HANGTMR`).
+Live UI check: `~/massi-config/tools/trbo_live_ui.cjs` (real app, live read, no write).
 
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 

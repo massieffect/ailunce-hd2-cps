@@ -1003,7 +1003,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
 // Same list machinery as scan/RX-group lists; these guard the Roam/Cap+ editable screens (Phase 34).
 {
   console.log('\nMOTOTRBO Roam (ST_SRCH 0x0FAA) + Capacity Plus Voice (0x0FA7) + Sites (0x0F81) editing:');
-  // Roam header: name SSP_SCANLISTALIAS @ +20, RSSI SSP_RSSITHRFORROAM @ +54 (signed byte). Empty FTLLISH.
+  // Roam header: name SSP_SCANLISTALIAS @ +20, RSSI SSP_RSSITHRFORROAM @ +54 (raw = dBm + 120). Empty FTLLISH.
   const roamHdr = (id: number, name: string) => {
     const d = new Uint8Array(80); d[0] = 0; d[1] = 1; d[2] = 0; d[3] = 6;
     for (let i = 0; i < name.length; i++) { d[12 + 20 + i * 2] = (name.charCodeAt(i) >> 8) & 0xff; d[12 + 20 + i * 2 + 1] = name.charCodeAt(i) & 0xff; }
@@ -1034,7 +1034,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO roam add parses back 2 members', trboRoamFromItems(rmAdd).find((l) => l.itemId === 0)!.memberRefs.length === 2);
   check('MOTOTRBO roam add→remove byte-identical', sig(trboRebuildListMembers(rmAdd, MOTOTRBO_ROAM_HDR_TYPE, MOTOTRBO_ROAM_LET_TYPE, MOTOTRBO_ROAM_LET_LEN, MOTOTRBO_CHANNEL_TYPE, new Map([[0, []]])), RMT) === sig(items, RMT));
   const rmRssi = trboApplyRoamHeader(items, 0, -100);
-  check('MOTOTRBO roam RSSI −100 → signed byte 0x9c @ hdr+54, parses back', rmRssi.find((it) => it.type === MOTOTRBO_ROAM_HDR_TYPE)!.data[12 + 54] === 0x9c && ((): boolean => { const r = trboRoamFromItems(rmRssi)[0].rssiRaw; return (r > 127 ? r - 256 : r) === -100; })());
+  // OEM Minus120Converter (SSP_RSSITHRFORROAM): raw = dBm + 120 — Spare-05 raw 12 ⇔ OEM −108 (OEM-oracle audit 2026-12-22).
+  check('MOTOTRBO roam RSSI −100 → raw 20 @ hdr+54 (dBm+120), parses back', rmRssi.find((it) => it.type === MOTOTRBO_ROAM_HDR_TYPE)!.data[12 + 54] === 20 && trboRoamFromItems(rmRssi)[0].rssiRaw - 120 === -100);
   check('MOTOTRBO roam rename @+20', trboRoamFromItems(trboApplyListName(items, MOTOTRBO_ROAM_HDR_TYPE, 0, 20, 'NEWRM'))[0].name === 'NEWRM');
 
   // VOICE member editing
@@ -1048,7 +1049,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const SIT = [MOTOTRBO_SITES_HDR_TYPE, MOTOTRBO_SITES_LET_TYPE];
   check('MOTOTRBO sites empty no-op byte-identical', sig(trboRebuildSiteList(items, new Map()), SIT) === sig(items, SIT));
   const shHdr = trboApplySiteListHeader(items, 0, 'HUB', -108);
-  check('MOTOTRBO site-list header name + RSSI −108 @ hdr+33', trboCapSitesFromItems(shHdr)[0].name === 'HUB' && shHdr.find((it) => it.type === MOTOTRBO_SITES_HDR_TYPE)!.data[12 + 33] === (-108 & 0xff));
+  check('MOTOTRBO site-list header name + RSSI −108 → raw 12 @ hdr+33 (OEM Minus120Converter)', trboCapSitesFromItems(shHdr)[0].name === 'HUB' && shHdr.find((it) => it.type === MOTOTRBO_SITES_HDR_TYPE)!.data[12 + 33] === 12);
   const siAdd = trboRebuildSiteList(items, new Map([[0, [{ letId: -1, name: 'Site1', siteId: 3, voiceRef: 0x12, dataRef: 0x34, rxGroupRef: 0x56 }]]]));
   const siLet = siAdd.find((it) => it.type === MOTOTRBO_SITES_LET_TYPE)!;
   check('MOTOTRBO site add: 52-byte let', siLet && siLet.data.length === 52);
@@ -1569,8 +1570,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Phone Access Code Bch 0F.. decodes "0"', val('DTMFCLELL_ACCCODE') === '0'
     && s.find((f) => f.name === 'DTMFCLELL_ACCCODE')!.ftype === 'String');
   check('MOTOTRBO Phone Deaccess Code Bch 0F.. decodes "0"', val('DTMFCLELL_DEACCCODE') === '0');
-  check('MOTOTRBO Phone TX Tone Duration raw 5 → 140 ms', val('DVSLELL_DGTDUR') === 140);
-  check('MOTOTRBO Phone TX Tone Interval raw 3 → 100 ms', val('DVSLELL_ITDGTDL') === 100);
+  check('MOTOTRBO Phone TX Tone Duration raw 5 → 100 ms (OEM oracle: raw×20)', val('DVSLELL_DGTDUR') === 100);
+  check('MOTOTRBO Phone TX Tone Interval raw 3 → 60 ms (OEM oracle: raw×20)', val('DVSLELL_ITDGTDL') === 60);
   check('MOTOTRBO Phone Pretime raw 25 → 500 ms', val('DVSLELL_INITDL') === 500);
   check('MOTOTRBO Phone Pause Duration raw 8 → 4000 ms (×500, OEM step 500)', val('CS_DTMFPTM') === 4000);
   const noop: Record<string, number | string> = {}; for (const f of s) noop[f.name] = f.value;

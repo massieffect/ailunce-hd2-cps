@@ -593,18 +593,43 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // Verified 116/116 members across 13 zones against a real XPR 6550 `.ctb`.
   const chanPosById = new Map<number, number>();
   channels.forEach((c, i) => chanPosById.set((c as any).itemId, i + 1));
-  const zoneMembersById = new Map<number, Array<{ letId: number; chanId: number }>>();
+  // UPDATE 2026-12-22: a .ctb SAVED BY THE OEM CPS from a radio read DOES carry the chain (NTLLISHTYPE/ID per member, DLH
+  // FTLLISH head) and the OEM tree shows the zone in CHAIN order (Spare-05: "AZ DMR Repeaters" Flagstaff is 6th by chain, 4th
+  // by ListLetID). So: walk the chain when the file has one, else fall back to ListLetID order (the sample .ctb).
+  const zoneMembersById = new Map<number, Array<{ letId: number; chanId: number; next: number | null }>>();
   for (const { attrs, body } of elements(xml, 'ZN_PER_ASGN_DLL_TYPE')) {
     const zid = attrNum(attrs, 'ListID');
     const arr = zoneMembersById.get(zid) ?? [];
-    arr.push({ letId: attrNum(attrs, 'ListLetID'), chanId: gi(body, 'ZP_PERSITID') });
+    const nt = g(body, 'ZN_PER_ASGN_DLL_TYPE_NTLLISHTYPE');
+    arr.push({ letId: attrNum(attrs, 'ListLetID'), chanId: gi(body, 'ZP_PERSITID'), next: isTail(nt) ? null : gi(body, 'ZN_PER_ASGN_DLL_TYPE_NTLLISHID') });
     zoneMembersById.set(zid, arr);
   }
-  const zones: Array<Record<string, any>> = [];
+  const zoneOrder = (members: Array<{ letId: number; chanId: number; next: number | null }>, headType: string | null, headId: number) => {
+    const byLet = new Map(members.map((m) => [m.letId, m]));
+    if (!members.some((m) => m.next != null)) return [...members].sort((a, b) => a.letId - b.letId);
+    let head: number | undefined = !isTail(headType) && byLet.has(headId) ? headId : undefined;
+    if (head === undefined) { const pointed = new Set(members.map((m) => m.next).filter((n) => n != null)); const roots = members.filter((m) => !pointed.has(m.letId)); if (roots.length === 1) head = roots[0].letId; }
+    const out: typeof members = []; const seen = new Set<number>();
+    for (let cur = head; cur !== undefined && byLet.has(cur) && !seen.has(cur);) { const m = byLet.get(cur)!; seen.add(cur); out.push(m); cur = m.next ?? undefined; }
+    for (const m of [...members].sort((a, b) => a.letId - b.letId)) if (!seen.has(m.letId)) out.push(m);   // anything off the chain, last
+    return out;
+  };
+  const zoneRaw: Array<{ id: number; body: string; ztype: number; memberChanIds: number[] }> = [];
   for (const { attrs, body } of elements(xml, 'ZN_PER_ASGN_DLH_TYPE')) {
     const id = listId(attrs);
-    const ztype = gi(body, 'ZP_ZONETYPE');
-    const memberChanIds = (zoneMembersById.get(id) ?? []).sort((a, b) => a.letId - b.letId).map((m) => m.chanId);
+    zoneRaw.push({ id, body, ztype: gi(body, 'ZP_ZONETYPE'),
+      memberChanIds: zoneOrder(zoneMembersById.get(id) ?? [], g(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHTYPE'), gi(body, 'ZN_PER_ASGN_DLH_TYPE_FTLLISHID')).map((m) => m.chanId) });
+  }
+  // Channel numbering = the live read's (channelsFromItems): walk each zone's chain, zones in id order, then every channel not
+  // reached, by id — so a .ctb and a live read of the same radio number channels identically (OEM-oracle audit 2026-12-22).
+  { const want: number[] = []; const seen = new Set<number>();
+    for (const z of [...zoneRaw].sort((a, b) => a.id - b.id)) for (const cid of z.memberChanIds) if (!seen.has(cid)) { seen.add(cid); want.push(cid); }
+    const byId = new Map(channels.map((c: any) => [c.itemId, c]));
+    const ordered = [...want.filter((cid) => byId.has(cid)).map((cid) => byId.get(cid)), ...[...channels].filter((c: any) => !seen.has(c.itemId)).sort((a: any, b: any) => a.itemId - b.itemId)];
+    channels.length = 0; ordered.forEach((c: any, i) => { c.number = i + 1; channels.push(c); });
+    chanPosById.clear(); channels.forEach((c: any, i) => chanPosById.set(c.itemId, i + 1)); }
+  const zones: Array<Record<string, any>> = [];
+  for (const { id, body, ztype, memberChanIds } of zoneRaw) {
     const channelNumbers = memberChanIds.map((cid) => chanPosById.get(cid)).filter((n): n is number => n != null);
     zones.push({ itemId: id, name: g(body, 'ZP_ZONEALIAS') ?? '', zoneIndex: gi(body, 'ZP_ZI'), zoneType: ztype, isPool: ztype === 0, channelNumbers });
   }
@@ -646,7 +671,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   // A few General Settings fields are keyed in GENSET_FIELDS by their CPLayout offset name, which differs
   // from the `.ctb` XML tag: Radio Name = RC_RADIOALIAS, Radio ID = RC_SUBSCRIBERID. Without this the
   // lookup below misses them and they vanish from the General Settings screen on a .ctb import.
-  const XML_TAG_ALIAS: Record<string, string> = { RC_RADIONAME: 'RC_RADIOALIAS', RC_RADIOID: 'RC_SUBSCRIBERID' };
+  const XML_TAG_ALIAS: Record<string, string> = { RC_RADIONAME: 'RC_RADIOALIAS', RC_RADIOID: 'RC_SUBSCRIBERID', MENU_HANGTM: 'MENU_HANGTMR' };   // MENU_HANGTMR = OEM .ctb tag (audit 2026-12-22)
   const settingsFromXmlIn = (src: string, fields: readonly Record<string, any>[]): Array<Record<string, any>> => {
     const out: Array<Record<string, any>> = [];
     for (const f of fields) {

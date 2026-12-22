@@ -1336,7 +1336,7 @@ export function applyRoamHeader(items: MototrboItem[], itemId: number, rssi: num
   return items.map((it) => {
     if (it.part === 0x80 && it.type === MOTOTRBO_ROAM_HDR_TYPE && it.id === itemId && it.data.length >= LIST_HDR_PREFIX + 55) {
       const d = Uint8Array.prototype.slice.call(it.data);
-      d[LIST_HDR_PREFIX + 54] = ((rssi | 0) & 0xff);   // store signed byte (two's complement)
+      d[LIST_HDR_PREFIX + 54] = Math.max(0, Math.min(255, (rssi | 0) + 120));   // OEM Minus120Converter: raw = dBm + 120 (raw 12 ⇔ −108; audit 2026-12-22)
       return { ...it, data: d };
     }
     return it;
@@ -1356,7 +1356,7 @@ export function applySiteListHeader(items: MototrboItem[], itemId: number, name:
       for (let i = 0; i < 32; i++) d[b + i] = 0;
       const nm = (name || '').slice(0, 16);
       for (let i = 0; i < nm.length; i++) { const c = nm.charCodeAt(i); d[b + i * 2] = (c >> 8) & 0xff; d[b + i * 2 + 1] = c & 0xff; }
-      d[b + 33] = ((rssi | 0) & 0xff);
+      d[b + 33] = Math.max(0, Math.min(255, (rssi | 0) + 120));   // OEM Minus120Converter (LCPSTLST_GDSRRITHSHD): raw = dBm + 120
       return { ...it, data: d };
     }
     return it;
@@ -2056,8 +2056,10 @@ export function applyMdcSystem(items: MototrboItem[], edits: Record<string, numb
  *  digit map can't be validated here. Those two are exposed READ-ONLY ("(not set)" when empty)
  *  pending one OEM capture of a radio with a real code; the other 5 are fully editable + validated. */
 export const MOTOTRBO_PHONE_TYPE = 0x0f88;
-function phoneScale(raw: number): number { return 40 + raw * 20; }        // TX tone dur/interval
-function phoneUnscale(v: number): number { return Math.max(0, Math.round((v - 40) / 20)) & 0xffff; }
+// TX tone duration/interval: OEM value = raw × 20 ms, shown ≥ 40 (OEM-oracle audit 2026-12-22: Spare-05 raw 5 ⇔ 100 ms,
+// raw 3 ⇔ 60 ms; Massi's old 40 + raw×20 showed 140 / 100).
+function phoneScale(raw: number): number { return Math.max(40, raw * 20); }
+function phoneUnscale(v: number): number { return Math.max(0, Math.round(v / 20)) & 0xffff; }
 // ── Bch (packed-DTMF-digit) codec for the phone Access/Deaccess codes ──
 // AUTHORITATIVE, decompiled from the OEM CPS (BL.Compile.Engine BinaryCodedChar{Encoder,Decoder}
 // + BL.Compile.Interface PhoneDigitStringConverter + the CPLayout field attrs). The field is
@@ -2342,8 +2344,6 @@ export function applyTelemetry(items: MototrboItem[], edits: Array<{ itemId: num
 }
 
 export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
-  const poolSize = items.filter((it) => it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE
-    && it.data.length === MOTOTRBO_CHANNEL_LEN).length;
   const raw: Array<{ itemId: number; name: string; zoneType: number; zoneIndex: number; letType: number; startOffset: number; kind: number }> = [];
   for (const it of items) {
     if (it.part !== 0x80 || it.type !== MOTOTRBO_ZONE_HDR_TYPE) continue;
@@ -2368,9 +2368,10 @@ export function zonesFromItems(items: MototrboItem[]): MototrboZone[] {
   const out: MototrboZone[] = raw.map((z) => {
     const isPool = z.kind !== ZONE_KIND_USER;   // [4:6]=0x0010 user / 0x00a0 pool (reliable; not letType)
     const channelNumbers: number[] = [];
-    if (isPool) {
-      for (let i = 0; i < poolSize; i++) channelNumbers.push(i + 1);
-    } else if (z.letType === MOTOTRBO_CHANNEL_PTR_TYPE) {
+    // The Channel Pool is a list like any zone: only the channels on ITS assignment chain (the OEM's Channel Pool shows exactly
+    // those — channels in no zone). Spare-05 (every channel zoned) has an EMPTY pool in the OEM CPS; Massi used to list all
+    // channels there (OEM-oracle audit 2026-12-22). A channel Massi adds is threaded onto this chain (rebuildChannelList).
+    if (z.letType === MOTOTRBO_CHANNEL_PTR_TYPE) {
       // Non-empty user zone: trace its chain from the head let id. (An empty zone has FTLLISH None ⇒
       // letType 0 ⇒ no chain; head id 0 there must NOT be read as a pointer to the valid let id 0.)
       const chain = chains.get(z.startOffset) ?? [];  // startOffset field = head let id

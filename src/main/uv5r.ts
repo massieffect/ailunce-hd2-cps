@@ -84,10 +84,16 @@ export class UV5RSession {
 
   /** Try each F8HP magic; returns the 8-byte ident. */
   async ident(): Promise<Buffer> {
+    // CHIRP tries each magic once (2 s apart). Right after a clone session the radio ignores the handshake for a few
+    // seconds (a Write straight after a Read failed with no ACK, radio untouched — HW 2026-12-23), so keep cycling the
+    // same magics for up to 20 s. The handshake itself changes nothing on the radio.
     let lastErr: unknown = null;
-    for (const m of BFF8HP_IDENTS) {
-      try { return await this.doIdent(m); } catch (e) { lastErr = e; await sleep(2000); }
-    }
+    const deadline = Date.now() + 20000;
+    do {
+      for (const m of BFF8HP_IDENTS) {
+        try { return await this.doIdent(m); } catch (e) { lastErr = e; await sleep(2000); }
+      }
+    } while (Date.now() < deadline);
     throw new Error(`BF-F8HP not detected — is it powered on and in the cable? (${(lastErr as Error)?.message ?? ''})`);
   }
 

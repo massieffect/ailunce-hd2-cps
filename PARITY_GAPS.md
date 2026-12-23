@@ -119,6 +119,11 @@ The SCREENS were Massi's generic DMR-style grid → rebuilt to CHIRP:
   out-of-band / AM / bad-step rows = CHIRP's import image (0 diffs), same rows rejected; CHIRP's dialogs ("Import not recommended",
   "Overwrite memories?", "Some memories are incompatible with this radio"). The CHIRP "Open" choice of the import dialog (open the
   CSV as its own tab) is not offered — Massi has one document per radio.
+- **HW WRITE TEST 2026-12-23 (owner OK): PASSED.** Backup read → real-app Read + edit memory 40 (name 16-1→MASSI, power High→Low)
+  → Write → Massi read-back = exactly 6 bytes changed (power byte 0x296 + name 0x1288–0x128C) → **CHIRP read the radio clean** with
+  only memory 40 changed and every setting equal → restored through Massi's editor → read-back **byte-identical** to the backup.
+  The first attempt failed safely (radio untouched): right after a clone session the radio ignores the ident handshake for a few
+  seconds and Massi (like CHIRP) tried each magic once → `UV5RSession.ident()` now cycles the magics for up to 20 s.
 - Not ported (documented): **Range Override Parameter** (a CHIRP upload switch that sends ALL ranges incl. calibration areas — not
   radio data; Massi always writes CHIRP's safe default ranges); CHIRP's **band-plan auto-defaults** (CHIRP fills duplex/offset from its
   band plan when you type a frequency — Massi prompts instead); Info ▸ Memory Hashes (CHIRP internal).

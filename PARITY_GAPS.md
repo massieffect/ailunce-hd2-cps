@@ -1275,6 +1275,24 @@ values compared with what Massi meant (`MODE=check`); prompts bisected (`wine-gp
   MDC Emergency Alarm Type + all emergency fields greyed unless a channel's TX Signaling System uses the system (InUsed);
   MDC PTT Sidetone only with PTT ID Pre-Only / Pre-and-Post; QCII Auto Reset Timer Type only for Call Alert w/ Voice /
   Selective Call; scan Priority 2 can't be set while Priority 1 is None. All system/contact pages then 0 differences.
+- **OEM PassiveValueSetters now in Massi** (dependent resets when the controlling field changes, never on load): channel RX/TX
+  TPL → 67.0 / DPL → 023 + no invert when the squelch type stops using them, TPL Reverse Burst → Standard, DPL Turn-Off Code →
+  on, Emergency Alarm Ack off with Alarm Indication off, PL for Data off when greyed, Data Call Confirmed off with Enhanced GPS;
+  settings Delete-LRRP off with Save-LRRP off, RX-on-battery-saver off with Battery Saver Preamble off, password policy None
+  with no CPS password, QCII Call Format A-B with Call Type None, MDC emergency revert None with Alarm Type Disabled; button
+  short/long Emergency On/Off pairing (EmergencyOnOrOff_ValueSetter); GPIO pin direction follows its Feature (GPIO_ValueSetter).
+- **GPIO Feature lists = the OEM's exact per-pin choices for this radio** (ModelTiering GPIO ValueList/ValueListIsVisible +
+  MinimalOptions evaluated for a_MATRIX subscriber + its CFS features; 27 / 35 / 11 options = the independent 12-14 count;
+  labels from RFResourceRepository). The old hand list had 10-11, offered Multi-Button PTT (hidden on a_MATRIX). Pin direction
+  `AC_GPIO1/3/4` (0x6c byte 0 bits 0/2/3) now read + written in step. HW: a value the OEM hides (Channel Select 6 on Pin #9)
+  → conversion prompt, confirming the evaluator.
+- **OPEN (OEM quirks, not Massi encoding):** Telemetry VIO on a GPIO pin (offered by the OEM for this digital radio) makes the
+  OEM's next read prompt — the portable stores no telemetry, so the OEM's own telemetry defaults likely reject it; RC_EMERCALLHT
+  = 500 prompts (1000/4000 clean) but the field is NA on this radio anyway. Neither is reachable from a normal Massi edit path
+  except choosing Telemetry VIO.
+- ⚠ **Sweep-tool lesson:** the sweep must pick values from the UI's own per-model lists (TRBO_SETTING_ENUMS / BUTTON_ENUMS /
+  the evaluated GPIO lists) — the generic OEM LOV holds values this model hides (button fn 237, Channel Select 6) and produced
+  false prompts.
 - **Speed-up:** `wine-gptk/bisect2.py` — the starting set is known-bad (not re-tested), the radio is restored only after a
   PROMPT, and a FIRST=… group of likely culprits is tested first.
 

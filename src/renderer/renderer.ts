@@ -5321,6 +5321,8 @@ function trboApplyMicAgcRules(scope: HTMLElement): void {
     [['RC_DMBATTSVROPEN'], () => val('RC_BATTERYSAVEPREEN') === 0],                                          // Receive_Edit
     [['RC_DELPERSISLRRPREQ'], () => val('RC_SAVEPLRRPREQ') === 0],                                           // Delete_Editable
     [['PSWD_PSWDDATA'], () => val('PSWD_RADIOLCEN') === 0],                                                  // Password_Editable
+    [['RC_QCIIBASICSELCALL', 'RC_SECAHTTIMER'], () => val('RC_QCIISELCALLENCODE') === 0],                   // SelCallTone_Editable (QCII Sel Call encode on)
+    [['DSS_EMRMOTEN'], () => val('DSS_RMOTDECEN') !== 0],                                                    // EmergencyRemoteMonitorDecode_Editable (off while Remote Monitor Decode is on)
     [['RC_CODEPLUGPASSWORDPOLICY'], () => strVal('RC_CPPASSWORD') === ''],                                   // CheckforPassword_Editable
   ];
   for (const [fields, grey] of rules) { const off = grey(); for (const f of fields) scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sf="${f}"]`).forEach((el) => { el.disabled = off; }); }
@@ -5396,6 +5398,11 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
   if (name === 'RC_CPPASSWORD' && String(v) === '') reset('RC_CODEPLUGPASSWORDPOLICY', 0); // CheckforPassword_valuesetter → NONE
   if (name === 'QCIISYS_CALLTYPE' && !Number(v)) reset('QCIISYS_FORMATTYPE', 0);          // CallFormat_ValueSetter → A-B
   if (name === 'MDCSYS_EMGCYATYPE' && !Number(v)) reset('MDCSYS_MDCEMGCYPERS', 0);        // RevertChannel_ValueSetter → None (alarm Disabled)
+  if (name === 'DSS_RMOTDECEN' && Number(v)) reset('DSS_EMRMOTEN', 1);                    // EmergencyRemoteMonitorDecode_ValueSetter → on
+  if (name === 'RC_QCIISELCALLENCODE' && !Number(v)) {                                    // SelCallTone_ValueSetter → Always (when the timer is 0)
+    const t = sec.querySelector<HTMLInputElement>('[data-sf="RC_SECAHTTIMER"]');
+    if (t && (Number(t.value) || 0) === 0) reset('RC_QCIIBASICSELCALL', 0);
+  }
   // Accessories_Internal GPIO_ValueSetter: the pin's (hidden) direction follows its Feature — input functions → Input,
   // output functions → Output, others (Unassigned / Telemetry VIO) leave it as is.
   const g = /^AC_GPIO(\d)FS$/.exec(name);

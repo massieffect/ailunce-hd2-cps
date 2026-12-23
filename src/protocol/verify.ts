@@ -1132,6 +1132,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   // Messages on → the hidden Write + Quick Text submenu bits (byte 9 b0/b1) follow (OEM MENU_WRITESUB_MatrixConverter)
   const out3 = trboApplyMenu(items as any, { MENU_MSG: 1 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
   check('MOTOTRBO Menu Messages on → Write/Quick Text bits on (byte 9)', (out3[3] & 0x08) !== 0 && (out3[9] & 0x03) === 0x03);
+  // Scan parent (byte 3 b1) follows Scan On/Off | Edit List; the fixture has Scan On/Off on → parent on; switching it off clears it
+  const out5 = trboApplyMenu(items as any, { MENU_SCANONOFFSUB: 0 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  const out4 = trboApplyMenu([{ ...items[0], data: out5 }] as any, { MENU_EDITLSTSUB: 1 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  check('MOTOTRBO Menu Scan parent = Scan On/Off | Edit List (OEM MENU_SCAN value setter)', (out5[3] & 0x02) === 0 && (out4[3] & 0x02) !== 0);
+  const out6 = trboApplyMenu(items as any, { MENU_OUTSUB: 1 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  check('MOTOTRBO Menu Call Log parent follows Outgoing/Answered/Missed', (out6[3] & 0x20) !== 0 && (out6[10] & 0x04) !== 0);
 }
 
 // ── MOTOTRBO General Settings: value scaling + multi-block routing ──

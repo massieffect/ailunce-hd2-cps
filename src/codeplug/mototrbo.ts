@@ -2243,6 +2243,13 @@ export function applyMenu(items: MototrboItem[], edits: Record<string, number | 
     }
     // OEM MENU_WRITESUB_MatrixConverter: the hidden Write + Quick Text submenu bits (byte 9 bits 0/1) are packed from Messages
     // (MENU_MSG). Leaving them stale after a Messages change makes the OEM demand a device conversion (HW 2026-12-23).
+    // OEM Menu_Internal MENU_SCAN_MatPho / MENU_CALLLOG_ParMat value setters: the top-level Scan entry (byte 3 b1) = Scan On/Off
+    // (byte 6 b0) OR Edit List (b1); Call Log (byte 3 b5) = Missed (byte 10 b0) OR Answered (b1) OR Outgoing (b2). Massi does not
+    // show the parents, so it keeps them in step when a sub-item changes (stale parents → OEM conversion prompt, HW 2026-12-23).
+    if (d.length > 10) {
+      if ((it.data[6] & 0x03) !== (d[6] & 0x03)) d[3] = (d[3] & ~0x02) | ((d[6] & 0x03) ? 0x02 : 0);     // a Scan sub-item changed
+      if ((it.data[10] & 0x07) !== (d[10] & 0x07)) d[3] = (d[3] & ~0x20) | ((d[10] & 0x07) ? 0x20 : 0);  // a Call Log sub-item changed
+    }
     const mf = byName.get('MENU_MSG');
     if (mf && 'MENU_MSG' in edits && d.length > 9) {
       const was = (it.data[mf.off] >> (mf.bit - mf.width + 1)) & 1, on = Number(edits.MENU_MSG) ? 1 : 0;

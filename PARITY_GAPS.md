@@ -1292,10 +1292,17 @@ values compared with what Massi meant (`MODE=check`); prompts bisected (`wine-gp
   None / De & Pre; Audio Enhancement None / Companding; Ref Frequency Default / 8.4 / 5.6. Visibility tiering of every Massi
   field = 18 hidden fields, all already hidden (independent confirmation of the NA list). Pin direction `AC_GPIO1/3/4`
   (0x6c byte 0 bits 0/2/3) read + kept in step with the Feature. Band-dependent lists assume UHF band 1 (his fleet).
-- **OPEN (OEM quirks, not Massi encoding):** Telemetry VIO on a GPIO pin (offered by the OEM for this digital radio) makes the
-  OEM's next read prompt — the portable stores no telemetry, so the OEM's own telemetry defaults likely reject it; RC_EMERCALLHT
-  = 500 prompts (1000/4000 clean) but the field is NA on this radio anyway. Neither is reachable from a normal Massi edit path
-  except choosing Telemetry VIO.
+- **Fields the OEM recomputes at COMPILE time are now written by Massi** (PCR.RadioFeatures.CompileLogic BLValueConverters with a
+  sibling-reading Pack — the class behind several "device conversion" prompts): channel CP_TXDEV ← bandwidth (12.5 → 2.5 kHz,
+  20 → 4, 25 → 5), CP_USELD ← TX==RX match & not on a roam list, digital-family TX/RX signaling ref → 0x0FBD0000 (all three
+  validated 116/116 on Spare-05); Menu Write + Quick Text submenus ← Messages (HW culprit MENU_MSG); GPIO pin direction ←
+  Telemetry VIO → Output (GPIO_Converter: telemetry item n+2's TEL_IOCONFIG; NOCONFIG on this portable) — the earlier
+  "Telemetry VIO quirk" was this Massi gap; Phone access / de-access "code present" flags ← the codes. Derivations run only for
+  records that actually change (untouched records stay byte-identical; verify anchors for each).
+- **Rule audit independent of the radio's state:** every OEM Editable rule on a Massi field was listed and matched — added
+  Emergency Remote Monitor Decode (greyed + forced on with Remote Monitor Decode), QCII Basic Sel Call / Sel Call timer
+  (need Sel Call encode), TX Signaling System greyed on RX-only channels.
+- **OPEN:** RC_EMERCALLHT = 500 prompts (1000/4000 clean) — moot, the field is NA/hidden on this radio.
 - ⚠ **Sweep-tool lesson:** the sweep must pick values from the UI's own per-model lists (TRBO_SETTING_ENUMS / BUTTON_ENUMS /
   the evaluated GPIO lists) — the generic OEM LOV holds values this model hides (button fn 237, Channel Select 6) and produced
   false prompts.

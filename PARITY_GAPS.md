@@ -1281,11 +1281,17 @@ values compared with what Massi meant (`MODE=check`); prompts bisected (`wine-gp
   settings Delete-LRRP off with Save-LRRP off, RX-on-battery-saver off with Battery Saver Preamble off, password policy None
   with no CPS password, QCII Call Format A-B with Call Type None, MDC emergency revert None with Alarm Type Disabled; button
   short/long Emergency On/Off pairing (EmergencyOnOrOff_ValueSetter); GPIO pin direction follows its Feature (GPIO_ValueSetter).
-- **GPIO Feature lists = the OEM's exact per-pin choices for this radio** (ModelTiering GPIO ValueList/ValueListIsVisible +
-  MinimalOptions evaluated for a_MATRIX subscriber + its CFS features; 27 / 35 / 11 options = the independent 12-14 count;
-  labels from RFResourceRepository). The old hand list had 10-11, offered Multi-Button PTT (hidden on a_MATRIX). Pin direction
-  `AC_GPIO1/3/4` (0x6c byte 0 bits 0/2/3) now read + written in step. HW: a value the OEM hides (Channel Select 6 on Pin #9)
-  → conversion prompt, confirming the evaluator.
+- **Option lists = the OEM's ModelTiering evaluated with the radio's REAL tokens** (scratchpad evaluators): the model number
+  (RS_MODELNUM) resolves through the OEM AliasMap to **ae_NEOD** (Neo Display) + ae_PORTABLE/ae_SUBSCRIBER, plus the band alias,
+  the codeplug version (13.02 → GEnnnn tokens) and the CFS features from the .ctb.
+  ⚠ An earlier pass used partial tokens (family only) and wrongly widened GPIO to 27/35/11 — corrected the same night; the
+  model token decides most lists. Result: GPIO pins = Unassigned / Telemetry VIO 1-3 / Generic Input 1-3 / Generic Output 1-3
+  (Multi-Button PTT removed); all 20 button lists = OEM (+Tight/Normal Squelch, Site Lock On/Off, Manual Site Roam, Site Alias;
+  −Zone Toggle / Phone Exit / Battery Indicator where hidden on Neo Display); Active Mic without Front Accessory; VOX 6 levels
+  (Level 1 = High); MDC Emergency Mode without "w/ Voice"; channel Type without Linked Cap+ Voice/Data; Voice Emphasis
+  None / De & Pre; Audio Enhancement None / Companding; Ref Frequency Default / 8.4 / 5.6. Visibility tiering of every Massi
+  field = 18 hidden fields, all already hidden (independent confirmation of the NA list). Pin direction `AC_GPIO1/3/4`
+  (0x6c byte 0 bits 0/2/3) read + kept in step with the Feature. Band-dependent lists assume UHF band 1 (his fleet).
 - **OPEN (OEM quirks, not Massi encoding):** Telemetry VIO on a GPIO pin (offered by the OEM for this digital radio) makes the
   OEM's next read prompt — the portable stores no telemetry, so the OEM's own telemetry defaults likely reject it; RC_EMERCALLHT
   = 500 prompts (1000/4000 clean) but the field is NA on this radio anyway. Neither is reachable from a normal Massi edit path

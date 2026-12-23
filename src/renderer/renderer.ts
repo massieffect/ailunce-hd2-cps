@@ -3950,16 +3950,16 @@ let trboToolbarVisible = true;   // MOTOTRBO View ▸ Tool Bar toggle (icon tool
 // GPIO Physical Pins — per-pin Feature (FS) visible option lists + codes (from the decrypted Matrix _Lov enums
 // + OEM help _PORT subset) and Active Level. Pins #4/#12 expose Multi-Button PTT; Pin #9 does not.
 const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
-  // GPIO Feature lists = the OEM's own per-pin choices for THIS radio (ModelTiering GPIO ValueList/ValueListIsVisible +
-  // MinimalOptions evaluated for a_MATRIX subscriber with its CFS features; labels from RFResourceRepository). 27 / 35 / 11
-  // options — Multi-Button PTT is hidden on a_MATRIX (the old hand list offered it and lacked 17+ real options).
-  AC_GPIO1FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [1, 'Ext Mic PTT'], [4, 'TX PL Inhibit'], [9, 'Monitor'], [11, 'Channel Select 1'], [12, 'Channel Select 2'], [13, 'Channel Select 3'], [14, 'Channel Select 4'], [2, 'Data PTT'], [5, 'TOC/Reverse Burst Disable'], [7, 'RX Audio Mute'], [8, 'Ext Mic Off Hook'], [15, 'Channel Select 5'], [16, 'Request to Send'], [25, 'Data Revert'], [49, 'Generic Input 4'], [50, 'Generic Input 5'], [51, 'Generic Input 6']],
-  AC_GPIO3FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [1, 'Ext Mic PTT'], [4, 'TX PL Inhibit'], [9, 'Monitor'], [11, 'Channel Select 1'], [12, 'Channel Select 2'], [13, 'Channel Select 3'], [14, 'Channel Select 4'], [33, 'CSQ Detect'], [34, 'PL/Talkgroup Detect'], [2, 'Data PTT'], [5, 'TOC/Reverse Burst Disable'], [7, 'RX Audio Mute'], [8, 'Ext Mic Off Hook'], [15, 'Channel Select 5'], [16, 'Request to Send'], [25, 'Data Revert'], [35, 'Clear To Send'], [44, 'Telemetry VIO 4'], [45, 'Telemetry VIO 5'], [49, 'Generic Input 4'], [50, 'Generic Input 5'], [51, 'Generic Input 6'], [55, 'Generic Output 4'], [56, 'Generic Output 5'], [57, 'Generic Output 6']],
-  AC_GPIO4FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [10, 'External Emergency Switch']],
+  // GPIO Feature lists = the OEM's own per-pin choices for THIS radio: ModelTiering GPIO ValueList/ValueListIsVisible +
+  // MinimalOptions evaluated with the radio's real tokens (model number → ae_NEOD Neo Display, codeplug 13.02, CFS features).
+  // On Neo Display the OEM offers only Unassigned / Telemetry VIO 1-3 / Generic Input 1-3 / Generic Output 1-3 (no Multi-Button PTT).
+  AC_GPIO1FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3']],
+  AC_GPIO3FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3']],
+  AC_GPIO4FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3']],
   AC_GPIO_AL: [[0, 'Low'], [1, 'High']],
   RC_MICSELRULE: [[0, 'Default'], [1, 'Mic Follows PTT'], [2, 'External PTT Only']],
   RC_VOXSENT: [[1, 'Level 1 - High'], [2, 'Level 2'], [3, 'Level 3'], [4, 'Level 4'], [5, 'Level 5'], [6, 'Level 6 - Low']],   // OEM RC_VOXSENT_Lov (6 levels; 1 = most sensitive)
-  RC_ACTMICSRC: [[0, 'Accessory Mic'], [1, 'Front Accessory Mic'], [2, 'Internal Mic']],
+  RC_ACTMICSRC: [[0, 'Accessory Mic'], [2, 'Internal Mic']],   // OEM tiering hides Front Accessory Mic on Neo Display (ae_NEOD)
   RC_OORIND: [[0, 'Disabled'], [1, 'Alert Only'], [2, 'Display Only'], [3, 'Alert + Display']],
   RC_CODEPLUGPASSWORDPOLICY: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
   CR_MONTYPE: [[0, 'Open Squelch'], [1, 'Silent']],
@@ -4059,11 +4059,11 @@ const TRBO_CTCSS: number[] = Object.keys(TRBO_PL_CODE).map(Number);
 // Enum option lists (values from CP_*_Lov; labels/field set from FieldAttribute.PCR.ConventionalPersonality — the real CPS screen).
 const TRBO_EMPHASIS_OPTS: [number, string][] = [[0, 'None'], [3, 'De & Pre']];   // OEM tiering hides De-/Pre-emphasis alone on a_MATRIX
 const TRBO_AGC_OPTS: [number, string][] = [[0, 'Disabled'], [1, 'Standard'], [2, 'Enhanced']];
-const TRBO_HCS_OPTS: [number, string][] = [[0, 'None'], [1, 'Companding'], [2, 'Flutter Fighter'], [3, 'HearClear']];
+const TRBO_HCS_OPTS: [number, string][] = [[0, 'None'], [1, 'Companding']];   // OEM tiering: Flutter Fighter / HearClear hidden on Matrix UHF/VHF/350
 const TRBO_INCALL_OPTS: [number, string][] = [[0, 'Always'], [1, 'Follow Admit Criteria'], [2, 'Transmitter Interrupt']];
 const TRBO_SQLVL_OPTS: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)] as [number, string]);
 // Reference frequency (CP_RXREFFREQ/TXREFFREQ _Lov), Signaling Squelch, TPL Reverse Burst, IF Filter.
-const TRBO_REFFREQ_OPTS: [number, string][] = [[0, 'Default'], [1, '8.4 MHz'], [2, '5.6 MHz'], [3, '4.2 MHz'], [4, '3.36 MHz']];
+const TRBO_REFFREQ_OPTS: [number, string][] = [[0, 'Default'], [1, '8.4 MHz'], [2, '5.6 MHz']];   // OEM tiering: 4.2 / 3.36 MHz hidden on Matrix UHF B1/B2/800/900/350
 const TRBO_SIGSQL_OPTS: [number, string][] = [[0, 'And'], [1, 'Or']];
 const TRBO_REVBURST_OPTS: [number, string][] = [[0, 'None'], [1, 'Non-Standard'], [2, 'Standard']];
 const TRBO_IFFILTER_OPTS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];

@@ -3993,9 +3993,10 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
 
 // Enum option lists for the editor (values byte-validated vs CP_*_Lov; see mototrbo_tables.ts).
 const TRBO_TYPE_OPTS: [number, string][] = [
+  // OEM CP_PERSTYPE choices on this portable (ModelTiering: Linked Cap+ Voice/Data are hidden on ae_SUBSCRIBER; labels = OEM RFResources).
   [0, 'Analog'], [1, 'Digital'],
-  [2, 'Capacity Plus System'], [3, 'Capacity Plus Voice'], [4, 'Capacity Plus Data'],
-  [6, 'Linked Capacity Plus System'], [7, 'Linked Capacity Plus Voice'], [8, 'Linked Capacity Plus Data'],
+  [2, 'Capacity Plus Personality'], [3, 'Capacity Plus Voice'], [4, 'Capacity Plus Data'],
+  [6, 'Capacity Plus Personality (Linked)'],
 ];
 // Capacity Plus personality codes (CP_PERSTYPE) — digital-family; these show the Cap+ channel fields.
 const TRBO_CAPPLUS_TYPES = new Set([2, 3, 4, 6, 7, 8]);
@@ -4055,7 +4056,7 @@ const TRBO_TOT_OPTS: [number, string][] = [[0, 'Infinite (off)'], ...Array.from(
 // the TPL Code list). The 8 uncoded EIA tones (159.8 …199.5) are NOT offered by the OEM for this radio.
 const TRBO_CTCSS: number[] = Object.keys(TRBO_PL_CODE).map(Number);
 // Enum option lists (values from CP_*_Lov; labels/field set from FieldAttribute.PCR.ConventionalPersonality — the real CPS screen).
-const TRBO_EMPHASIS_OPTS: [number, string][] = [[0, 'None'], [1, 'De-emphasis'], [2, 'Pre-emphasis'], [3, 'De+Pre-emphasis']];
+const TRBO_EMPHASIS_OPTS: [number, string][] = [[0, 'None'], [3, 'De & Pre']];   // OEM tiering hides De-/Pre-emphasis alone on a_MATRIX
 const TRBO_AGC_OPTS: [number, string][] = [[0, 'Disabled'], [1, 'Standard'], [2, 'Enhanced']];
 const TRBO_HCS_OPTS: [number, string][] = [[0, 'None'], [1, 'Companding'], [2, 'Flutter Fighter'], [3, 'HearClear']];
 const TRBO_INCALL_OPTS: [number, string][] = [[0, 'Always'], [1, 'Follow Admit Criteria'], [2, 'Transmitter Interrupt']];

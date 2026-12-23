@@ -418,7 +418,10 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
   60-screenshot/27-Expert-view audit closed every screen gap — Security ▸ Restricted Access to System + Device
   Information ▸ Language Pack Memory Usage were the last two, now built; only limitation = a POPULATED Cap+ write
   isn't HW-exercisable on his conventional radio). Released via tag push (all 3 platform binaries attached after a
-  macOS-runner retry). ⚠️ **BUILD HYGIENE (bit us 2026-12-17):** the gitignored `release/` folder holds **stale**
+  macOS-runner retry). **v1.0.18 (2026-12-23): the GitHub macOS runner never started (queued → cancelled, twice)** — the Mac `.dmg` was
+  built locally from the tag (`CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dmg`, afterSign verified), uploaded with
+  `gh release upload v1.0.18 Massi.CPS-<ver>-arm64.dmg` (CI asset name), checksum-verified by re-download, and the stuck CI run was
+  cancelled first so it can't upload a clashing copy. Use the same path if the macOS runner stalls again. ⚠️ **BUILD HYGIENE (bit us 2026-12-17):** the gitignored `release/` folder holds **stale**
   packaged builds from prior `npm run dist` runs — the owner double-clicked a stale `release/mac-arm64/Massi
   CPS.app` (v1.0.4, no MOTOTRBO card, "update available" nag) thinking it was the new release. The real build is
   the GitHub-release `.dmg`; install it to **/Applications** (not run from `release/`), and `xattr -dr

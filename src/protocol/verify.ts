@@ -509,6 +509,21 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     newRec.length === origRec.length && newRec.every((b, i) => b === origRec[i]));
 }
 
+// ── MOTOTRBO compile-derived channel fields (OEM CompileLogic): CP_TXDEV ← bandwidth, CP_USELD ← TX==RX, digital sig ref ──
+{
+  const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN);
+  const its = [{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: rec }];
+  const c0 = trboChannelsFromItems(its)[0];
+  const a = trboApplyChannels(its, [{ ...c0, channelType: 0, bandwidth: 50, rxMHz: 462.6, txMHz: 462.6 }]).find((i) => i.id === 1)!.data;
+  check('MOTOTRBO edit: 12.5 kHz analog simplex → CP_TXDEV 2.5 (3) + USELD on', (a[44] & 3) === 3 && ((a[52] >> 3) & 1) === 1);
+  const b2 = trboApplyChannels(its, [{ ...c0, channelType: 0, bandwidth: 100, rxMHz: 462.6, txMHz: 467.6 }]).find((i) => i.id === 1)!.data;
+  check('MOTOTRBO edit: 25 kHz repeater pair → CP_TXDEV 5 (2) + USELD off', (b2[44] & 3) === 2 && ((b2[52] >> 3) & 1) === 0);
+  const d = trboApplyChannels(its, [{ ...c0, channelType: 1, txSigSysRef: 0x0fcc0001, rxSigSysRef: 0 }]).find((i) => i.id === 1)!.data;
+  check('MOTOTRBO edit: digital channel TX/RX signaling ref → 0x0FBD0000', d[0x18] === 0x0f && d[0x19] === 0xbd && d[0x5c] === 0x0f && d[0x5d] === 0xbd);
+  const n = trboApplyChannels(its, [c0]).find((i) => i.id === 1)!.data;
+  check('MOTOTRBO no-op channel apply leaves compile-derived bits alone', n.every((v, i) => v === rec[i]));
+}
+
 // ── MOTOTRBO CP_ARSEN (@0x34 bit 2, read-only) — gates the OEM GNSS Revert rule; must not disturb squelch/invert bits ──
 {
   const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN); rec[0x34] = 0x04 | 0x50 | 0x03;   // ARS on + TX/RX squelch type bits + both DPL inverts
@@ -1114,6 +1129,9 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO Menu no-op apply is byte-identical', out.every((b, i) => b === d[i]));
   const out2 = trboApplyMenu(items as any, { MENU_SCANONOFFSUB: 0 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
   check('MOTOTRBO Menu toggle touches only its byte', out2.every((b, i) => i === 6 || b === d[i]) && out2[6] === 0);
+  // Messages on → the hidden Write + Quick Text submenu bits (byte 9 b0/b1) follow (OEM MENU_WRITESUB_MatrixConverter)
+  const out3 = trboApplyMenu(items as any, { MENU_MSG: 1 }).find((x) => x.type === MOTOTRBO_MENU_TYPE)!.data;
+  check('MOTOTRBO Menu Messages on → Write/Quick Text bits on (byte 9)', (out3[3] & 0x08) !== 0 && (out3[9] & 0x03) === 0x03);
 }
 
 // ── MOTOTRBO General Settings: value scaling + multi-block routing ──
@@ -1253,6 +1271,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     const dir = trboAccessoriesFromItems(its as any).find((f) => f.name === 'AC_GPIO3')?.value;
     const o = trboApplyAccessories(its as any, { AC_GPIO3: 1 }).find((x) => x.type === 0x6c)!.data;
     check('MOTOTRBO GPIO Pin #9 direction Output → 0x6c byte 0 bit 2 only', dir === 0 && o[0] === 0x04 && o.every((b, i) => i === 0 || b === gc[i]));
+    const tv = trboApplyAccessories(its as any, { AC_GPIO1FS: 41 }).find((x) => x.type === 0x6c)!.data;   // Telemetry VIO 1
+    check('MOTOTRBO GPIO Telemetry VIO pin → direction Output (OEM GPIO_Converter, no telemetry storage)', tv[6] === 41 && (tv[0] & 1) === 1);
+    const gi = trboApplyAccessories(its as any, { AC_GPIO3FS: 46 }).find((x) => x.type === 0x6c)!.data;   // Generic Input 1
+    check('MOTOTRBO GPIO Generic Input pin → direction Input', gi[10] === 46 && (gi[0] & 4) === 0);
   }
   // Cable Type edit → only 0x6d byte 1 changes
   const out3 = trboApplyAccessories(items as any, { ACCY_3RDPPCBLMD: 4 });  // Generic

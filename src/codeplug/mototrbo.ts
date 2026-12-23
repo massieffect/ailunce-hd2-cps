@@ -581,9 +581,33 @@ export function channelsFromItems(items: MototrboItem[]): MototrboChannel[] {
 }
 
 /** Merge edited channels back into the ISH item list (new list; only 0x0FFB records by id change). */
+// Fields the OEM recomputes at compile time from other channel fields (PCR.RadioFeatures.CompileLogic converters, Matrix).
+// Applied to a channel only when its record actually changed, like the OEM Pack — untouched records stay byte-identical.
+// Validated 116/116 on Spare-05's real codeplug (2026-12-23).
+const CP_TXDEV_OFF = 44;            // CP_TXDEV bits 1-0: CP_TXDEV_Converter (12.5 kHz → ID2PT5 3, 20 → ID4 1, 25 → ID5 2)
+const CP_USELD_OFF = 52;            // CP_USELD bit 3: CP_USELD_Base_Converter
+const DIGITAL_SIG_SYS_REF = 0x0fbd0000;   // CP_TXSIGSYSIT / CP_RXSIGSYSIT on digital-family channels → SignalingSystems[0]
+function deriveCompiledChannel(d: Uint8Array, ch: MototrboChannel): void {
+  const conv = ch.channelType === 0 || ch.channelType === 1;   // ANLGCONV / DGTLCONV6PT25 (SELECT5 = 0 too)
+  if (conv) {
+    const dev = ch.bandwidth === 50 ? 3 : ch.bandwidth === 80 ? 1 : ch.bandwidth === 100 ? 2 : -1;
+    if (dev >= 0) d[CP_TXDEV_OFF] = (d[CP_TXDEV_OFF] & ~0x03) | dev;
+  }
+  const matched = Math.abs((ch.rxMHz || 0) - (ch.txMHz || 0)) < 1e-7 && (ch.rxSquelchTy || 0) === (ch.txSquelchTy || 0)
+    && Math.abs((ch.rxToneHz || 0) - (ch.txToneHz || 0)) < 1e-6 && (ch.rxDpl || 0) === (ch.txDpl || 0) && !!ch.rxDplInvert === !!ch.txDplInvert;
+  const useld = conv && matched && !((ch.roamListRef ?? 0) >>> 0) ? 1 : 0;
+  d[CP_USELD_OFF] = (d[CP_USELD_OFF] & ~0x08) | (useld << 3);
+  if (ch.channelType !== 0) { wrU32(d, F.txSigSysRef.off, DIGITAL_SIG_SYS_REF); wrU32(d, F.rxSigSysRef.off, DIGITAL_SIG_SYS_REF); }
+}
 export function applyChannels(items: MototrboItem[], channels: MototrboChannel[]): MototrboItem[] {
   const edited = new Map<number, Uint8Array>();
-  for (const ch of channels) edited.set(ch.itemId, encodeChannelRecord(ch));
+  const orig = new Map<number, Uint8Array>();
+  for (const it of items) if (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE) orig.set(it.id, it.data);
+  for (const ch of channels) {
+    const enc = encodeChannelRecord(ch); const o = orig.get(ch.itemId);
+    if (!o || o.length !== enc.length || o.some((v, i) => v !== enc[i])) deriveCompiledChannel(enc, ch);
+    edited.set(ch.itemId, enc);
+  }
   return items.map((it) =>
     (it.part === 0x80 && it.type === MOTOTRBO_CHANNEL_TYPE && edited.has(it.id))
       ? { ...it, data: edited.get(it.id)! } : it);
@@ -1905,8 +1929,18 @@ export function applyRadioSettings(items: MototrboItem[], edits: Record<string, 
 export function accessoriesFromItems(items: MototrboItem[]): MototrboSetting[] {
   return settingsFromItems(items, ACCY_FIELDS);
 }
+// GPIO pin direction (AC_GPIOn, hidden) as the OEM sets it: GPIO_ValueSetter for input/output functions, and GPIO_Converter at
+// compile for Telemetry VIO n — direction from telemetry item n+2's TEL_IOCONFIG; this portable stores no telemetry, so it is
+// NOCONFIG → OUTPUT. (Leaving a Telemetry VIO pin at INPUT made the OEM's next read prompt, HW 2026-12-22.)
+const GPIO_IN_FNS = new Set([1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 25, 46, 47, 48, 49, 50, 51]);
+const GPIO_OUT_FNS = new Set([33, 34, 35, 41, 42, 43, 44, 45, 52, 53, 54, 55, 56, 57]);
 export function applyAccessories(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  return applySettings(items, edits, ACCY_FIELDS);
+  const e: Record<string, number | string> = { ...edits };
+  for (const [k, v] of Object.entries(edits)) {
+    const m = /^AC_GPIO(\d)FS$/.exec(k); if (!m || `AC_GPIO${m[1]}` in edits) continue;
+    const n = Number(v); if (GPIO_IN_FNS.has(n)) e[`AC_GPIO${m[1]}`] = 0; else if (GPIO_OUT_FNS.has(n)) e[`AC_GPIO${m[1]}`] = 1;
+  }
+  return applySettings(items, e, ACCY_FIELDS);
 }
 
 /** Control Buttons — the 10 portable buttons (CBP_CMP_TYPE 0x19: Orange/Side 1-3/P1/P2 + 4 accessory
@@ -2127,8 +2161,10 @@ export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, nu
       else if (name === 'DVSLELL_ITDGTDL') wrU16(d, 2, phoneUnscale(Number(v)));
       else if (name === 'DVSLELL_INITDL') d[20] = (Math.max(0, Math.round(Number(v) / 20))) & 0xff;
       else if (name === 'CS_DTMFPTM') d[21] = (Math.max(1, Math.min(20, Math.round(Number(v) / 500)))) & 0xff;   // 500–10000 ms
-      else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; }
-      else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; }
+      // DTPSYS_PACODECON / DTPSYS_PDACODECON (byte 4 bits 4 / 5) = "code present", packed by the OEM from the code itself
+      // (PhoneSystems_ConverterBase.ConSetter, Matrix display radio). Spare-05: codes "0" → byte 4 = 0x32 (both set).
+      else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; d[4] = (d[4] & ~0x10) | (String(v).trim() ? 0x10 : 0); }
+      else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; d[4] = (d[4] & ~0x20) | (String(v).trim() ? 0x20 : 0); }
     }
     return { ...it, data: d };
   });
@@ -2202,6 +2238,13 @@ export function applyMenu(items: MototrboItem[], edits: Record<string, number | 
       const f = byName.get(name); if (!f || f.off >= d.length) continue;
       if (f.width >= 8) d[f.off] = Number(v) & 0xff;
       else wrGenBits(d, f.off, f.bit, f.width, Number(v));
+    }
+    // OEM MENU_WRITESUB_MatrixConverter: the hidden Write + Quick Text submenu bits (byte 9 bits 0/1) are packed from Messages
+    // (MENU_MSG). Leaving them stale after a Messages change makes the OEM demand a device conversion (HW 2026-12-23).
+    const mf = byName.get('MENU_MSG');
+    if (mf && 'MENU_MSG' in edits && d.length > 9) {
+      const was = (it.data[mf.off] >> (mf.bit - mf.width + 1)) & 1, on = Number(edits.MENU_MSG) ? 1 : 0;
+      if (was !== on) d[9] = (d[9] & ~0x03) | (on ? 0x03 : 0);
     }
     return { ...it, data: d };
   });

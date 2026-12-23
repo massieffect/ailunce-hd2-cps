@@ -5404,15 +5404,7 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
     const t = sec.querySelector<HTMLInputElement>('[data-sf="RC_SECAHTTIMER"]');
     if (t && (Number(t.value) || 0) === 0) reset('RC_QCIIBASICSELCALL', 0);
   }
-  // Accessories_Internal GPIO_ValueSetter: the pin's (hidden) direction follows its Feature — input functions → Input,
-  // output functions → Output, others (Unassigned / Telemetry VIO) leave it as is.
-  const g = /^AC_GPIO(\d)FS$/.exec(name);
-  if (g) {
-    const n = Number(v); const IN = [1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 25, 46, 47, 48, 49, 50, 51], OUT = [33, 34, 35, 52, 53, 54, 55, 56, 57];
-    const dir = IN.includes(n) ? 0 : OUT.includes(n) ? 1 : -1; const key = `AC_GPIO${g[1]}`;
-    const cur = key in trboAccessoryEdits ? Number(trboAccessoryEdits[key]) : Number(trboAccessories.find((f) => f.name === key)?.value ?? 0);
-    if (dir >= 0 && dir !== cur) trboAccessoryEdits[key] = dir;
-  }
+  // GPIO pin direction follows the Feature — derived in the codec (applyAccessories), like the OEM GPIO_ValueSetter/Converter.
   // ControlButtons_Internal EmergencyOnOrOff_ValueSetter: a button's short and long press are a pair — Emergency On on one
   // forces Emergency Off on the other (and vice versa); any other function clears an Emergency On/Off left on the partner.
   const m = /^CBP_(\w+BTN)(SHORT|LONG)$/.exec(name);

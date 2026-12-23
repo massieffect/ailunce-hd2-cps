@@ -5400,6 +5400,12 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
   if (name === 'QCIISYS_CALLTYPE' && !Number(v)) reset('QCIISYS_FORMATTYPE', 0);          // CallFormat_ValueSetter → A-B
   if (name === 'MDCSYS_EMGCYATYPE' && !Number(v)) reset('MDCSYS_MDCEMGCYPERS', 0);        // RevertChannel_ValueSetter → None (alarm Disabled)
   if (name === 'DSS_RMOTDECEN' && Number(v)) reset('DSS_EMRMOTEN', 1);                    // EmergencyRemoteMonitorDecode_ValueSetter → on
+  // DigitalEmergencySystems RevertChannel_validPrepend (Matrix): Revert Channel = None is INVALID once the Alarm Type is enabled
+  // (when any zone holds a usable revert channel) — the OEM rejects it. Turning the alarm on with None → Selected (always valid).
+  if (name === 'DESS_EMGCYALRMTYPE' && Number(v)) {
+    const r = sec.querySelector<HTMLSelectElement>('[data-sf="DESS_DIGITEMRVRTPERSIT"]');
+    if (r && (Number(r.value) || 0) === 0) reset('DESS_DIGITEMRVRTPERSIT', 0xffff);
+  }
   if (name === 'RC_QCIISELCALLENCODE' && !Number(v)) {                                    // SelCallTone_ValueSetter → Always (when the timer is 0)
     const t = sec.querySelector<HTMLInputElement>('[data-sf="RC_SECAHTTIMER"]');
     if (t && (Number(t.value) || 0) === 0) reset('RC_QCIIBASICSELCALL', 0);

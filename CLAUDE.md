@@ -261,6 +261,13 @@ UI = clean modern-SaaS styling (design tokens in the `index.html` `<style>` head
   Value conversions come from the OEM `BLValueConverter`s (PCR.RadioFeatures.CompileLogic) and `CP_*_Lov` tables — never infer a
   scale from defaults again (the inferred `min + raw×step` rule was wrong for 12 fields). Live items are Node Buffers: never
   `.slice()` item data to copy it (it's a view) — use `Uint8Array.from`.
+  ✅ **Round 4 (2026-12-22/23): WRITE sweep vs the OEM** — every settings section, the masters and a 28-field channel sweep were
+  written by Massi and read CLEAN by the OEM with every value equal (PARITY_GAPS "Round 4"). Rules for XPR work: (1) the OEM's
+  own `.ctb` carries `Applicable` per field per record — NA = hide, Disabled = grey, Enabled ≠ shown; (2) option lists and
+  visibility come from the OEM ModelTiering evaluated with the radio's REAL tokens (model alias → ae_NEOD, codeplug version,
+  band, CFS features) — family-only tokens give wrong lists; (3) fields the OEM derives (compile converters, value setters,
+  menu parents, GPIO direction, TX deviation, USELD, digital sig ref, phone code flags) must be written by Massi, and only for
+  records that change; (4) test any XPR write change with `~/massi-config/tools/trbo_sweep.mts` + `wine-gptk/oem_check.sh`.
   ✅ **macOS full-speed USB link to the OLDER radio — SOLVED (2026-12-15).** His R01.06.10 unit enumerates its
   RNDIS interface at USB *full-speed* (0cad:1021) and macOS left it wedged pre-configuration — answers
   descriptors but STALLs SET_CONFIGURATION (`kUSBHostReturnPipeStalled` 0xe0005000). Fix is a single IOKit

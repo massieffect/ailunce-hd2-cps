@@ -1303,6 +1303,20 @@ values compared with what Massi meant (`MODE=check`); prompts bisected (`wine-gp
   Emergency Remote Monitor Decode (greyed + forced on with Remote Monitor Decode), QCII Basic Sel Call / Sel Call timer
   (need Sel Call encode), TX Signaling System greyed on RX-only channels.
 - **OPEN:** RC_EMERCALLHT = 500 prompts (1000/4000 clean) — moot, the field is NA/hidden on this radio.
+- **Round 4 HW RESULTS (Spare-05, 2026-12-23; restored after, only the 0x000C write counter differs from the backup):**
+  General Settings 35/35 OEM-equal · full sweep of accessories / buttons / scan / digital signaling / menu / network / phone /
+  Cap+ / QCII / MDC systems (95 fields in ONE write) → OEM read clean, every value equal (after the fixes below) · Digital
+  Emergency alarm on + a valid revert channel → clean · masters (Disable All Tones, Battery Saver Preamble + RX reset, GNSS
+  off) → clean 4/4 · channel sweep (28 fields on GMRS1 analog + GMRS 5-3D digital incl. tones, ref freqs, emphasis, CC, slot,
+  TOT, admit, in-call, data/UDP) → clean 28/28.
+  Fixed on the way: Menu Scan / Call Log parents ← sub-items (Menu_Internal value setters); Remote Monitor Duration = OEM
+  `MUL×(raw+1)×10` (Massi wrote 20 s as 30 s); Digital Emergency revert validation (None invalid with the alarm on; Selected
+  invalid if any zoned digital channel is RX-only or has a non-group TX contact — Spare-05 has private-call contacts → OEM
+  error; Massi now shows the OEM's reason inline and only auto-picks Selected when valid); `.ctb` importer read 6 more channel
+  fields (Compressed UDP header, Unmute Rule, GNSS Revert, TX/RX Signaling System, Rest Channel TOT) — importer vs live decode
+  = equal on all 116 channels.
+  Method lesson: a value the OEM computes from other fields (compile converters, value setters, parent menus, telemetry IO)
+  can't be seen in a read-back or round-trip — only the OEM's own read of a Massi write finds it.
 - ⚠ **Sweep-tool lesson:** the sweep must pick values from the UI's own per-model lists (TRBO_SETTING_ENUMS / BUTTON_ENUMS /
   the evaluated GPIO lists) — the generic OEM LOV holds values this model hides (button fn 237, Channel Select 6) and produced
   false prompts.

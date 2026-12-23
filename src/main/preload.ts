@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('radio', {
   writeBFF8HP: (payload: any[] | { channels?: any[]; settings?: Record<string, number | boolean> }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeBFF8HP', payload),
   readRT97: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: any[]; settings?: any; band?: number }> => ipcRenderer.invoke('radio:readRT97'),
   writeRT97: (payload: { channels?: any[]; settings?: any; band?: number }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('radio:writeRT97', payload),
+  bfCsvOpen: (): Promise<{ ok: boolean; error?: string; path?: string; text?: string }> => ipcRenderer.invoke('codeplug:bfCsvOpen'),
+  bfCsvSave: (text: string, defName: string): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:bfCsvSave', text, defName),
+  openBFImg: (): Promise<any> => ipcRenderer.invoke('codeplug:openBFImg'),
+  saveBFImg: (payload: any): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:saveBFImg', payload),
   openRT97: (): Promise<{ ok: boolean; error?: string; path?: string; channels?: any[]; settings?: any; band?: number }> => ipcRenderer.invoke('codeplug:openRT97'),
   saveRT97: (payload: { channels: any[]; settings: any; band: number; saveAs?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }> => ipcRenderer.invoke('codeplug:saveRT97', payload),
   mototrboRead: (): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null; channels?: any[] }> =>

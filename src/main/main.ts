@@ -557,7 +557,7 @@ ipcMain.handle('radio:readBFF8HP', async () => {
     s = await UV5RSession.open(toCu(hit.path));
     const img = await s.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading BF-F8HP', done, total }));
     await s.close(); s = null;
-    lastBF = img;
+    lastBF = img; lastBFFile = null; lastBFFileImg = null; lastBFMeta = {};   // a download is a new, unsaved image (CHIRP)
     const channels = parseBFF8HP(img);
     return { ok: true, model: 'Baofeng BF-F8HP', channelCount: channels.length, channels, settings: parseBFF8HPSettings(img), settingsSchema: BFF8HP_SETTINGS_SCHEMA, dtmf: parseBFDtmf(img), vfos: parseBFVfos(img) };
   } catch (e: any) {
@@ -565,18 +565,81 @@ ipcMain.handle('radio:readBFF8HP', async () => {
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
+// File ▸ Open / Save / Save As = CHIRP's .img (raw image + MAGIC + base64 JSON metadata — chirp_common.CloneModeRadio
+// save_mmap/_make_metadata). An opened image never becomes the write baseline: Write reads the radio first if needed.
+const CHIRP_IMG_MAGIC = Buffer.from([0x00, 0xff, ...Buffer.from('chirp'), 0xee, ...Buffer.from('img'), 0x00, 0x01]);
+let lastBFFile: string | null = null, lastBFFileImg: Buffer | null = null, lastBFMeta: Record<string, unknown> = {};
+function bfEncodePayload(base: Buffer, payload: { channels?: BFChannel[]; settings?: Record<string, number | boolean>; dtmf?: BFDtmf; vfos?: BFVfos }): Buffer {
+  const img = encodeBFF8HP(base, payload.channels ?? parseBFF8HP(base));
+  if (payload.settings) encodeBFF8HPSettings(img, payload.settings);
+  if (payload.dtmf) encodeBFDtmf(img, payload.dtmf);
+  if (payload.vfos) encodeBFVfos(img, payload.vfos);
+  return img;
+}
+ipcMain.handle('codeplug:openBFImg', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open CHIRP image', filters: [{ name: 'CHIRP Radio Images', extensions: ['img'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  try {
+    const fs = await import('node:fs');
+    let data = fs.readFileSync(res.filePaths[0]); let meta: Record<string, unknown> = {};
+    const i = data.indexOf(CHIRP_IMG_MAGIC);
+    if (i >= 0) { try { meta = JSON.parse(Buffer.from(data.subarray(i + CHIRP_IMG_MAGIC.length).toString('latin1'), 'base64').toString()); } catch { /* no metadata */ } data = data.subarray(0, i); }
+    if (meta.rclass && meta.rclass !== 'BaofengBFF8HPRadio') return { ok: false, error: `this image is a ${meta.vendor ?? ''} ${meta.model ?? meta.rclass}, not a BF-F8HP` };
+    if (data.length !== 0x1948 && data.length !== 0x1808) return { ok: false, error: `not a BF-F8HP image (${data.length} bytes)` };
+    const img = Buffer.alloc(0x1948, 0xff); data.copy(img);
+    lastBFFile = res.filePaths[0]; lastBFFileImg = img; lastBFMeta = meta;
+    const channels = parseBFF8HP(img);
+    return { ok: true, path: res.filePaths[0], model: 'Baofeng BF-F8HP', channelCount: channels.length, channels, settings: parseBFF8HPSettings(img), settingsSchema: BFF8HP_SETTINGS_SCHEMA, dtmf: parseBFDtmf(img), vfos: parseBFVfos(img) };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+ipcMain.handle('codeplug:saveBFImg', async (_e, payload: { channels?: BFChannel[]; settings?: Record<string, number | boolean>; dtmf?: BFDtmf; vfos?: BFVfos; saveAs?: boolean }) => {
+  const base = lastBFFileImg ?? lastBF;
+  if (!base) return { ok: false, error: 'download from the radio or open an image first' };
+  try {
+    let file = payload.saveAs ? null : lastBFFile;
+    if (!file) {
+      const { dialog } = await import('electron');
+      const res = await dialog.showSaveDialog(win!, { title: 'Save CHIRP image', defaultPath: 'Baofeng_BF-F8HP.img', filters: [{ name: 'CHIRP Radio Images', extensions: ['img'] }] });
+      if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+      file = res.filePath;
+    }
+    const img = bfEncodePayload(base, payload);
+    // _make_metadata: extra keys first, then rclass/vendor/model/variant/chirp_version (Python json.dumps spacing)
+    const meta: Record<string, unknown> = { ...lastBFMeta };
+    for (const [k, v] of [['rclass', 'BaofengBFF8HPRadio'], ['vendor', 'Baofeng'], ['model', 'BF-F8HP'], ['variant', ''], ['chirp_version', lastBFMeta.chirp_version ?? 'py3dev']] as const) meta[k] = v;
+    const json = '{' + Object.entries(meta).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(', ') + '}';
+    const fs = await import('node:fs');
+    fs.writeFileSync(file, Buffer.concat([img, ...(file.toLowerCase().endsWith('.img') ? [CHIRP_IMG_MAGIC, Buffer.from(Buffer.from(json).toString('base64'))] : [])]));
+    lastBFFile = file; lastBFFileImg = img;
+    return { ok: true, path: file };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+// File ▸ Import / Export = CHIRP's CSV (the renderer converts with bff8hp_chirp.ts; main only moves the text).
+ipcMain.handle('codeplug:bfCsvOpen', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Import', filters: [{ name: 'CSV Files', extensions: ['csv'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  const fs = await import('node:fs');
+  return { ok: true, path: res.filePaths[0], text: fs.readFileSync(res.filePaths[0], 'utf8') };
+});
+ipcMain.handle('codeplug:bfCsvSave', async (_e, text: string, defName: string) => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showSaveDialog(win!, { title: 'Export to CSV', defaultPath: defName, filters: [{ name: 'CSV Files', extensions: ['csv'] }] });
+  if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+  if (!res.filePath.toLowerCase().endsWith('.csv')) return { ok: false, error: 'Export can only write CSV files' };
+  const fs = await import('node:fs'); fs.writeFileSync(res.filePath, text, 'utf8');
+  return { ok: true, path: res.filePath };
+});
 ipcMain.handle('radio:writeBFF8HP', async (_e, payload: BFChannel[] | { channels?: BFChannel[]; settings?: Record<string, number | boolean>; dtmf?: BFDtmf; vfos?: BFVfos }) => {
-  if (!lastBF) return { ok: false, error: 'read the BF-F8HP first (need the baseline image to write back)' };
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
-  const channels = Array.isArray(payload) ? payload : (payload.channels ?? parseBFF8HP(lastBF));
-  const settings = Array.isArray(payload) ? undefined : payload.settings;
-  const dtmf = Array.isArray(payload) ? undefined : payload.dtmf;
-  const vfos = Array.isArray(payload) ? undefined : payload.vfos;
-  const img = encodeBFF8HP(lastBF, channels);
-  if (settings) encodeBFF8HPSettings(img, settings);
-  if (dtmf) encodeBFDtmf(img, dtmf);
-  if (vfos) encodeBFVfos(img, vfos);
+  if (!lastBF) {   // no Read yet (File ▸ Open then Write): read the radio's own image as the baseline first, in its own session
+    let r: UV5RSession | null = null;
+    try { r = await UV5RSession.open(toCu(hit.path)); lastBF = await r.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading BF-F8HP baseline', done, total })); await r.close(); r = null; }
+    catch (e: any) { try { await r?.close(); } catch { /* ignore */ } return { ok: false, error: 'could not read the BF-F8HP baseline: ' + String(e?.message ?? e) }; }
+  }
+  const img = bfEncodePayload(lastBF!, Array.isArray(payload) ? { channels: payload } : payload);
   let s: UV5RSession | null = null;
   try {
     s = await UV5RSession.open(toCu(hit.path));

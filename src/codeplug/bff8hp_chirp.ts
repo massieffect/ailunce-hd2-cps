@@ -174,3 +174,95 @@ export function bfValidate(m: BfMem): string[] {
   }
   return errs;
 }
+
+// ── CHIRP File ▸ Export / Import (generic_csv.CSVRadio + import_logic.import_mem), ported ──
+export const CHIRP_CSV_HEADER = ['Location', 'Name', 'Frequency', 'Duplex', 'Offset', 'Tone', 'rToneFreq', 'cToneFreq', 'DtcsCode', 'DtcsPolarity', 'RxDtcsCode', 'CrossMode', 'Mode', 'TStep', 'Skip', 'Power', 'Comment', 'URCALL', 'RPT1CALL', 'RPT2CALL', 'DVCODE'];
+const BF_WATTS: Record<string, number> = { High: 8.0, Med: 4.0, Low: 1.0 };   // UV5R_POWER_LEVELS3
+const csvQuote = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);   // Python csv QUOTE_MINIMAL
+/** Memory.to_csv rows (empty memories skipped), CRLF like Python's csv.writer. */
+export function bfCsvExport(mems: Array<[number, BfMem]>): string {
+  const rows = [CHIRP_CSV_HEADER];
+  for (const [n, m] of mems) rows.push([String(n), m.name, chirpFreq(m.freq), m.duplex, chirpFreq(m.offset), m.tmode, m.rtone.toFixed(1), m.ctone.toFixed(1),
+    String(m.dtcs).padStart(3, '0'), m.dtcs_polarity, String(m.rx_dtcs).padStart(3, '0'), m.cross_mode, m.mode, '5.00', m.skip, `${BF_WATTS[m.power].toFixed(1)}W`, '', '', '', '', '']);
+  return rows.map((r) => r.map(csvQuote).join(',')).join('\r\n') + '\r\n';
+}
+function csvParse(text: string): string[][] {   // csv.reader (quotechar ")
+  const out: string[][] = []; let row: string[] = [], f = '', q = false;
+  const t = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); out.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+const dbm = (w: number) => Math.round(10 * Math.log10(w) + 30);
+const dbmToW = (d: number) => Math.round((10 ** (d / 10)) / 1000 * 10) / 10;
+function parseWatts(s: string): number {
+  const m = /^\s*([0-9.]+)\s*([Ww]?)\s*$/.exec(s); if (!m) throw new Error(`Invalid power specification: '${s}'`); return parseFloat(m[1]);
+}
+/** generic_csv load + memedit_import_all conversions onto the BF-F8HP (import_logic + validate_memory).
+ *  Returns the memories to paste (by Location, lowest..highest used — gaps erase) and CHIRP's per-row messages. */
+export function bfCsvImport(text: string): { mems: Array<[number, BfMem | null | 'keep']>; errors: string[] } {
+  const rows = csvParse(text).filter((r) => !(r.length && r[0].startsWith('#')));
+  if (!rows.length) throw new Error('No channels found');
+  const hdr = rows[0]; const ix = (h: string) => hdr.indexOf(h);
+  const hasR = ix('rToneFreq') >= 0, hasC = ix('cToneFreq') >= 0;
+  const parsed = new Map<number, BfMem | 'keep'>(); const errors: string[] = [];   // 'keep' = in the CSV but incompatible: CHIRP leaves that row as it was
+  rows.slice(1).forEach((line, k) => {
+    const lineno = k + 2;
+    if (hdr.length > line.length) { errors.push(`Column number mismatch on line ${lineno}`); return; }
+    const get = (h: string) => (ix(h) >= 0 ? line[ix(h)] : undefined);
+    try {
+      const m = bfNewMem(0); let ts = 5.0; let watts = 50;
+      const loc = get('Location'); const n = loc ? parseInt(loc, 10) : NaN;
+      if (get('Name') !== undefined) m.name = get('Name')!;
+      if (get('Frequency') !== undefined) m.freq = chirpParseFreq(get('Frequency')!);
+      if (get('Duplex') !== undefined) m.duplex = get('Duplex')!;
+      if (get('Offset') !== undefined) m.offset = chirpParseFreq(get('Offset')!);
+      if (get('Tone') !== undefined) m.tmode = get('Tone')!;
+      if (get('rToneFreq') !== undefined) m.rtone = parseFloat(get('rToneFreq')!);
+      if (get('cToneFreq') !== undefined) m.ctone = parseFloat(get('cToneFreq')!);
+      if (get('DtcsCode')) m.dtcs = parseInt(get('DtcsCode')!, 10);
+      if (get('DtcsPolarity') !== undefined) m.dtcs_polarity = get('DtcsPolarity')!;
+      if (get('RxDtcsCode')) m.rx_dtcs = parseInt(get('RxDtcsCode')!, 10);
+      if (get('CrossMode') !== undefined) { const c = get('CrossMode')!; if (!['Tone->Tone', 'Tone->DTCS', 'DTCS->Tone', 'DTCS->', '->Tone', '->DTCS', 'DTCS->DTCS', 'Tone->'].includes(c)) throw new Error(`[cross_mode] Invalid cross mode '${c}'`); m.cross_mode = c; }
+      if (get('Mode') !== undefined) m.mode = get('Mode')!;
+      if (get('TStep') !== undefined) ts = parseFloat(get('TStep')!);
+      if (get('Skip') !== undefined) m.skip = get('Skip')!;
+      if (get('Power')) watts = parseWatts(get('Power')!);
+      if (hasR && !hasC) m.ctone = m.rtone; else if (hasC && !hasR) m.rtone = m.ctone;   // _clean_tmode
+      if (!m.freq) return;   // not a memory line
+      if (!Number.isFinite(n)) throw new Error('Invalid Location field');
+      // import_logic: _import_freq, _import_name, _import_power (closest level), then validate_memory
+      const errs: string[] = [];
+      if (!BF_BANDS.some(([lo, hi]) => lo <= m.freq && m.freq <= hi)) errs.push(`Frequency ${chirpFreq(m.freq)} is out of supported ranges 130-180MHz, 400-521MHz`);
+      m.name = [...m.name.toUpperCase().slice(0, 7)].filter((ch) => UV5R_CHARSET.includes(ch)).join('');
+      const w = dbmToW(dbm(watts)); m.power = BF_POWERS.reduce((best, p) => (Math.abs(w - dbmToW(dbm(BF_WATTS[p]))) < Math.abs(w - dbmToW(dbm(BF_WATTS[best]))) ? p : best), 'High');
+      if (!errs.length) {
+        if (n < 0 || n > 127) errs.push(`Location ${n} is out of range`);
+        if (!BF_MODES.includes(m.mode) && m.mode !== 'Auto') errs.push(`Mode ${m.mode} not supported`);
+        if (!BF_TMODES.includes(m.tmode)) errs.push(`Tone mode ${m.tmode} not supported`);
+        else if (m.tmode === 'Cross' && !BF_CROSS.includes(m.cross_mode)) errs.push(`Cross tone mode ${m.cross_mode} not supported`);
+        if (!CHIRP_TONES.includes(m.rtone)) errs.push(`Tone ${m.rtone.toFixed(1)} not supported`);
+        if (!CHIRP_TONES.includes(m.ctone)) errs.push(`Tone ${m.ctone.toFixed(1)} not supported`);
+        if (!BF_POLS.includes(m.dtcs_polarity)) errs.push(`DTCS Polarity ${m.dtcs_polarity} not supported`);
+        if (!UV5R_DTCS.includes(m.dtcs)) errs.push(`DTCS Code ${String(m.dtcs).padStart(3, '0')} not supported`);
+        if (!UV5R_DTCS.includes(m.rx_dtcs)) errs.push(`DTCS Code ${String(m.rx_dtcs).padStart(3, '0')} not supported`);
+        if (!BF_DUPLEXES.includes(m.duplex)) errs.push(`Duplex ${m.duplex} not supported`);
+        if (![2.5, 5.0, 6.25, 10.0, 12.5, 20.0, 25.0, 50.0].includes(ts)) errs.push(`Tuning step ${ts.toFixed(2)} not supported`);
+        errs.push(...bfValidate(m).filter((e) => e.startsWith('Tx freq')));
+      }
+      if (errs.length) { errors.push(`[${n}]: ${errs.join(', ')}`); parsed.set(n, 'keep'); return; }
+      parsed.set(n, m);
+    } catch (e: any) { errors.push(`Line ${lineno}: ${e?.message ?? e}`); }
+  });
+  if (!parsed.size) return { mems: [], errors: errors.length ? errors : ['No channels found'] };
+  const nums = [...parsed.keys()]; const first = Math.min(...nums), last = Math.max(...nums);
+  const mems: Array<[number, BfMem | null | 'keep']> = [];
+  for (let n = first; n <= last; n++) mems.push([n, parsed.get(n) ?? null]);
+  return { mems, errors };
+}

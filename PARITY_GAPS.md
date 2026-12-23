@@ -111,6 +111,14 @@ The SCREENS were Massi's generic DMR-style grid → rebuilt to CHIRP:
   untouched). Oracle `chirp/tools/uv5r_ops.py`: CHIRP-model conversions + encoder = CHIRP bytes (0 diffs); a real-app UI session
   (rename, duplex+offset prompt, tone mode, Cross prompts, delete, insert row, new memory, Properties) with the write stubbed = CHIRP
   doing the same edits, **0 differing bytes**.
+- **File ▸ Open / Save / Save As = CHIRP `.img`** (raw image + MAGIC + base64 JSON metadata, Python json spacing): a Massi Save of his
+  radio is **byte-identical** to the `.img` CHIRP saved from the same radio; Open accepts CHIRP images (rclass must be the BF-F8HP);
+  Write after Open reads the radio's own baseline first (separate session).
+- **File ▸ Export… / Import… = CHIRP CSV** (generic_csv + import_logic.import_mem + validate_memory, `bfCsvExport`/`bfCsvImport`):
+  export text-identical to CHIRP's export of his radio (oracle `chirp/tools/uv5r_export_csv.py`); import of a CSV with edits, a gap,
+  out-of-band / AM / bad-step rows = CHIRP's import image (0 diffs), same rows rejected; CHIRP's dialogs ("Import not recommended",
+  "Overwrite memories?", "Some memories are incompatible with this radio"). The CHIRP "Open" choice of the import dialog (open the
+  CSV as its own tab) is not offered — Massi has one document per radio.
 - Not ported (documented): **Range Override Parameter** (a CHIRP upload switch that sends ALL ranges incl. calibration areas — not
   radio data; Massi always writes CHIRP's safe default ranges); CHIRP's **band-plan auto-defaults** (CHIRP fills duplex/offset from its
   band plan when you type a frequency — Massi prompts instead); Info ▸ Memory Hashes (CHIRP internal).

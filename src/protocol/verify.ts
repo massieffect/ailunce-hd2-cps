@@ -17,7 +17,7 @@ import { encodeRT97 as rt97Enc, RT97_OEM_LEN, parseRT97Band, parseRT97 as rt97Pa
 import { rt97ImageToOemFile, rt97OemFileToImage } from '../codeplug/rt97_file.js';
 import { encodeBFF8HP as bfEnc, parseBFF8HP as bfParse } from '../codeplug/bff8hp.js';
 import { RT97_WRITE_RANGES } from '../main/rt97.js';
-import { bfMemFromChannel, bfChannelFromMem } from '../codeplug/bff8hp_chirp.js';
+import { bfMemFromChannel, bfChannelFromMem, bfCsvExport, bfCsvImport } from '../codeplug/bff8hp_chirp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneOptionalSetting, importAnytoneOptionalSetting } from '../codeplug/anytone_csv.js';
@@ -2601,6 +2601,12 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const m = bfMemFromChannel({ num: 9, name: 'X', rxMHz: 446, txMHz: 147, rxTone: { type: 'ctcss', hz: 123 }, txTone: { type: 'dcsI', code: 754 }, powerCode: 1, wideCode: 1, scan: true });
   check('BF-F8HP CHIRP model: split + Cross DTCS->Tone + polarity RN; set_memory inverse', m.duplex === 'split' && m.offset === 147000000 && m.tmode === 'Cross' && m.cross_mode === 'DTCS->Tone' && m.dtcs_polarity === 'RN' && m.power === 'Med'
     && JSON.stringify(bfChannelFromMem(m, 9).txTone) === JSON.stringify({ type: 'dcsI', code: 754 }) && bfChannelFromMem(m, 9).txMHz === 147);
+  // CHIRP File ▸ Export / Import CSV (generic_csv + import_logic; oracle: chirp/tools/uv5r_export_csv.py = text-identical on his radio)
+  const csv = bfCsvExport([[9, m]]);
+  check('BF-F8HP CHIRP CSV export row format (watts power, TStep 5.00, CRLF)', csv.split('\r\n')[1] === '9,X,446.000000,split,147.000000,Cross,88.5,123.0,754,RN,023,DTCS->Tone,FM,5.00,,4.0W,,,,,' && csv.endsWith('\r\n'));
+  const imp = bfCsvImport(csv.replace('4.0W', '1.0W').replace('446.000000', '300.000000') + '11,"A,B",146.520000,,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,AM,5.00,,50W,,,,,\r\n12,lo,146.520000,,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,5.00,S,50W,,,,,\r\n');
+  check('BF-F8HP CHIRP CSV import: out-of-band/AM rows kept + reported, 50W → High, names filtered, range 9..12 with gap erase',
+    imp.mems.length === 4 && imp.mems[0][1] === 'keep' && imp.mems[1][1] === null && imp.mems[2][1] === 'keep' && (imp.mems[3][1] as any).power === 'High' && (imp.mems[3][1] as any).name === 'LO' && imp.errors.length === 2);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

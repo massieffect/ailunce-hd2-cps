@@ -1,7 +1,7 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
 import { BFF8HP_SETTINGS_SCHEMA } from '../codeplug/bff8hp.js';
-import { type BfMem, type BfCol, BF_COLS, BF_COL_LABELS, bfMemFromChannel, bfChannelFromMem, bfNewMem, bfCell, bfCellRaw, bfHidden, bfChoices, bfSetCell, bfValidate, chirpFreq, chirpParseFreq, BF_CROSS, BF_DUPLEXES } from '../codeplug/bff8hp_chirp.js';
+import { type BfMem, type BfCol, BF_COLS, BF_COL_LABELS, bfMemFromChannel, bfChannelFromMem, bfNewMem, bfCell, bfCellRaw, bfHidden, bfChoices, bfSetCell, bfValidate, bfCsvExport, bfCsvImport, chirpFreq, chirpParseFreq, BF_CROSS, BF_DUPLEXES } from '../codeplug/bff8hp_chirp.js';
 import { DM32CsvContact, DM32_CSV_MAX_DEFAULT, dm32CsvToText, dm32CsvFromText } from '../codeplug/dm32_csvdb';
 import { parseTleFile, type SatRow } from '../codeplug/anytone_sat_tle';
 import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
@@ -216,6 +216,10 @@ declare global {
       mototrboLinkSet(ip: string): Promise<{ ok: boolean; error?: string; connectIp?: string; known?: string[] }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
       writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }): Promise<{ ok: boolean; error?: string }>;
+      openBFImg(): Promise<any>;
+      bfCsvOpen(): Promise<{ ok: boolean; error?: string; path?: string; text?: string }>;
+      bfCsvSave(text: string, defName: string): Promise<{ ok: boolean; error?: string; path?: string }>;
+      saveBFImg(payload: any): Promise<{ ok: boolean; error?: string; path?: string }>;
       openRT97(): Promise<{ ok: boolean; error?: string; path?: string; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }>;
       saveRT97(payload: { channels: Array<Record<string, unknown>>; settings: Record<string, number | boolean | string>; band: number; saveAs?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -1271,6 +1275,79 @@ const BF_VFO_BWS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];   // CHIRP 
 let bfVfos: { a: any; b: any } = { a: null, b: null };
 let bfVfoDirty = false;
 
+// Populate the BF screens from a radio Read or an opened CHIRP .img (same payload shape).
+function applyBFPayload(r: any): void {
+    channels = (r.channels ?? []).map((c: any) => ({
+      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
+      scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl, txNone: c.txNone,
+    })) as unknown as Channel[];
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; settingsDirty = false; bffMode = true;
+    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
+    settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
+    renderBFInfo(); bfSel = []; bfClip = [];
+    bfDtmf = r.dtmf ?? { codes: [], ani: '', alarm: '' }; bfDtmfDirty = false;
+    bfVfos = r.vfos ?? { a: null, b: null }; bfVfoDirty = false;
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+}
+function bfWritePayload(all: boolean) {
+  const p: any = {};
+  if (all || channelsDirty) p.channels = channels.map((c) => bfToCodec(c));
+  if (all || settingsDirty) p.settings = v1Settings;
+  if (all || bfDtmfDirty) p.dtmf = bfDtmf;
+  if (all || bfVfoDirty) p.vfos = bfVfos;
+  return p;
+}
+// File ▸ Open = a CHIRP .img; like CHIRP, Write then sends the whole opened codeplug (everything marked dirty).
+async function openBFFile(): Promise<void> {
+  const r = await window.radio.openBFImg();
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'open failed: ' + r.error); return; }
+  applyBFPayload(r);
+  channelsDirty = settingsDirty = bfDtmfDirty = bfVfoDirty = true;
+  selectView('channels'); ($('write') as HTMLButtonElement).disabled = false;
+  setStatus('ok', `opened ${(r.path ?? '').split('/').pop()} — ⬆ Write uploads it to the radio`);
+}
+async function saveBFFile(saveAs: boolean): Promise<void> {
+  const r = await window.radio.saveBFImg({ ...bfWritePayload(true), saveAs });
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'save failed: ' + r.error); return; }
+  setStatus('ok', `saved → ${(r.path ?? '').split('/').pop()} ✓`);
+}
+// File ▸ Export = CHIRP memedit._export_to_file: the selected rows if more than one is selected, else every memory.
+async function bfExportCsv(): Promise<void> {
+  const rows = bfSel.length > 1 ? bfSel.slice().sort((a, b) => a - b) : Array.from({ length: 128 }, (_, i) => i);
+  const mems = rows.map((r) => [r, bfMemAt(r)] as [number, BfMem | null]).filter((x): x is [number, BfMem] => !!x[1]);
+  const r = await window.radio.bfCsvSave(bfCsvExport(mems), 'Baofeng_BF-F8HP.csv');
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', r.error); return; }
+  setStatus('ok', `exported ${mems.length} memories → ${(r.path ?? '').split('/').pop()} ✓`);
+}
+// File ▸ Import = CHIRP _menu_import + memedit_import_all: replaces the memories in the file's used range (gaps erase).
+async function bfImportCsv(): Promise<void> {
+  const f = await window.radio.bfCsvOpen();
+  if (!f.ok) { if (f.error && f.error !== 'canceled') setStatus('bad', f.error); return; }
+  const name = (f.path ?? '').split('/').pop();
+  if (!confirm(`Import not recommended\n\nThe recommended procedure for importing memories is to open the source file and copy/paste memories from it into your target image. If you continue with this import function, Massi will replace all memories in your currently-open file with those in ${name}. Proceed with the import?`)) return;
+  let res: ReturnType<typeof bfCsvImport>;
+  try { res = bfCsvImport(f.text ?? ''); } catch (e: any) { alert(String(e?.message ?? e)); return; }
+  if (!res.mems.length) { alert(res.errors.join('\n')); return; }
+  const over = res.mems.filter(([n]) => bfMemAt(n)).map(([n]) => n);
+  if (over.length) {
+    const msg = over.length === 1 && res.mems.length === 1 ? `Pasted memory will overwrite memory ${over[0]}` : over.length === 1 ? `Pasted memories will overwrite memory ${over[0]}` : over.length > 10 ? `Pasted memories will overwrite ${over.length} existing memories` : `Pasted memories will overwrite memories ${over.join(',')}`;
+    if (!confirm(`Overwrite memories?\n\n${msg}`)) return;
+  }
+  for (const [n, m] of res.mems) {
+    if (m === 'keep') continue;
+    if (!m) { bfPut(n, null); continue; }
+    const prev = channels.find((c) => c.num === n + 1) as any;   // not the same radio class: mem.extra dropped → set_memory keeps the old extras (or 0 if empty)
+    bfPut(n, m);
+    const c = channels.find((x) => x.num === n + 1) as any;
+    c.bcl = prev ? prev.bcl : false; c.pttid = prev ? prev.pttid : 0; c.scode = prev ? prev.scode : 0;
+  }
+  bfChanged();
+  if (res.errors.length) alert('Some memories are incompatible with this radio\n\n' + res.errors.slice(0, 19).join('\n') + (res.errors.length > 19 ? `\n...and ${res.errors.length - 19} more` : ''));
+  setStatus('ok', `imported ${res.mems.filter(([, m]) => m && m !== 'keep').length} memories from ${name}`);
+}
 // ════════════════ BF-F8HP = 1:1 CHIRP (its reference CPS) — 2026-12-23 audit ════════════════
 // Tree = CHIRP's tabs: Memories | Settings ▸ Basic / Advanced / Other / Work Mode / DTMF / Service | Info.
 // Memories = CHIRP's memory grid (memedit.py): rows 0–127, CHIRP columns + hidden-cell rules, in-place cell editing, the CHIRP
@@ -1456,7 +1533,9 @@ function bfMenuAction(act: string, sel: number[]): void {
   if (act === 'copy' || act === 'copyp' || act === 'cut') { bfClip = sel.map(mem); if (act === 'cut') { sel.forEach((r) => bfPut(r, null)); bfChanged(); } setStatus('ok', `${sel.length} memor${sel.length === 1 ? 'y' : 'ies'} copied`); return; }
   if (act === 'paste') {
     const start = sel[0]; const tgt = bfClip.map((_, i) => start + i).filter((r) => r < 128);
-    if (tgt.some((r) => mem(r)) && !confirm(`Overwrite ${tgt.filter((r) => mem(r)).length} existing memor${tgt.length === 1 ? 'y' : 'ies'}?`)) return;
+    const over = tgt.filter((r) => mem(r));
+    if (over.length) { const msg = over.length === 1 && tgt.length === 1 ? `Pasted memory will overwrite memory ${over[0]}` : over.length === 1 ? `Pasted memories will overwrite memory ${over[0]}` : over.length > 10 ? `Pasted memories will overwrite ${over.length} existing memories` : `Pasted memories will overwrite memories ${over.join(',')}`;
+      if (!confirm(`Overwrite memories?\n\n${msg}`)) return; }
     tgt.forEach((r, i) => bfPut(r, bfClip[i] ? { ...bfClip[i]! } : null)); bfSel = tgt; bfChanged(); return;
   }
   if (act === 'del') { sel.forEach((r) => bfPut(r, null)); bfChanged(); return; }
@@ -2320,10 +2399,12 @@ function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
     case 'new': if (currentRadioModel() === 'dm32') { void loadDM32Blank(); } else if (currentRadioModel() === 'v3') { void loadHd2Blank(); } else { setStatus('idle', 'New isn’t available for this radio — Read the radio or Open a file.'); } break;
-    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else if (currentRadioModel() === 'rt97') { void openRT97File(); } else { clickBtn('open'); } break;
-    case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else if (currentRadioModel() === 'rt97') { void saveRT97File(false); } else { clickBtn('save'); } break;
+    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else if (currentRadioModel() === 'rt97') { void openRT97File(); } else if (currentRadioModel() === 'bff8hp') { void openBFFile(); } else { clickBtn('open'); } break;
+    case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else if (currentRadioModel() === 'rt97') { void saveRT97File(false); } else if (currentRadioModel() === 'bff8hp') { void saveBFFile(false); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;
-    case 'saveas': if (v1Mode && (v1TwImage || v1FromRadio)) void saveV1Image(true); else if (currentRadioModel() === 'rt97') void saveRT97File(true); else clickBtn('save'); break;
+    case 'bfImport': void bfImportCsv(); break;
+    case 'bfExport': void bfExportCsv(); break;
+    case 'saveas': if (v1Mode && (v1TwImage || v1FromRadio)) void saveV1Image(true); else if (currentRadioModel() === 'rt97') void saveRT97File(true); else if (currentRadioModel() === 'bff8hp') void saveBFFile(true); else clickBtn('save'); break;
     case 'write': clickBtn('write'); break;
     case 'radios': showRadioSelect(); break;
     case 'anyDefaultCh': openDefaultChannelModal(); break;
@@ -3412,20 +3493,7 @@ $('read').onclick = async () => {
     const r = await window.radio.readBFF8HP();
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    channels = (r.channels ?? []).map((c: any) => ({
-      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0,
-      scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl, txNone: c.txNone,
-    })) as unknown as Channel[];
-    selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; settingsDirty = false; bffMode = true;
-    v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
-    settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
-    renderBFInfo(); bfSel = []; bfClip = [];
-    bfDtmf = r.dtmf ?? { codes: [], ani: '', alarm: '' }; bfDtmfDirty = false;
-    bfVfos = r.vfos ?? { a: null, b: null }; bfVfoDirty = false;
-    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+    applyBFPayload(r);
     selectView('channels');
     setStatus('ok', `Read ${channels.length} channels + settings from the BF-F8HP — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -8467,15 +8535,7 @@ $('write').onclick = async () => {
     if (!channelsDirty && !settingsDirty && !bfDtmfDirty && !bfVfoDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the BF-F8HP?\n\nThis overwrites the radio\'s channel memory and settings.')) return;
     btn.disabled = true; setStatus('idle', 'writing to BF-F8HP…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
-    const payload: { channels?: any[]; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => ({
-      num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz,
-      rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode, wideCode: c.bwCode, scan: !!(c as any).scanAdd,
-      scode: (c as any).scode, pttid: (c as any).pttid, bcl: !!(c as any).bcl, txNone: !!(c as any).txNone,
-    }));
-    if (settingsDirty) payload.settings = v1Settings as Record<string, number | boolean>;
-    if (bfDtmfDirty) payload.dtmf = bfDtmf;
-    if (bfVfoDirty) payload.vfos = bfVfos;
+    const payload = bfWritePayload(false);
     const r = await window.radio.writeBFF8HP(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }

@@ -1,5 +1,10 @@
 # 1:1 Parity Gaps — audited field-by-field against the real vendor CPS
 
+> ⛔ **2026-12-23 — MASSI CPS ONLY.** Every radio below is audited 1:1 and HW-proven, so the vendor CPSes, CHIRP, Wine, the
+> RetevisCps host and all OEM-oracle tools were **deleted** from the Mac (owner decision). The "running OEM" / Wine / CHIRP /
+> oracle steps recorded in this file are the **history** of how each radio was proven — those tools no longer exist. Verify
+> future changes with `npm run verify`, the Massi-only harnesses and backed-up hardware tests (see CLAUDE.md).
+
 **THE MAIN RULE:** a radio is "done"/"Ready" ONLY when every screen + field + option the real
 vendor CPS exposes has an editing control here. Round-trip / HW read-write is NOT 1:1. See
 `CLAUDE.md` Discipline and memory `feedback_1to1_before_done`.

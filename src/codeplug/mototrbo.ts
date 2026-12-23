@@ -2163,8 +2163,10 @@ export function applyPhoneSystem(items: MototrboItem[], edits: Record<string, nu
       else if (name === 'CS_DTMFPTM') d[21] = (Math.max(1, Math.min(20, Math.round(Number(v) / 500)))) & 0xff;   // 500–10000 ms
       // DTPSYS_PACODECON / DTPSYS_PDACODECON (byte 4 bits 4 / 5) = "code present", packed by the OEM from the code itself
       // (PhoneSystems_ConverterBase.ConSetter, Matrix display radio). Spare-05: codes "0" → byte 4 = 0x32 (both set).
-      else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i]; d[4] = (d[4] & ~0x10) | (String(v).trim() ? 0x10 : 0); }
-      else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i]; d[4] = (d[4] & ~0x20) | (String(v).trim() ? 0x20 : 0); }
+      else if (name === 'DTMFCLELL_ACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[10 + i] = b[i];
+        if (bchDecodePhone(it.data, 10, 5) !== bchDecodePhone(d, 10, 5)) d[4] = (d[4] & ~0x10) | (bchDecodePhone(d, 10, 5) ? 0x10 : 0); }   // only when the code changes
+      else if (name === 'DTMFCLELL_DEACCCODE') { const b = bchEncodePhone(String(v), 5); for (let i = 0; i < 5; i++) d[5 + i] = b[i];
+        if (bchDecodePhone(it.data, 5, 5) !== bchDecodePhone(d, 5, 5)) d[4] = (d[4] & ~0x20) | (bchDecodePhone(d, 5, 5) ? 0x20 : 0); }
     }
     return { ...it, data: d };
   });

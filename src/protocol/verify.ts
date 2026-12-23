@@ -1628,6 +1628,8 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     o[10] === 0x12 && o[11] === 0x3a && o[12] === 0xbc && o[13] === 0xff && o[14] === 0xff && v2('DTMFCLELL_ACCCODE') === '123*#P');
   check('MOTOTRBO Phone empty Deaccess → FF FF FF FF FF → decodes ""',
     o[5] === 0xff && o[6] === 0xff && o[7] === 0xff && o[8] === 0xff && o[9] === 0xff && v2('DTMFCLELL_DEACCCODE') === '');
+  check('MOTOTRBO Phone code-present flags follow the codes (OEM ConSetter): access set → bit4, deaccess cleared → bit5 off',
+    (o[4] & 0x10) !== 0 && (o[4] & 0x20) === 0);
 }
 
 // ── MOTOTRBO .ctb file import (parseCtbCodeplug) ──

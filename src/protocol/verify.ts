@@ -1246,6 +1246,14 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const acc2 = out2.find((x) => x.type === 0x6d)!.data;
   check('MOTOTRBO Accessories Volume Control off touches only 0x6d byte 0',
     acc2[0] === 0 && acc2.every((b, i) => i === 0 || b === acc[i]));
+  // GPIO pin direction (AC_GPIOn = 0x6c byte 0 bit n-1, hidden; the OEM GPIO_ValueSetter keeps it in step with the Feature)
+  {
+    const gc = new Uint8Array(28); gc[0] = 0x00; gc[1] = 0x04; gc[3] = 0x10; gc[7] = 0x40;   // Spare-05's real block head
+    const its = [...items, { part: 0x80, type: 0x6c, id: 0, data: gc }];
+    const dir = trboAccessoriesFromItems(its as any).find((f) => f.name === 'AC_GPIO3')?.value;
+    const o = trboApplyAccessories(its as any, { AC_GPIO3: 1 }).find((x) => x.type === 0x6c)!.data;
+    check('MOTOTRBO GPIO Pin #9 direction Output → 0x6c byte 0 bit 2 only', dir === 0 && o[0] === 0x04 && o.every((b, i) => i === 0 || b === gc[i]));
+  }
   // Cable Type edit → only 0x6d byte 1 changes
   const out3 = trboApplyAccessories(items as any, { ACCY_3RDPPCBLMD: 4 });  // Generic
   const acc3 = out3.find((x) => x.type === 0x6d)!.data;

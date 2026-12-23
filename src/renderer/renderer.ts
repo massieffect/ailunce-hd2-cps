@@ -3948,15 +3948,13 @@ let trboToolbarVisible = true;   // MOTOTRBO View ▸ Tool Bar toggle (icon tool
 // Enum option lists for General Settings dropdowns (from RC_*_Lov via GENSET_ENUMS at build).
 // GPIO Physical Pins — per-pin Feature (FS) visible option lists + codes (from the decrypted Matrix _Lov enums
 // + OEM help _PORT subset) and Active Level. Pins #4/#12 expose Multi-Button PTT; Pin #9 does not.
-const TRBO_GPIO_FS_COMMON: [number, string][] = [
-  [0, 'Unassigned'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'],
-  [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'],
-  [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'],
-];
 const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
-  AC_GPIO1FS: [...TRBO_GPIO_FS_COMMON.slice(0, 7), [38, 'Multi-Button PTT'], ...TRBO_GPIO_FS_COMMON.slice(7)],
-  AC_GPIO4FS: [...TRBO_GPIO_FS_COMMON.slice(0, 7), [38, 'Multi-Button PTT'], ...TRBO_GPIO_FS_COMMON.slice(7)],
-  AC_GPIO3FS: TRBO_GPIO_FS_COMMON,
+  // GPIO Feature lists = the OEM's own per-pin choices for THIS radio (ModelTiering GPIO ValueList/ValueListIsVisible +
+  // MinimalOptions evaluated for a_MATRIX subscriber with its CFS features; labels from RFResourceRepository). 27 / 35 / 11
+  // options — Multi-Button PTT is hidden on a_MATRIX (the old hand list offered it and lacked 17+ real options).
+  AC_GPIO1FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [1, 'Ext Mic PTT'], [4, 'TX PL Inhibit'], [9, 'Monitor'], [11, 'Channel Select 1'], [12, 'Channel Select 2'], [13, 'Channel Select 3'], [14, 'Channel Select 4'], [2, 'Data PTT'], [5, 'TOC/Reverse Burst Disable'], [7, 'RX Audio Mute'], [8, 'Ext Mic Off Hook'], [15, 'Channel Select 5'], [16, 'Request to Send'], [25, 'Data Revert'], [49, 'Generic Input 4'], [50, 'Generic Input 5'], [51, 'Generic Input 6']],
+  AC_GPIO3FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [1, 'Ext Mic PTT'], [4, 'TX PL Inhibit'], [9, 'Monitor'], [11, 'Channel Select 1'], [12, 'Channel Select 2'], [13, 'Channel Select 3'], [14, 'Channel Select 4'], [33, 'CSQ Detect'], [34, 'PL/Talkgroup Detect'], [2, 'Data PTT'], [5, 'TOC/Reverse Burst Disable'], [7, 'RX Audio Mute'], [8, 'Ext Mic Off Hook'], [15, 'Channel Select 5'], [16, 'Request to Send'], [25, 'Data Revert'], [35, 'Clear To Send'], [44, 'Telemetry VIO 4'], [45, 'Telemetry VIO 5'], [49, 'Generic Input 4'], [50, 'Generic Input 5'], [51, 'Generic Input 6'], [55, 'Generic Output 4'], [56, 'Generic Output 5'], [57, 'Generic Output 6']],
+  AC_GPIO4FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [10, 'External Emergency Switch']],
   AC_GPIO_AL: [[0, 'Low'], [1, 'High']],
   RC_MICSELRULE: [[0, 'Default'], [1, 'Mic Follows PTT'], [2, 'External PTT Only']],
   RC_VOXSENT: [[1, '1 (low)'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10 (high)']],
@@ -5397,6 +5395,15 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
   if (name === 'RC_CPPASSWORD' && String(v) === '') reset('RC_CODEPLUGPASSWORDPOLICY', 0); // CheckforPassword_valuesetter → NONE
   if (name === 'QCIISYS_CALLTYPE' && !Number(v)) reset('QCIISYS_FORMATTYPE', 0);          // CallFormat_ValueSetter → A-B
   if (name === 'MDCSYS_EMGCYATYPE' && !Number(v)) reset('MDCSYS_MDCEMGCYPERS', 0);        // RevertChannel_ValueSetter → None (alarm Disabled)
+  // Accessories_Internal GPIO_ValueSetter: the pin's (hidden) direction follows its Feature — input functions → Input,
+  // output functions → Output, others (Unassigned / Telemetry VIO) leave it as is.
+  const g = /^AC_GPIO(\d)FS$/.exec(name);
+  if (g) {
+    const n = Number(v); const IN = [1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 25, 46, 47, 48, 49, 50, 51], OUT = [33, 34, 35, 52, 53, 54, 55, 56, 57];
+    const dir = IN.includes(n) ? 0 : OUT.includes(n) ? 1 : -1; const key = `AC_GPIO${g[1]}`;
+    const cur = key in trboAccessoryEdits ? Number(trboAccessoryEdits[key]) : Number(trboAccessories.find((f) => f.name === key)?.value ?? 0);
+    if (dir >= 0 && dir !== cur) trboAccessoryEdits[key] = dir;
+  }
   // ControlButtons_Internal EmergencyOnOrOff_ValueSetter: a button's short and long press are a pair — Emergency On on one
   // forces Emergency Off on the other (and vice versa); any other function clears an Emergency On/Off left on the partner.
   const m = /^CBP_(\w+BTN)(SHORT|LONG)$/.exec(name);

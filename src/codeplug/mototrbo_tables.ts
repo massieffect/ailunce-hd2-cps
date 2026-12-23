@@ -295,6 +295,11 @@ export const ACCY_FIELDS: typeof GENSET_FIELDS = [
   // decrypted Matrix CPLayout, HW-validated against his radio (item 108) and OEM IMG_0379. Portable pin map:
   // Pin #4=GPIO1, Pin #9=GPIO3, Pin #12=GPIO4 (Pin #5=GPIO2 hidden in Basic View). Feature = per-pin enum; Active
   // Level = Low/High (0/1); Debounce = bool. Rendered as the OEM "GPIO Physical Pins" table in the renderer.
+  // Pin direction (AC_GPIOn, byte 0 bit n-1, Input 0 / Output 1): not shown by the OEM, set by its GPIO_ValueSetter from the
+  // pin's Feature (Accessories_Internal). Massi keeps it in step the same way (renderer trboSettingValueSetters).
+  { name: "AC_GPIO1", label: "Pin #4 Direction", off: 0, bit: 0, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_DIR", blk: 0x6c },
+  { name: "AC_GPIO3", label: "Pin #9 Direction", off: 0, bit: 2, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_DIR", blk: 0x6c },
+  { name: "AC_GPIO4", label: "Pin #12 Direction", off: 0, bit: 3, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_DIR", blk: 0x6c },
   { name: "AC_GPIO1FS", label: "Pin #4 Feature",      off: 6,  bit: 7, width: 8, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO1FS", blk: 0x6c },
   { name: "AC_GPIO1AL", label: "Pin #4 Active Level", off: 7,  bit: 7, width: 1, size: 1, type: "Byte", ftype: "List", lov: "AC_GPIO_AL", blk: 0x6c },
   { name: "AC_GPIO1DB", label: "Pin #4 Debounce",     off: 7,  bit: 6, width: 1, size: 1, type: "Byte", ftype: "Bool", blk: 0x6c },

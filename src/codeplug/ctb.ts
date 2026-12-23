@@ -61,6 +61,7 @@ export interface CtbImportResult {
 // the channel enums. An `.ctb` enum value is a token (e.g. "MICFOLLOWSPTT"); these resolve it to the
 // numeric code the editor's dropdown uses.
 const SETTINGS_ENUM_TOKENS: Record<string, Record<string, number>> = {
+  AC_GPIO1: { INPUT: 0, OUTPUT: 1 }, AC_GPIO3: { INPUT: 0, OUTPUT: 1 }, AC_GPIO4: { INPUT: 0, OUTPUT: 1 },
   RC_ACTMICSRC: { ACCSSRYMIC: 0, INTRNLMIC: 2, REARACCSSRYMIC: 0, FRONTACCSSRYMIC: 1 },
   // Talk Permit Tone — on the radio ISH this is a 2-bit composite (RC_TPTEN digital + RC_ANLGTPTEN analog);
   // in the .ctb FILE it is one RC_GUITPT enum. RC_GUITPT_Lov: None/Digital/Analog/Analog-and-Digital.

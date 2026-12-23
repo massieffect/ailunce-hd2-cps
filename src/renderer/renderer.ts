@@ -2918,7 +2918,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
     const idOrNone = (ref: number | undefined) => ref ? asMember(ref, 0x0ffb) : -1;
     trboScPri[s.itemId] = { p1: idOrNone(s.priority1), p2: idOrNone(s.priority2), dtx: idOrNone(s.designatedTx) };
   }
-  trboSettings = (r.settings ?? []) as any[];
+  trboSettings = trboApplicable(r.settings);
   trboOneTouch = (r.oneTouch ?? []) as any[];
   trboProgramKeys = (r.programKeys ?? []) as any[];
   trboOneTouchEdit = trboOneTouch.map((s) => ({ ...s }));
@@ -2927,7 +2927,7 @@ function applyTrboPayload(r: any, source: 'read' | 'file', srcLabel: string): vo
   trboQuickText = (r.quickText ?? []) as string[];
   renderTrboTelemetry(trboTelemetry);   // re-render: its Text Message column needs the messages (rendered earlier, before they loaded)
   trboNetwork = (r.network ?? []) as any[];
-  trboMenu = (r.menu ?? []) as any[];
+  trboMenu = trboApplicable(r.menu);
   trboAccessories = (r.accessories ?? []) as any[];
   trboControls = (r.controlButtons ?? []) as any[];
   trboScan = (r.scan ?? []) as any[];
@@ -5395,6 +5395,17 @@ function renderTrboSettingScreen(secId: string, title: string, _note: string, le
 // section bars + anchor links (matches the vendor screen). The remaining RAD_CFG fields (the OEM's
 // Expert-view settings) sit under an "Advanced" bar so nothing is lost. Byte round-trip is unchanged — this
 // is layout only; the same data-driven GENSET_FIELDS feed it.
+// Fields the OEM marks Applicable="NA" for the XPR 6550 portable (its own .ctb of the radio, every record). These
+// exist in the shared Matrix layout but belong to other products (repeater / mobile / PSU / tiered-out TX power), so
+// the Motorola CPS never shows them, and writing a non-default value makes it demand a "device conversion" on read
+// (HW-proven 2026-12-22: RC_DCONLYMODE). Massi hides them too; their bytes stay untouched (encoders only write edits).
+const TRBO_PRODUCT_NA = new Set([
+  'RC_DCONLYMODE', 'RC_DROPOUTDELAYTMR', 'RC_EMERCALLHT', 'RC_GRPCALLHT', 'RC_PRVTCALLHT', 'RC_SIT', 'RC_MICOHDISPLEN',
+  'RC_TXHGHPWR1', 'RC_TXHGHPWR2', 'RC_TXLOWPWR1', 'RC_TXLOWPWR2', 'MENU_HORNLGTSUB',
+]);
+function trboApplicable(rows: unknown): any[] {
+  return ((rows ?? []) as any[]).filter((f) => !TRBO_PRODUCT_NA.has(f?.name));
+}
 const GENSET_SECTIONS: Array<{ title: string; bar: boolean; fields: string[] }> = [
   { title: 'Top', bar: false, fields: ['RC_RADIONAME', 'RC_RADIOID', 'RC_STFNDWTTMR'] },
   { title: 'Microphone', bar: true, fields: ['RC_ACTMICSRC'] },
@@ -6265,16 +6276,13 @@ function trboChannelSectionsHtml(c: Record<string, any>): string {
       ${fieldRow('Compressed UDP Data Header', `<select data-tf="compUdpHeader">${opts(TRBO_COMPUDP_OPTS, c.compUdpHeader)}</select>`)}
       ${fieldRow('Phone System', `<select data-tf="phoneSysRef">${opts(trboPhoneSysRefOpts(c), (c.phoneSysRef ?? 0) >>> 0)}</select>`)}
       ${fieldRow('GNSS Revert', `<select data-tf="gpsRevertRef">${opts(trboGpsRevertRefOpts(c), (c.gpsRevertRef ?? 0) >>> 0)}</select>`)}
-      ${fieldRow('Phone Gateway', `<select data-tf="phoneGateway">${opts(TRBO_PHONEGW_OPTS, c.phoneGateway ?? 0)}</select>`)}
       ${fieldRow('IP Site Connect', chk('ipSiteConnect', c.ipSiteConnect))}
-      ${fieldRow('IP Site Connect Slot', `<select data-tf="ipscSlot">${opts(TRBO_IPSC_SLOT_OPTS, c.ipscSlot ?? 0)}</select>`)}
       ${fieldRow('Option Board Trunking', chk('optionBoardTrunking', c.optionBoardTrunking))}
       ${fieldRow('Enhanced Channel Access', chk('enhChannelAccess', c.enhChannelAccess))}
       ${fieldRow('Emergency Call Indication', chk('emCallInd', c.emCallInd))}
       ${fieldRow('Emergency Alarm Indication', chk('emAlarmInd', c.emAlarmInd))}
       ${fieldRow('Emergency Alarm Ack', chk('emAlarmAck', c.emAlarmAck))}
-      ${fieldRow('Shared Channel Frequency · Slot 1', chk('scf1', c.scf1))}
-      ${fieldRow('Shared Channel Frequency · Slot 2', chk('scf2', c.scf2))}
+      <!-- OEM Applicable=NA on the XPR 6550 (never shown): IP Site Connect Slot, Phone Gateway, Shared Channel Frequency, Squelch Level -->
       ${fieldRow('Lone Worker', chk('loneWorker', c.loneWorker))}
       ${fieldRow('Option Board', chk('optionBoard', c.optionBoard))}
       ${fieldRow('TX Interruptible Frequencies', chk('opOnTich', c.opOnTich))}
@@ -6357,7 +6365,6 @@ function trboAnalogChannelHtml(c: Record<string, any>, chk: (f: string, v: boole
       ${fieldRow('Voice Emphasis', `<select data-tf="emphasis">${opts(TRBO_EMPHASIS_OPTS, c.emphasis)}</select>`)}
       ${fieldRow('RF AGC', `<select data-tf="rfAgc">${opts(TRBO_AGC_OPTS, c.rfAgc)}</select>`)}
       ${fieldRow('Audio Enhancement', `<select data-tf="audioEnh">${opts(TRBO_HCS_OPTS, c.audioEnh)}</select>`)}
-      ${fieldRow('Squelch Level', `<select data-tf="squelchLevel">${opts(TRBO_SQLVL_OPTS, c.squelchLevel)}</select>`)}
       ${fieldRow('IF Filter Type', `<select data-tf="iffilter">${opts(TRBO_IFFILTER_OPTS, c.iffilter)}</select>`)}
     </div></div>`;
 }

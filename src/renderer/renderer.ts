@@ -177,7 +177,7 @@ declare global {
       readV1(): Promise<{ ok: boolean; error?: string; version?: string; channelCount?: number; channels?: Channel[]; radioIds?: RadioIdEntry[]; contacts?: Contact[]; zones?: Zone[]; quickText?: QuickText[]; oneKeyCall?: Array<{ num: number; mode: number; contactRef: number; callType: number; quickMsg: number }>; encryption?: { normal: Array<number | null>; enhanced: Array<string | null>; arc4: Array<string | null>; aes128: Array<string | null>; aes256: Array<string | null> }; dtmf?: V1DtmfData; fm?: V1FmData; vfos?: { a: Channel | null; b: Channel | null }; freqset?: { rxA: [number, number]; txA: [number, number]; rxB: [number, number]; txB: [number, number] } | null; radioInfo?: { model: string; serial: string; firmware: string; date: string }; v1Settings?: Record<string, number | string | boolean>; v1SettingsSchema?: V1SettingField[]; rxGroupLists?: Array<{ num: number; name: string; id: number; members: number[] }> }>;
       readBFF8HP(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; settingsSchema?: V1SettingField[]; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }>;
       writeBFF8HP(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean>; dtmf?: { codes: string[]; ani: string; alarm: string }; vfos?: { a: any; b: any } }): Promise<{ ok: boolean; error?: string }>;
-      readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }>;
+      readRT97(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }>;
       mototrboRead(): Promise<{ ok: boolean; error?: string; model?: string; channelCount?: number; password?: string | null;
         radioName?: string; radioId?: number; language?: string;
         channels?: Array<Record<string, unknown>>;
@@ -214,7 +214,9 @@ declare global {
       mototrboLinkGet(): Promise<{ connectIp: string; known: string[] }>;
       mototrboLinkSet(ip: string): Promise<{ ok: boolean; error?: string; connectIp?: string; known?: string[] }>;
       mototrboHelp(): Promise<{ found: boolean; path: string | null; help: Record<string, { title: string; description: string; options?: Array<{ label: string; description: string }>; notes?: string[] }>; error?: string }>;
-      writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string> }): Promise<{ ok: boolean; error?: string }>;
+      writeRT97(payload: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }): Promise<{ ok: boolean; error?: string }>;
+      openRT97(): Promise<{ ok: boolean; error?: string; path?: string; channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }>;
+      saveRT97(payload: { channels: Array<Record<string, unknown>>; settings: Record<string, number | boolean | string>; band: number; saveAs?: boolean }): Promise<{ ok: boolean; error?: string; path?: string }>;
       readDM32(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       openDM32(): Promise<{ ok: boolean; error?: string; path?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
       dm32Blank(): Promise<{ ok: boolean; error?: string; model?: string; firmware?: string; channelCount?: number; channels?: Array<Record<string, unknown>>; zones?: Array<Record<string, unknown>>; scanLists?: Array<Record<string, unknown>>; radioIds?: Array<Record<string, unknown>>; contacts?: Array<Record<string, unknown>>; quickText?: Array<Record<string, unknown>>; rxGroups?: Array<Record<string, unknown>>; settings?: Record<string, string | number | boolean>; settingsSchema?: V1SettingField[]; vfoA?: Record<string, unknown>; vfoB?: Record<string, unknown>; roamChannels?: Array<Record<string, unknown>>; records?: Record<string, Array<Record<string, unknown>>>; recScreens?: any[]; blank?: boolean; extras?: Record<string, string[]> }>;
@@ -310,19 +312,16 @@ const RT97_BWS: [number, string][] = [[1, '12.5KHz'], [0, '25KHz']];         // 
 const RT97_SQUELCH_OPTS: [number, string][] = Array.from({ length: 10 }, (_, i) => [i, String(i)]);
 const RT97_RELAY_OPTS: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 9 }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
 const RT97_KEYLOCK_OPTS: [number, string][] = [[0, 'Manual'], [1, 'Auto']];
-// RT97S GMRS repeater fixed channel frequencies: the repeater RECEIVES on the 467 MHz inputs and
-// TRANSMITS on the 462 MHz outputs (−5 MHz). These are the only valid GMRS repeater pairs, so the
-// channel editor restricts RX/TX to them (dropdowns) and the factory reset builds from them.
-const GMRS_RPT_RX: number[] = [467.5500, 467.5750, 467.6000, 467.6250, 467.6500, 467.6750, 467.7000, 467.7250];
-const GMRS_RPT_TX: number[] = GMRS_RPT_RX.map((f) => +(f - 5).toFixed(4));
+// = the Retevis CPS RT97 Basic Settings page (labels + row order: Relay Tail Delay | Transit Function, Squelch Level |
+// Key Lock, Tail Tone Eliminate; then the "Embedded Message" box with two unlabeled 16-char lines).
 const RT97_SETTINGS_SCHEMA: V1SettingField[] = [
-  { group: 'Repeater', key: 'transit', label: 'Transit (Repeat) Function', off: 0, kind: 'bool', editable: true, note: 'Off disables repeating' },
-  { group: 'Repeater', key: 'relayDelay', label: 'Relay Delay', off: 0, kind: 'byte', options: RT97_RELAY_OPTS, editable: true },
-  { group: 'Repeater', key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
-  { group: 'Options', key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', options: RT97_SQUELCH_OPTS, editable: true },
-  { group: 'Options', key: 'keylock', label: 'Key Lock', off: 0, kind: 'byte', options: RT97_KEYLOCK_OPTS, editable: true },
-  { group: 'Embedded Message', key: 'embed1', label: 'Embedded Text 1', off: 0, kind: 'ascii', len: 16, editable: true },
-  { group: 'Embedded Message', key: 'embed2', label: 'Embedded Text 2', off: 0, kind: 'ascii', len: 16, editable: true },
+  { group: '', key: 'relayDelay', label: 'Relay Tail Delay', off: 0, kind: 'byte', options: RT97_RELAY_OPTS, editable: true },
+  { group: '', key: 'transit', label: 'Transit Function', off: 0, kind: 'bool', editable: true },
+  { group: '', key: 'squelch', label: 'Squelch Level', off: 0, kind: 'byte', options: RT97_SQUELCH_OPTS, editable: true },
+  { group: '', key: 'keylock', label: 'Key Lock', off: 0, kind: 'byte', options: RT97_KEYLOCK_OPTS, editable: true },
+  { group: '', key: 'tail', label: 'Tail Tone Eliminate', off: 0, kind: 'bool', editable: true },
+  { group: 'Embedded Message', key: 'embed1', label: '', off: 0, kind: 'ascii', len: 16, editable: true },
+  { group: 'Embedded Message', key: 'embed2', label: '', off: 0, kind: 'ascii', len: 16, editable: true },
 ];
 // Anytone D878/GD-AT10G: power 0 Low/1 Mid/2 High/3 Turbo; bandwidth 0=12.5k/1=25k.
 const ANY_PWS: [number, string][] = [[0, 'Low'], [1, 'Mid'], [2, 'High'], [3, 'Turbo']];
@@ -1313,6 +1312,13 @@ function renderBFVfo() {
 let rt97Mode = false;       // true when the Retevis RT97S GMRS repeater is the active radio
 let rt97Base: Array<Record<string, unknown>> = []; // last-read RT97 channels (for write-back)
 let rt97Settings: Record<string, number | boolean | string> = {}; // RT97 settings values (embed1/2 are strings)
+let rt97Band = 4;            // OEM Info "Frequency" (FreqType); OEM default 4 = 450M-520M until a read
+let rt97BandDirty = false;
+let rt97EditNum = 0;         // Channel List row in edit mode (OEM IsEdit), 0 = none
+const RT97_BANDS: Array<{ id: number; name: string; min: number; max: number }> = [   // OEM RT97_Info.FreqList (this order)
+  { id: 4, name: '450M-520M', min: 450, max: 520 }, { id: 5, name: '350M-390M', min: 350, max: 390 },
+  { id: 3, name: '136M-174M', min: 136, max: 174 }, { id: 1, name: '400M-520M', min: 400, max: 520 },
+];
 let dm32Mode = false;       // true when the Baofeng DM-32UV is the active radio
 let dm32Base: Array<Record<string, unknown>> = []; // last-read DM32Channel[] — preserves per-field data for write-back
 let dm32Zones: Array<Record<string, unknown>> = [];     // as-read DM32 records (carry slot `index`) for write-back
@@ -1483,7 +1489,7 @@ function renderV1Settings() {
   const groups: string[] = [];
   const byGroup = new Map<string, V1SettingField[]>();
   for (const f of fields) { const g = f.group ?? 'Settings'; if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); } byGroup.get(g)!.push(f); }
-  const sections = groups.map((g) => `<fieldset><legend>${esc(g)}</legend><div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
+  const sections = groups.map((g) => `<fieldset>${g ? `<legend>${esc(g)}</legend>` : ''}<div class="form4">${byGroup.get(g)!.map((f) => `<label title="${esc(f.unit ?? f.note ?? '')}">${esc(f.label)}</label>${settingControl(f)}`).join('')}</div></fieldset>`).join('');
   host.innerHTML = `<h2 style="margin-top:0">${dm32Mode ? 'Optional Features' : 'Basic Settings'} <span class="muted" style="font-weight:400;font-size:13px">— ${esc(settingsRadioLabel)}</span></h2>
     ${sections}<p class="muted" style="font-size:12px;margin-top:2px">${esc(settingsRadioHint)}</p>`;
   wireSettingInputs(host);
@@ -1972,6 +1978,9 @@ function applyRadioModel() {
     settingsRadioLabel = 'Retevis RT97S';
     settingsRadioHint = 'Read the repeater to load its values, then edit and ⬆ Write.';
     renderV1Settings();
+    rt97Band = 4; rt97BandDirty = false; rt97EditNum = 0;           // OEM RT97_Info default FreqType 4 until a Read
+    renderRT97Info();
+    renderRT97Grid();                                                 // OEM Channel List = 16 fixed rows, blank until a Read
   }
   // BF-F8HP: same rule — its settings schema renders at radio-select (defaults), values fill on Read.
   if (bf) {
@@ -2072,13 +2081,12 @@ function runMenuAction(act: string) {
   document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
   switch (act) {
     case 'new': if (currentRadioModel() === 'dm32') { void loadDM32Blank(); } else if (currentRadioModel() === 'v3') { void loadHd2Blank(); } else { setStatus('idle', 'New isn’t available for this radio — Read the radio or Open a file.'); } break;
-    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else { clickBtn('open'); } break;
-    case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else { clickBtn('save'); } break;
+    case 'open': if (currentRadioModel() === 'dm32') { void openDM32File(); } else if (ANYTONE_MODELS.has(currentRadioModel())) { void openAnytoneFile(); } else if (currentRadioModel() === 'mototrbo') { void openMototrboFile(); } else if (currentRadioModel() === 'rt97') { void openRT97File(); } else { clickBtn('open'); } break;
+    case 'save': if (currentRadioModel() === 'dm32') { void saveDM32File(); } else if (currentRadioModel() === 'rt97') { void saveRT97File(false); } else { clickBtn('save'); } break;
     case 'read': clickBtn('read'); break;
-    case 'saveas': if (v1Mode && (v1TwImage || v1FromRadio)) void saveV1Image(true); else clickBtn('save'); break;
+    case 'saveas': if (v1Mode && (v1TwImage || v1FromRadio)) void saveV1Image(true); else if (currentRadioModel() === 'rt97') void saveRT97File(true); else clickBtn('save'); break;
     case 'write': clickBtn('write'); break;
     case 'radios': showRadioSelect(); break;
-    case 'rt97Factory': rt97FactoryReset(); break;
     case 'anyDefaultCh': openDefaultChannelModal(); break;
     case 'anyTalkerAliasOp': $('anyTaOpModal').classList.add('show'); break;
     case 'anyExportCsv': openAnyExport(); break;
@@ -3126,24 +3134,7 @@ $('read').onclick = async () => {
     const r = await window.radio.readRT97();
     readBtn.disabled = false;
     if (!r.ok) { setStatus('bad', 'read failed'); $('rows').innerHTML = `<tr><td colspan="14" class="placeholder">Read failed: ${esc(r.error ?? '')}</td></tr>`; return; }
-    rt97Base = (r.channels ?? []) as Array<Record<string, unknown>>;
-    channels = rt97Base.map((c: any) => ({
-      num: c.num, name: '', rxMHz: c.rxMHz, txMHz: c.txMHz,
-      modeCode: 0, mode: '', bwCode: c.narrow ? 1 : 0, bandwidth: '', pwCode: c.highPower ? 1 : 0, power: '',
-      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
-    })) as unknown as Channel[];
-    rt97Settings = (r.settings ?? {}) as Record<string, number | boolean | string>;
-    // keylock is a single bit in the codec (boolean) but the OEM shows it as a Manual(0)/Auto(1)
-    // dropdown — convert to a number here so the <select> matches, back to a bool at write.
-    v1SettingsSchema = RT97_SETTINGS_SCHEMA; v1Settings = { ...rt97Settings, keylock: rt97Settings.keylock ? 1 : 0 };
-    settingsRadioLabel = 'Retevis RT97S'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the repeater.';
-    selIdx = channels.length ? 0 : -1;
-    channelsDirty = false; settingsDirty = false; rt97Mode = true;
-    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Retevis RT97S')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Type</b>GMRS repeater</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length}</div>`;
-    (['tb-add', 'tb-del'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });   // OEM: fill an empty row / clear Rx Freq
-    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
+    applyRT97Payload(r);
     selectView('channels');
     setStatus('ok', `Read ${channels.length} repeater channels + settings from the RT97 — edit, then ⬆ Write`);
     $('progress').textContent = '';
@@ -3413,6 +3404,7 @@ function anyEditorToPayload(c: Channel, base: any, k: number): any {
 }
 function renderGrid() {
   if (v1Mode) { renderV1Grid(); return; }
+  if (rt97Mode) { renderRT97Grid(); return; }
   if (currentRadioModel() === 'v3' && !rt97Mode && !bffMode && !anytoneMode && !dm32Mode) { renderV3Grid(); return; }
   { const b = document.getElementById('chV3Bar'); if (b) b.hidden = true; const gb = document.getElementById('chGenBar'); if (gb) gb.hidden = false; }
   { const v = document.getElementById('chV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }
@@ -6737,7 +6729,7 @@ $('tb-add').onclick = () => {
   if (v1Blocked()) return;
   if (trboIsMode()) { if (!trboChannels.length) { setStatus('idle', 'Read the XPR 6550 first.'); return; } trboChannels.push(newTrboChannel()); trboSelIdx = trboChannels.length - 1; trboDirty = true; renderTrboRows(trboChannels); ($('write') as HTMLButtonElement).disabled = false; openTrboModal(trboSelIdx); return; }
   const c = anytoneMode ? newChannelFromTemplate() : blankChannel(); c.name = String(channels.length + 1);
-  if (bffMode || rt97Mode) { const n = freeSlotNum(); if (!n) { setStatus('bad', `all ${bffMode ? 128 : 16} channels are in use`); return; } c.num = n; if (rt97Mode) Object.assign(c, { name: '', rxMHz: GMRS_RPT_RX[0], txMHz: GMRS_RPT_TX[0], pwCode: 1, bwCode: 1 }); }   // RT97: OEM SetModel defaults (tones off, High, 12.5KHz)
+  if (bffMode) { const n = freeSlotNum(); if (!n) { setStatus('bad', 'all 128 channels are in use'); return; } c.num = n; }   // RT97 has no Add: its Channel List edits the 16 fixed rows in place (renderRT97Grid)
   channels.push(c); selIdx = channels.length - 1; renderGrid(); openModal(selIdx, true);
 };
 $('tb-dup').onclick = () => {
@@ -7508,31 +7500,115 @@ function anytoneModalBody(c: any, chk: (f: string, v: boolean) => string): strin
 // Retevis RT97S GMRS repeater channel editor — exactly the OEM RT97 Channel page columns:
 // RxFreq, TxFreq, ReciverValueTypeIndex (RX tone), LaunchValueTypeIndex (TX tone), BandWidth,
 // LaunchPower. A GMRS repeater has NO name/DMR/color-code/slot/contact/encryption fields.
-// Tool > Reset to Factory GMRS Channels (OEM Info-page "Fre" band reset). Rebuilds all 16 channels
-// from the 8 GMRS repeater pairs (467 in / 462 out), no tone, Wide, High power. DESTRUCTIVE — it
-// replaces every channel, so it takes TWO explicit confirmations and does NOT write to the radio
-// (you review, then ⬆ Write). Two dialogs mean a stray Enter can't trigger it.
-function rt97FactoryReset(): void {
-  if (!rt97Mode) return;
-  if (!confirm('Reset all 16 channels to the factory GMRS repeater plan?\n\nThis REPLACES every channel — any edits you have not written to the repeater will be lost.')) return;
-  if (!confirm('Step 2 of 2 — are you sure?\n\nAll 16 channels will be overwritten with the 8 factory GMRS repeater pairs (467 MHz in / 462 MHz out, no tone). This cannot be undone. Click OK to replace them, Cancel to keep your channels.')) return;
-  channels = Array.from({ length: 16 }, (_, i) => {
-    const rx = GMRS_RPT_RX[i % 8];
-    return {
-      num: i + 1, name: '', rxMHz: rx, txMHz: +(rx - 5).toFixed(4),
-      modeCode: 0, mode: '', bwCode: 0, bandwidth: '', pwCode: 1, power: '',
-      rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 0, slot: 0, txContact: 0,
-      encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
-    } as unknown as Channel;
-  });
-  selIdx = 0; channelsDirty = true; renderGrid(); setCount('c-channels', String(channels.length));
-  setStatus('ok', 'Reset to factory GMRS channels (16 ch) — review, then ⬆ Write to send to the repeater');
+// Populate the RT97 screens from a radio Read or an opened Retevis .json (same shape from both IPC handlers).
+function applyRT97Payload(r: { channels?: Array<Record<string, unknown>>; settings?: Record<string, number | boolean | string>; band?: number }): void {
+    rt97Base = (r.channels ?? []) as Array<Record<string, unknown>>;
+    channels = rt97Base.map((c: any) => ({
+      num: c.num, name: '', rxMHz: c.rxMHz, txMHz: c.txMHz,
+      modeCode: 0, mode: '', bwCode: c.narrow ? 1 : 0, bandwidth: '', pwCode: c.highPower ? 1 : 0, power: '',
+      rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false,
+    })) as unknown as Channel[];
+    rt97Settings = (r.settings ?? {}) as Record<string, number | boolean | string>;
+    // keylock is a single bit in the codec (boolean) but the OEM shows it as a Manual(0)/Auto(1)
+    // dropdown — convert to a number here so the <select> matches, back to a bool at write.
+    v1SettingsSchema = RT97_SETTINGS_SCHEMA; v1Settings = { ...rt97Settings, keylock: rt97Settings.keylock ? 1 : 0 };
+    settingsRadioLabel = 'Retevis RT97S'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the repeater.';
+    selIdx = channels.length ? 0 : -1;
+    channelsDirty = false; settingsDirty = false; rt97Mode = true;
+    rt97Band = typeof r.band === 'number' ? r.band : rt97Band; rt97BandDirty = false; rt97EditNum = 0;
+    renderRT97Info();
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
 }
-function rt97FreqOpts(list: number[], sel: number): string {
-  const inList = (f: number) => list.some((x) => Math.abs(x - f) < 1e-5);
-  const head = !sel ? '<option value="" selected>—</option>'
-    : !inList(sel) ? `<option value="${sel}" selected>${sel.toFixed(4)} (non-GMRS)</option>` : '';
-  return head + list.map((f) => `<option value="${f}"${sel && Math.abs(f - sel) < 1e-5 ? ' selected' : ''}>${f.toFixed(4)}</option>`).join('');
+function rt97ChannelPayload() { return channels.map((c) => ({ num: c.num, rxMHz: c.rxMHz, txMHz: c.txMHz, rxTone: c.rxTone, txTone: c.txTone, highPower: c.pwCode === 1, narrow: c.bwCode === 1 })); }
+function rt97SettingsPayload() { return { tail: !!v1Settings.tail, transit: !!v1Settings.transit, keylock: !!v1Settings.keylock, squelch: Number(v1Settings.squelch) || 0, relayDelay: Number(v1Settings.relayDelay) || 0, embed1: String(v1Settings.embed1 ?? ''), embed2: String(v1Settings.embed2 ?? '') }; }
+// File ▸ Open = the Retevis CPS RT97 .json. Like the OEM, the opened codeplug is what Write sends (all marked dirty).
+async function openRT97File(): Promise<void> {
+  const r = await window.radio.openRT97();
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'open failed: ' + r.error); return; }
+  applyRT97Payload(r);
+  channelsDirty = settingsDirty = rt97BandDirty = true;
+  selectView('channels');
+  ($('write') as HTMLButtonElement).disabled = false;
+  setStatus('ok', `opened ${(r.path ?? '').split('/').pop()} — ⬆ Write sends it to the repeater`);
+}
+async function saveRT97File(saveAs: boolean): Promise<void> {
+  const r = await window.radio.saveRT97({ channels: rt97ChannelPayload() as any, settings: rt97SettingsPayload(), band: rt97Band, saveAs });
+  if (!r.ok) { if (r.error && r.error !== 'canceled') setStatus('bad', 'save failed: ' + r.error); return; }
+  setStatus('ok', `saved → ${(r.path ?? '').split('/').pop()} ✓`);
+}
+// Model Information = the Retevis CPS RT97 Info page: Radio Type (read-only) + Frequency band. Changing the band does what the
+// OEM FreqOnSelect does — sets FreqType and EMPTIES all 16 channels — so Massi asks first (destructive; the OEM does not ask).
+function renderRT97Info(): void {
+  const box = document.getElementById('infoBox'); if (!box || currentRadioModel() !== 'rt97') return;
+  const t = document.getElementById('infoTitle'); if (t) t.textContent = 'Model Information';
+  box.classList.remove('muted');
+  box.innerHTML = `<div class="form4" style="max-width:640px">
+      <label>Radio Type</label><input type="text" readonly value="RT97">
+      <label>Frequency</label><select id="rt97Band">${RT97_BANDS.map((b) => `<option value="${b.id}"${b.id === rt97Band ? ' selected' : ''}>${b.name}</option>`).join('')}</select>
+    </div>`;
+  const sel = document.getElementById('rt97Band') as HTMLSelectElement;
+  sel.onchange = () => {
+    const v = Number(sel.value); if (v === rt97Band) return;
+    if (!confirm('Change the Frequency band?\n\nLike the Retevis CPS, this EMPTIES all 16 channels (enter new ones in Channel List, then ⬆ Write).')) { sel.value = String(rt97Band); return; }
+    rt97Band = v; rt97BandDirty = true; channels = []; rt97EditNum = 0; channelsDirty = true; selIdx = -1;
+    renderGrid(); setCount('c-channels', '0');
+    setStatus('ok', `Frequency band ${RT97_BANDS.find((b) => b.id === v)?.name} — channels cleared; enter channels, then ⬆ Write`);
+  };
+}
+// Channel List = the Retevis CPS RT97 Channel page: 16 fixed rows (No. | Rx Freq[MHz] | Tx Freq[MHz] | RX CTCSS/DCS | TX CTCSS/DCS |
+// Band Width | TX Power), edited in place — click a row to edit it (OEM IsEdit). OEM rules (RT97 Channel.cs): RX is free text clamped
+// to the band; an empty RX empties the channel; a new channel = tones OFF, 12.5KHz, High; TX defaults to RX and is disabled
+// while RX is empty; an invalid TX falls back to RX. No add/duplicate/move/CSV — the OEM has none.
+function rt97Clamp(v: number): number { const b = RT97_BANDS.find((x) => x.id === rt97Band); return b ? Math.min(b.max, Math.max(b.min, v)) : v; }
+function rt97ToneLabel(t: Tone): string { return t.type === 'off' ? 'OFF' : toneLabel(t); }
+function renderRT97Grid(): void {
+  const host = document.getElementById('chV1'); if (!host) return;
+  host.hidden = false; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid', 'chV3Bar']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  const rows: string[] = [];
+  for (let n = 1; n <= 16; n++) {
+    const c = channels.find((x) => x.num === n) as any; const ed = n === rt97EditNum;
+    const f5 = (v: number | undefined) => (v ? v.toFixed(5) : '');
+    rows.push(`<tr data-rtn="${n}"${ed ? ' class="sel"' : ''}><td class="num">${n}</td>` + (ed
+      ? `<td><input data-rt="rx" type="text" value="${f5(c?.rxMHz)}" style="max-width:180px;min-width:80px"></td>
+         <td><input data-rt="tx" type="text" value="${f5(c?.txMHz)}" style="max-width:180px;min-width:80px"${c ? '' : ' disabled'}></td>
+         <td><select data-rt="rxTone"${c ? '' : ' disabled'}>${c ? toneOptions(c.rxTone, 'OFF') : ''}</select></td>
+         <td><select data-rt="txTone"${c ? '' : ' disabled'}>${c ? toneOptions(c.txTone, 'OFF') : ''}</select></td>
+         <td><select data-rt="bwCode"${c ? '' : ' disabled'}>${c ? opts(RT97_BWS, c.bwCode) : ''}</select></td>
+         <td><select data-rt="pwCode"${c ? '' : ' disabled'}>${c ? opts(RT97_PWS, c.pwCode) : ''}</select></td>`
+      : `<td>${f5(c?.rxMHz)}</td><td>${f5(c?.txMHz)}</td><td>${c ? esc(rt97ToneLabel(c.rxTone)) : ''}</td><td>${c ? esc(rt97ToneLabel(c.txTone)) : ''}</td>
+         <td>${c ? esc(label(RT97_BWS, c.bwCode)) : ''}</td><td>${c ? esc(label(RT97_PWS, c.pwCode)) : ''}</td>`) + '</tr>');
+  }
+  host.innerHTML = `<div class="frow" style="margin-bottom:8px"><h2 style="margin:0">Channel List</h2></div>
+    <div class="gridwrap"><table class="grid" id="rt97Grid"><thead><tr><th class="num">No.</th><th>Rx Freq[MHz]</th><th>Tx Freq[MHz]</th>
+    <th>RX CTCSS/DCS</th><th>TX CTCSS/DCS</th><th>Band Width</th><th>TX Power</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  host.querySelectorAll<HTMLTableRowElement>('tr[data-rtn]').forEach((tr) => tr.addEventListener('click', () => {
+    const n = Number(tr.dataset.rtn); if (n === rt97EditNum) return; rt97EditNum = n; renderRT97Grid();
+    (host.querySelector('input[data-rt="rx"]') as HTMLInputElement | null)?.focus();
+  }));
+  const n = rt97EditNum; if (!n) return;
+  const dirty = () => { channelsDirty = true; setCount('c-channels', String(channels.length)); ($('write') as HTMLButtonElement).disabled = false; };
+  const rx = host.querySelector<HTMLInputElement>('input[data-rt="rx"]'), tx = host.querySelector<HTMLInputElement>('input[data-rt="tx"]');
+  rx?.addEventListener('blur', () => {
+    const str = rx.value.trim(); let c = channels.find((x) => x.num === n) as any;
+    if (!str) { if (c) { channels = channels.filter((x) => x.num !== n); dirty(); } renderRT97Grid(); return; }   // empty RX = empty channel
+    const v = parseFloat(str); if (!Number.isFinite(v)) { renderRT97Grid(); return; }
+    const f = +rt97Clamp(v).toFixed(5);
+    if (!c) {   // OEM SetModel: tones OFF, Power High, Band Width 12.5KHz; TX = RX
+      c = { num: n, name: '', rxMHz: f, txMHz: f, modeCode: 0, mode: '', bwCode: 1, bandwidth: '', pwCode: 1, power: '', rxTone: { type: 'off' }, txTone: { type: 'off' }, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: true, autoScan: false };
+      channels.push(c); channels.sort((a, b) => a.num - b.num);
+    } else { c.rxMHz = f; if (!c.txMHz) c.txMHz = f; }
+    dirty(); renderRT97Grid();
+  });
+  tx?.addEventListener('blur', () => {
+    const c = channels.find((x) => x.num === n) as any; if (!c) return;
+    const v = parseFloat(tx.value.trim()); c.txMHz = Number.isFinite(v) ? +rt97Clamp(v).toFixed(5) : c.rxMHz;   // invalid → = RX (OEM)
+    dirty(); renderRT97Grid();
+  });
+  host.querySelectorAll<HTMLSelectElement>('select[data-rt]').forEach((sel) => sel.addEventListener('change', () => {
+    const c = channels.find((x) => x.num === n) as any; if (!c) return; const k = sel.dataset.rt!;
+    if (k === 'rxTone' || k === 'txTone') c[k] = parseTone(sel.value); else c[k] = Number(sel.value);
+    dirty();
+  }));
 }
 // BF-F8HP (UV-5R family) channel editor — analog only, correct BF power/bandwidth lists + Scan Add.
 // Was falling through to the HD2 DMR modal (wrong PWS/BWS labels, phantom DMR/GPS sections).
@@ -7564,18 +7640,6 @@ function bffModalBody(c: any, chk: (f: string, v: boolean) => string): string {
       ${fieldRow('Busy Channel Lockout', chk('bcl', !!c.bcl))}
     </div>`;
 }
-function rt97ModalBody(c: Channel): string {
-  return `
-    <div class="sec">Repeater Channel</div>
-    <div class="form4">
-      ${fieldRow('Rx Freq[MHz]', `<select data-f="rxMHz">${rt97FreqOpts(GMRS_RPT_RX, c.rxMHz)}</select>`)}
-      ${fieldRow('Tx Freq[MHz]', `<select data-f="txMHz">${rt97FreqOpts(GMRS_RPT_TX, c.txMHz)}</select>`)}
-      ${fieldRow('RX CTCSS/DCS', `<select data-f="rxTone">${toneOptions(c.rxTone)}</select>`)}
-      ${fieldRow('TX CTCSS/DCS', `<select data-f="txTone">${toneOptions(c.txTone)}</select>`)}
-      ${fieldRow('Band Width', `<select data-f="bwCode">${opts(RT97_BWS, c.bwCode)}</select>`)}
-      ${fieldRow('TX Power', `<select data-f="pwCode">${opts(RT97_PWS, c.pwCode)}</select>`)}
-    </div>`;
-}
 function openModal(i: number, isNew = false) {
   // Contacts + RX-groups come from the default codeplug load or an explicit Read — the editor never
   // triggers its own radio read (that surprised the user). If empty, dropdowns fall back to numbers.
@@ -7587,7 +7651,7 @@ function openModal(i: number, isNew = false) {
   $('mBody').classList.toggle('v3m', v3m);
   v1ModalChrome(i);
   const chk = (f: string, v: boolean) => `<span><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}></span>`;
-  $('mBody').innerHTML = rt97Mode ? rt97ModalBody(c) : bffMode ? bffModalBody(c, chk) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : v3ModalBody(c, chk);
+  $('mBody').innerHTML = bffMode ? bffModalBody(c, chk) : anytoneMode ? anytoneModalBody(c, chk) : dm32Mode ? dm32ModalBody(c, chk) : v1Mode ? v1ModalBody(c, chk) : v3ModalBody(c, chk);
 
   $('mBody').querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach((el) =>
     el.addEventListener('input', () => onModalField(el)));
@@ -8064,16 +8128,17 @@ $('write').onclick = async () => {
   }
   // RT97S: write edited repeater channels + settings back.
   if (rt97Mode) {
-    if (!channelsDirty && !settingsDirty) { setStatus('idle', 'no edits to write'); return; }
+    if (!channelsDirty && !settingsDirty && !rt97BandDirty) { setStatus('idle', 'no edits to write'); return; }
     if (!confirm('Write your edits to the RT97 repeater?\n\nThis overwrites the repeater\'s channels/settings (the factory calibration curve is never touched).')) return;
     btn.disabled = true; setStatus('idle', 'writing to RT97…'); progressTarget = { btn, label: '⬆ Writing…' }; setBusy(true);
     const payload: { channels?: any[]; settings?: any } = {};
-    if (channelsDirty) payload.channels = channels.map((c) => ({ num: c.num, rxMHz: c.rxMHz, txMHz: c.txMHz, rxTone: c.rxTone, txTone: c.txTone, highPower: c.pwCode === 1, narrow: c.bwCode === 1 }));
-    if (settingsDirty) payload.settings = { tail: !!v1Settings.tail, transit: !!v1Settings.transit, keylock: !!v1Settings.keylock, squelch: Number(v1Settings.squelch) || 0, relayDelay: Number(v1Settings.relayDelay) || 0, embed1: String(v1Settings.embed1 ?? ''), embed2: String(v1Settings.embed2 ?? '') };
+    if (channelsDirty) payload.channels = rt97ChannelPayload();
+    if (rt97BandDirty) (payload as any).band = rt97Band;
+    if (settingsDirty) payload.settings = rt97SettingsPayload();
     const r = await window.radio.writeRT97(payload);
     btn.disabled = false; btn.textContent = '⬆ Write'; progressTarget = null; setBusy(false);
     if (!r.ok) { setStatus('bad', 'write failed: ' + (r.error ?? '')); return; }
-    channelsDirty = settingsDirty = false;
+    channelsDirty = settingsDirty = false; rt97BandDirty = false;
     setStatus('ok', `wrote the RT97 repeater ✓`);
     return;
   }

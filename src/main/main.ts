@@ -13,7 +13,8 @@ import { C7000Session } from './c7000.js';
 import { UV5RSession } from './uv5r.js';
 import { parseBFF8HP, encodeBFF8HP, parseBFF8HPSettings, encodeBFF8HPSettings, parseBFDtmf, encodeBFDtmf, parseBFVfos, encodeBFVfos, BFF8HP_SETTINGS_SCHEMA, type BFChannel, type BFDtmf, type BFVfos } from '../codeplug/bff8hp.js';
 import { RT97Session } from './rt97.js';
-import { parseRT97, parseRT97Settings, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
+import { parseRT97, parseRT97Settings, parseRT97Band, encodeRT97, type RT97Channel, type RT97Settings } from '../codeplug/rt97.js';
+import { rt97ImageToOemFile, rt97ImageFromOemFile } from '../codeplug/rt97_file.js';
 import { DM32Session, parseDM32Buffer, buildDM32EditedPages, DM32_CFG_START, DM32_PAGE, type DM32Codeplug, type DM32Edits, type DM32ZoneHeader } from './dm32.js';
 import {
   encodeDM32Channel, encodeDM32Zone, encodeDM32ScanList, encodeDM32RadioId, encodeDM32Contact, DM32_SETTINGS_SCHEMA,
@@ -601,17 +602,55 @@ ipcMain.handle('radio:readRT97', async () => {
     const img = await s.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading RT97', done, total }));
     await s.close(); s = null;
     lastRT97 = img;
-    return { ok: true, model: 'Retevis RT97S', channelCount: parseRT97(img).length, channels: parseRT97(img), settings: parseRT97Settings(img) };
+    return { ok: true, model: 'Retevis RT97S', channelCount: parseRT97(img).length, channels: parseRT97(img), settings: parseRT97Settings(img), band: parseRT97Band(img) };
   } catch (e: any) {
     try { await s?.close(); } catch { /* ignore */ }
     return { ok: false, error: String(e?.message ?? e) };
   }
 });
-ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]; settings?: RT97Settings }) => {
-  if (!lastRT97) return { ok: false, error: 'read the RT97 first (need the baseline image to write back)' };
+// File ▸ Open / Save / Save as = the Retevis CPS RT97 .json codeplug (rt97_file.ts = ports of the OEM's own code).
+// An opened file never becomes the write baseline: Write still needs a radio Read (the OEM also reads on Connect).
+let lastRT97File: string | null = null;
+ipcMain.handle('codeplug:openRT97', async () => {
+  const { dialog } = await import('electron');
+  const res = await dialog.showOpenDialog(win!, { title: 'Open RT97 codeplug', filters: [{ name: 'RT97 codeplug', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'canceled' };
+  try {
+    const fs = await import('node:fs');
+    const img = rt97ImageFromOemFile(fs.readFileSync(res.filePaths[0], 'utf8'), lastRT97);
+    lastRT97File = res.filePaths[0];
+    return { ok: true, path: res.filePaths[0], channels: parseRT97(img), settings: parseRT97Settings(img), band: parseRT97Band(img) };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+ipcMain.handle('codeplug:saveRT97', async (_e, payload: { channels: RT97Channel[]; settings: RT97Settings; band: number; saveAs?: boolean }) => {
+  try {
+    let file = payload.saveAs ? null : lastRT97File;
+    if (!file) {
+      const { dialog } = await import('electron');
+      const res = await dialog.showSaveDialog(win!, { title: 'Save RT97 codeplug', defaultPath: 'RT97.json', filters: [{ name: 'RT97 codeplug', extensions: ['json'] }] });
+      if (res.canceled || !res.filePath) return { ok: false, error: 'canceled' };
+      file = res.filePath;
+    }
+    const base = lastRT97 ?? rt97ImageFromOemFile('{"ChannelData":[],"SettingData":{}}');   // no read yet: the OEM's blank image
+    const fs = await import('node:fs');
+    fs.writeFileSync(file, rt97ImageToOemFile(encodeRT97(base, payload.channels, payload.settings, payload.band)));
+    lastRT97File = file;
+    return { ok: true, path: file };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+});
+ipcMain.handle('radio:writeRT97', async (_e, payload: { channels?: RT97Channel[]; settings?: RT97Settings; band?: number }) => {
   const hit = findRadioPort(await SerialPort.list());
   if (!hit) return { ok: false, error: 'no serial port found' };
-  const img = encodeRT97(lastRT97, payload.channels ?? parseRT97(lastRT97), payload.settings);
+  if (!lastRT97) {   // no Read yet (e.g. File ▸ Open then Write): read the baseline first in its own session, like the OEM's Connect
+    let r: RT97Session | null = null;
+    try {
+      r = await RT97Session.open(toCu(hit.path));
+      lastRT97 = await r.download((done, total) => win?.webContents.send('read:progress', { phase: 'reading RT97 baseline', done, total }));
+      await r.close(); r = null;
+    } catch (e: any) { try { await r?.close(); } catch { /* ignore */ } return { ok: false, error: 'could not read the RT97 baseline: ' + String(e?.message ?? e) }; }
+  }
+  const base: Buffer = lastRT97!;
+  const img = encodeRT97(base, payload.channels ?? parseRT97(base), payload.settings, payload.band);
   let s: RT97Session | null = null;
   try {
     s = await RT97Session.open(toCu(hit.path));

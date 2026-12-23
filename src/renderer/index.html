@@ -512,7 +512,6 @@
       <!-- Consistent Tool order across radios: shared items (Power On Picture first, Firmware Upgrade last)
            sit in the same slots; each radio shows only the tools it has. -->
       <div class="mitem" data-tool-radio="mototrbo" data-act="trboClone">Clone (copy this radio to another)…</div>
-      <div class="mitem" data-tool-radio="rt97" data-act="rt97Factory">Reset to Factory GMRS Channels</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyDefaultCh">Default Channel Information</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyZoneHide">Zone Hide Operation</div>
       <div class="mitem" data-tool-radio="d878 gdat10g" data-act="anyImportCsv">Import</div>
@@ -870,16 +869,11 @@
 
       <!-- Retevis RT97S (repeater) -->
       <div id="navRT97" hidden>
+        <!-- = the Retevis CPS RT97 left menu (RT97_LeftMenu: Menu_Info / Menu_Settings / Menu_Channel), flat -->
         <div class="navhdr">Retevis RT97S</div>
-        <div class="navitem" data-view="info">Radio Information</div>
-        <div class="navgrp collapsed" data-grp="rtBasic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="rtBasic">
-          <div class="navitem" data-view="settings">General Settings</div>
-        </div>
-        <div class="navgrp collapsed" data-grp="rtChan">Channels</div>
-        <div class="navsub collapsed" data-sub="rtChan">
-          <div class="navitem" data-view="channels">Channel List</div>
-        </div>
+        <div class="navitem" data-view="info">Model Information</div>
+        <div class="navitem" data-view="settings">Basic Settings</div>
+        <div class="navitem" data-view="channels">Channel List</div>
       </div>
 
       <!-- Motorola XPR 6550 (MOTOTRBO) — nav ordered to MATCH the OEM MOTOTRBO CPS tree exactly

@@ -44,10 +44,8 @@ the sample XPR6550 `.ctb` has zero `CS_LANGPACK_*` nodes), so no numbers are eve
 ---
 
 ## RT97S — ✅ 1:1 COMPLETE
-OEM RetevisCps has 3 RT97 pages (Channel/Setting/Info), all covered. Channel editor = the 6 OEM
-fields (RX/TX freq as GMRS-only dropdowns, RX/TX tone, bandwidth, power); grid hides DMR columns.
-Setting = 7 OEM fields, rendered up front. Info "Fre" band reset = Tool ▸ Reset to Factory GMRS
-Channels (2-step). Codec `src/codeplug/rt97.ts` verified byte-identical on his radio.
+OEM RetevisCps has 3 RT97 pages (Info/Setting/Channel) + File Open/Save, all covered 1:1 as of 2026-12-23 (see the running-OEM UI
+audit below; the older GMRS-dropdown / Tool-reset design is gone). Codec `src/codeplug/rt97.ts` verified byte-identical on his radio.
 **2026-12-21 OEM-ORACLE AUDIT** (the OEM's own `CpsHelper.Spec.RT97Cps` run headless: `~/massi-config/v3host/rt97oracle`,
 `decode <img> <json>` / `encode <json> <img>`; the RT97_setup210126 Setup Factory installer crashes in Wine, so RetevisCps = the oracle):
 decode of a 12-channel/all-tone-kinds/settings image = **0 mismatches**. Fixed: (1) Massi read AND wrote 0x340–0x3BF (CHIRP range,
@@ -63,6 +61,27 @@ header byte 5 bits 4–6 that clears all 16 channels). Also: Add/Delete were dis
 enabled; a new channel takes the first free slot with the OEM SetModel defaults (tones off, High, 12.5KHz) — real-app E2E on a fake
 RT97 pty (MASSI_TEST_PORT): read 12, delete, add, write → OEM write sequence, only the new slot's bytes + nothing ≥0x340. Not HW-tested
 since these fixes (radio not connected).
+**2026-12-23 RUNNING-OEM UI AUDIT** (owner: "check it is 1:1"; the RT97 installer still crashes in Wine, also under GPTK, so the
+OEM = native RetevisCps via `~/massi-config/v3host`, which READ his radio): data was 1:1 (16/16 channels, 7/7 settings) but the UI
+was not. Rebuilt to the OEM pages — this SUPERSEDES the 12-21 "owner decisions kept" (GMRS dropdowns + Tool reset), per the
+per-radio 1:1 rule:
+- **Tree** = OEM flat `Model Information / Basic Settings / Channel List` (was Radio Information / Basic ▸ General / Channels ▸ List).
+- **Model Information** = OEM Info: Radio Type (read-only `RT97`) + **Frequency** select (OEM FreqList order 450M-520M=4,
+  350M-390M=5, 136M-174M=3, 400M-520M=1; default 4; his radio = 1). Changing it = OEM FreqOnSelect: sets FreqType and EMPTIES all 16
+  channels (Massi asks first — the OEM doesn't). Encoded like the OEM pack: header b5 = `3 | FreqType<<4`. Renders up front.
+- **Basic Settings** = OEM labels/order: Relay Tail Delay | Transit Function, Squelch Level | Key Lock, Tail Tone Eliminate (no group
+  title), then "Embedded Message" with two unlabeled inputs.
+- **Channel List** = OEM grid: 16 fixed rows, columns No. | Rx Freq[MHz] | Tx Freq[MHz] | RX CTCSS/DCS | TX CTCSS/DCS | Band Width |
+  TX Power, edited IN PLACE (click a row). OEM rules from Pages.RT97/Channel.cs: RX free text clamped to the band; empty RX empties the
+  channel; new channel = tones OFF, 12.5KHz, High, TX = RX; TX disabled without RX; invalid TX → RX; tone list starts with "OFF".
+  No toolbar (Add/Dup/Move/CSV) — the OEM has none. GMRS-only dropdown modal removed.
+- **Tool ▸ Reset to Factory GMRS Channels removed** (not in the OEM; the band selector is its real function).
+- **File ▸ Open / Save / Save as = the OEM `.json` codeplug** (`src/codeplug/rt97_file.ts`, ports of RT97Cps HandleReciverEvent/Save
+  and ReadJsonFile_Cps/GetAllInfo). Oracle-proven with `rt97oracle save|encode` on 4 images (his radio, empties, DCS N/I, integral
+  freqs, every band): every JSON section TEXT-identical to the OEM's (top-level key order is Hashtable order, which varies between OEM
+  runs), file→832 bytes identical to the OEM encode both from the OEM's file and Massi's. Real-app E2E: Open of an OEM-saved file shows
+  every channel/setting/band, Save As = OEM content. Write after Open reads its own baseline first (separate session) when there was no
+  Read — the OEM reads on Connect. Not HW-written yet (a band/file write would replace his channels — owner's call).
 
 ## BF-F8HP — CHIRP-ORACLE AUDIT (2026-12-21)
 CHIRP `uv5r.py` (the reference — no Baofeng vendor CPS on disk) run headless on his radio's image (`~/massi-config/chirp/src` = kk7ds/chirp

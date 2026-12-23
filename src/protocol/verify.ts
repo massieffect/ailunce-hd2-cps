@@ -13,7 +13,8 @@ import {
 import { crc16, rdtpCrc } from './crc16.js';
 import { buildHandshake, HD2_RADIO_ID, buildFrame, buildHandshakePwd, handshakePwdRejected } from './rdtp.js';
 import { AnytoneSession } from '../main/anytone.js';
-import { encodeRT97 as rt97Enc, RT97_OEM_LEN } from '../codeplug/rt97.js';
+import { encodeRT97 as rt97Enc, RT97_OEM_LEN, parseRT97Band, parseRT97 as rt97Parse, parseRT97Settings as rt97ParseSet } from '../codeplug/rt97.js';
+import { rt97ImageToOemFile, rt97OemFileToImage } from '../codeplug/rt97_file.js';
 import { encodeBFF8HP as bfEnc, parseBFF8HP as bfParse } from '../codeplug/bff8hp.js';
 import { RT97_WRITE_RANGES } from '../main/rt97.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
@@ -2576,6 +2577,11 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('RT97 delete = the OEM empty record (FF×12 00 00 10 00) + bit cleared', b.subarray(0x20, 0x30).toString('hex') === 'ff'.repeat(12) + '00001000' && b[0x320] === 0x05 && b[0x322] === 0x05);
   const c = rt97Enc(a, [1, 2, 3, 9].map(ch), { tail: false, transit: false, keylock: false, squelch: 5, relayDelay: 0, embed1: 'ABC', embed2: '' });
   check('RT97 Embedded Text zero-padded like the OEM; read/write = OEM range 0x000–0x33F only', c.subarray(0x300, 0x310).toString('hex') === '414243' + '00'.repeat(13) && RT97_OEM_LEN === 0x340 && JSON.stringify(RT97_WRITE_RANGES) === JSON.stringify([[0, 0x340]]));
+  const d = rt97Enc(a, [], undefined, 3);
+  check('RT97 Info Frequency band = OEM b5 = 3 | FreqType<<4; band change empties every channel', d[5] === 0x33 && parseRT97Band(d) === 3 && d[0x320] === 0 && d[0x322] === 0 && parseRT97Band(rt97Enc(a, [1, 2, 3, 9].map(ch))) === parseRT97Band(a));
+  { const f = rt97ImageToOemFile(c); const back = rt97OemFileToImage(f); const j = JSON.parse(f);
+    check('RT97 .json file (OEM Save/Open format) round-trips channels+settings+band; empty slot = OEM record', JSON.stringify(rt97Parse(back)) === JSON.stringify(rt97Parse(c)) && JSON.stringify(rt97ParseSet(back)) === JSON.stringify(rt97ParseSet(c))
+      && parseRT97Band(back) === parseRT97Band(c) && j.ChannelData.length === 16 && j.ChannelData[3].Status === false && back.subarray(0x40, 0x50).toString('hex') === 'ff'.repeat(12) + '00001000' && j.RadioType === 'RT97'); }
 }
 
 // ── BF-F8HP vs CHIRP uv5r.py run headless on his radio image (2026-12-21: 128/128 channels identical; edits + delete byte-identical) ──

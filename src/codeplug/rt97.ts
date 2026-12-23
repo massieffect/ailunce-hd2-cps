@@ -92,9 +92,18 @@ export function parseRT97Settings(img: Buffer): RT97Settings {
   };
 }
 
+// Frequency band = OEM Info page "Frequency" (RT97_Info.FreqType): header byte 5 bits 4-6 (CpsHelper RT97Cps:
+// FreqType = (b5 & 0x70) >> 4; pack b5 |= FreqType << 4). OEM FreqList order + ids: 450M-520M=4, 350M-390M=5,
+// 136M-174M=3, 400M-520M=1 (the band also bounds the channel RX/TX entry). The low nibble (3) is preserved.
+export const RT97_BANDS: Array<{ id: number; name: string; min: number; max: number }> = [
+  { id: 4, name: '450M-520M', min: 450, max: 520 }, { id: 5, name: '350M-390M', min: 350, max: 390 },
+  { id: 3, name: '136M-174M', min: 136, max: 174 }, { id: 1, name: '400M-520M', min: 400, max: 520 },
+];
+export function parseRT97Band(img: Buffer): number { return (img[5] >> 4) & 0x07; }
 /** Overlay edits onto the original image (raw-baseline: unedited bytes pass through). */
-export function encodeRT97(orig: Buffer, channels: RT97Channel[], settings?: RT97Settings): Buffer {
+export function encodeRT97(orig: Buffer, channels: RT97Channel[], settings?: RT97Settings, band?: number): Buffer {
   const img = Buffer.from(orig);
+  if (band !== undefined && band !== null) img[5] = 3 | ((band << 4) & 0x70);   // OEM RT97Cps pack: array2[5] = 3 | FreqType<<4
   const byNum = new Map(channels.map((c) => [c.num, c]));
   for (let n = 0; n < RT97_CHANNELS; n++) {
     const o = RT97_CH_BASE + n * RT97_CH_LEN;

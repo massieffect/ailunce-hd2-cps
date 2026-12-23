@@ -1380,7 +1380,7 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   check('MOTOTRBO DigSig exposes 6 fields', s.length === 6);
   check('MOTOTRBO DigSig Remote Monitor = 0', val('DSS_RMOTDECEN') === 0);
   check('MOTOTRBO DigSig Emergency Remote Monitor = 1', val('DSS_EMRMOTEN') === 1);
-  check('MOTOTRBO DigSig Remote Monitor Duration raw 2 → 20 sec (raw×step)', val('DSS_RMOTTXTMR') === 20);
+  check('MOTOTRBO DigSig Remote Monitor Duration raw 2 → 30 sec (OEM: MUL×(raw+1)×10, MUL = byte0 b3-2 = 1)', val('DSS_RMOTTXTMR') === 30);
   check('MOTOTRBO DigSig Radio Disable = 1', val('DSS_RDDISDECEN') === 1);
   check('MOTOTRBO DigSig TX Sync Wakeup raw 6 → 150 ms (raw×step)', val('DSS_TXSYNCWAKETOT') === 150);
   check('MOTOTRBO DigSig TX Wakeup Msg Limit raw 2 → 2 (step1 literal)', val('DSS_TXWAKEMSGLMT') === 2);
@@ -1391,10 +1391,10 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const out = trboApplyDigSig(items as any, { DSS_RMOTDECEN: 1 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
   check('MOTOTRBO DigSig Remote Monitor on sets off0 bit1 only',
     out[0] === (ds[0] | 0x02) && out.every((b, i) => i === 0 || b === ds[i]));
-  // edit Remote Monitor Duration → 60 sec: raw = 60/10 = 6, touches only byte 1
+  // edit Remote Monitor Duration → 60 sec: raw = 60/1/10 − 1 = 5 (OEM DSS_RMOTTXTMR_Converter), touches only byte 1
   const outDur = trboApplyDigSig(items as any, { DSS_RMOTTXTMR: 60 }).find((x) => x.type === MOTOTRBO_DIGSIG_TYPE)!.data;
-  check('MOTOTRBO DigSig Remote Monitor Duration 60 sec writes raw 6 to byte 1 only',
-    outDur[1] === 6 && outDur.every((b, i) => i === 1 || b === ds[i]));
+  check('MOTOTRBO DigSig Remote Monitor Duration 60 sec writes raw 5 to byte 1 only (OEM: 20 s → raw 1, read back 30 by the old code)',
+    outDur[1] === 5 && outDur.every((b, i) => i === 1 || b === ds[i]));
 }
 
 // ── MOTOTRBO Digital Emergency: DIGITAL_ESS_CMP_TYPE (0xFB6) — his real 40-byte block ──

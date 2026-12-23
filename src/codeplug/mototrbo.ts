@@ -1968,11 +1968,28 @@ export function applyScanSettings(items: MototrboItem[], edits: Record<string, n
 /** Digital Signaling (DIGITAL_SIG_SYS_CMP_TYPE 0xFBD): radio-wide digital signaling features
  *  (Remote Monitor, Emergency Remote Monitor, Radio Disable, TX wakeup timers). */
 export const MOTOTRBO_DIGSIG_TYPE = 0xfbd;
+// Remote Monitor Duration = OEM DSS_RMOTDUR_Converter / DSS_RMOTTXTMR_Converter: seconds = MUL × (raw + 1) × 10, raw = s / MUL / 10 − 1,
+// with DSS_RMOTMUL = byte 0 bits 3-2 of the same block (1 on his radios). The old raw × 10 read 10 s only by the min clamp and
+// wrote 20 s as raw 2 = 30 s (OEM value check, 2026-12-23).
+const DIGSIG_BLK = 0x0fbd;
+const rmotMul = (d: Uint8Array): number => ((d[0] >> 2) & 3) || 1;
 export function digSigFromItems(items: MototrboItem[]): MototrboSetting[] {
-  return settingsFromItems(items, DIGSIG_FIELDS);
+  const out = settingsFromItems(items, DIGSIG_FIELDS);
+  const it = items.find((x) => x.part === 0x80 && x.type === DIGSIG_BLK);
+  const f = out.find((x) => x.name === 'DSS_RMOTTXTMR');
+  if (it && f && it.data.length > 1) f.value = rmotMul(it.data) * (it.data[1] + 1) * 10;
+  return out;
 }
 export function applyDigSig(items: MototrboItem[], edits: Record<string, number | string>): MototrboItem[] {
-  return applySettings(items, edits, DIGSIG_FIELDS);
+  const { DSS_RMOTTXTMR: rm, ...rest } = edits;
+  let out = applySettings(items, rest, DIGSIG_FIELDS);
+  if (rm !== undefined) out = out.map((it) => {
+    if (!(it.part === 0x80 && it.type === DIGSIG_BLK && it.data.length > 1)) return it;
+    const mul = rmotMul(it.data), cur = mul * (it.data[1] + 1) * 10;
+    if (Number(rm) === cur) return it;
+    const d = Uint8Array.from(it.data); d[1] = Math.max(0, Math.min(255, Math.round(Number(rm) / mul / 10) - 1)); return { ...it, data: d };
+  });
+  return out;
 }
 
 /** Digital Emergency System (DIGITAL_ESS_CMP_TYPE 0xFB6): the radio's emergency alarm/call config —

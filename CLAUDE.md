@@ -304,7 +304,7 @@ All 8 radios are audited 1:1 and HW-proven, so the owner moved to Massi CPS only
 Whisky, winetricks, mingw-w64), every Wine prefix (`~/.wine*` — DM-32, Anytone/GD, HD2 V1, V3, RT97, Motorola CPS, CHIRP),
 .NET + the native RetevisCps host (`v3host`, `rt97oracle`), CHIRP (Wine build, source/venv, CHIRP.app), the decompiled vendor
 sources (`dec`, `v3cps_*`), the Motorola recovery tools (`fzrecover`, `fzshim`), every vendor installer/firmware package on the
-Desktop, and the OEM-driving scripts in `~/massi-config/tools`. **Every "OEM oracle" / "running OEM" / Wine / CHIRP recipe in this
+Desktop, and the OEM-driving scripts in `~/massi-config/tools`. Also removed: the Windows 7 UTM VM (`~/Documents/Windows 7.utm`, which had the Motorola CPS installed) and UTM itself. **Every "OEM oracle" / "running OEM" / Wine / CHIRP recipe in this
 file and in PARITY_GAPS is now HISTORY — those tools no longer exist; do not try to run them or suggest reinstalling them.**
 Verification from here = `npm run verify` anchors + the Massi-only harnesses left in `~/massi-config/tools` (fake radios,
 struct harnesses, e2e drivers) + hardware read/write tests with backups (`~/massi-config/cap/` = radio backups, kept).

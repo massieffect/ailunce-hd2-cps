@@ -54,7 +54,7 @@ incl. calibration) — the OEM reads/writes only **0x000–0x33F** (52 × 16 B),
 (3) a deleted channel was never cleared on the radio — now the OEM empty record `FF×12 00 00 10 00` + bit cleared (byte-identical to
 the OEM's encode of "clear Rx Freq"); (4) Embedded Text is zero-padded (old comment said 0xFF); (5) Band Width / Power labels = OEM
 (`12.5KHz`,`25KHz` / `Low`,`High`; "Rx Freq[MHz]"). Protocol vs the OEM code (fake RT97 pty): read = PROGRAM,02,06,07,R×52,E;
-write = PROGRAM,02,06,07,W×52, **no E** (the OEM sends none after a write) — Massi now identical. By design: bytes with no field are
+write = PROGRAM,02,06,07,W×52 (⚠ the 12-21 "no E after a write" was WRONG — corrected 12-23, see below). By design: bytes with no field are
 preserved (the OEM zeroes them), never-used empty slots are left as read. Owner decisions kept: GMRS-only Rx/Tx dropdowns, Info
 "Fre" band → Tool ▸ Reset to Factory GMRS Channels (the OEM's Info page is a band selector 450–520/350–390/136–174/400–520 stored in
 header byte 5 bits 4–6 that clears all 16 channels). Also: Add/Delete were disabled after an RT97 read (the OEM fills an empty row / clears Rx Freq) —
@@ -81,7 +81,14 @@ per-radio 1:1 rule:
   freqs, every band): every JSON section TEXT-identical to the OEM's (top-level key order is Hashtable order, which varies between OEM
   runs), file→832 bytes identical to the OEM encode both from the OEM's file and Massi's. Real-app E2E: Open of an OEM-saved file shows
   every channel/setting/band, Save As = OEM content. Write after Open reads its own baseline first (separate session) when there was no
-  Read — the OEM reads on Connect. Not HW-written yet (a band/file write would replace his channels — owner's call).
+  Read — the OEM reads on Connect.
+- **HW WRITE TEST 2026-12-23 (owner OK): PASSED.** Backup read → real-app Read + edit ch16 (TX tone 167.9→100.0, High→Low) → Write →
+  Massi read-back = exactly 3 bytes changed (0x10A/0x10B tone, 0x10E power bit) → the **OEM RetevisCps read it clean** with exactly
+  that edit, every other channel/setting unchanged → restored via Massi → read-back **byte-identical** to the backup. The FIRST
+  attempt failed safely ("serial timeout", radio untouched): Massi sent each handshake/block once, but the repeater ignores commands
+  while it is still leaving the previous session (Write right after Read). Fixed to the OEM `SendPageData`: every step resent up to
+  15 × 600 ms, 100 ms after port open, and **'E' after a write too** (OEM `Write` → `SendFailStr` on success; the 12-21 "no E" note
+  was wrong). Band change + file write still not HW-run (they replace all channels).
 
 ## BF-F8HP — CHIRP-ORACLE AUDIT (2026-12-21)
 CHIRP `uv5r.py` (the reference — no Baofeng vendor CPS on disk) run headless on his radio's image (`~/massi-config/chirp/src` = kk7ds/chirp

@@ -5364,6 +5364,7 @@ function trboBindSettings(sec: HTMLElement, settings: TrboSettingRow[], edits: R
       trboDirty = true;
       ($('write') as HTMLButtonElement).disabled = false;
       setStatus('idle', 'Setting edited — ⬆ Write to send to the radio');
+      trboSettingValueSetters(sec, name, v);
       trboApplyEmerRules(sec);
     });
   });
@@ -5379,6 +5380,22 @@ function trboBindSettings(sec: HTMLElement, settings: TrboSettingRow[], edits: R
     code.addEventListener('change', () => { hz.value = (parseInt(code.value, 10) / 10).toFixed(1); hz.dispatchEvent(new Event('change')); });
     hz.addEventListener('input', () => { const fx = Math.round((parseFloat(hz.value) || 0) * 10); code.innerHTML = qciiCodeOptions(fx); });
   });
+}
+// OEM PassiveValueSetters for settings (GeneralSettings / Security / QuikCallIISystems / MDCSystems, Matrix): when the controlling
+// field changes, the dependent field is reset. Applied through the dependent's own control (its change event records the edit).
+function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | string): void {
+  const reset = (dep: string, val: number) => {
+    const el = sec.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-sf="${dep}"]`); if (!el) return;
+    const cur = el instanceof HTMLInputElement && el.type === 'checkbox' ? (el.checked ? 1 : 0) : (parseInt(el.value, 10) || 0);
+    if (cur === val) return;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!val; else el.value = String(val);
+    el.dispatchEvent(new Event('change'));
+  };
+  if (name === 'RC_SAVEPLRRPREQ' && !Number(v)) reset('RC_DELPERSISLRRPREQ', 0);           // Delete_ValueSetter
+  if (name === 'RC_BATTERYSAVEPREEN' && !Number(v)) reset('RC_DMBATTSVROPEN', 0);         // Receive_ValueSetter
+  if (name === 'RC_CPPASSWORD' && String(v) === '') reset('RC_CODEPLUGPASSWORDPOLICY', 0); // CheckforPassword_valuesetter → NONE
+  if (name === 'QCIISYS_CALLTYPE' && !Number(v)) reset('QCIISYS_FORMATTYPE', 0);          // CallFormat_ValueSetter → A-B
+  if (name === 'MDCSYS_EMGCYATYPE' && !Number(v)) reset('MDCSYS_MDCEMGCYPERS', 0);        // RevertChannel_ValueSetter → None (alarm Disabled)
 }
 // Shared renderer for the data-driven MOTOTRBO settings screens (Accessories, Control Buttons, systems…).
 // General Settings uses its own renderGeneralSettings (OEM sectioned layout). Edits go to the edits map.
@@ -6408,7 +6425,7 @@ function trboAnalogChannelHtml(c: Record<string, any>, chk: (f: string, v: boole
 // Apply one edited control to the channel object (same byte-validated coercion the old modal used).
 function trboApplyField(c: Record<string, any>, el: HTMLElement): void {
   const f = (el as HTMLElement).dataset.tf!;
-  if (el instanceof HTMLInputElement && el.type === 'checkbox') { c[f] = el.checked; return; }
+  if (el instanceof HTMLInputElement && el.type === 'checkbox') { c[f] = el.checked; trboSyncResets(el, c, trboChValueSetters(c, f)); return; }
   const v = (el as HTMLInputElement | HTMLSelectElement).value;
   if (f === 'name') c[f] = v;
   else if (f === 'rxMHz' || f === 'txMHz' || f === 'rxToneHz' || f === 'txToneHz') c[f] = parseFloat(v) || 0;
@@ -6420,6 +6437,38 @@ function trboApplyField(c: Record<string, any>, el: HTMLElement): void {
   }
   else if (f === 'colorCode') c[f] = Math.max(0, Math.min(15, parseInt(v, 10) || 0));   // OEM spinner 0-15
   else c[f] = parseInt(v, 10) || 0;
+  trboSyncResets(el, c, trboChValueSetters(c, f));
+}
+// OEM PassiveValueSetters (PCR.RadioFeatures.Constraints ConventionalPersonality, Matrix): when a controlling field changes,
+// the Motorola CPS resets the dependent field to its default (FieldAttribute Default) once it is no longer editable. They
+// fire ONLY on a change of their own controlling field (never on load or on an unrelated edit) — so do Massi's.
+function trboChValueSetters(c: Record<string, any>, changed: string): string[] {
+  const out: string[] = []; const put = (k: string, v: any) => { if (c[k] !== v) { c[k] = v; out.push(k); } };
+  const dig = trboIsDigitalCh(c.channelType), rxSq = Number(c.rxSquelchTy) || 0, txSq = Number(c.txSquelchTy) || 0;
+  if (changed === 'emAlarmInd' && !c.emAlarmInd) put('emAlarmAck', false);                                  // EmergencyAlarmAck_ValueSetter
+  if (['channelType', 'rxSigSysRef', 'rxSquelchTy'].includes(changed) && trboChRuleState(c).plReqData) put('plReqData', false);   // PLforData_ValueSetter
+  if (['txSquelchTy', 'rxOnly'].includes(changed) && (txSq !== 1 || c.rxOnly)) put('revBurst', 2);           // TPLReverseBurst_ValueSetter → STANDARD
+  if (['txSquelchTy', 'rxOnly'].includes(changed) && (txSq !== 2 || c.rxOnly)) put('tocEn', true);           // DPLTurn_OffCode_ValueSetter → true
+  if (changed === 'enhancedGps' && dig && c.enhancedGps) put('devMedData', false);                           // DataCallConfirmed_ValueSetter
+  if (changed === 'rxSquelchTy') {                                                                             // TPL/DPL Rx ValueSetters → 67.0 / 023
+    if (rxSq !== 1) put('rxToneHz', 67);
+    if (rxSq !== 2) { put('rxDpl', 23); put('rxDplInvert', false); }
+  }
+  if (changed === 'txSquelchTy') {
+    if (txSq !== 1) put('txToneHz', 67);
+    if (txSq !== 2) { put('txDpl', 23); put('txDplInvert', false); }
+  }
+  return out;
+}
+// Show values a value setter changed in the controls of the same channel (editor page or zone-grid row).
+function trboSyncResets(el: HTMLElement, c: Record<string, any>, keys: string[]): void {
+  if (!keys.length) return;
+  const rec = el.dataset.zrec; const root: ParentNode = el.closest('#trboChPage') ?? el.closest('table') ?? document;
+  for (const k of keys) root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-tf="${k}"]${rec ? `[data-zrec="${rec}"]` : ''}`).forEach((x) => {
+    if (x instanceof HTMLInputElement && x.type === 'checkbox') x.checked = !!c[k];
+    else if (k === 'rxToneHz' || k === 'txToneHz') x.value = Number(c[k]).toFixed(1);
+    else x.value = String(typeof c[k] === 'boolean' ? (c[k] ? 1 : 0) : c[k]);
+  });
 }
 function trboMarkChEdited(c: Record<string, any>): void {
   trboDirty = true;

@@ -109,7 +109,7 @@ export const BF_SET = 0x0e28;   // image offset of the settings struct
 // option lists (verbatim from CHIRP uv5r.py)
 const L_SAVE: [number, string][] = [[0, 'Off'], [1, '1:1'], [2, '1:2'], [3, '1:3'], [4, '1:4']];
 const L_VOX: [number, string][] = [[0, 'OFF'], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
-const L_TOT: [number, string][] = [...Array.from({ length: 40 }, (_, i) => [i, `${(i + 1) * 15} sec`] as [number, string]), [40, 'Off']];
+const L_TOT: [number, string][] = [...Array.from({ length: 40 }, (_, i) => [i, `${(i + 1) * 15} sec`] as [number, string]), [40, 'Off (if supported by radio)']];   // CHIRP TIMEOUT_LIST text
 const L_MODE: [number, string][] = [[0, 'Channel'], [1, 'Name'], [2, 'Frequency']];
 const L_COLOR: [number, string][] = [[0, 'Off'], [1, 'Blue'], [2, 'Orange'], [3, 'Purple']];
 const L_ALMOD: [number, string][] = [[0, 'Site'], [1, 'Tone'], [2, 'Code']];
@@ -127,58 +127,59 @@ const L_DTMFSPEED: [number, string][] = Array.from({ length: 196 }, (_, i) => [i
 
 /** The BF-F8HP settings schema (label/offset/kind/options), shared with the settings page renderer. */
 export const BFF8HP_SETTINGS_SCHEMA = [
-  { group: 'Basic', key: 'squelch', label: 'Carrier Squelch Level', off: BF_SET + 0x00, kind: 'byte', min: 0, max: 9, editable: true },
-  { group: 'Basic', key: 'save', label: 'Battery Saver', off: BF_SET + 0x03, kind: 'byte', options: L_SAVE, editable: true },
-  { group: 'Advanced', key: 'vox', label: 'VOX Sensitivity', off: BF_SET + 0x04, kind: 'byte', options: L_VOX, editable: true },
-  { group: 'Basic', key: 'abr', label: 'Backlight Timeout', off: BF_SET + 0x06, kind: 'byte', min: 0, max: 24, editable: true, unit: 'sec (0 = off)' },
-  { group: 'Advanced', key: 'tdr', label: 'Dual Watch', off: BF_SET + 0x07, kind: 'bool', editable: true },
-  { group: 'Basic', key: 'beep', label: 'Beep', off: BF_SET + 0x08, kind: 'bool', editable: true },
-  { group: 'Basic', key: 'timeout', label: 'Timeout Timer (TOT)', off: BF_SET + 0x09, kind: 'byte', options: L_TOT, editable: true },
-  { group: 'Advanced', key: 'voice', label: 'Voice Prompt', off: BF_SET + 0x0e, kind: 'byte', options: L_VOICE, editable: true },
-  { group: 'Advanced', key: 'screv', label: 'Scan Resume', off: BF_SET + 0x12, kind: 'bits', mask: 0x03, options: L_RESUME, editable: true },
-  { group: 'Basic', key: 'mdfa', label: 'Display Mode (A)', off: BF_SET + 0x15, kind: 'byte', options: L_MODE, editable: true },
-  { group: 'Basic', key: 'mdfb', label: 'Display Mode (B)', off: BF_SET + 0x16, kind: 'byte', options: L_MODE, editable: true },
-  { group: 'Advanced', key: 'bcl', label: 'Busy Channel Lockout', off: BF_SET + 0x17, kind: 'bool', editable: true },
-  { group: 'Advanced', key: 'autolk', label: 'Automatic Key Lock', off: BF_SET + 0x18, kind: 'bool', editable: true },
-  { group: 'Basic', key: 'wtled', label: 'Standby LED Color', off: BF_SET + 0x1d, kind: 'byte', options: L_COLOR, editable: true },
-  { group: 'Basic', key: 'rxled', label: 'RX LED Color', off: BF_SET + 0x1e, kind: 'byte', options: L_COLOR, editable: true },
-  { group: 'Basic', key: 'txled', label: 'TX LED Color', off: BF_SET + 0x1f, kind: 'byte', options: L_COLOR, editable: true },
-  { group: 'Advanced', key: 'almod', label: 'Alarm Mode', off: BF_SET + 0x20, kind: 'byte', options: L_ALMOD, editable: true },
-  { group: 'Advanced', key: 'tdrab', label: 'Dual Watch TX Priority', off: BF_SET + 0x22, kind: 'byte', options: L_TDRAB, editable: true },
-  { group: 'Advanced', key: 'ste', label: 'Squelch Tail Eliminate (HT-HT)', off: BF_SET + 0x23, kind: 'bool', editable: true },
-  { group: 'Advanced', key: 'rpste', label: 'STE (Repeater)', off: BF_SET + 0x24, kind: 'byte', options: L_RPSTE, editable: true },
-  { group: 'Advanced', key: 'rptrl', label: 'STE Repeater Delay', off: BF_SET + 0x25, kind: 'byte', options: L_STEDELAY, editable: true },
-  { group: 'Advanced', key: 'ponmsg', label: 'Power-On Message', off: BF_SET + 0x26, kind: 'byte', options: L_PONMSG, editable: true },
-  { group: 'Basic', key: 'roger', label: 'Roger Beep', off: BF_SET + 0x27, kind: 'bool', editable: true },
-  { group: 'Advanced', key: 'fmradio', label: 'Broadcast FM Radio', off: BF_SET + 0x2a, kind: 'bits', bit: 4, editable: true },
-  { group: 'Work Mode', key: 'displayab', label: 'Display', off: BF_SET + 0x2a, kind: 'bits', bit: 7, options: L_AB, editable: true },
-  { group: 'Work Mode', key: 'workmode', label: 'VFO/MR Mode', off: BF_SET + 0x2c, kind: 'byte', options: L_WORKMODE, editable: true },
-  { group: 'Work Mode', key: 'keylock', label: 'Keypad Lock', off: BF_SET + 0x2d, kind: 'bool', editable: true },
-  // CHIRP uv5r.py: reset/menu bits share the fmradio/displayab byte (settings+0x2a = 0x0E52); wmchannel @0x0E7E/7F.
-  { group: 'Advanced', key: 'reset', label: 'RESET Menu', off: BF_SET + 0x2a, kind: 'bits', bit: 1, editable: true },
-  { group: 'Advanced', key: 'menu', label: 'All Menus', off: BF_SET + 0x2a, kind: 'bits', bit: 0, editable: true },
-  { group: 'Work Mode', key: 'mrcha', label: 'MR A Channel', off: BF_SET + 0x56, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
-  { group: 'Work Mode', key: 'mrchb', label: 'MR B Channel', off: BF_SET + 0x57, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
-  // DTMF — CHIRP uv5r.py: dtmfst @settings+0x10, pttlt @settings+0x14; ani block @0x0C88 (aniid/dtmfon/dtmfoff absolute).
-  { group: 'DTMF', key: 'dtmfst', label: 'DTMF Side Tone', off: BF_SET + 0x10, kind: 'byte', options: L_DTMFST, editable: true },
-  { group: 'DTMF', key: 'pttlt', label: 'PTT ID Delay', off: BF_SET + 0x14, kind: 'byte', min: 0, max: 50, editable: true },
-  { group: 'DTMF', key: 'aniid', label: 'ANI ID', off: 0x0cb7, kind: 'bits', mask: 0x03, options: L_PTTID, editable: true },
-  { group: 'DTMF', key: 'dtmfon', label: 'DTMF Speed (on)', off: 0x0cba, kind: 'byte', options: L_DTMFSPEED, editable: true },
-  { group: 'DTMF', key: 'dtmfoff', label: 'DTMF Speed (off)', off: 0x0cbb, kind: 'byte', options: L_DTMFSPEED, editable: true },
-  // ---- AUX block (radio 0x1EC0-0x2000 → image 0x1808+): HW-captured 2026-12-01 ----
-  { group: 'Other', key: 'fwmsg1', label: 'Firmware Message 1', off: 0x1838, kind: 'ascii', len: 7, editable: false },
-  { group: 'Other', key: 'fwmsg2', label: 'Firmware Message 2', off: 0x183f, kind: 'ascii', len: 7, editable: false },
-  { group: 'Other', key: 'ponmsg6', label: '6+Power-On Message 1', off: 0x1818, kind: 'ascii', len: 7, editable: false },
-  { group: 'Other', key: 'ponmsg1', label: 'Power-On Message 1', off: 0x1828, kind: 'ascii', len: 7, editable: true },
-  { group: 'Other', key: 'ponmsg2', label: 'Power-On Message 2', off: 0x182f, kind: 'ascii', len: 7, editable: true },
-  { group: 'Other', key: 'vhfTxEn', label: 'VHF TX Enabled', off: 0x1908, kind: 'bool', editable: true },
-  { group: 'Other', key: 'vhfLo', label: 'VHF Lower Limit (MHz)', off: 0x1909, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
-  { group: 'Other', key: 'vhfHi', label: 'VHF Upper Limit (MHz)', off: 0x190b, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
-  { group: 'Other', key: 'uhfTxEn', label: 'UHF TX Enabled', off: 0x190d, kind: 'bool', editable: true },
-  { group: 'Other', key: 'uhfLo', label: 'UHF Lower Limit (MHz)', off: 0x190e, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
-  { group: 'Other', key: 'uhfHi', label: 'UHF Upper Limit (MHz)', off: 0x1910, kind: 'bcd2mhz', min: 0, max: 9999, editable: true },
-  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service', key: `vhfsql${i}`, label: `VHF Squelch ${i}`, off: 0x18a8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
-  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service', key: `uhfsql${i}`, label: `UHF Squelch ${i}`, off: 0x18c8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
+  // = CHIRP uv5r.py get_settings(): groups, labels and order exactly as CHIRP's Settings tab shows them (2026-12-23 audit).
+  // Work Mode Settings also lists the VFO A/B rows and DTMF Settings the PTT ID / ANI / Alarm codes (rendered from parseBFVfos /
+  // parseBFDtmf by the renderer in CHIRP's order). Range Override Parameter is a CHIRP upload switch, not radio data.
+  { group: 'Basic Settings', key: 'squelch', label: 'Carrier Squelch Level', off: BF_SET + 0x00, kind: 'byte', min: 0, max: 9, editable: true },
+  { group: 'Basic Settings', key: 'save', label: 'Battery Saver', off: BF_SET + 0x03, kind: 'byte', options: L_SAVE, editable: true },
+  { group: 'Basic Settings', key: 'abr', label: 'Backlight Timeout', off: BF_SET + 0x06, kind: 'byte', min: 0, max: 24, editable: true },
+  { group: 'Basic Settings', key: 'beep', label: 'Beep', off: BF_SET + 0x08, kind: 'bool', editable: true },
+  { group: 'Basic Settings', key: 'timeout', label: 'Timeout Timer', off: BF_SET + 0x09, kind: 'byte', options: L_TOT, editable: true },
+  { group: 'Basic Settings', key: 'mdfa', label: 'Display Mode (A)', off: BF_SET + 0x15, kind: 'byte', options: L_MODE, editable: true },
+  { group: 'Basic Settings', key: 'mdfb', label: 'Display Mode (B)', off: BF_SET + 0x16, kind: 'byte', options: L_MODE, editable: true },
+  { group: 'Basic Settings', key: 'wtled', label: 'Standby LED Color', off: BF_SET + 0x1d, kind: 'byte', options: L_COLOR, editable: true },
+  { group: 'Basic Settings', key: 'rxled', label: 'RX LED Color', off: BF_SET + 0x1e, kind: 'byte', options: L_COLOR, editable: true },
+  { group: 'Basic Settings', key: 'txled', label: 'TX LED Color', off: BF_SET + 0x1f, kind: 'byte', options: L_COLOR, editable: true },
+  { group: 'Basic Settings', key: 'roger', label: 'Roger Beep', off: BF_SET + 0x27, kind: 'bool', editable: true },
+  { group: 'Advanced Settings', key: 'vox', label: 'VOX Sensitivity', off: BF_SET + 0x04, kind: 'byte', options: L_VOX, editable: true },
+  { group: 'Advanced Settings', key: 'tdr', label: 'Dual Watch', off: BF_SET + 0x07, kind: 'bool', editable: true },
+  { group: 'Advanced Settings', key: 'tdrab', label: 'Dual Watch TX Priority', off: BF_SET + 0x22, kind: 'byte', options: L_TDRAB, editable: true },
+  { group: 'Advanced Settings', key: 'almod', label: 'Alarm Mode', off: BF_SET + 0x20, kind: 'byte', options: L_ALMOD, editable: true },
+  { group: 'Advanced Settings', key: 'voice', label: 'Voice', off: BF_SET + 0x0e, kind: 'byte', options: L_VOICE, editable: true },
+  { group: 'Advanced Settings', key: 'screv', label: 'Scan Resume', off: BF_SET + 0x12, kind: 'bits', mask: 0x03, options: L_RESUME, editable: true },
+  { group: 'Advanced Settings', key: 'bcl', label: 'Busy Channel Lockout', off: BF_SET + 0x17, kind: 'bool', editable: true },
+  { group: 'Advanced Settings', key: 'autolk', label: 'Automatic Key Lock', off: BF_SET + 0x18, kind: 'bool', editable: true },
+  { group: 'Advanced Settings', key: 'fmradio', label: 'Broadcast FM Radio', off: BF_SET + 0x2a, kind: 'bits', bit: 4, editable: true },
+  { group: 'Advanced Settings', key: 'ste', label: 'Squelch Tail Eliminate (HT to HT)', off: BF_SET + 0x23, kind: 'bool', editable: true },
+  { group: 'Advanced Settings', key: 'rpste', label: 'Squelch Tail Eliminate (repeater)', off: BF_SET + 0x24, kind: 'byte', options: L_RPSTE, editable: true },
+  { group: 'Advanced Settings', key: 'rptrl', label: 'STE Repeater Delay', off: BF_SET + 0x25, kind: 'byte', options: L_STEDELAY, editable: true },
+  { group: 'Advanced Settings', key: 'reset', label: 'RESET Menu', off: BF_SET + 0x2a, kind: 'bits', bit: 1, editable: true },
+  { group: 'Advanced Settings', key: 'menu', label: 'All Menus', off: BF_SET + 0x2a, kind: 'bits', bit: 0, editable: true },
+  { group: 'Other Settings', key: 'fwmsg1', label: 'Firmware Message 1', off: 0x1838, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other Settings', key: 'fwmsg2', label: 'Firmware Message 2', off: 0x183f, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other Settings', key: 'ponmsg6', label: '6+Power-On Message 1', off: 0x1818, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other Settings', key: 'ponmsg62', label: '6+Power-On Message 2', off: 0x181f, kind: 'ascii', len: 7, editable: false },
+  { group: 'Other Settings', key: 'ponmsg1', label: 'Power-On Message 1', off: 0x1828, kind: 'ascii', len: 7, editable: true },
+  { group: 'Other Settings', key: 'ponmsg2', label: 'Power-On Message 2', off: 0x182f, kind: 'ascii', len: 7, editable: true },
+  { group: 'Other Settings', key: 'vhfLo', label: 'VHF Lower Limit (MHz)', off: 0x1909, kind: 'bcd2mhz', min: 1, max: 1000, editable: true },
+  { group: 'Other Settings', key: 'vhfHi', label: 'VHF Upper Limit (MHz)', off: 0x190b, kind: 'bcd2mhz', min: 1, max: 1000, editable: true },
+  { group: 'Other Settings', key: 'vhfTxEn', label: 'VHF TX Enabled', off: 0x1908, kind: 'bool', editable: true },
+  { group: 'Other Settings', key: 'uhfLo', label: 'UHF Lower Limit (MHz)', off: 0x190e, kind: 'bcd2mhz', min: 1, max: 1000, editable: true },
+  { group: 'Other Settings', key: 'uhfHi', label: 'UHF Upper Limit (MHz)', off: 0x1910, kind: 'bcd2mhz', min: 1, max: 1000, editable: true },
+  { group: 'Other Settings', key: 'uhfTxEn', label: 'UHF TX Enabled', off: 0x190d, kind: 'bool', editable: true },
+  { group: 'Other Settings', key: 'ponmsg', label: 'Power-On Message', off: BF_SET + 0x26, kind: 'byte', options: L_PONMSG, editable: true },
+  { group: 'Work Mode Settings', key: 'displayab', label: 'Display', off: BF_SET + 0x2a, kind: 'bits', bit: 7, options: L_AB, editable: true },
+  { group: 'Work Mode Settings', key: 'workmode', label: 'VFO/MR Mode', off: BF_SET + 0x2c, kind: 'byte', options: L_WORKMODE, editable: true },
+  { group: 'Work Mode Settings', key: 'keylock', label: 'Keypad Lock', off: BF_SET + 0x2d, kind: 'bool', editable: true },
+  { group: 'Work Mode Settings', key: 'mrcha', label: 'MR A Channel', off: BF_SET + 0x56, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
+  { group: 'Work Mode Settings', key: 'mrchb', label: 'MR B Channel', off: BF_SET + 0x57, kind: 'bits', mask: 0x7f, min: 0, max: 127, editable: true },
+  { group: 'DTMF Settings', key: 'aniid', label: 'ANI ID', off: 0x0cb7, kind: 'bits', mask: 0x03, options: L_PTTID, editable: true },
+  { group: 'DTMF Settings', key: 'dtmfst', label: 'DTMF Sidetone', off: BF_SET + 0x10, kind: 'byte', options: L_DTMFST, editable: true },
+  { group: 'DTMF Settings', key: 'dtmfon', label: 'DTMF Speed (on)', off: 0x0cba, kind: 'byte', options: L_DTMFSPEED, editable: true },
+  { group: 'DTMF Settings', key: 'dtmfoff', label: 'DTMF Speed (off)', off: 0x0cbb, kind: 'byte', options: L_DTMFSPEED, editable: true },
+  { group: 'DTMF Settings', key: 'pttlt', label: 'PTT ID Delay', off: BF_SET + 0x14, kind: 'byte', min: 0, max: 50, editable: true },
+  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service Settings', key: `vhfsql${i}`, label: `VHF Squelch ${i}`, off: 0x18a8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
+  ...Array.from({ length: 10 }, (_, i) => ({ group: 'Service Settings', key: `uhfsql${i}`, label: `UHF Squelch ${i}`, off: 0x18c8 + i, kind: 'byte', min: 0, max: 123, editable: true })),
 ];
 
 type SettingVal = number | boolean | string;
@@ -268,19 +269,25 @@ export function encodeBFVfos(img: Buffer, v: BFVfos): void { if (v.a) encodeVfo(
 export function encodeBFF8HP(orig: Buffer, channels: BFChannel[]): Buffer {
   const img = Buffer.from(orig);
   const byNum = new Map(channels.map((c) => [c.num, c]));
+  const before = new Map(parseBFF8HP(orig).map((c) => [c.num, c]));
+  const same = (a: BFChannel, b: BFChannel | undefined) => !!b && JSON.stringify([a.name, a.rxMHz, a.txNone ? null : a.txMHz, !!a.txNone, a.rxTone, a.txTone, a.powerCode, a.wideCode, !!a.scan, a.scode ?? b.scode, a.pttid ?? b.pttid, a.bcl ?? b.bcl])
+    === JSON.stringify([b.name, b.rxMHz, b.txNone ? null : b.txMHz, !!b.txNone, b.rxTone, b.txTone, b.powerCode, b.wideCode, !!b.scan, b.scode, b.pttid, b.bcl]);
   for (let n = 0; n < BFF8HP_CHANNELS; n++) {
     const o = CH_BASE + n * CH_STRIDE;
-    const c = byNum.get(n + 1);
+    let c = byNum.get(n + 1);
     if (!c) {   // deleted (absent from the full list) → CHIRP erase_memory: record + name = FF; an empty slot stays as-is
       if (img[o] !== 0xff) { img.fill(0xff, o, o + CH_STRIDE); img.fill(0xff, NAME_BASE + n * NAME_STRIDE, NAME_BASE + (n + 1) * NAME_STRIDE); }
       continue;
     }
+    if (same(c, before.get(n + 1))) continue;   // unchanged → untouched (CHIRP only rewrites memories that were edited)
+    const wasEmpty = orig[o] === 0xff;
+    const prev = before.get(n + 1);
+    img.fill(0x00, o, o + CH_STRIDE);   // CHIRP set_memory rebuilds the record from zero ("off" tones become 0x0000)
+    if (!wasEmpty && prev) c = { ...c, scode: c.scode ?? prev.scode, pttid: c.pttid ?? prev.pttid, bcl: c.bcl ?? prev.bcl };   // CHIRP keeps the old extras unless edited
     mhzToLbcd(c.rxMHz).copy(img, o);
     if (c.txNone) img.fill(0xff, o + 4, o + 8); else mhzToLbcd(c.txMHz).copy(img, o + 4);   // receive-only → TX = 0xFFFFFFFF
-    // "off" is stored as either 0x0000 or 0xFFFF; preserve the original encoding so a no-op write stays byte-identical.
-    const isOffTone = (v: number) => v === 0x0000 || v === 0xffff;
-    if (!(c.rxTone.type === 'off' && isOffTone(orig.readUInt16LE(o + 8)))) img.writeUInt16LE(encodeTone(c.rxTone) & 0xffff, o + 8);
-    if (!(c.txTone.type === 'off' && isOffTone(orig.readUInt16LE(o + 0x0a)))) img.writeUInt16LE(encodeTone(c.txTone) & 0xffff, o + 0x0a);
+    img.writeUInt16LE(c.rxTone.type === 'off' ? 0 : encodeTone(c.rxTone) & 0xffff, o + 8);
+    img.writeUInt16LE(c.txTone.type === 'off' ? 0 : encodeTone(c.txTone) & 0xffff, o + 0x0a);
     img[o + 0x0e] = (img[o + 0x0e] & ~0x03) | (c.powerCode & 0x03);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x40) | ((c.wideCode & 1) << 6);
     img[o + 0x0f] = (img[o + 0x0f] & ~0x04) | ((c.scan ? 1 : 0) << 2);

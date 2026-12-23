@@ -1,6 +1,7 @@
 // Pure UI — talks to the main process via the preload `radio` bridge.
 export {};
 import { BFF8HP_SETTINGS_SCHEMA } from '../codeplug/bff8hp.js';
+import { type BfMem, type BfCol, BF_COLS, BF_COL_LABELS, bfMemFromChannel, bfChannelFromMem, bfNewMem, bfCell, bfCellRaw, bfHidden, bfChoices, bfSetCell, bfValidate, chirpFreq, chirpParseFreq, BF_CROSS, BF_DUPLEXES } from '../codeplug/bff8hp_chirp.js';
 import { DM32CsvContact, DM32_CSV_MAX_DEFAULT, dm32CsvToText, dm32CsvFromText } from '../codeplug/dm32_csvdb';
 import { parseTleFile, type SatRow } from '../codeplug/anytone_sat_tle';
 import { v1AddrBookToCsv, v1AddrBookFromCsv, AB_MAX as V1_AB_MAX, type V1AbContact } from '../codeplug/hd2v1_addrbook.js';
@@ -395,7 +396,8 @@ function selectView(view: string) {
     if (cp && !cp.hidden) { cp.hidden = true; cp.innerHTML = ''; trboDraftIdx = -1; }
     document.getElementById('view-channels')?.classList.remove('trbo-chopen');
     const gw = document.getElementById('chGrid')?.closest('.gridwrap') as HTMLElement | null;
-    if (gw) gw.hidden = false;
+    const customGrid = !document.getElementById('chV1')?.hidden;   // V1 / RT97 / BF draw their own grid in #chV1 — keep the generic one hidden
+    if (gw && !customGrid) gw.hidden = false;
     const tb = document.querySelector('#view-channels .toolbar') as HTMLElement | null;
     if (tb) tb.style.display = '';
   }
@@ -411,6 +413,7 @@ document.querySelectorAll<HTMLElement>('.navitem').forEach((item) =>
     if (item.dataset.anyenc) { anyEncView = item.dataset.anyenc as EncView; const sel = document.getElementById('anyEncType') as HTMLSelectElement | null; if (sel) sel.value = anyEncView; renderAnytoneEnc();
       document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active')); item.classList.add('active'); }
     if (item.dataset.view && /^any(LocalInfo|GpsRoam|MasterId|DigContacts|Friends)$/.test(item.dataset.view)) renderAnyNewPage(item.dataset.view);
+    if (item.dataset.bfgrp) { bfSetGroup = item.dataset.bfgrp; renderBFSettings(); document.querySelectorAll('.navitem').forEach((n) => n.classList.remove('active')); item.classList.add('active'); }
   }));
 
 // MOTOTRBO typed Contacts / RX-Group sub-nodes (mirror the OEM tree: Contacts → MDC/Quik-Call II/Digital/
@@ -1260,54 +1263,288 @@ let v1TwImage = false;       // the open V1 document is a full OEM .tw image (Sa
 let bffMode = false;        // true when the Baofeng BF-F8HP (UV-5R protocol) is the active radio
 let bfDtmf: { codes: string[]; ani: string; alarm: string } = { codes: [], ani: '', alarm: '' };  // BF DTMF code table
 let bfDtmfDirty = false;
-function renderBFDtmf() {   // appended to #view-settings after renderV1Settings() on a BF read
-  const host = document.getElementById('view-settings');
-  if (!host || !bffMode) return;
-  const codeRows = (bfDtmf.codes ?? []).map((c, i) => `<label>PTT-ID Code ${i + 1}</label><input data-bfd="code" data-i="${i}" type="text" maxlength="5" value="${esc(c)}">`).join('');
-  const fs = document.createElement('fieldset');
-  fs.innerHTML = `<legend>DTMF Codes <span class="muted" style="font-weight:400;font-size:12px">— digits 0-9 A-D * #</span></legend><div class="form4">
-    <label>ANI Code</label><input data-bfd="ani" type="text" maxlength="5" value="${esc(bfDtmf.ani ?? '')}">
-    <label>Alarm Code</label><input data-bfd="alarm" type="text" maxlength="3" value="${esc(bfDtmf.alarm ?? '')}">
-    ${codeRows}</div>`;
-  host.appendChild(fs);
-  fs.querySelectorAll<HTMLInputElement>('[data-bfd]').forEach((el) => el.addEventListener('input', () => {
-    const k = el.dataset.bfd!;
-    if (k === 'ani') bfDtmf.ani = el.value; else if (k === 'alarm') bfDtmf.alarm = el.value; else bfDtmf.codes[+el.dataset.i!] = el.value;
-    bfDtmfDirty = true;
-  }));
-}
-// BF-F8HP VFO A/B editor (CHIRP uv5r.py option lists).
+// BF-F8HP VFO A/B option lists (CHIRP uv5r.py) — rendered in Settings ▸ Work Mode Settings.
 const BF_SHIFTD: [number, string][] = [[0, 'Off'], [1, '+'], [2, '-']];
 // CHIRP uv5r.py STEP291_LIST (non-"orig" firmware, = the BF-F8HP): index 5 = 20.0 — the old 6-entry list showed 20.0 as "25.0"
 const BF_STEP: [number, string][] = ['2.5', '5.0', '6.25', '10.0', '12.5', '20.0', '25.0', '50.0'].map((v, i) => [i, v] as [number, string]);
 const BF_VFO_BWS: [number, string][] = [[0, 'Wide'], [1, 'Narrow']];   // CHIRP BANDWIDTH_LIST for vfo.widenarr (0 = Wide — NOT the channel wide bit)
 let bfVfos: { a: any; b: any } = { a: null, b: null };
 let bfVfoDirty = false;
-function renderBFVfo() {
-  const host = document.getElementById('view-settings');
-  if (!host || !bffMode || !bfVfos.a) return;
-  const col = (which: 'a' | 'b', v: any) => `
-    <div class="vfocol"><div class="dualhdr">VFO ${which.toUpperCase()}</div><div class="form4">
-      <label>Frequency (MHz)</label><input data-bfv="${which}" data-k="freqMHz" type="number" step="0.00001" value="${v.freqMHz || ''}">
-      <label>Offset (MHz)</label><input data-bfv="${which}" data-k="offsetMHz" type="number" step="0.00001" value="${v.offsetMHz || ''}">
-      <label>Shift</label><select data-bfv="${which}" data-k="sftd">${opts(BF_SHIFTD, v.sftd)}</select>
-      <label>RX CTCSS/DCS</label><select data-bfv="${which}" data-k="rxTone">${toneOptions(v.rxTone)}</select>
-      <label>TX CTCSS/DCS</label><select data-bfv="${which}" data-k="txTone">${toneOptions(v.txTone)}</select>
-      <label>TX Power</label><select data-bfv="${which}" data-k="power">${opts(BF_PWS, v.power)}</select>
-      <label>Band Width</label><select data-bfv="${which}" data-k="wide">${opts(BF_VFO_BWS, v.wide)}</select>
-      <label>Step (kHz)</label><select data-bfv="${which}" data-k="step">${opts(BF_STEP, v.step)}</select>
-      <label>PTT-ID (S-CODE)</label><select data-bfv="${which}" data-k="scode">${opts(BF_SCODE, v.scode)}</select>
-    </div></div>`;
-  const fs = document.createElement('fieldset');
-  fs.innerHTML = `<legend>VFO A / B</legend><div style="display:flex;gap:18px;flex-wrap:wrap">${col('a', bfVfos.a)}${col('b', bfVfos.b)}</div>`;
-  host.appendChild(fs);
-  fs.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-bfv]').forEach((el) => el.addEventListener('input', () => {
-    const v = bfVfos[el.dataset.bfv as 'a' | 'b']; const k = el.dataset.k!;
-    if (k === 'rxTone' || k === 'txTone') v[k] = parseTone((el as HTMLInputElement).value);
-    else if (k === 'freqMHz' || k === 'offsetMHz') v[k] = parseFloat((el as HTMLInputElement).value) || 0;
-    else v[k] = parseInt((el as HTMLInputElement).value, 10) || 0;
-    bfVfoDirty = true;
+
+// ════════════════ BF-F8HP = 1:1 CHIRP (its reference CPS) — 2026-12-23 audit ════════════════
+// Tree = CHIRP's tabs: Memories | Settings ▸ Basic / Advanced / Other / Work Mode / DTMF / Service | Info.
+// Memories = CHIRP's memory grid (memedit.py): rows 0–127, CHIRP columns + hidden-cell rules, in-place cell editing, the CHIRP
+// right-click menu (Properties, Insert Row Above, Cut, Copy, Copy portable, Paste, Delete ▸ …, Sort, Cluster). The CHIRP-model
+// conversions live in src/codeplug/bff8hp_chirp.ts (oracle-proven against CHIRP's own get_memory/set_memory).
+let bfSetGroup = 'Basic Settings';
+let bfSel: number[] = [];            // selected rows (0–127)
+let bfAnchor = -1;
+let bfClip: Array<BfMem | null> = [];
+let bfFilter = '';
+const bfWantsSplit = new Set<number>();   // ChirpDuplexColumn/ChirpFrequencyColumn _wants_split: rows the user set to split
+const BF_CHIRP_FEATURES: Array<[string, string]> = [["has_bank_index", "False"], ["has_dtcs", "True"], ["has_rx_dtcs", "True"], ["has_dtcs_polarity", "True"], ["has_mode", "True"], ["has_offset", "True"], ["has_name", "True"], ["has_bank", "False"], ["has_bank_names", "False"], ["has_tuning_step", "False"], ["has_ctone", "True"], ["has_cross", "True"], ["has_infinite_number", "False"], ["has_nostep_tuning", "False"], ["has_comment", "False"], ["has_settings", "True"], ["has_variable_power", "False"], ["has_dynamic_subdevices", "False"], ["valid_modes", "FM,NFM"], ["valid_tmodes", "(none),Tone,TSQL,DTCS,Cross"], ["valid_duplexes", "(none),-,+,split,off"], ["valid_tuning_steps", "2.5,5.0,6.25,10.0,12.5,20.0,25.0,50.0"], ["valid_bands", "(130000000, 180000000),(400000000, 521000000)"], ["valid_skips", "(none),S"], ["valid_power_levels", "High,Med,Low"], ["valid_characters", "ABCDEFGHIJKLMNOPQRSTUVWXYZ 1234567890!@#$%^&*()+-=[]:\";'<>?,./"], ["valid_name_length", "7"], ["valid_cross_modes", "Tone->Tone,Tone->DTCS,DTCS->Tone,->Tone,->DTCS,DTCS->,DTCS->DTCS"], ["valid_tones", "67.0,69.3,71.9,74.4,77.0,79.7,82.5,85.4,88.5,91.5,94.8,97.4,100.0,103.5,107.2,110.9,114.8,118.8,123.0,127.3,131.8,136.5,141.3,146.2,151.4,156.7,159.8,162.2,165.5,167.9,171.3,173.8,177.3,179.9,183.5,186.2,189.9,192.8,196.6,199.5,203.5,206.5,210.7,218.1,225.7,229.1,233.6,241.8,250.3,254.1"], ["valid_dtcs_pols", "NN,RN,NR,RR"], ["valid_dtcs_codes", "(23, 25, 26, 31, 32, 36, 43, 47, 51, 53, 54, 65, 71, 72, 73, 74, 114, 115, 116, 122, 125, 131, 132, 134, 143, 145, 152, 155, 156, 162, 165, 172, 174, 205, 212, 223, 225, 226, 243, 244, 245, 246, 251, 252, 255, 261, 263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332, 343, 346, 351, 356, 364, 365, 371, 411, 412, 413, 423, 431, 432, 445, 446, 452, 454, 455, 462, 464, 465, 466, 503, 506, 516, 523, 526, 532, 546, 565, 606, 612, 624, 627, 631, 632, 645, 654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754)"], ["valid_special_chans", ""], ["has_sub_devices", "False"], ["memory_bounds", "(0, 127)"], ["can_odd_split", "True"], ["can_delete", "True"], ["requires_call_lists", "True"], ["has_implicit_calls", "False"]];
+function bfToCodec(c: any) { return { num: c.num, name: c.name ?? '', rxMHz: c.rxMHz, txMHz: c.txMHz, rxTone: c.rxTone, txTone: c.txTone, powerCode: c.pwCode ?? 0, wideCode: c.bwCode ?? 1, scan: !!c.scanAdd, scode: c.scode, pttid: c.pttid, bcl: c.bcl, txNone: !!c.txNone }; }
+function bfFromCodec(c: any): Channel {
+  return { num: c.num, name: c.name, rxMHz: c.rxMHz, txMHz: c.txMHz, modeCode: 0, mode: 'Analog', bwCode: c.wideCode, bandwidth: '', pwCode: c.powerCode, power: '',
+    rxTone: c.rxTone, txTone: c.txTone, colorCode: 0, slot: 0, txContact: 0, encrypt: false, encryptType: 0, scanAdd: c.scan, autoScan: c.scan, scode: c.scode, pttid: c.pttid, bcl: c.bcl, txNone: c.txNone } as unknown as Channel;
+}
+function bfMemAt(row: number): BfMem | null { const c = channels.find((x) => x.num === row + 1); return c ? bfMemFromChannel(bfToCodec(c) as any) : null; }
+// What the grid shows: a row the user set to split keeps showing split + the TX frequency (CHIRP _wants_split).
+function bfShown(row: number): BfMem | null {
+  const m = bfMemAt(row); if (!m || !bfWantsSplit.has(row) || !['', '-', '+'].includes(m.duplex)) return m;
+  return { ...m, duplex: 'split', offset: m.duplex === '+' ? m.freq + m.offset : m.duplex === '-' ? m.freq - m.offset : m.freq };
+}
+function bfPut(row: number, m: BfMem | null): void {
+  channels = channels.filter((x) => x.num !== row + 1);
+  if (m) channels.push(bfFromCodec(bfChannelFromMem(m, row + 1)));
+  channels.sort((a, b) => a.num - b.num);
+}
+function bfChanged(): void { channelsDirty = true; setCount('c-channels', String(channels.length)); ($('write') as HTMLButtonElement).disabled = false; renderBFGrid(); }
+function renderBFGrid(): void {
+  const host = document.getElementById('chV1'); if (!host) return;
+  host.hidden = false; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid', 'chV3Bar']) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  const f = bfFilter.trim().toLowerCase();
+  const rows: string[] = [];
+  for (let r = 0; r < 128; r++) {
+    const m = bfShown(r);
+    const cells = BF_COLS.map((col) => (m ? bfCell(col, m) : ''));
+    if (f && !cells.some((t) => t.toLowerCase().includes(f))) continue;
+    rows.push(`<tr data-bfr="${r}"${bfSel.includes(r) ? ' class="sel"' : ''}><th class="num bfhdr" data-bfrow="${r}">${r}</th>${BF_COLS.map((col, i) => `<td data-bfc="${col}">${esc(cells[i])}</td>`).join('')}</tr>`);
+  }
+  host.innerHTML = `<input id="bfFilter" type="search" placeholder="Filter..." value="${esc(bfFilter)}" style="width:100%;margin-bottom:8px">
+    <div class="gridwrap"><table class="grid" id="bfGrid"><thead><tr><th class="num"></th>${BF_COLS.map((c) => `<th>${esc(BF_COL_LABELS[c])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const fi = host.querySelector<HTMLInputElement>('#bfFilter')!;
+  fi.addEventListener('input', () => { bfFilter = fi.value; const pos = fi.selectionStart; renderBFGrid(); const n = document.getElementById('bfFilter') as HTMLInputElement; n.focus(); n.setSelectionRange(pos, pos); });
+  const select = (r: number, e: MouseEvent) => {
+    if (e.shiftKey && bfAnchor >= 0) { const [a, b] = [Math.min(bfAnchor, r), Math.max(bfAnchor, r)]; bfSel = Array.from({ length: b - a + 1 }, (_, i) => a + i); }
+    else if (e.metaKey || e.ctrlKey) { bfSel = bfSel.includes(r) ? bfSel.filter((x) => x !== r) : [...bfSel, r].sort((a, b) => a - b); bfAnchor = r; }
+    else { bfSel = [r]; bfAnchor = r; }
+  };
+  host.querySelectorAll<HTMLElement>('th[data-bfrow]').forEach((th) => th.addEventListener('click', (e) => { select(Number(th.dataset.bfrow), e); renderBFGrid(); }));
+  host.querySelectorAll<HTMLTableCellElement>('td[data-bfc]').forEach((td) => td.addEventListener('click', (e) => {
+    const r = Number((td.parentElement as HTMLElement).dataset.bfr); const col = td.dataset.bfc as BfCol;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) { select(r, e); renderBFGrid(); return; }
+    bfSel = [r]; bfAnchor = r; document.querySelectorAll('#bfGrid tr.sel').forEach((x) => x.classList.remove('sel')); td.parentElement!.classList.add('sel');
+    bfEditCell(td, r, col);
   }));
+  host.querySelectorAll<HTMLTableRowElement>('tr[data-bfr]').forEach((tr) => tr.addEventListener('contextmenu', (e) => {
+    e.preventDefault(); const r = Number(tr.dataset.bfr); if (!bfSel.includes(r)) { bfSel = [r]; bfAnchor = r; renderBFGrid(); }
+    bfContextMenu(e.clientX, e.clientY);
+  }));
+}
+// In-place cell editor (CHIRP grid editors): choice columns = dropdown, frequency/offset/name = text. A hidden cell is not editable;
+// an empty memory takes a Frequency first (it becomes a new memory with CHIRP's defaults).
+function bfEditCell(td: HTMLTableCellElement, r: number, col: BfCol): void {
+  const m = bfShown(r);
+  if (!m && col !== 'freq') return;
+  if (m && bfHidden(col, m)) return;
+  const choices = bfChoices(col); const cur = m ? bfCell(col, m) : '';
+  td.innerHTML = choices ? `<select>${choices.map((o) => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input type="text" value="${esc(cur)}" style="width:100%;min-width:90px">`;
+  const ed = td.firstElementChild as HTMLInputElement | HTMLSelectElement; ed.focus(); if (ed instanceof HTMLInputElement) ed.select();
+  let done = false;
+  const commit = () => {
+    if (done) return; done = true;
+    const v = ed.value;
+    if ((!m && !v.trim()) || (m && v === cur)) { renderBFGrid(); return; }
+    void bfApplyEdit(r, col, v);
+  };
+  ed.addEventListener('change', commit); ed.addEventListener('blur', commit);
+  ed.addEventListener('keydown', (e) => { const k = (e as KeyboardEvent).key; if (k === 'Enter') commit(); if (k === 'Escape') { done = true; renderBFGrid(); } });
+  ed.addEventListener('click', (e) => e.stopPropagation());
+}
+// CHIRP memedit _memory_edited: digest the value, then the follow-up rules and prompts, then validate_memory.
+async function bfApplyEdit(r: number, col: BfCol, v: string): Promise<void> {
+  try {
+    const orig = bfMemAt(r); let m: BfMem = orig ? { ...orig } : bfNewMem(0);
+    if (col === 'duplex') { if (v === 'split') bfWantsSplit.add(r); else bfWantsSplit.delete(r); }
+    if (col === 'offset' && bfWantsSplit.has(r)) { m.duplex = 'split'; m.offset = chirpParseFreq(v); }
+    else m = bfSetCell(m, col, v);
+    if (col === 'cross_mode') { m.tmode = 'Cross'; if (!(await bfResolveCross(m))) { renderBFGrid(); return; } }
+    else if (col === 'tmode' && v === 'Cross') {
+      const cm = await bfPrompt('Choose Cross Mode', BF_CROSS, m.cross_mode); if (cm === null) { renderBFGrid(); return; }
+      m.cross_mode = cm; if (!(await bfResolveCross(m))) { renderBFGrid(); return; }
+    }
+    if (col === 'rtone' && m.tmode !== 'Cross') m.tmode = 'Tone';
+    else if (col === 'ctone' && m.tmode !== 'Cross') m.tmode = 'TSQL';
+    else if (col === 'dtcs' && m.tmode !== 'Cross') m.tmode = 'DTCS';
+    if (col === 'duplex' && v !== '' && v !== 'off' && !(v !== 'split' && m.offset > 0 && m.offset < 70000000)) {   // _resolve_duplex
+      const f = await bfPrompt(v === 'split' ? 'Enter TX Frequency (MHz)' : 'Enter Offset (MHz)', null, chirpFreq(v === 'split' ? m.freq : m.offset));
+      if (f === null) { renderBFGrid(); return; }
+      m.offset = Math.round(parseFloat(f) * 1e6);
+    }
+    if (col === 'offset' && (m.duplex === '' || m.duplex === 'off')) {   // _resolve_offset
+      const d = await bfPrompt('Choose duplex', BF_DUPLEXES, ''); if (d === null) { renderBFGrid(); return; }
+      m.duplex = d;
+    }
+    const errs = bfValidate(m);
+    if (errs.length) { alert('Invalid edit: ' + errs.join('; ')); renderBFGrid(); return; }
+    bfPut(r, m); bfChanged();
+  } catch (err: any) { setStatus('bad', String(err?.message ?? err)); renderBFGrid(); }
+}
+// _resolve_cross_mode: ask for the TX then RX tone/code the cross mode needs.
+async function bfResolveCross(m: BfMem): Promise<boolean> {
+  const [txmode, rxmode] = m.cross_mode.split('->');
+  const vals: string[] = [];
+  for (const [which, mode, tp, dp] of [['TX', txmode, 'rtone', 'dtcs'], ['RX', rxmode, 'ctone', 'rx_dtcs']] as const) {
+    if (mode !== 'Tone' && mode !== 'DTCS') continue;
+    const prop = mode === 'Tone' ? tp : dp;
+    const v = await bfPrompt(mode === 'Tone' ? `Choose ${which} Tone` : `Choose ${which} DTCS Code`, bfChoices(prop as BfCol), bfCellRaw(prop as BfCol, m));
+    if (v === null) return false;
+    Object.assign(m, bfSetCell(m, prop as BfCol, v)); vals.push(v);
+  }
+  if (rxmode === txmode && vals.length === 2 && vals[0] === vals[1])
+    alert(`Channels with equivalent TX and RX ${rxmode === 'Tone' ? 'tones' : 'codes'} are represented by tone mode of "${rxmode === 'Tone' ? 'TSQL' : 'DTCS'}"`);
+  return true;
+}
+// CHIRP's prompt dialogs: a choice list (SingleChoiceDialog "Choice Required") or a frequency entry ("Enter Frequency").
+function bfPrompt(message: string, choices: string[] | null, value: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const ov = document.createElement('div'); ov.id = 'bfPrompt';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9998;display:flex;align-items:center;justify-content:center';
+    ov.innerHTML = `<div style="background:var(--surface,#fff);border-radius:12px;padding:18px 20px;min-width:340px;box-shadow:0 12px 40px rgba(0,0,0,.3)">
+      <h3 style="margin:0 0 10px">${choices ? 'Choice Required' : 'Enter Frequency'}</h3><div style="margin-bottom:8px">${esc(message)}</div>
+      ${choices ? `<select id="bfPromptVal" size="8" style="width:100%">${choices.map((c) => `<option${c === value ? ' selected' : ''}>${esc(c || ' ')}</option>`).join('')}</select>` : `<input id="bfPromptVal" type="text" value="${esc(value)}" style="width:100%">`}
+      <div class="frow" style="justify-content:flex-end;gap:8px;margin-top:14px"><button data-x="cancel">Cancel</button><button data-x="ok" class="primary">OK</button></div></div>`;
+    document.body.appendChild(ov);
+    const el = ov.querySelector('#bfPromptVal') as HTMLInputElement | HTMLSelectElement; el.focus();
+    const finish = (v: string | null) => { ov.remove(); resolve(v); };
+    ov.querySelector('[data-x="cancel"]')!.addEventListener('click', () => finish(null));
+    ov.querySelector('[data-x="ok"]')!.addEventListener('click', () => {
+      if (choices) { const sel = el as HTMLSelectElement; finish(sel.selectedIndex < 0 ? null : choices[sel.selectedIndex]); return; }
+      if (!Number.isFinite(parseFloat(el.value))) { alert('Invalid frequency'); return; }
+      finish(el.value);
+    });
+    el.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') (ov.querySelector('[data-x="ok"]') as HTMLButtonElement).click(); if ((e as KeyboardEvent).key === 'Escape') finish(null); });
+  });
+}
+function bfCloseMenu(): void { document.getElementById('bfMenu')?.remove(); }
+function bfContextMenu(x: number, y: number): void {
+  bfCloseMenu();
+  const sel = bfSel.slice().sort((a, b) => a - b); const n = sel.length;
+  const mems = sel.map(bfMemAt); const used = mems.filter(Boolean).length; const anyEmpty = mems.some((m) => !m);
+  const contig = sel[n - 1] - sel[0] === n - 1;
+  const canSort = n > 1 && contig && !anyEmpty;
+  const pl = (one: string, many: string) => (n > 1 ? many.replace('%i', String(n)) : one);
+  const item = (act: string, label: string, enabled = true) => `<div class="mitem${enabled ? '' : ' disabled'}" data-bfact="${act}"${enabled ? '' : ' style="opacity:.45;pointer-events:none"'}>${esc(label)}</div>`;
+  const sub = (label: string, inner: string, enabled = true) => `<div class="mitem bfsub"${enabled ? '' : ' style="opacity:.45;pointer-events:none"'}>${esc(label)} ▸<div class="bfsubmenu">${inner}</div></div>`;
+  const menu = document.createElement('div'); menu.id = 'bfMenu';
+  menu.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:9999;background:var(--surface,#fff);border:1px solid var(--line,#ccc);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:4px 0;min-width:230px`;
+  menu.innerHTML = item('props', 'Properties') + item('insert', 'Insert Row Above') + item('cut', 'Cut') + item('copy', 'Copy') + item('copyp', 'Copy portable') + item('paste', 'Paste', bfClip.length > 0)
+    + sub('Delete', item('del', pl('This Memory', '%i Memories')) + item('delblock', pl('This memory and shift block up', '%i Memories and shift block up')) + item('delall', pl('This memory and shift all up', '%i Memories and shift all up')))
+    + sub(pl('Sort 1 memory', 'Sort %i memories'), item('sortasc', pl('Sort 1 memory ascending', 'Sort %i memories ascending')) + item('sortdesc', pl('Sort 1 memory descending', 'Sort %i memories descending')), canSort)
+    + item('cluster', used === 1 ? 'Cluster 1 memory' : `Cluster ${used} memories`, anyEmpty && used > 0);
+  document.body.appendChild(menu);
+  const st = document.getElementById('bfMenuStyle') ?? Object.assign(document.head.appendChild(document.createElement('style')), { id: 'bfMenuStyle' });
+  st.textContent = '#bfMenu .mitem{padding:6px 14px;cursor:default;position:relative;white-space:nowrap}#bfMenu .mitem:hover{background:var(--accent-soft,#e8eefc)}#bfMenu .bfsubmenu{display:none;position:absolute;left:100%;top:-4px;background:var(--surface,#fff);border:1px solid var(--line,#ccc);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:4px 0;min-width:260px}#bfMenu .bfsub:hover>.bfsubmenu{display:block}';
+  menu.querySelectorAll<HTMLElement>('[data-bfact]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); bfCloseMenu(); bfMenuAction(el.dataset.bfact!, sel); }));
+  setTimeout(() => document.addEventListener('click', bfCloseMenu, { once: true }), 0);
+}
+function bfMenuAction(act: string, sel: number[]): void {
+  const mem = (r: number) => bfMemAt(r);
+  const shiftUp = (rows: number[], mode: 'block' | 'all') => {   // CHIRP _delete_memories_at(shift_up)
+    const next = rows[rows.length - 1] + 1, delta = rows.length; const move: number[] = [];
+    for (let r = next; r < 128; r++) { if (mode === 'block' && !mem(r)) break; move.push(r); }
+    for (const r of move) { bfPut(r - delta, mem(r)); bfPut(r, null); }
+  };
+  if (act === 'props') { bfProperties(sel[0]); return; }
+  if (act === 'insert') {   // CHIRP _mem_insert: push memories down to the next hole
+    let hole = -1; for (let r = sel[0]; r < 128; r++) if (!mem(r)) { hole = r; break; }
+    if (hole < 0) { setStatus('bad', 'No empty rows below!'); return; }
+    for (let r = hole; r > sel[0]; r--) bfPut(r, mem(r - 1));
+    bfPut(sel[0], null); bfChanged(); return;
+  }
+  if (act === 'copy' || act === 'copyp' || act === 'cut') { bfClip = sel.map(mem); if (act === 'cut') { sel.forEach((r) => bfPut(r, null)); bfChanged(); } setStatus('ok', `${sel.length} memor${sel.length === 1 ? 'y' : 'ies'} copied`); return; }
+  if (act === 'paste') {
+    const start = sel[0]; const tgt = bfClip.map((_, i) => start + i).filter((r) => r < 128);
+    if (tgt.some((r) => mem(r)) && !confirm(`Overwrite ${tgt.filter((r) => mem(r)).length} existing memor${tgt.length === 1 ? 'y' : 'ies'}?`)) return;
+    tgt.forEach((r, i) => bfPut(r, bfClip[i] ? { ...bfClip[i]! } : null)); bfSel = tgt; bfChanged(); return;
+  }
+  if (act === 'del') { sel.forEach((r) => bfPut(r, null)); bfChanged(); return; }
+  if (act === 'delblock' || act === 'delall') { sel.forEach((r) => bfPut(r, null)); shiftUp(sel, act === 'delblock' ? 'block' : 'all'); bfChanged(); return; }
+  if (act === 'cluster') {   // CHIRP _arrange_memories = sort by "empty": used memories first, keeping order
+    const ms = sel.map(mem); const packed = [...ms.filter(Boolean), ...ms.filter((m) => !m)];
+    sel.forEach((r, i) => bfPut(r, packed[i] ?? null)); bfChanged(); return;
+  }
+  if (act === 'sortasc' || act === 'sortdesc') { bfSortDialog(sel, act === 'sortdesc'); return; }
+}
+function bfOverlay(title: string, body: string, onOk: (root: HTMLElement) => void): void {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9998;display:flex;align-items:center;justify-content:center';
+  ov.innerHTML = `<div style="background:var(--surface,#fff);border-radius:12px;padding:18px 20px;min-width:360px;max-height:86vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.3)">
+    <h3 style="margin:0 0 12px">${esc(title)}</h3>${body}<div class="frow" style="justify-content:flex-end;gap:8px;margin-top:14px"><button data-x="cancel">Cancel</button><button data-x="ok" class="primary">OK</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('[data-x="cancel"]')!.addEventListener('click', () => ov.remove());
+  ov.querySelector('[data-x="ok"]')!.addEventListener('click', () => { try { onOk(ov); ov.remove(); } catch (e: any) { setStatus('bad', String(e?.message ?? e)); } });
+}
+function bfSortDialog(sel: number[], reverse: boolean): void {   // CHIRP _sort_memories: "Sort by column:"
+  bfOverlay('Sort memories', `<label>Sort by column:</label><br><select id="bfSortCol" style="width:100%;margin-top:6px">${BF_COLS.map((c) => `<option value="${c}">${esc(BF_COL_LABELS[c])}</option>`).join('')}</select>`, (root) => {
+    const col = (root.querySelector('#bfSortCol') as HTMLSelectElement).value as BfCol;
+    const ms = sel.map((r) => bfMemAt(r)!).sort((a, b) => { const x = (a as any)[col], y = (b as any)[col]; return (x < y ? -1 : x > y ? 1 : 0) * (reverse ? -1 : 1); });
+    sel.forEach((r, i) => bfPut(r, ms[i])); bfChanged();
+  });
+}
+// Properties = CHIRP's memory edit dialog: every column of the memory as an editable field.
+function bfProperties(r: number): void {
+  const m0 = bfMemAt(r);
+  if (!m0) { setStatus('bad', 'enter a Frequency first'); return; }
+  const field = (col: BfCol) => { const ch = bfChoices(col); const v = bfCellRaw(col, m0);
+    return `<label>${esc(BF_COL_LABELS[col])}</label>${ch ? `<select data-bfp="${col}">${ch.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input type="text" data-bfp="${col}" value="${esc(v)}">`}`; };
+  bfOverlay(`Edit details for memory ${r}`, `<div class="form4" style="grid-template-columns:auto 1fr">${BF_COLS.map(field).join('')}</div>`, (root) => {
+    let m = { ...m0 };
+    for (const col of BF_COLS) { const el = root.querySelector<HTMLInputElement>(`[data-bfp="${col}"]`)!; if (col === 'duplex') continue; m = bfSetCell(m, col, el.value); }
+    m.duplex = root.querySelector<HTMLSelectElement>('[data-bfp="duplex"]')!.value;   // set last: the entered Offset/TX Freq is kept
+    const errs = bfValidate(m); if (errs.length) throw new Error('Invalid edit: ' + errs.join('; '));
+    bfPut(r, m); bfChanged();
+  });
+}
+// Settings ▸ <group> = CHIRP's Settings tab: one group at a time, label | value rows in CHIRP order.
+const BF_SET_GROUPS = ['Basic Settings', 'Advanced Settings', 'Other Settings', 'Work Mode Settings', 'DTMF Settings', 'Service Settings'];
+function renderBFSettings(): void {
+  const host = document.getElementById('view-settings'); if (!host) return;
+  const fields = (v1SettingsSchema as any[]).filter((f) => f.group === bfSetGroup);
+  const row = (label: string, ctl: string) => `<label>${esc(label)}</label>${ctl}`;
+  let rows = fields.map((f) => row(f.label, settingControl(f)));
+  if (bfSetGroup === 'Work Mode Settings') {
+    const v = (w: 'a' | 'b') => bfVfos[w] ?? {};
+    const inp = (w: string, k: string, val: string) => `<input type="text" data-bfv="${w}" data-k="${k}" value="${esc(val)}">`;
+    const sel = (w: string, k: string, list: [number, string][], val: number) => `<select data-bfv="${w}" data-k="${k}">${opts(list, val)}</select>`;
+    const vfoRows: string[] = [];
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Frequency`, inp(w, 'freqMHz', v(w).freqMHz ? chirpFreq(Math.round(v(w).freqMHz * 1e5) * 10) : '')));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Shift`, sel(w, 'sftd', BF_SHIFTD, v(w).sftd ?? 0)));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Offset (0.0-999.999)`, inp(w, 'offsetMHz', chirpFreq(Math.round((v(w).offsetMHz ?? 0) * 1e5) * 10))));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Power`, sel(w, 'power', BF_PWS, v(w).power ?? 0)));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Bandwidth`, sel(w, 'wide', BF_VFO_BWS, v(w).wide ?? 0)));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} PTT-ID`, sel(w, 'scode', BF_SCODE, v(w).scode ?? 0)));
+    for (const w of ['a', 'b'] as const) vfoRows.push(row(`VFO ${w.toUpperCase()} Tuning Step`, sel(w, 'step', BF_STEP, v(w).step ?? 0)));
+    rows = [...rows, ...vfoRows];
+  }
+  if (bfSetGroup === 'DTMF Settings') {
+    const codes = Array.from({ length: 15 }, (_, i) => row(`PTT ID Code ${i + 1}`, `<input type="text" data-bfd="code" data-i="${i}" maxlength="5" value="${esc(bfDtmf.codes?.[i] ?? '')}">`));
+    const by = (k: string) => { const f = fields.find((x) => x.key === k); return f ? row(f.label, settingControl(f)) : ''; };
+    rows = [...codes, row('ANI Code', `<input type="text" data-bfd="ani" maxlength="5" value="${esc(bfDtmf.ani ?? '')}">`), by('aniid'),
+      row('Alarm Code', `<input type="text" data-bfd="alarm" maxlength="3" value="${esc(bfDtmf.alarm ?? '')}">`), by('dtmfst'), by('dtmfon'), by('dtmfoff'), by('pttlt')];
+  }
+  host.innerHTML = `<h2 style="margin-top:0">${esc(bfSetGroup)}</h2><div class="form4" style="grid-template-columns:minmax(220px,max-content) minmax(200px,320px);max-width:620px">${rows.join('')}</div>
+    <p class="muted" style="font-size:12px;margin-top:10px">${esc(settingsRadioHint)}</p>`;
+  wireSettingInputs(host);
+  host.querySelectorAll<HTMLInputElement>('[data-bfd]').forEach((el) => el.addEventListener('input', () => {
+    const k = el.dataset.bfd!; if (k === 'ani') bfDtmf.ani = el.value; else if (k === 'alarm') bfDtmf.alarm = el.value; else { bfDtmf.codes = bfDtmf.codes ?? []; bfDtmf.codes[+el.dataset.i!] = el.value; }
+    bfDtmfDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+  }));
+  host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-bfv]').forEach((el) => el.addEventListener('change', () => {
+    const v = bfVfos[el.dataset.bfv as 'a' | 'b']; if (!v) return; const k = el.dataset.k!;
+    if (k === 'freqMHz' || k === 'offsetMHz') { try { v[k] = chirpParseFreq(el.value) / 1e6; } catch (e: any) { setStatus('bad', String(e?.message ?? e)); return; } }
+    else v[k] = parseInt(el.value, 10) || 0;
+    bfVfoDirty = true; ($('write') as HTMLButtonElement).disabled = false;
+  }));
+}
+// Info = CHIRP's Info tab: Features (get_features) + Driver.
+function renderBFInfo(): void {
+  const box = document.getElementById('infoBox'); if (!box || currentRadioModel() !== 'bff8hp') return;
+  const t = document.getElementById('infoTitle'); if (t) t.textContent = 'Info';
+  box.classList.remove('muted');
+  const tbl = (rows: Array<[string, string]>) => `<table class="grid" style="max-width:900px"><tbody>${rows.map(([k, v]) => `<tr><td style="width:240px">${esc(k)}</td><td style="word-break:break-all">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+  box.innerHTML = `<h3 style="margin:4px 0 8px">Features</h3>${tbl(BF_CHIRP_FEATURES)}<h3 style="margin:18px 0 8px">Driver</h3>${tbl([['class', 'BaofengBFF8HPRadio'], ['module', 'chirp.drivers.uv5r']])}`;
 }
 let rt97Mode = false;       // true when the Retevis RT97S GMRS repeater is the active radio
 let rt97Base: Array<Record<string, unknown>> = []; // last-read RT97 channels (for write-back)
@@ -1480,6 +1717,7 @@ function renderV1BasicInfo(): void {
 }
 function renderV1Settings() {
   if (v1Mode) { renderV1SettingOem(); return; }
+  if (bffMode || currentRadioModel() === 'bff8hp') { renderBFSettings(); return; }
   if ((anytoneMode || ANYTONE_MODELS.has(currentRadioModel())) && v1SettingsSchema.some((f) => f.screen === 'anyopt')) { renderAnyOptional(); return; }
   const host = document.getElementById('view-settings');
   if (!host) return;
@@ -1988,7 +2226,8 @@ function applyRadioModel() {
     v1Settings = Object.fromEntries((BFF8HP_SETTINGS_SCHEMA as any[]).map((f) => [f.key, f.kind === 'bool' ? false : f.kind === 'ascii' ? '' : f.options ? f.options[0][0] : (f.min ?? 0)]));
     settingsRadioLabel = 'Baofeng BF-F8HP';
     settingsRadioHint = 'Read the radio to load its values, then edit and ⬆ Write.';
-    renderV1Settings();
+    bfSetGroup = 'Basic Settings'; bfSel = []; bfFilter = '';
+    renderV1Settings(); renderBFInfo(); renderBFGrid();   // CHIRP tabs render up front (Memories = 128 empty rows)
   }
   // RULE: V1 standalone screens render their controls up front (empty) before any Read.
   if (!v1 && !bf && !any && !dm && !rt && !trbo) renderV3UpFront();
@@ -3183,17 +3422,15 @@ $('read').onclick = async () => {
     channelsDirty = false; settingsDirty = false; bffMode = true;
     v1SettingsSchema = (r.settingsSchema ?? []) as V1SettingField[]; v1Settings = { ...(r.settings ?? {}) };
     settingsRadioLabel = 'Baofeng BF-F8HP'; settingsRadioHint = 'Edit a value, then click ⬆ Write to send it to the radio.';
-    $('infoBox').innerHTML = `<div class="frow"><b style="display:inline-block;width:150px">Model</b>${esc(r.model ?? 'Baofeng BF-F8HP')}</div>
-       <div class="frow"><b style="display:inline-block;width:150px">Channels</b>${channels.length} / 128</div>`;
+    renderBFInfo(); bfSel = []; bfClip = [];
     bfDtmf = r.dtmf ?? { codes: [], ani: '', alarm: '' }; bfDtmfDirty = false;
     bfVfos = r.vfos ?? { a: null, b: null }; bfVfoDirty = false;
-    renderGrid(); renderV1Settings(); renderBFDtmf(); renderBFVfo(); setCount('c-channels', String(channels.length));
+    renderGrid(); renderV1Settings(); setCount('c-channels', String(channels.length));
     selectView('channels');
     setStatus('ok', `Read ${channels.length} channels + settings from the BF-F8HP — edit, then ⬆ Write`);
     $('progress').textContent = '';
     ($('save') as HTMLButtonElement).disabled = true;
     ($('write') as HTMLButtonElement).disabled = false;
-    (['tb-add'] as const).forEach((id) => { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = false; });
     return;
   }
   // V1 radio: read live over the C7000 protocol (auto-detects the port; no V3 connect).
@@ -3405,6 +3642,7 @@ function anyEditorToPayload(c: Channel, base: any, k: number): any {
 function renderGrid() {
   if (v1Mode) { renderV1Grid(); return; }
   if (rt97Mode) { renderRT97Grid(); return; }
+  if (bffMode || currentRadioModel() === 'bff8hp') { renderBFGrid(); return; }
   if (currentRadioModel() === 'v3' && !rt97Mode && !bffMode && !anytoneMode && !dm32Mode) { renderV3Grid(); return; }
   { const b = document.getElementById('chV3Bar'); if (b) b.hidden = true; const gb = document.getElementById('chGenBar'); if (gb) gb.hidden = false; }
   { const v = document.getElementById('chV1'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; for (const id of ['chGenHead', 'chGenBar', 'chGenGrid']) { const e = document.getElementById(id); if (e) e.hidden = false; } } }

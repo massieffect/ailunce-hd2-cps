@@ -17,6 +17,7 @@ import { encodeRT97 as rt97Enc, RT97_OEM_LEN, parseRT97Band, parseRT97 as rt97Pa
 import { rt97ImageToOemFile, rt97OemFileToImage } from '../codeplug/rt97_file.js';
 import { encodeBFF8HP as bfEnc, parseBFF8HP as bfParse } from '../codeplug/bff8hp.js';
 import { RT97_WRITE_RANGES } from '../main/rt97.js';
+import { bfMemFromChannel, bfChannelFromMem } from '../codeplug/bff8hp_chirp.js';
 import { encodeUserDb, UDB_GD } from '../codeplug/anytone_userdb.js';
 import { buildAnytoneOemSchema } from '../codeplug/anytone_oem.js';
 import { exportAnytoneLists, exportAnytoneChannels, exportAnytoneOptionalSetting, importAnytoneOptionalSetting } from '../codeplug/anytone_csv.js';
@@ -2591,6 +2592,15 @@ console.log('\nMOTOTRBO channel codec round-trip:');
   const a = bfEnc(img, [1, 2, 3].map(mk)); const b = bfEnc(a, [1, 3].map(mk));
   check('BF-F8HP delete = CHIRP erase_memory (record + name all FF), neighbours untouched',
     b.subarray(0x18, 0x28).every((x) => x === 0xff) && b.subarray(0x1018, 0x1028).every((x) => x === 0xff) && bfParse(b).map((c) => c.num).join() === '1,3' && b.subarray(0x28, 0x38).equals(a.subarray(0x28, 0x38)));
+  // 2026-12-23 CHIRP UI audit: an edited/added memory = CHIRP set_memory (record rebuilt from zero, "off" tone = 0x0000);
+  // an unchanged memory is left untouched; the CHIRP-model conversions round-trip (oracle: ~/massi-config/chirp/tools/uv5r_ops.py).
+  const c0 = Buffer.from(a); c0.writeUInt16LE(0xffff, 0x10); c0[0x16] = 0xf0;   // CH1 stored with off = FFFF + stray high bits
+  check('BF-F8HP unchanged memory untouched (no-op write byte-identical)', bfEnc(c0, bfParse(c0)).equals(c0));
+  const e = bfEnc(c0, bfParse(c0).map((c) => (c.num === 1 ? { ...c, name: 'EDIT' } : c)));
+  check('BF-F8HP edited memory rebuilt like CHIRP set_memory (off tone 0000, stray bits cleared)', e.readUInt16LE(0x10) === 0 && (e[0x16] & 0xf0) === 0 && bfParse(e)[0].name === 'EDIT');
+  const m = bfMemFromChannel({ num: 9, name: 'X', rxMHz: 446, txMHz: 147, rxTone: { type: 'ctcss', hz: 123 }, txTone: { type: 'dcsI', code: 754 }, powerCode: 1, wideCode: 1, scan: true });
+  check('BF-F8HP CHIRP model: split + Cross DTCS->Tone + polarity RN; set_memory inverse', m.duplex === 'split' && m.offset === 147000000 && m.tmode === 'Cross' && m.cross_mode === 'DTCS->Tone' && m.dtcs_polarity === 'RN' && m.power === 'Med'
+    && JSON.stringify(bfChannelFromMem(m, 9).txTone) === JSON.stringify({ type: 'dcsI', code: 754 }) && bfChannelFromMem(m, 9).txMHz === 147);
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILED`);

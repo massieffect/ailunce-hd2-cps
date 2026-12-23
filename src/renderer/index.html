@@ -855,16 +855,19 @@
 
       <!-- Baofeng BF-F8HP (analog) -->
       <div id="navBF" hidden>
+        <!-- = CHIRP's tabs for the BF-F8HP (its reference CPS): Memories | Settings ▸ groups (uv5r.py get_settings) | Info -->
         <div class="navhdr">Baofeng BF-F8HP</div>
-        <div class="navitem" data-view="info">Radio Information</div>
-        <div class="navgrp collapsed" data-grp="bfBasic">Basic Settings</div>
-        <div class="navsub collapsed" data-sub="bfBasic">
-          <div class="navitem" data-view="settings">General Settings</div>
+        <div class="navitem" data-view="channels">Memories</div>
+        <div class="navgrp" data-grp="bfSet">Settings</div>
+        <div class="navsub" data-sub="bfSet">
+          <div class="navitem" data-view="settings" data-bfgrp="Basic Settings">Basic Settings</div>
+          <div class="navitem" data-view="settings" data-bfgrp="Advanced Settings">Advanced Settings</div>
+          <div class="navitem" data-view="settings" data-bfgrp="Other Settings">Other Settings</div>
+          <div class="navitem" data-view="settings" data-bfgrp="Work Mode Settings">Work Mode Settings</div>
+          <div class="navitem" data-view="settings" data-bfgrp="DTMF Settings">DTMF Settings</div>
+          <div class="navitem" data-view="settings" data-bfgrp="Service Settings">Service Settings</div>
         </div>
-        <div class="navgrp collapsed" data-grp="bfChan">Channels</div>
-        <div class="navsub collapsed" data-sub="bfChan">
-          <div class="navitem" data-view="channels">Channel List</div>
-        </div>
+        <div class="navitem" data-view="info">Info</div>
       </div>
 
       <!-- Retevis RT97S (repeater) -->

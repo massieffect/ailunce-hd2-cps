@@ -90,6 +90,31 @@ per-radio 1:1 rule:
   15 × 600 ms, 100 ms after port open, and **'E' after a write too** (OEM `Write` → `SendFailStr` on success; the 12-21 "no E" note
   was wrong). Band change + file write still not HW-run (they replace all channels).
 
+## BF-F8HP — CHIRP UI AUDIT (2026-12-23) — screens = CHIRP's
+Owner: "lets do the bf-f8HP first. install chirp in wine". CHIRP-next built from source runs in Wine (`~/.wine-chirp`, launcher
+`~/massi-config/chirpwine/run_chirp.sh`; the chirpmyradio.com archive is Cloudflare-gated, the Python .exe installer hangs in Wine →
+embeddable Python 3.10.11 + wxPython 4.2.0). Read-only reads by CHIRP (`chirp/tools/uv5r_download.py`, CHIRP's own sync_in) and by
+Massi of his radio: **6472/6472 bytes identical**. Decode: all 128 memories = CHIRP get_memory; every setting value = CHIRP's.
+The SCREENS were Massi's generic DMR-style grid → rebuilt to CHIRP:
+- **Tree** = CHIRP tabs: Memories | Settings ▸ Basic / Advanced / Other / Work Mode / DTMF / Service Settings | Info.
+- **Memories** = CHIRP's grid (`renderBFGrid`, `src/codeplug/bff8hp_chirp.ts`): rows 0–127; columns Frequency, Name, Tone Mode, Tone,
+  Tone Squelch, DTCS, RX DTCS, DTCS Polarity, Duplex, Offset/TX Freq, Cross Mode, Mode, Skip, Power (High/Med/Low), BCL, PTT ID, PTT ID
+  Code; CHIRP's hidden-cell rules; Filter box; in-place cell editing with CHIRP's edit flow (_memory_edited: tone edits set the tone
+  mode, Duplex → "Enter Offset/TX Frequency (MHz)" prompt, Cross → "Choose Cross Mode" + TX/RX tone prompts + the TSQL/DTCS info
+  note, Offset with no duplex → "Choose duplex", split stays split (_wants_split), validate_memory band messages); right-click menu =
+  CHIRP's (Properties, Insert Row Above, Cut, Copy, Copy portable, Paste, Delete ▸ This Memory / …shift block up / …shift all up,
+  Sort ▸ ascending/descending by column, Cluster); row-header click/shift/cmd selection.
+- **Settings** = CHIRP get_settings order/labels per group, incl. VFO A/B rows (Work Mode) and PTT ID Code 1–15 / ANI / Alarm (DTMF);
+  added 6+Power-On Message 2 (0x181F, read-only); TOT "Off (if supported by radio)"; limits 1–1000; VFO tones removed (CHIRP has none).
+- **Info** = CHIRP Info tab Features (get_features) + Driver.
+- **Codec**: an edited/added memory is now rebuilt from zero exactly like CHIRP set_memory ("off" tone = 0x0000; unchanged memories
+  untouched). Oracle `chirp/tools/uv5r_ops.py`: CHIRP-model conversions + encoder = CHIRP bytes (0 diffs); a real-app UI session
+  (rename, duplex+offset prompt, tone mode, Cross prompts, delete, insert row, new memory, Properties) with the write stubbed = CHIRP
+  doing the same edits, **0 differing bytes**.
+- Not ported (documented): **Range Override Parameter** (a CHIRP upload switch that sends ALL ranges incl. calibration areas — not
+  radio data; Massi always writes CHIRP's safe default ranges); CHIRP's **band-plan auto-defaults** (CHIRP fills duplex/offset from its
+  band plan when you type a frequency — Massi prompts instead); Info ▸ Memory Hashes (CHIRP internal).
+
 ## BF-F8HP — CHIRP-ORACLE AUDIT (2026-12-21)
 CHIRP `uv5r.py` (the reference — no Baofeng vendor CPS on disk) run headless on his radio's image (`~/massi-config/chirp/src` = kk7ds/chirp
 shallow clone, `tools/uv5r_dump.py` / `uv5r_edit.py`, python3.14): **128/128 channels identical** (name, freqs/split, CTCSS/DCS N/I/cross,

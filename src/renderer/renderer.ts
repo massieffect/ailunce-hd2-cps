@@ -5328,7 +5328,35 @@ function trboApplyMicAgcRules(scope: HTMLElement): void {
   ];
   for (const [fields, grey] of rules) { const off = grey(); for (const f of fields) scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-sf="${f}"]`).forEach((el) => { el.disabled = off; }); }
 }
+// OEM DigitalEmergencySystems_External (Matrix) revert-channel validity, checked only while Alarm Type is enabled:
+// None → invalid (RevertChannel_validPrepend, when any zone holds a usable channel); Selected → invalid if any zoned digital
+// channel is RX-only or has no / a non-group TX contact (RevertChannel_RxOnly_validPrepend); a channel → must be a TX-capable
+// digital channel (RevertChannel_CnvType_ValidRecord). Returns the OEM's reason, or null when the OEM accepts it.
+function trboDessRevertError(ref: number): string | null {
+  const zoned = trboChannels.filter((c) => trboZoneOf(c.number) !== '');
+  const usable = (c: any) => c.channelType === 1 && !c.rxOnly;
+  const groupContact = (c: any) => { const k = trboContacts.find((x) => x.kind === 'digital' && (((0x0fbe << 16) | x.itemId) >>> 0) === ((c.contactRef ?? 0) >>> 0)); return !!k && k.callType === 1; };
+  const r = (ref ?? 0) >>> 0;
+  if (r === 0) return zoned.some(usable) ? 'Revert Channel can\'t be None while the Alarm Type is enabled — pick Selected or a channel (Motorola CPS rule).' : null;
+  if (r === 0xffff) {
+    const badCh = zoned.find((c: any) => c.channelType === 1 && (c.rxOnly || !groupContact(c)));
+    return badCh ? `Selected isn't allowed here: digital channel "${badCh.name}" is RX-only or has no Group Call TX contact — pick a specific revert channel (Motorola CPS rule).` : null;
+  }
+  const ch = trboChannels.find((c) => (((0x0ffb << 16) | (c.itemId & 0xffff)) >>> 0) === r);
+  return ch && !usable(ch) ? 'The revert channel must be a digital channel that can transmit (Motorola CPS rule).' : null;
+}
+function trboApplyDessRevertNote(scope: HTMLElement): void {
+  scope.querySelectorAll<HTMLSelectElement>('[data-sf="DESS_DIGITEMRVRTPERSIT"]').forEach((r) => {
+    const a = r.closest('tr, .trbo-form, form, div')?.querySelector<HTMLSelectElement>('[data-sf="DESS_EMGCYALRMTYPE"]') ?? scope.querySelector<HTMLSelectElement>('[data-sf="DESS_EMGCYALRMTYPE"]');
+    const err = a && Number(a.value) ? trboDessRevertError(Number(r.value) >>> 0) : null;
+    let n = r.parentElement?.querySelector<HTMLElement>('.trbo-dess-err') ?? null;
+    if (!err) { n?.remove(); r.style.outline = ''; return; }
+    if (!n) { n = document.createElement('div'); n.className = 'trbo-dess-err'; n.style.cssText = 'color:#c62828;font-size:11px;margin-top:3px;max-width:340px'; r.insertAdjacentElement('afterend', n); }
+    n.textContent = err; r.style.outline = '2px solid #c62828';
+  });
+}
 function trboApplyEmerRules(scope: HTMLElement): void {
+  trboApplyDessRevertNote(scope);
   trboApplyQciiRules(scope);
   trboApplyMicAgcRules(scope);
   const get = (n: string) => scope.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-sf="${n}"]`);
@@ -5404,7 +5432,7 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
   // (when any zone holds a usable revert channel) — the OEM rejects it. Turning the alarm on with None → Selected (always valid).
   if (name === 'DESS_EMGCYALRMTYPE' && Number(v)) {
     const r = sec.querySelector<HTMLSelectElement>('[data-sf="DESS_DIGITEMRVRTPERSIT"]');
-    if (r && (Number(r.value) || 0) === 0) reset('DESS_DIGITEMRVRTPERSIT', 0xffff);
+    if (r && (Number(r.value) || 0) === 0 && !trboDessRevertError(0xffff)) reset('DESS_DIGITEMRVRTPERSIT', 0xffff);   // only when Selected is itself valid
   }
   if (name === 'RC_QCIISELCALLENCODE' && !Number(v)) {                                    // SelCallTone_ValueSetter → Always (when the timer is 0)
     const t = sec.querySelector<HTMLInputElement>('[data-sf="RC_SECAHTTIMER"]');

@@ -299,6 +299,17 @@ second session fails). The radio hides values on read (FF on this fw, 00 on othe
 = editable + "Load saved keys onto radio"; Clone loads saved keys onto each target. ⚠ The earlier "IsVirtual / secure
 store / Massi can't" conclusion was WRONG. ⚠ PUBLIC REPO: tests use dummy keys only — never commit real key values.
 
+## ⛔ 2026-12-23: MASSI CPS ONLY — vendor software + Wine REMOVED (owner decision)
+All 8 radios are audited 1:1 and HW-proven, so the owner moved to Massi CPS only. REMOVED from the Mac: Wine (wine-stable,
+Whisky, winetricks, mingw-w64), every Wine prefix (`~/.wine*` — DM-32, Anytone/GD, HD2 V1, V3, RT97, Motorola CPS, CHIRP),
+.NET + the native RetevisCps host (`v3host`, `rt97oracle`), CHIRP (Wine build, source/venv, CHIRP.app), the decompiled vendor
+sources (`dec`, `v3cps_*`), the Motorola recovery tools (`fzrecover`, `fzshim`), every vendor installer/firmware package on the
+Desktop, and the OEM-driving scripts in `~/massi-config/tools`. **Every "OEM oracle" / "running OEM" / Wine / CHIRP recipe in this
+file and in PARITY_GAPS is now HISTORY — those tools no longer exist; do not try to run them or suggest reinstalling them.**
+Verification from here = `npm run verify` anchors + the Massi-only harnesses left in `~/massi-config/tools` (fake radios,
+struct harnesses, e2e drivers) + hardware read/write tests with backups (`~/massi-config/cap/` = radio backups, kept).
+The XPR Help Pane's Motorola help text came from an installed CPS — it now shows none (graceful). Keys stay in `~/.massi/`.
+
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.
 - **Exhaust the provided OEM CPS before asking him to run it.** When the OEM CPS is on disk, mine EVERY file for the field map first — label resource (english.ini), the `.exe` (ASCII + UTF-16 strings; VB6 holds offsets in compiled code), any `.rdt`/`.dat`/`.mdb`/default-codeplug/template (dump + parse; may be diffable or hold the map), DB-engine DLLs (DAO/Jet → hunt for `.mdb`). Only after that is empty do you ask him to open the Windows CPS / do a capture, and say what you already checked. Asking him to connect/run the OEM CPS before reading the files he handed you is the lazy failure.

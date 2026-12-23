@@ -3763,6 +3763,7 @@ function trboChRuleState(c: Record<string, any>): Record<string, boolean> {
     devMedData: rx || (dig && gps),                                   // DataCallConfirmed_Editable
     opOnTich: rx,                                                     // TXInterruptibleFrequencies_Editable
     contactRef: rx,                                                   // SignalingSystem_Editable (CP_UKPPERS)
+    txSigSysRef: rx,                                                  // SignalingSystem_Editable (CP_TXSIGSYSIT: not on an RX-only channel)
     emSysRef: rx || obTrunk,                                          // EmergencySystem_Editable
     groupListRef: obTrunk, scanRoamRef: obTrunk,                      // GroupList_Editable / Scan_RoamList_edit
     emAlarmInd: obTrunk, emCallInd: obTrunk,                          // EmergencyAlarmIndication_Editable

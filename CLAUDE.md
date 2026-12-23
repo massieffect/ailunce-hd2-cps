@@ -312,7 +312,7 @@ The XPR Help Pane's Motorola help text: the owner's own copy of the CPS `help_en
 
 **Rick packs (NewChirp, `~/Desktop/Rick-radio-packs/` → one `Rick-radio-packs.zip`):** Gmail BLOCKS `.img` attachments even
 inside a zip (2026-12-23) — raw reads ship as `.bin` (same bytes); no nested zips, no `__MACOSX`/`.DS_Store`; never put
-`.img/.exe/.dll/.iso/.dmg/.msi` in an emailed pack. Docs pinned at 207205b.
+`.img/.exe/.dll/.iso/.dmg/.msi` in an emailed pack. Docs pinned at 09b16f4 (D878UVII and GD-AT10G have SEPARATE protocol docs since 12-23 — different CPS, key/DMR-ID locations, write flow).
 
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.

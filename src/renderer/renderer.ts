@@ -3740,7 +3740,12 @@ function trboGenSetting(name: string): number {
 function trboChRuleState(c: Record<string, any>): Record<string, boolean> {
   const rx = !!c.rxOnly, dig = trboIsDigitalCh(c.channelType);
   const scanOn = ((c.scanListRef ?? 0) >>> 0) !== 0;
-  const simplex = Math.abs((Number(c.rxMHz) || 0) - (Number(c.txMHz) || 0)) < 1e-7;
+  // FieldValueRelatedUtil.IsTxRxFieldsMatched_ParMat: TX side identical to RX side — frequency AND squelch type, TPL
+  // frequency, DPL code and DPL invert (OEM .ctb: simplex GMRS 17-2 with RX 159.8 / TX 255.0 keeps Talkaround editable).
+  const simplex = Math.abs((Number(c.rxMHz) || 0) - (Number(c.txMHz) || 0)) < 1e-7
+    && (Number(c.rxSquelchTy) || 0) === (Number(c.txSquelchTy) || 0) && Math.abs((Number(c.rxToneHz) || 0) - (Number(c.txToneHz) || 0)) < 1e-6
+    && (Number(c.rxDpl) || 0) === (Number(c.txDpl) || 0) && !!c.rxDplInvert === !!c.txDplInvert;
+  const rxSig = ((c.rxSigSysRef ?? 0) >>> 0), rxSigQcii = (rxSig >>> 16) === 0x0f9e;   // MOTOTRBO_QCII_SYS_TYPE
   const txSq = Number(c.txSquelchTy) || 0, rxSq = Number(c.rxSquelchTy) || 0;      // 0 CSQ / 1 TPL / 2 DPL
   const gps = !!c.enhancedGps, obTrunk = dig && !!c.optionBoard && !!c.optionBoardTrunking;
   const gpsOn = trboGenSetting('GPS_GPSEN') !== 0, privType = trboPrivacyTypeCur();
@@ -3754,7 +3759,7 @@ function trboChRuleState(c: Record<string, any>): Record<string, boolean> {
     tocEn: rx || txSq !== 2,                                          // DPLTurn_OffCode (TX squelch must be DPL)
     revBurst: rx || txSq !== 1,                                       // TPLReverseBurst (TX squelch must be TPL)
     vox: rx || (dig && !!c.allowInterrupt) || obTrunk,                // VOX_Editable / VOX_Edit
-    loneWorker: rx,                                                   // LoneWorker_Editable
+    loneWorker: true,                                                 // OEM: Applicable="Disabled" on every channel of this XPR 6550 (model-tiered)
     devMedData: rx || (dig && gps),                                   // DataCallConfirmed_Editable
     opOnTich: rx,                                                     // TXInterruptibleFrequencies_Editable
     contactRef: rx,                                                   // SignalingSystem_Editable (CP_UKPPERS)
@@ -3765,16 +3770,26 @@ function trboChRuleState(c: Record<string, any>): Record<string, boolean> {
     optionBoardTrunking: !c.optionBoard,                              // OptionBoardTrunking_Editable
     enhChannelAccess: rx || (Number(c.admit) || 0) === 0 || gps || obTrunk,   // EnhancedChannelAccess_Editable (Admit Always)
     enhancedGps: !gpsOn || obTrunk,                                   // EnhancedGPS_Editable (General ▸ GNSS off)
-    gpsRevertRef: !gpsOn || obTrunk,                                  // GPSRevert_Editable
+    gpsRevertRef: !gpsOn || obTrunk || c.arsEn === false,             // GPSRevert_Editable (GNSS on) ∧ Internal GPSRevert_Editable (CP_ARSPLUS ≠ DISABLED)
+    rxSigSql: !rxSigQcii,                                             // SignalingSquelch_Mat_Editable (RX Signaling System must be Quik-Call II)
+    plReqData: !dig && (rxSq === 0 || rxSig === 0),                   // PLforData_Utility (analog: RX squelch CSQ, or RX Signaling System = None (a prepend value) → off)
     voicePrivacy: privType === 0,                                     // Privacy_Editable (Privacy Type None)
     privacyAliasRef: !c.voicePrivacy || privType !== 2,               // PrivacyAlias_Editable (Enhanced only)
     intrptMsgDly: dig && !c.ipSiteConnect,                            // MessagingDelay_ms_Editable (IP Site Connect)
     unmuteRule: rxSq === 0,                                           // UnmuteRule_Editable (RX squelch CSQ)
   };
 }
+const TRBO_CH_NA_ANALOG = ['enhancedGps', 'opOnTich'];
+const TRBO_CH_NA_DIGITAL = ['plReqData', 'rxSigSql'];
 function trboApplyChRules(root: ParentNode, c: Record<string, any>, recSel = ''): void {
   const st = trboChRuleState(c);
   for (const [f, off] of Object.entries(st)) root.querySelectorAll<HTMLInputElement>(`[data-tf="${f}"]${recSel}`).forEach((el) => { el.disabled = off; });
+  // Per-type Applicable="NA" in the OEM's own .ctb of this radio: these rows are not shown for that channel type.
+  const na = trboIsDigitalCh(c.channelType) ? TRBO_CH_NA_DIGITAL : TRBO_CH_NA_ANALOG;
+  for (const f of [...TRBO_CH_NA_ANALOG, ...TRBO_CH_NA_DIGITAL]) root.querySelectorAll<HTMLElement>(`[data-tf="${f}"]${recSel}`).forEach((el) => {
+    const hide = na.includes(f); el.style.display = hide ? 'none' : '';
+    const lab = el.previousElementSibling as HTMLElement | null; if (lab && lab.tagName === 'LABEL') lab.style.display = hide ? 'none' : '';
+  });
   // TX tone / DPL controls: greyed by TX squelch type (existing data-sq logic) AND by RX Only (TPLFrequency_Hz_MatPar /
   // DPLCode_Octal…: transmit-side fields are not editable on an RX-only channel).
   const txSq = Number(c.txSquelchTy) || 0, rxSq = Number(c.rxSquelchTy) || 0;

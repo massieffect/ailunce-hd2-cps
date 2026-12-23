@@ -146,7 +146,8 @@ const F = {
   inCallCrit:   { off: 0x15, kind: 'bits', bits: [7, 3] },   // CP_MYCALLADCRTR "In Call Criteria"
   // More conventional CPS channel fields (FieldAttribute.PCR.ConventionalPersonality Visible+Editable;
   // offsets/bits from CNV_PER_CMP_TYPE, bit = high bit). All bit-disjoint from the fields above.
-  tocEn:        { off: 0x00, kind: 'bits', bits: [6, 1] },   // CP_TOCEN      "DPL Turn-Off Code"
+  tocEn:        { off: 0x00, kind: 'bits', bits: [6, 1] },
+  arsEn:        { off: 0x34, kind: 'bits', bits: [2, 1] },   // CP_ARSEN (Matrix CPLayout off52 b2) — internal, read-only; gates GNSS Revert   // CP_TOCEN      "DPL Turn-Off Code"
   rxRefFreq:    { off: 0x02, kind: 'bits', bits: [3, 4] },   // CP_RXREFFREQ  "Ref Frequency (MHz)"
   txRefFreq:    { off: 0x02, kind: 'bits', bits: [7, 4] },   // CP_TXREFFREQ  "Ref Frequency (MHz)"
   totRekeyDelay:{ off: 0x03, kind: 'bits', bits: [7, 8] },   // CP_TOTREKEYDELAY "TOT Rekey Delay (sec)"
@@ -267,6 +268,7 @@ export interface MototrboChannel {
   allowInterrupt: boolean; // VOICECALLINT (digital)
   inCallCrit: number;      // MYCALLADCRTR (digital)
   tocEn: boolean;          // TOCEN "DPL Turn-Off Code"
+  arsEn?: boolean;         // CP_ARSEN — read-only (not shown by the OEM); OEM greys GNSS Revert when ARS is DISABLED
   rxRefFreq: number;       // RXREFFREQ "Ref Frequency (MHz)"
   txRefFreq: number;       // TXREFFREQ "Ref Frequency (MHz)"
   totRekeyDelay: number;   // TOTREKEYDELAY (sec)
@@ -403,6 +405,7 @@ export function parseChannelRecord(raw: Uint8Array, number: number, itemId: numb
     allowInterrupt: rdBits(raw, F.allowInterrupt) === 1,
     inCallCrit: rdBits(raw, F.inCallCrit),
     tocEn: rdBits(raw, F.tocEn) === 1,
+    arsEn: rdBits(raw, F.arsEn) === 1,
     rxRefFreq: rdBits(raw, F.rxRefFreq),
     txRefFreq: rdBits(raw, F.txRefFreq),
     totRekeyDelay: rdBits(raw, F.totRekeyDelay),

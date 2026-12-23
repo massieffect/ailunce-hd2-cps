@@ -568,6 +568,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       squelchLevel: gi(body, 'CP_SQUELCHLEVELSETTING'), allowInterrupt: g(body, 'CP_VOICECALLINT') === '1',
       inCallCrit: mapTok(MYCALLADCRTR_MAP, g(body, 'CP_MYCALLADCRTR'), 0, `channel "${name}" in call criteria`),
       tocEn: g(body, 'CP_TOCEN') === '1',
+      arsEn: (g(body, 'CP_ARSPLUS') ?? 'DISABLED') !== 'DISABLED',
       rxRefFreq: mapTok(REFFREQ_MAP, g(body, 'CP_RXREFFREQ'), 0, `channel "${name}" RX ref frequency`),
       txRefFreq: mapTok(REFFREQ_MAP, g(body, 'CP_TXREFFREQ'), 0, `channel "${name}" TX ref frequency`),
       totRekeyDelay: gi(body, 'CP_TOTREKEYDELAY'),

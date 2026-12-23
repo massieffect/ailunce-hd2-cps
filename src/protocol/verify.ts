@@ -509,6 +509,17 @@ console.log('\nMOTOTRBO channel codec round-trip:');
     newRec.length === origRec.length && newRec.every((b, i) => b === origRec[i]));
 }
 
+// ── MOTOTRBO CP_ARSEN (@0x34 bit 2, read-only) — gates the OEM GNSS Revert rule; must not disturb squelch/invert bits ──
+{
+  const rec = new Uint8Array(MOTOTRBO_CHANNEL_LEN); rec[0x34] = 0x04 | 0x50 | 0x03;   // ARS on + TX/RX squelch type bits + both DPL inverts
+  const ch = trboChannelsFromItems([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: rec }])[0];
+  check('MOTOTRBO channel arsEn = byte 0x34 bit 2', ch.arsEn === true && ch.rxDplInvert === true && ch.txDplInvert === true);
+  const off = new Uint8Array(MOTOTRBO_CHANNEL_LEN); off[0x34] = 0xfb;
+  check('MOTOTRBO channel arsEn off when bit 2 clear', trboChannelsFromItems([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: off }])[0].arsEn === false);
+  const noop = trboApplyChannels([{ part: 0x80, type: MOTOTRBO_CHANNEL_TYPE, id: 1, data: rec }], [ch]).find((i) => i.id === 1)!.data;
+  check('MOTOTRBO channel no-op keeps the ARS bit byte-identical', Buffer.compare(Buffer.from(noop), Buffer.from(rec)) === 0);
+}
+
 // ── MOTOTRBO channel TX Contact (@0x36 CP_UKPPERS) + RX Group List (@0x20 CP_TGLISTIT) ──
 {
   const DIG_CONTACT = 0x0fbe, RX_GROUP = 0x0fb5;

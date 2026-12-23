@@ -1247,6 +1247,37 @@ telemetry entries in the .ctb that the portable has no storage for):**
 - Importer reads Menu Hang Time (`MENU_HANGTMR`).
 Live UI check: `~/massi-config/tools/trbo_live_ui.cjs` (real app, live read, no write).
 
+**Round 4 — WRITE sweep vs the OEM (2026-12-22, Spare-05, restored after every test).** Method: `~/massi-config/tools/trbo_sweep.mts`
+changes every safe field of a section to another valid value with Massi's encoders → write → read-back → the real OEM CPS reads
+the radio (`wine-gptk/oem_check.sh`; any "device conversion" prompt = the OEM rejects a value, always answered **No**) → OEM `.ctb`
+values compared with what Massi meant (`MODE=check`); prompts bisected (`wine-gptk/bisect.py`, log `bisect.log`).
+- **General Settings: 35/35 fields — OEM read clean, every value equal.** Culprits found + handled:
+  `RC_DCONLYMODE` (DC Operation Only) → prompt; the OEM `.ctb` marks it **Applicable="NA"** (PSU/repeater field).
+  `RC_INTANLGFX` / `RC_IXTDIGFX` only prompt when changed without their AGC flag (OEM rule; Massi greys them — fine).
+  `RC_EMERCALLHT = 500` → prompt (1000 / 4000 clean; OEM rule hang ≤ SIT holds) — OPEN quirk, field is NA anyway (below).
+  `RC_DELPERSISLRRPREQ` is cleared by the radio firmware when `RC_SAVEPLRRPREQ = 0` (= the OEM rule).
+- **Fields the OEM marks Applicable="NA" for this portable are now HIDDEN** (bytes untouched): RC_DCONLYMODE, RC_SIT,
+  RC_GRPCALLHT, RC_PRVTCALLHT, RC_EMERCALLHT, RC_DROPOUTDELAYTMR, RC_MICOHDISPLEN, RC_TXHGHPWR1/2, RC_TXLOWPWR1/2,
+  MENU_HORNLGTSUB; channel IP Site Connect Slot / Phone Gateway / Shared Channel Frequency 1-2 / Squelch Level (NA on every
+  channel; OEM Applicable/Visible rules = repeater / mobile / DMR-3 / flash-size products). `Applicable="Enabled"` is NOT a
+  "shown" signal (serialized ≠ shown, see the 12-14 lesson) — only NA (hidden) and Disabled (greyed) are used.
+- **Channel greying = the OEM's per-channel Applicable on all 116 channels** (`scratchpad chrules_ui.cjs`: real app, opens the
+  OEM's .ctb, clicks every channel, compares each control's hidden/greyed state with the OEM's Enabled/Disabled/NA). Fixed:
+  Talkaround (greyed only if TX == RX in freq AND squelch type/TPL/DPL/invert — `IsTxRxFieldsMatched_ParMat`), Lone Worker
+  (Disabled on every channel), GNSS Revert (also needs ARS on — `CP_ARSEN` 0x34 b2 now read, not shown), Signaling Squelch
+  (only with a Quik-Call II RX signaling system), PL for Data (analog; off with CSQ or RX signaling system None), Enhanced GPS /
+  TX Interruptible Freqs hidden on analog, PL for Data / Signaling Squelch hidden on digital. Left as-is (serialized, not shown):
+  analog emergency indications, digital RF AGC, digital `CP_SCANPERSLISTIT` (shown as Scan/Roam). Settings pages (General,
+  Accessories, Buttons, Signaling, Menu, Network, Phone) = OEM greying, 0 differences.
+- **Contacts / systems / lists vs the OEM's per-record Applicable** (`scratchpad setrules_ui.cjs` / `ct_ui.cjs`): MDC call Call ID
+  greyed for Analog All System Call (CallID_Hex); MDC call Revert Channel HIDDEN (NA on every MDC call — the 12-14 add was from
+  the layout, never an OEM screen); One Touch Channel (Home Revert item) column HIDDEN (NA on every slot, absent from IMG_0381);
+  MDC Emergency Alarm Type + all emergency fields greyed unless a channel's TX Signaling System uses the system (InUsed);
+  MDC PTT Sidetone only with PTT ID Pre-Only / Pre-and-Post; QCII Auto Reset Timer Type only for Call Alert w/ Voice /
+  Selective Call; scan Priority 2 can't be set while Priority 1 is None. All system/contact pages then 0 differences.
+- **Speed-up:** `wine-gptk/bisect2.py` — the starting set is known-bad (not re-tested), the radio is restored only after a
+  PROMPT, and a FIRST=… group of likely culprits is tested first.
+
 ## Motorola XPR 6550 (MOTOTRBO, first-gen / Matrix family) — ⚠️ Beta: read + FIELD-EDIT write HARDWARE-PROVEN on his radio (2026-12-14, incl. persistence across a radio reset + byte-identical revert — see §1); **structural (add/delete) write is now HARDWARE-PROVEN (2026-12-15): a committed add+delete channel round-trip persisted across two radio resets and returned the codeplug byte-identical to the pre-test backup (all 173 part-0x80 items). Fix that unblocked it: a NEW ISH item is sized by the FIRST write's byte count, so a create must write the whole record in one RcmpWriteIshItem (the old 0x80-chunked path allocated 128 and failed IshOffsetOutOfRange on byte 129); plus the radio keeps a reserved 128-byte 0x0FFB record at id=channel-count that must be preserved and skipped when allocating a new id, and an intermittent channel-enum under-report needs a read backstop. ⚠️ LESSON: on this radio `commit=false` still PERSISTS writes to flash — it only skips the RESET; never treat a write/delete probe as non-persisting.** **❌ RETRACTED — the "FULL 1:1 COVERAGE AUDIT PASSES (2026-12-14)" claim was WRONG (owner-caught 2026-12-17).** That audit missed, at minimum: the entire **Security / Privacy screen** (there was no nav node and no ARC4 key entry — the owner's words: "YOU FUCKING ARE MISSING THE FUCKING PLACE TO PUT THE ARC4 KEYS IN"); the **per-field context-help pane** every OEM page carries at the bottom; the **draggable help/field splitter**; and the toolbar **Clone** button. An audit that drove screens from a `.ctb` but never diffed the Massi nav+chrome against the OEM nav+chrome screen-by-screen is NOT a 1:1 audit. **Beta STAYS.** Lesson re-logged: do the field-by-field AND screen-by-screen AND chrome diff against the real CPS before ever writing "1:1" (THE MAIN RULE). See the 2026-12-17 block below + a fresh full image audit of all 60 OEM screenshots in progress.
 
 > 🔍 **2026-12-19 RE-AUDIT ROUNDS 1–4 (after v1.0.14; pre-v1.0.15, NOT yet released).** 60 OEM photos re-audited by

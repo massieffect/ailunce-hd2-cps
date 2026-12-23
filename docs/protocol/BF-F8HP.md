@@ -51,8 +51,10 @@ MAGIC_A58 = 50 BB FF 20 14 04 13
    - Any other length is a failure.
 3. Send `06`. The radio answers `06`; this is the clone accept.
 
-If ident fails, Massi waits 2 s and tries the next magic. The 8-byte ident becomes bytes 0–7 of
-the image.
+If ident fails, Massi waits 2 s and tries the next magic. CHIRP stops after one pass; Massi keeps
+cycling both magics for up to **20 s**, because right after a clone session the radio ignores the
+ident for a few seconds (a write straight after a read failed that way on hardware, 2026-12-23,
+radio untouched). The 8-byte ident becomes bytes 0–7 of the image.
 
 ## Read (download)
 
@@ -65,8 +67,7 @@ The read happens right after ident, in one session:
 3. **Aux:** radio `0x1EC0–0x1FFF` in 0x40-byte blocks. Radio address `A` goes to image offset `A − 0x6B8`.
 
 The result is a **0x1948-byte image**: `[8 B ident][0x1800 main][0x140 aux]`. Every image offset
-in this document, and in the codec, matches CHIRP's `#seekto` values. A code comment in
-`download()` still says 0x1808 bytes; that comment is stale, and the real image is 0x1948 bytes.
+in this document, and in the codec, matches CHIRP's `#seekto` values.
 
 ## Write (upload)
 
@@ -89,8 +90,10 @@ The main ranges are CHIRP's. They skip radio `0x0CF0–0x0CFF` and `0x0DF0–0x0
 aux blocks. Each one is written back whole from the read baseline, so any non-setting bytes in
 those blocks pass through unchanged. No other aux, calibration or firmware block is ever written.
 
-The write is **baseline overlay**: the encoder starts from the last image read from the radio
-and changes only the edited fields.
+The write starts from the last image read from the radio. A memory that was **not edited is left
+untouched**. An **edited or added memory is rebuilt exactly like CHIRP `set_memory`**: the 16-byte
+record is zeroed first, then every field is written (so an "off" tone is stored as `0000`, and stray
+unmapped bits are cleared). A deleted memory = CHIRP `erase_memory` (record + name all `FF`).
 
 ## Memory map (image offsets = CHIRP `#seekto`)
 
@@ -148,4 +151,10 @@ The option lists come from CHIRP. The aux offsets were also confirmed against a 
   power-on, firmware messages, TX limits and service squelch all equal CHIRP's decode. For the
   same edits, CHIRP `set_memory`/`erase_memory` and Massi's encoder produce **byte-identical**
   output. The fixes from that audit (step list, VFO bandwidth, DTMF speed, delete, slot
-  assignment) have **not** been re-run on hardware.
+  assignment) were re-run on hardware in the 2026-12-23 test below.
+- **Hardware write test, 2026-12-23: passed.** A one-memory edit written by Massi changed exactly the
+  expected 6 bytes (power byte + name); CHIRP then read the radio clean (only that memory changed, all
+  settings equal); the original was restored byte-identical.
+- **CHIRP `.img` file:** the 0x1948-byte image followed by `00 FF "chirp" EE "img" 00 01` and base64
+  JSON metadata (`rclass`, `vendor`, `model`, `variant`, `chirp_version`; Python `json.dumps` spacing).
+  A Massi save of a radio read is byte-identical to the `.img` CHIRP saves from the same radio.

@@ -120,8 +120,8 @@ export class UV5RSession {
   }
 
   /**
-   * Full read (uv5r.py _do_download for aux-block radios). Returns the 0x1808 image
-   * (ident + main). Channels and names are inside it.
+   * Full read (uv5r.py _do_download for aux-block radios). Returns the 0x1948 image
+   * (ident + main + aux). Channels and names are inside it.
    */
   async download(progress?: (done: number, total: number) => void): Promise<Buffer> {
     const ident = await this.ident();                       // 8 bytes → start of image

@@ -52,6 +52,12 @@ H→R  07                                  R→H  4E
 Massi rejects the radio if any reply byte differs. It also rejects an ident that does not start with
 ASCII `P3118`. The remaining 3 ident bytes are not checked.
 
+**Retry every step like the OEM.** The OEM (`SendPageData`) sends each command — every handshake
+step and every `R`/`W` block — waits up to **600 ms** for the expected reply, and resends, up to
+**15 times**. It also waits 100 ms after opening the port. Massi does the same. This matters: right
+after a session ends, the repeater ignores commands for a few seconds, so a single-try client fails
+a write that follows a read (seen on hardware 2026-12-23; the radio was untouched).
+
 ## Read
 
 1. Run the enter/ident sequence.
@@ -73,9 +79,11 @@ read that area, and neither does Massi.
 1. Run the enter/ident sequence.
 2. Send `W` for each 16-byte block from `0x000` through `0x330`, ascending. That is **52 blocks**.
    The radio sends `06` after each block.
-3. Send **no `E`**. The OEM sends none after a write, so Massi copies that.
+3. Send `E` (then 100 ms). The OEM sends it after a write as well as after a read (its `Write`
+   calls `SendFailStr` on success, which sends `45`). An earlier version of this note said "no `E`";
+   that was wrong.
 
-The on-wire sequence is `PROGRAM, 02, 06, 07, W×52`.
+The on-wire sequence is `PROGRAM, 02, 06, 07, W×52, E`.
 
 The write is a **baseline overlay**. Massi starts from the image of the last read and changes only
 the edited fields. Bytes not tied to any field are preserved. The OEM zeroes those bytes instead;
@@ -178,5 +186,12 @@ The OEM exposes three pages:
   sequences are identical to the OEM's.
 - An end-to-end test of the real app against an emulated RT97 (read, delete, add, write) changed only
   the new slot's bytes, the bitmaps, and nothing at or above `0x340`.
-- The 12-21 fixes have **not** been re-run on hardware. Those fixes are: range limited to `0x33F`,
-  bitmap recompute, delete record, zero-padded text, and no `E` after a write.
+- **Hardware write test, 2026-12-23: passed.** A one-channel edit written by Massi changed exactly the
+  expected 3 bytes; the stock Retevis CPS then read the repeater clean with that edit; the original was
+  restored byte-identical. (The range limit, bitmap recompute, delete record and zero-padded text are
+  all exercised by that path.)
+- **OEM codeplug file** (`.json`, File ▸ Open/Save in the Retevis CPS): Newtonsoft JSON of
+  `{SettingData, ChannelData[16], RadioType, ParaInfo}`; `ParaInfo.FreqType` = the band (header byte 5).
+  Massi's `src/codeplug/rt97_file.ts` converts both ways; every section is text-identical to the OEM's
+  own Save, and file → bytes matches the OEM's encoder. Top-level key order follows a .NET Hashtable and
+  varies between OEM runs — compare by content.

@@ -77,6 +77,7 @@ export function parseMototrboHelp(xml: string): MototrboHelpMap {
 export function oemHelpCandidates(home: string): string[] {
   const rel = 'resources/help_en-us.xml';
   return [
+    `${home}/.massi/mototrbo_help_en-us.xml`,   // a local copy of the user's own CPS help file (never shipped; Massi-only setups)
     `${home}/Desktop/Motorola/MOTOTRBO CPS/${rel}`,
     `${home}/Desktop/MOTOTRBO CPS/${rel}`,
     'C:/Program Files (x86)/Motorola/MOTOTRBO CPS/' + rel,

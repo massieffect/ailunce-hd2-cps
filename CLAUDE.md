@@ -308,7 +308,7 @@ Desktop, and the OEM-driving scripts in `~/massi-config/tools`. **Every "OEM ora
 file and in PARITY_GAPS is now HISTORY — those tools no longer exist; do not try to run them or suggest reinstalling them.**
 Verification from here = `npm run verify` anchors + the Massi-only harnesses left in `~/massi-config/tools` (fake radios,
 struct harnesses, e2e drivers) + hardware read/write tests with backups (`~/massi-config/cap/` = radio backups, kept).
-The XPR Help Pane's Motorola help text came from an installed CPS — it now shows none (graceful). Keys stay in `~/.massi/`.
+The XPR Help Pane's Motorola help text: the owner's own copy of the CPS `help_en-us.xml` (1,769 topics, recovered from the Win7 UTM VM disk 2026-12-23) lives at `~/.massi/mototrbo_help_en-us.xml` — first entry of `oemHelpCandidates()`; NEVER commit it (Motorola copyright, public repo). Keys stay in `~/.massi/`.
 
 ## Discipline (do not skip)
 - **⭐ THE MAIN RULE — 1:1 BEFORE "DONE":** Never call a radio/feature "done", "1:1", "complete", or "Ready", and never remove a Beta/status badge, until a full **field-by-field + screen-by-screen coverage audit against that radio's real vendor CPS** passes with zero missing programmable fields. Round-trip and HW read/write verification are necessary but NOT sufficient — they prove bytes move, not that every CPS field has an editing control. Check this rule FIRST, on your own, and do the audit without asking whether to — it's always required. If gaps exist, it is NOT done: keep Beta and list exactly what's missing in `PARITY_GAPS.md`. OEM refs: Anytone `scratchpad/oem878x/app/language/english.ini` + `D878UVII.exe`; DM-32 CPS resource; Retevis RetevisCps decompile.

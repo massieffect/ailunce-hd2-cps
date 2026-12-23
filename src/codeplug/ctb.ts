@@ -493,6 +493,7 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
   for (const { attrs, body } of elements(xml, 'CNV_PER_CMP_TYPE')) {
     num++;
     const id = listId(attrs);
+    const sigRef = (t: string | null, id: number): number => t === 'DIGITAL_SIG_SYS_CMP_TYPE' ? (((0x0fbd << 16) | id) >>> 0) : t === 'MDC_SYS_CMP_TYPE' ? (((0x0fcc << 16) | id) >>> 0) : 0;
     const name = g(body, 'CP_CNVPERSALIAS') ?? '';
     const persType = g(body, 'CP_PERSTYPE') ?? '';
     // CP_PERSTYPE_Lov: analog 0 / digital 1 / Capacity Plus 2-4 / Linked Cap+ 6-8 (entitlement unlock).
@@ -580,6 +581,13 @@ export function parseCtbCodeplug(xml: string): CtbImportResult {
       devMedData: g(body, 'CP_DEVMEDFORINDDATACALL') === '1', opOnTich: g(body, 'CP_OPONTICH') === '1',
       revBurst: mapTok(REVBURST_MAP, g(body, 'CP_REVBURST'), 0, `channel "${name}" TPL reverse burst`),
       plReqData: g(body, 'CP_PLREQDATA') === '1',
+      compUdpHeader: g(body, 'CP_TXCOMPUDPIPHEADEN') === '1' ? 1 : 0,   // Compressed UDP Data Header (0 None / 1 MSI) — was not imported
+      // Previously not imported (a .ctb showed defaults): values in the same encoding the live codec reads.
+      unmuteRule: ({ STDUNMUTESTDMUTE: 0, ANDUNMUTESTDMUTE: 1, ANDUNMUTEORMUTE: 2 } as Record<string, number>)[g(body, 'CP_UNMUTETYPE') ?? ''] ?? 0,
+      restChanAcqTot: gi(body, 'CP_LOSTAUDTONEINTERVAL'),
+      gpsRevertRef: ((t: string) => t === 'SELECTED' ? 0xffff0000 : t === 'CNV_PER_CMP_TYPE' ? (((0x0ffb << 16) | gi(body, 'CP_GPSRVRTPERSITID')) >>> 0) : 0)(g(body, 'CP_GPSRVRTPERSITTYPE') ?? 'NONE'),
+      txSigSysRef: sigRef(g(body, 'CP_TXSIGSYSITTYPE'), gi(body, 'CP_TXSIGSYSITID')),
+      rxSigSysRef: sigRef(g(body, 'CP_RXSIGSYSITTYPE'), gi(body, 'CP_RXSIGSYSITID')),
       prvtClStPop: g(body, 'CP_PRVTCLSTPOP') === '1',
       iffilter: mapTok(IFFILTER_MAP, g(body, 'CP_IFFILTER'), 0, `channel "${name}" IF filter`),
     });

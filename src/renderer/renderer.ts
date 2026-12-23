@@ -4649,7 +4649,7 @@ function trboContactFormHtml(i: number): string {
     return `<div class="form4">
         ${fieldRow('Call ID (Hex)', hexSpin('data-cf="callIdHex"', callIdHex, 80))}
         ${fieldRow('MDC System', `<select data-cf="mdcSysRef">${opts(mdcOpts, (c.mdcSysRef ?? 0) >>> 0)}</select>`)}
-      </div>${expertBlock(nameRow + fieldRow('Call Type', `<select data-cf="anType">${opts(anOpts, c.anType ?? 1)}</select>`) + fieldRow('Revert Channel', `<select data-cf="revertRef">${opts(revertOpts, (c.revertRef ?? 0) >>> 0)}</select>`))}`;
+      </div>${expertBlock(nameRow + fieldRow('Call Type', `<select data-cf="anType">${opts(anOpts, c.anType ?? 1)}</select>`))}`;   // Revert Channel (AU_RVRTPERS): OEM Applicable="NA" on every MDC call of this XPR 6550 → not shown; bytes kept
   }
   if (c.kind === 'qcii') {
     const cfOpts = [[0, 'Two Tone'], [1, 'Long Tone']] as [number, string][];
@@ -4698,6 +4698,11 @@ function applyCtField(c: typeof trboContacts[number], el: HTMLElement): void {
 // Disable All Tones. Raw route: 0 Regular / 1 Option Board / 2 Non-IP Peripheral / 3 Broadcast.
 function trboApplyContactRules(scope: ParentNode, c: Record<string, any>): void {
   const dig = c.kind === 'digital', cap = c.kind === 'capplus';
+  if (c.kind === 'analog') {   // MDCCalls CallID_Hex: Call ID not editable for Analog All System Call (OEM .ctb: Disabled on Call3)
+    const off = Number(c.anType) === 3;
+    scope.querySelectorAll<HTMLElement>('[data-cf="callIdHex"]').forEach((el) => { (el as HTMLInputElement).disabled = off; el.parentElement?.querySelectorAll('button').forEach((b) => { (b as HTMLButtonElement).disabled = off; }); });
+    return;
+  }
   if (!dig && !cap) return;
   const route = Number(c.routeType) || 0, allCall = Number(c.callType) === 3;
   const routeOk = route === 0 || (dig && route === 3);
@@ -5554,7 +5559,7 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
   const otRows = trboOneTouchEdit.map((s, i) => `<tr>
     <td class="num">${s.slot}</td>
     <td><select class="ot-in" data-i="${i}" data-f="callMode">${opts(OT_MODE, s.callMode)}</select></td>
-    <td class="trbo-expert"><select class="ot-in" data-i="${i}" data-f="channelRef"${s.callMode === 3 ? '' : ' disabled'}>${opts(chOpts, (s.channelRef ?? 0) >>> 0)}</select></td>
+    <!-- Channel (OTC_HMREVTITEM): OEM Applicable="NA" on every One Touch slot of this XPR 6550 (IMG_0381 has no Channel column) — not shown, bytes kept -->
     <td><select class="ot-in" data-i="${i}" data-f="contactRef">${opts(callOpts, s.contactRef >>> 0)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="callType">${opts(OT_TYPE, s.callType)}</select></td>
     <td><select class="ot-in" data-i="${i}" data-f="textRef">${opts(textOpts, s.textRef >>> 0)}</select></td></tr>`).join('');
@@ -5573,7 +5578,7 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     <div class="trbo-secbar" id="btn-accy" style="margin-top:14px">Accessory Buttons</div>
     ${btnTable(ACCY_BTNS)}
     <div class="trbo-secbar" id="btn-ot" style="margin-top:14px">One Touch Access</div>
-    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">One Touch Access</th><th>Mode</th><th class="trbo-expert">Channel</th><th>Call</th><th>Call Type</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
+    <div class="gridwrap"><table class="grid"><thead><tr><th class="num">One Touch Access</th><th>Mode</th><th>Call</th><th>Call Type</th><th>Text Message</th></tr></thead><tbody>${otRows}</tbody></table></div>
     <div class="trbo-secbar" id="btn-nk" style="margin-top:14px">Number Key Quick Contact Access</div>
     <div class="gridwrap"><table class="grid"><thead><tr><th class="num">Number Key</th><th>Mode</th><th>Call</th></tr></thead><tbody>${nkRows}</tbody></table></div>`;
   trboBindSettings(sec, settings, trboControlEdits);

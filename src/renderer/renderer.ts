@@ -5386,6 +5386,7 @@ function trboBindSettings(sec: HTMLElement, settings: TrboSettingRow[], edits: R
 function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | string): void {
   const reset = (dep: string, val: number) => {
     const el = sec.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-sf="${dep}"]`); if (!el) return;
+    if (el instanceof HTMLSelectElement && !Array.from(el.options).some((o) => Number(o.value) === val)) return;   // value not offered on this field
     const cur = el instanceof HTMLInputElement && el.type === 'checkbox' ? (el.checked ? 1 : 0) : (parseInt(el.value, 10) || 0);
     if (cur === val) return;
     if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!val; else el.value = String(val);
@@ -5396,6 +5397,16 @@ function trboSettingValueSetters(sec: HTMLElement, name: string, v: number | str
   if (name === 'RC_CPPASSWORD' && String(v) === '') reset('RC_CODEPLUGPASSWORDPOLICY', 0); // CheckforPassword_valuesetter → NONE
   if (name === 'QCIISYS_CALLTYPE' && !Number(v)) reset('QCIISYS_FORMATTYPE', 0);          // CallFormat_ValueSetter → A-B
   if (name === 'MDCSYS_EMGCYATYPE' && !Number(v)) reset('MDCSYS_MDCEMGCYPERS', 0);        // RevertChannel_ValueSetter → None (alarm Disabled)
+  // ControlButtons_Internal EmergencyOnOrOff_ValueSetter: a button's short and long press are a pair — Emergency On on one
+  // forces Emergency Off on the other (and vice versa); any other function clears an Emergency On/Off left on the partner.
+  const m = /^CBP_(\w+BTN)(SHORT|LONG)$/.exec(name);
+  if (m) {
+    const partner = `CBP_${m[1]}${m[2] === 'SHORT' ? 'LONG' : 'SHORT'}`, n = Number(v);
+    const pel = sec.querySelector<HTMLSelectElement>(`[data-sf="${partner}"]`); const pv = pel ? parseInt(pel.value, 10) || 0 : -1;
+    if (n === 136) reset(partner, 137);
+    else if (n === 137) reset(partner, 136);
+    else if (pv === 136 || pv === 137) reset(partner, 135);
+  }
 }
 // Shared renderer for the data-driven MOTOTRBO settings screens (Accessories, Control Buttons, systems…).
 // General Settings uses its own renderGeneralSettings (OEM sectioned layout). Edits go to the edits map.

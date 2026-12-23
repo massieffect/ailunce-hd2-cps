@@ -430,7 +430,7 @@ capture of the OEM frmLOGO. Full writeup: `docs/POWERON_LOGO.md`, memory `refere
   macOS-runner retry). **v1.0.18 (2026-12-23): the GitHub macOS runner never started (queued → cancelled, twice)** — the Mac `.dmg` was
   built locally from the tag (`CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dmg`, afterSign verified), uploaded with
   `gh release upload v1.0.18 Massi.CPS-<ver>-arm64.dmg` (CI asset name), checksum-verified by re-download, and the stuck CI run was
-  cancelled first so it can't upload a clashing copy. Use the same path if the macOS runner stalls again. ⚠️ **BUILD HYGIENE (bit us 2026-12-17):** the gitignored `release/` folder holds **stale**
+  cancelled first so it can't upload a clashing copy. Use the same path if the macOS runner stalls again. **v1.0.19 (2026-12-23): same again** — macOS runner stayed queued; local dmg built from the tag, uploaded as `Massi.CPS-1.0.19-arm64.dmg`, checksum-verified by re-download, CI run cancelled after the Windows/Linux assets were attached; installed to /Applications (1.0.18 replaced, codesign --strict OK, launch-checked). Testing a radio write right after a Read: both the RT97 and the BF-F8HP ignore the handshake for a few seconds after a session — their sessions now retry (RT97 OEM-style 15 × 600 ms, BF ident cycled up to 20 s). ⚠️ **BUILD HYGIENE (bit us 2026-12-17):** the gitignored `release/` folder holds **stale**
   packaged builds from prior `npm run dist` runs — the owner double-clicked a stale `release/mac-arm64/Massi
   CPS.app` (v1.0.4, no MOTOTRBO card, "update available" nag) thinking it was the new release. The real build is
   the GitHub-release `.dmg`; install it to **/Applications** (not run from `release/`), and `xattr -dr

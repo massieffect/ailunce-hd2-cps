@@ -5017,6 +5017,8 @@ function renderTrboScanDetail(s: typeof trboScanLists[number]): void {
     if (sel.length !== 1) { setStatus('idle', 'Select one member, then Set/Clear Priority'); return; }
     const id = Number(sel[0].dataset.dmv);
     if (which === 'p1' && id === TRBO_SELECTED_RAW) { setStatus('idle', 'Priority 1 can\'t be "Selected"'); return; }
+    // OEM: Priority 2 is greyed while Priority 1 is None (its .ctb of the radio: SP_PR2MEM Applicable="Disabled" with P1 None).
+    if (which === 'p2' && (pri.p1 ?? -1) < 0 && pri.p2 !== id) { setStatus('idle', 'Set Priority 1 first — the Motorola CPS greys Priority 2 until Priority 1 is set'); return; }
     if (pri[which] === id) pri[which] = -1;
     else { pri[which] = id; const other = which === 'p1' ? 'p2' : 'p1'; if (pri[other] === id) pri[other] = -1; }
     re();

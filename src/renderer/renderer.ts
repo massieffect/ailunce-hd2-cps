@@ -3957,7 +3957,7 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   AC_GPIO4FS: [[0, 'Unassigned'], [41, 'Telemetry VIO 1'], [42, 'Telemetry VIO 2'], [43, 'Telemetry VIO 3'], [46, 'Generic Input 1'], [47, 'Generic Input 2'], [48, 'Generic Input 3'], [52, 'Generic Output 1'], [53, 'Generic Output 2'], [54, 'Generic Output 3'], [10, 'External Emergency Switch']],
   AC_GPIO_AL: [[0, 'Low'], [1, 'High']],
   RC_MICSELRULE: [[0, 'Default'], [1, 'Mic Follows PTT'], [2, 'External PTT Only']],
-  RC_VOXSENT: [[1, '1 (low)'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9'], [10, '10 (high)']],
+  RC_VOXSENT: [[1, 'Level 1 - High'], [2, 'Level 2'], [3, 'Level 3'], [4, 'Level 4'], [5, 'Level 5'], [6, 'Level 6 - Low']],   // OEM RC_VOXSENT_Lov (6 levels; 1 = most sensitive)
   RC_ACTMICSRC: [[0, 'Accessory Mic'], [1, 'Front Accessory Mic'], [2, 'Internal Mic']],
   RC_OORIND: [[0, 'Disabled'], [1, 'Alert Only'], [2, 'Display Only'], [3, 'Alert + Display']],
   RC_CODEPLUGPASSWORDPOLICY: [[0, 'None'], [1, 'Basic'], [2, 'Enhanced']],
@@ -3983,7 +3983,7 @@ const TRBO_SETTING_ENUMS: Record<string, [number, string][]> = {
   MDCSYS_PTTSTTYPE_Lov: [[0, 'None'], [1, 'Short'], [2, 'Long']],
   MDCSYS_DOSCRTTYPE_Lov: [[0, '1200 Hz or 1800 Hz'], [1, '1200 Hz and 1800 Hz']],
   MDCSYS_EMGCYATYPE_Lov: [[0, 'Disabled'], [1, 'Regular'], [2, 'Silent'], [3, 'Silent w/ Voice']],
-  MDCSYS_EMGCYTYPE_Lov: [[0, 'Emergency Alarm'], [1, 'Emergency Alarm w/ Call'], [2, 'Emergency Alarm w/ Voice To Follow']],
+  MDCSYS_EMGCYTYPE_Lov: [[0, 'Emergency Alarm'], [1, 'Emergency Alarm w/ Call']],   // OEM tiering hides "w/ Voice To Follow" on a_MATRIX
   // Cable Type — single-connector portable subset (MBPTT a_MATRIX-hidden; DEFAULT subscriber-hidden;
   // FRONT/REAR = mobile dual-connector). Values + labels from ACCY_3RDPPCBLMD_Lov + RFResources.
   ACCY_3RDPPCBLMD: [[0, 'Motorola Solutions'], [1, 'PC & Audio'], [2, 'Data Accessory'], [3, 'Telemetry'], [4, 'Generic']],

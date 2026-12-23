@@ -5566,8 +5566,14 @@ function renderTrboControls(settings: TrboSettingRow[]): void {
     trboBtnListsDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', 'One Touch edited — ⬆ Write to send to the radio');
     otRules(el.closest('tr'), i);
   }));
+  // OEM NumberKeyQuickContactAccessItems_Internal: Call is editable only when Mode ≠ None, and is reset to None otherwise.
+  const nkRule = (i: number) => { const k = trboProgramKeyEdit[i] as any; if (!k) return; const on = (Number(k.mode) || 0) !== 0;
+    if (!on && k.contactRef) k.contactRef = 0;
+    const el = sec.querySelector<HTMLSelectElement>(`.nk-in[data-i="${i}"][data-f="contactRef"]`); if (el) { el.disabled = !on; if (!on) el.value = '0'; } };
+  trboProgramKeyEdit.forEach((_, i) => nkRule(i));
   sec.querySelectorAll<HTMLSelectElement>('.nk-in').forEach((el) => el.addEventListener('change', () => {
     const i = parseInt(el.dataset.i!, 10); const f = el.dataset.f!; (trboProgramKeyEdit[i] as any)[f] = parseInt(el.value, 10) >>> 0;
+    nkRule(i);
     trboBtnListsDirty = true; ($('write') as HTMLButtonElement).disabled = false; setStatus('idle', 'Number Key edited — ⬆ Write to send to the radio');
   }));
 }

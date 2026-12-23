@@ -5299,6 +5299,9 @@ function trboApplyQciiRules(scope: HTMLElement): void {
   set('QCIISYS_TONEARF', none); set('QCIISYS_TONEBRF', none);
   set('QCIISYS_TONECRF', none || fmt === 0 || fmt === 3);
   set('QCIISYS_TONEDRF', none || !(fmt === 8 || fmt === 9));
+  // AutoResetTimerType_Editable: only for Call Alert w/ Voice (2) / Selective Call (3).
+  const ctv = parseInt(ct.value, 10) || 0;
+  scope.querySelectorAll<HTMLSelectElement>('[data-sf="QCIISYS_ARTIMERTYPE"]').forEach((el) => { el.disabled = !(ctv === 2 || ctv === 3); });
 }
 // OEM GeneralSettings_Internal (PCR.RadioFeatures.Constraints): Analog Mic Gain is editable only while Analog Mic AGC is OFF,
 // Digital Mic Gain only while Digital Mic AGC is OFF (AnalogMicGain_dB_MatPho_Editable / DigitalMicGain_dB_Mat_Editable).
@@ -5325,8 +5328,17 @@ function trboApplyEmerRules(scope: HTMLElement): void {
   trboApplyQciiRules(scope);
   trboApplyMicAgcRules(scope);
   const get = (n: string) => scope.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-sf="${n}"]`);
+  // MDCSystems_Internal PTTSidetone_Mat_Editable: PTT Sidetone only with PTT ID Type Pre-Only (1) / Pre- and Post (3).
+  const pttId = get('MDCSYS_PTTIDTYPE');
+  if (pttId) { const v = parseInt(pttId.value, 10) || 0; scope.querySelectorAll<HTMLSelectElement>('[data-sf="MDCSYS_PTTSTTYPE"]').forEach((el) => { el.disabled = !(v === 1 || v === 3); }); }
   for (const r of TRBO_EMER_RULES) {
     const a = get(r.alarm); if (!a) continue;
+    // MDCSystems_External AlarmType_Editable = InUsed: some channel's TX Signaling System must reference THIS MDC system.
+    if (r.alarm === 'MDCSYS_EMGCYATYPE') {
+      const sys = trboMdcSystemList[trboMdcSysSel]; const ref = sys ? (((0x0fcc << 16) | sys.itemId) >>> 0) : -1;
+      a.disabled = !trboChannels.some((c: any) => ((c.txSigSysRef ?? 0) >>> 0) === ref);
+      if (a.disabled) { for (const n of r.deps) { const el = get(n); if (el) el.disabled = true; } continue; }
+    }
     const on = (parseInt(a.value, 10) || 0) !== 0; const mode = parseInt(get(r.mode)?.value ?? '0', 10) || 0;
     for (const n of r.deps) { const el = get(n); if (!el) continue;
       let en = on;

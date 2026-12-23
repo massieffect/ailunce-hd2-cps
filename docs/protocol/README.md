@@ -10,7 +10,8 @@ key material is included (see each file's notes).
 | Ailunce HD2 (V3 firmware) | [`../../PROTOCOL.md`](../../PROTOCOL.md) | `src/codeplug/hd2.ts`, `layout.ts` |
 | Ailunce HD2 V1 | [`HD2_V1.md`](HD2_V1.md) | `src/codeplug/hd2v1_radio.ts`, `hd2v1_twimage.ts`, `twcodec.ts` |
 | Baofeng DM-32UV | [`DM32UV.md`](DM32UV.md) | `src/codeplug/dm32.ts`, `src/main/dm32.ts`, `dm32_csvdb.ts` |
-| Anytone D878UVII+ / Radioddity GD-AT10G | [`ANYTONE_D878_GD-AT10G.md`](ANYTONE_D878_GD-AT10G.md) | `src/codeplug/anytone.ts`, `src/main/anytone.ts` |
+| Anytone D878UVII+ | [`ANYTONE_D878UVII.md`](ANYTONE_D878UVII.md) | `src/codeplug/anytone.ts`, `src/main/anytone.ts` |
+| Radioddity GD-AT10G (878 variant, own CPS) | [`RADIODDITY_GD-AT10G.md`](RADIODDITY_GD-AT10G.md) | `src/codeplug/anytone.ts`, `src/main/anytone.ts` (`isGd` paths) |
 | Baofeng BF-F8HP | [`BF-F8HP.md`](BF-F8HP.md) | `src/codeplug/bff8hp.ts`, `src/main/uv5r.ts` (CHIRP uv5r lineage) |
 | Retevis RT97S (GMRS repeater) | [`RT97S.md`](RT97S.md) | `src/codeplug/rt97.ts` |
 | Motorola XPR 6550 (MOTOTRBO) | [`XPR6550_MOTOTRBO.md`](XPR6550_MOTOTRBO.md) | `src/codeplug/mototrbo*.ts`, `src/main/mototrbo*.ts` |
